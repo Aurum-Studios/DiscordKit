@@ -63,7 +63,8 @@ their existing admission behavior.
 
 In the DSLBot example's application factory, use this initializer with the
 same compiled commands, service adapter, clock, and shared handler authority.
-Choose per-shard ordering according to the host's handler requirements.
+This example keeps the host's per-shard serialization and existing invocation
+failure policy. Those choices are independent of busy replies.
 
 ```swift
 let interactions = try GatewayInteractionAdapter(
@@ -73,7 +74,7 @@ let interactions = try GatewayInteractionAdapter(
     clock: clock,
     admission: InteractionAcknowledgementAdmission(),
     authority: handlerAuthority,
-    serializesPerShard: false,
+    serializesPerShard: true,
     overloadPolicy: .busy(observer: { outcome in
         // Feed only the closed outcome to a prompt, concurrency-safe metrics sink.
         _ = outcome
@@ -82,21 +83,24 @@ let interactions = try GatewayInteractionAdapter(
 )
 ```
 
-An eligible command that cannot start normal processing immediately may get
-the ephemeral reply “The bot is busy. Try again shortly.” with mentions
-disabled. The refusal path owns at
-most one joined callback per adapter with zero waiting refusals. It counts
-against the existing retained event and byte bounds. Ordinary processing
-retains its local slots, shared permit FIFO, and configured per-shard ordering.
+The adapter checks immediate normal admission against local slots, per-shard
+ordering, and the shared handler authority. An eligible command that cannot
+start normally may get the ephemeral reply “The bot is busy. Try again
+shortly.” with mentions disabled. The adapter joins its one in-flight refusal
+on shutdown. Refusals have no wait queue and count toward existing retained
+event and byte limits. Normal work retains the shared permit FIFO.
 
 The existing responder uses the original three-second receipt deadline and
 shared acknowledgement and HTTP rate limits. A refused command ends at that
 disposition. It bypasses the command route and constructs only the initial
 callback client. It makes at most one HTTP attempt. An HTTP 429 still updates
 the rate authority and ends the refusal.
-An additional eligible refusal while the callback is occupied yields
-``GatewayInteractionOverloadOutcome/capacityExceeded``. A selected refusal
-that reaches the receipt deadline before HTTP transport submission yields
+An eligible command that needs an occupied refusal slot, or a refusal that
+cannot acquire shared acknowledgement capacity, yields
+``GatewayInteractionOverloadOutcome/capacityExceeded``. Input retention
+exhaustion follows the existing dispatcher limits. Rate admission rejection
+or a complete HTTP 429 yields ``GatewayInteractionOverloadOutcome/rateLimited``.
+A selected refusal that reaches the receipt deadline before HTTP transport submission yields
 ``GatewayInteractionOverloadOutcome/expired``. A Stop that interrupts the
 callback before submission yields ``GatewayInteractionOverloadOutcome/cancelled``.
 After submission, cancellation or expiry can leave delivery
@@ -104,8 +108,9 @@ After submission, cancellation or expiry can leave delivery
 Owner failure and joined shutdown continue through the runtime's existing
 supervision.
 
-The synchronous, concurrency-safe observer receives only a closed
-``GatewayInteractionOverloadOutcome`` and must return promptly.
+The synchronous observer receives only a closed
+``GatewayInteractionOverloadOutcome``. Completion and drop observations
+may overlap, so the observer must be concurrency-safe and return promptly.
 ``GatewayInteractionOverloadOutcome/responded`` means the initial callback
 succeeded at the delivery boundary. Track expiry, rate limits, and uncertain
 delivery separately when evaluating responsiveness.
@@ -142,7 +147,7 @@ give the full host, response and deployment contracts. This selected product
 composes Client/CommandDSL while shared and command-only products keep independent
 graphs. Concrete adapters, macros, Voice, Social and OAuth remain application choices.
 
-## Measure trusted interaction delivery
+### Measure trusted interaction delivery
 
 `GatewayInteractionAdapter` accepts an optional DiscordTransport `OperationTiming`
 and shares it with its dispatcher/responders. Existing socket receipt provenance
@@ -151,5 +156,7 @@ admission-to-confirmed-acknowledgement observations. Public replay cannot supply
 that provenance. Pass the same observer separately to response REST clients when
 HTTP admission/header/body intervals are also needed. The observer supplies fixed
 phases, outcomes and durations only; it has no identifiers, history or registry.
-Keep its synchronous sink prompt and bounded. None of these samples authorizes
+Keep its synchronous sink prompt and bounded. Use the overload observer for
+busy-reply outcomes. The Gateway admission-to-acknowledgement samples describe
+normal callbacks. None of these samples authorizes
 registration, replay, a fallback response or a larger dispatcher capacity.

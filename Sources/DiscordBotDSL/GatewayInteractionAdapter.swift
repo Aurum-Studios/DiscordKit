@@ -40,8 +40,10 @@ public enum GatewayInteractionOverloadPolicy: Sendable {
     /// Keep the established bounded queue, including receipt-relative response expiry.
     case queue
 
-    /// Permit one joined, private busy reply per adapter, within existing retained input bounds.
-    /// The optional synchronous observer receives closed terminal outcomes and must return promptly.
+    /// Permit one private busy reply in flight per adapter, within existing retained input bounds.
+    /// The dispatcher joins the reply before shutting down. The optional synchronous observer receives
+    /// closed terminal outcomes. Completion and drop observations may overlap, so the observer must
+    /// be concurrency-safe and return promptly.
     case busy(observer: (@Sendable (GatewayInteractionOverloadOutcome) -> Void)? = nil)
 }
 
@@ -49,13 +51,13 @@ public enum GatewayInteractionOverloadPolicy: Sendable {
 public enum GatewayInteractionOverloadOutcome: Sendable, Equatable {
     /// The initial callback returned a validated HTTP success.
     case responded
-    /// The refusal slot or initial acknowledgment capacity was already occupied.
+    /// The refusal slot or the shared initial acknowledgement limit was reached.
     case capacityExceeded
     /// The original callback window expired or the server reported an expired interaction.
     case expired
     /// Rate admission rejected the callback or Discord returned HTTP 429.
     case rateLimited
-    /// A failure supplied no evidence of an accepted or possibly submitted callback.
+    /// The callback failed before transport handoff or a definitive rejection supplied no more specific outcome.
     case failed
     /// The callback may have been accepted or was already acknowledged remotely.
     case uncertain

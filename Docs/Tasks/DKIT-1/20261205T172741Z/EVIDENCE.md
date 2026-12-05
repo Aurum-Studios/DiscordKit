@@ -45,4 +45,18 @@ The repaired source passed 115 tests across 17 suites in the affected Gateway, R
 
 Strict DiscordBotDSL DocC conversion, rendered hosting and overload reference inspection, curation, all 32 documentation examples, curated Knowledge Base verification, copyright and `git diff --check` passed. The full package result above belongs to the earlier source. The repair reran the affected checks.
 
-Review is against the exact handoff commit. Its diff from the tested repair source contains Markdown receipts only. Hosted certification, Linux execution, live Discord, release and MiniCarson dependency adoption remain pending.
+The independent repair review used the exact handoff commit. Its diff from the tested repair source contained Markdown receipts only. Hosted certification, Linux execution, live Discord, release and MiniCarson dependency adoption remain pending.
+
+## Documentation checkpoint
+
+The independent review accepted `55d168559e0d61d320d7a4269a94410d08fabfbd` against `ee3b9694207c71db2bc7d9cc4bde75126198d3cd`. The checkpoint clarifies opt-in setup, retention and admission limits, outcome interpretation, and concurrent observation in the bot application guide, adoption guide, DiscordBotDSL catalog and changelog.
+
+| Check | Result |
+| --- | --- |
+| Implementation and test provenance | The intervening Swift diff changes only documentation comments. Tests, dependency pins, and build inputs carry forward from the reviewed candidate. The 115 affected tests, 63 additional checks and three repeated regression runs at `b3265336207dce7b64e4b656e5eea8f9d9556353` remain the implementation evidence. |
+| Authored API and links | A scoped source audit found documentation on all 49 added or changed callable declarations, including 26 test declarations. The adoption and hosting links and their local fragments resolve. |
+| Build and example | `swift build --target DiscordBotDSL --jobs 8 --force-resolved-versions` passed with isolated output on macOS 27.2.1 arm64 using Apple Swift 6.4.2. The exact HostingModules Swift snippet and `.busy()` shorthand type-checked against those modules. The documentation example checker verified 32 listings. |
+| Native reference | Public symbol extraction, catalog curation and strict DocC conversion passed. Nine rendered guide and reference pages were inspected. Conversion reported zero warnings and errors. Informational analysis notes remain for existing catalog structure and generated references. |
+| Handoff | Curated Knowledge Base verification found 28 sources and 34 planned pages with no link warnings. Copyright and `git diff --check` passed. The documentation review and tracker read-back identify the exact handoff tip. |
+
+The earlier full-package macOS run recorded an HTTP host-validation failure that reproduced on the exact base. The checkpoint checked documentation and reused the scoped Swift evidence. Hosted certification, Linux and live Discord qualification remain separate. The YouTrack task article awaits separate publication authorization and verified issue audience access.

@@ -165,6 +165,22 @@ require explicit application reconciliation. Every route exit releases its route
 admission before the next callback; the existing responder releases initial-response
 admission and owns all continuation state.
 
+## Send a busy reply when handler admission is full
+
+Queued admission is the default. Pass `overloadPolicy: .busy()` to opt in for
+trusted slash commands and valid user and message context-menu commands. Set
+`serializesPerShard: true` to keep the default complete-shard ordering. The
+adapter checks local handler capacity, configured shard ordering, and any
+shared handler permit. If immediate normal admission is unavailable, an
+eligible command can receive a private busy reply with mentions disabled.
+
+The adapter can keep one refusal in flight within its existing retained-event
+and byte limits. Each refusal has up to one HTTP attempt and uses the original
+three-second receipt deadline, shared acknowledgement capacity, and existing
+HTTP rate admission. Use the optional closed-outcome observer to distinguish
+expiry, cancellation, rate limits, and possible delivery.
+[Configuration and offline fixture](../Sources/DiscordBotDSL/DiscordBotDSL.docc/HostingModules.md#send-a-busy-reply-under-dispatcher-pressure)
+
 ## Observe safe failure diagnostics
 
 Pass a `failureObserver` to the interaction adapter for failed invocation diagnostics,

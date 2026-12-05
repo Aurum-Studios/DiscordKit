@@ -126,7 +126,8 @@ cancellation. Handlers call nonjoining `requestStop`; external owners await `run
 or `shutdown`. A handler must not join itself. The trusted bridge receives only
 client-ingested interactions; publishing a normal event envelope cannot authenticate
 a command. Its callbacks still use HTTP with separate initial-response admission.
-See [event modules](GatewayEventModules.md) and [bot applications](BotApplications.md).
+Follow the host guide to opt in to a bounded busy reply under command pressure.
+[Event modules](GatewayEventModules.md) · [Busy replies in bot applications](BotApplications.md#send-a-busy-reply-when-handler-admission-is-full)
 
 Constructing, compiling and serving any of these compositions registers zero
 commands. Review `CompiledCommands.definitions` and the explicit managed

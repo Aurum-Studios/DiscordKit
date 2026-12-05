@@ -11,10 +11,10 @@ https://aurum-studios.com
 
 ### Gateway interactions
 
-- Add an opt-in private busy reply for trusted application commands when the
-  handler dispatcher is saturated. Refusals use the original receipt deadline
-  and share existing acknowledgement and rate limits. Queued admission remains
-  the default.
+- Add an opt-in private busy reply for trusted slash and context-menu commands
+  when immediate handler admission is unavailable. Queued admission remains the
+  default. The adapter allows one refusal in flight and at most one HTTP attempt
+  per refusal within the original three-second receipt deadline.
 
 ### Release automation
 

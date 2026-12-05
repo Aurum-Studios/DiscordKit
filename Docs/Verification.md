@@ -26,6 +26,12 @@ submission, and validation of both context-menu command families at
 Swift checks passed 115 tests, followed by 63 timing, cleanup, decode
 and command-family checks. All three repeated regression runs,
 strict DocC conversion and the documentation examples passed.
+
+The documentation checkpoint carries forward the reviewed implementation at
+`55d168559e0d61d320d7a4269a94410d08fabfbd`. The exact
+HostingModules snippet type-checked after the DiscordBotDSL build.
+Strict DocC conversion and rendered navigation, the 32 example listings
+and the curated Knowledge Base check passed.
 [DKIT-1 evidence](Tasks/DKIT-1/20261205T172741Z/EVIDENCE.md)
 
 ## GitHub release preparation DNS failure
