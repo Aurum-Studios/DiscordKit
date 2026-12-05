@@ -57,8 +57,9 @@ constructing, compiling or ordinarily running a bot synchronizes zero commands.
 The default ``GatewayInteractionOverloadPolicy/queue`` preserves queued
 admission. A host can explicitly select the busy policy for trusted slash,
 user context-menu, and message context-menu commands addressed to its
-application. Autocomplete, components, and modals keep their existing
-admission behavior.
+application. Context menus must supply a valid target and no options before
+they can receive a busy reply. Autocomplete, components, and modals keep
+their existing admission behavior.
 
 In the DSLBot example's application factory, use this initializer with the
 same compiled commands, service adapter, clock, and shared handler authority.
@@ -95,7 +96,11 @@ callback client. It makes at most one HTTP attempt. An HTTP 429 still updates
 the rate authority and ends the refusal.
 An additional eligible refusal while the callback is occupied yields
 ``GatewayInteractionOverloadOutcome/capacityExceeded``. A selected refusal
-past the receipt deadline yields ``GatewayInteractionOverloadOutcome/expired``.
+that reaches the receipt deadline before HTTP transport submission yields
+``GatewayInteractionOverloadOutcome/expired``. A Stop that interrupts the
+callback before submission yields ``GatewayInteractionOverloadOutcome/cancelled``.
+After submission, cancellation or expiry can leave delivery
+``GatewayInteractionOverloadOutcome/uncertain``.
 Owner failure and joined shutdown continue through the runtime's existing
 supervision.
 

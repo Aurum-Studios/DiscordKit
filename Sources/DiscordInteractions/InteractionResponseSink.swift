@@ -16,6 +16,8 @@ public struct InteractionResponseSink: Sendable {
     /// Carries the exact validated bytes charged to acknowledgement admission into built-in delivery.
     /// Custom typed callbacks retain their existing response input and ignore this internal byte value.
     let initial: @Sendable (InteractionResponse, InteractionType, Data, Duration) async throws -> Void
+    /// Optional one-shot REST evidence, read after the delivery task and its outer timer have joined.
+    let initialSubmissionEvidence: HTTPSubmissionEvidence?
     let edit: @Sendable (InteractionMessageEdit, Duration) async throws -> Message
     let followup: @Sendable (InteractionMessageCreate, Duration) async throws -> Message
     let delete: @Sendable (Duration) async throws -> Void
@@ -33,6 +35,7 @@ public struct InteractionResponseSink: Sendable {
         followup: (@Sendable (InteractionMessageCreate, Duration) async throws -> Message)? = nil,
         deleteOriginal: (@Sendable (Duration) async throws -> Void)? = nil) {
         self.initial = { response, _, _, timeout in try await initial(response, timeout) }
+        initialSubmissionEvidence = nil
         self.edit = editOriginal ?? { _, _ in throw DiscordError.capabilityUnavailable(.missingConfiguration) }
         self.followup = followup ?? { _, _ in throw DiscordError.capabilityUnavailable(.missingConfiguration) }
         self.delete = deleteOriginal ?? { _ in throw DiscordError.capabilityUnavailable(.missingConfiguration) }
@@ -44,13 +47,16 @@ public struct InteractionResponseSink: Sendable {
     ///     This closure must preserve ambiguous-submission semantics and must not encode the callback again.
     ///   - interactionType: Optional sink-bound trigger kind. A mismatched response owner retains the old
     ///     typed compatibility validation against this kind, without another serialization. Nil adds no binding.
+    ///   - initialSubmissionEvidence: Optional evidence shared with a package-owned one-shot REST callback.
+    ///     Supply only the same evidence object used by the transport for this initial response.
     ///   - editOriginal: Optional typed original edit, retaining the public initializer's failure behavior.
     ///   - followup: Optional typed follow-up, retaining independent continuation ownership.
     ///   - deleteOriginal: Optional typed deletion, retaining independent continuation ownership.
     /// Construction starts no work. Only the responder supplies bytes, after trigger and payload validation;
     /// no public raw-byte callback path bypasses those checks.
-    init(encodedInitial: @escaping @Sendable (Data, Duration) async throws -> Void,
+    package init(encodedInitial: @escaping @Sendable (Data, Duration) async throws -> Void,
         interactionType: InteractionType? = nil,
+        initialSubmissionEvidence: HTTPSubmissionEvidence? = nil,
         editOriginal: (@Sendable (InteractionMessageEdit, Duration) async throws -> Message)? = nil,
         followup: (@Sendable (InteractionMessageCreate, Duration) async throws -> Message)? = nil,
         deleteOriginal: (@Sendable (Duration) async throws -> Void)? = nil) {
@@ -60,6 +66,7 @@ public struct InteractionResponseSink: Sendable {
             }
             try await encodedInitial(bytes, timeout)
         }
+        self.initialSubmissionEvidence = initialSubmissionEvidence
         edit = editOriginal ?? { _, _ in throw DiscordError.capabilityUnavailable(.missingConfiguration) }
         self.followup = followup ?? { _, _ in throw DiscordError.capabilityUnavailable(.missingConfiguration) }
         delete = deleteOriginal ?? { _ in throw DiscordError.capabilityUnavailable(.missingConfiguration) }

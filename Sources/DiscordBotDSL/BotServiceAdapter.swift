@@ -8,6 +8,7 @@ import DiscordCore
 import DiscordHTTP
 import DiscordInteractions
 import DiscordModels
+import DiscordTransport
 
 /// Clock-independent typed REST access for explicitly injected command/event dependencies.
 /// Implementations preserve existing endpoint authentication, mutation and cancellation ownership.
@@ -19,12 +20,6 @@ public protocol BotServiceProviding: Sendable {
     /// - Returns: Descriptor's decoded immutable response, including its empty/null semantics.
     /// - Throws: Invalid timeout or existing service, API, cancellation and uncertain mutation failures.
     func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, timeout: Duration?) async throws -> Response
-}
-
-/// Positive pre-send expiry evidence from the one-shot refusal sink.
-enum GatewayBusyCallbackFailure: Error, Sendable {
-    /// The original cutoff was already reached when the sink began.
-    case expiredBeforeSubmission
 }
 
 /// Explicit service composition over existing REST authorities. Ordinary authenticated operations
@@ -102,14 +97,16 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     /// - Parameters:
     ///   - interaction: Trusted, validated application-owned interaction.
     ///   - deadline: Absolute original receipt cutoff in the shared transport clock.
+    ///   - evidence: Fresh submission evidence retained across the joined response deadline.
     /// - Returns: An inert sink which asks for the exact-token client only after responder admission.
     /// A definitive 429 still updates the existing coordinator and never starts another attempt.
-    package func refusalSink(for interaction: Interaction, deadline: C.Instant) -> InteractionResponseSink {
-        InteractionResponseSink(initial: { response, _ in
-            guard clock.now < deadline else { throw GatewayBusyCallbackFailure.expiredBeforeSubmission }
-            let endpoint = try InteractionEndpoints.createResponse(interactionID: interaction.id,
-                token: interaction.token, response: response, interactionType: interaction.type.knownValue)
-            _ = try await initialClient(interaction).executeSingleAttempt(endpoint, deadline: deadline)
-        })
+    package func refusalSink(for interaction: Interaction, deadline: C.Instant,
+                             evidence: HTTPSubmissionEvidence) -> InteractionResponseSink {
+        InteractionResponseSink(encodedInitial: { bytes, _ in
+            guard clock.now < deadline else { throw TransportFailure.deadlineExceeded }
+            let endpoint = try InteractionEndpoints.createValidatedResponse(interactionID: interaction.id,
+                token: interaction.token, encodedResponse: bytes)
+            _ = try await initialClient(interaction).executeSingleAttempt(endpoint, deadline: deadline, evidence: evidence)
+        }, interactionType: interaction.type.knownValue, initialSubmissionEvidence: evidence)
     }
 }

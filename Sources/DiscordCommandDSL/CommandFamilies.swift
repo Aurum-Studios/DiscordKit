@@ -397,26 +397,37 @@ private func contextMenuFamily(metadata: ContextMenuCommandMetadata, type: Appli
         try Task.checkCancellation()
         guard context.interaction.type.knownValue == .applicationCommand,
               case .value(.command(let data)) = context.interaction.data,
-              data.name == name, data.type.knownValue == type,
-              case .value = data.targetID else {
+              data.name == name, data.type.knownValue == type else {
             throw CommandCompilationDiagnostic(code: .invalidInvocation, commandName: name, source: source)
         }
-        switch data.options {
-        case .absent: break
-        case .value(let values) where values.isEmpty: break
-        default: throw CommandCompilationDiagnostic(code: .invalidInvocation, commandName: name, source: source)
-        }
-        // Target consistency belongs to complete admission, before any policy or middleware work.
-        // The response adapter retains its concrete target type and repeats this pure projection.
-        switch type {
-        case .user: _ = try contextMenuUserTarget(data)
-        case .message: _ = try contextMenuMessageTarget(data)
-        default: throw CommandCompilationDiagnostic(code: .invalidInvocation, commandName: name, source: source)
-        }
+        try validateContextMenuInvocation(data,
+            malformed: CommandCompilationDiagnostic(code: .invalidInvocation, commandName: name, source: source))
         try Task.checkCancellation()
         return { try await execute(context, data) }
     })
     return CommandFamily(definitions: [definition], routes: [route], metadata: .object(["response": policy]))
+}
+
+/// Checks the selected context-menu target before a normal handler or a Gateway refusal can respond.
+/// - Parameters:
+///   - data: Command data from an already validated route identity and application envelope.
+///   - malformed: Envelope-shape failure to construct only on rejection. The default contains no route metadata.
+/// - Throws: The supplied failure for an unsupported family, missing target ID or unexpected options.
+///   Inconsistent resolved target data propagates the existing target projection error.
+/// This is synchronous and performs no handler lookup, policy evaluation, hydration or acknowledgement.
+package func validateContextMenuInvocation(_ data: InteractionCommandData,
+    malformed: @autoclosure () -> any Error = DiscordError.validation(.invalidValue)) throws {
+    guard case .value = data.targetID else { throw malformed() }
+    switch data.options {
+    case .absent: break
+    case .value(let values) where values.isEmpty: break
+    default: throw malformed()
+    }
+    switch data.type.knownValue {
+    case .user: _ = try contextMenuUserTarget(data)
+    case .message: _ = try contextMenuMessageTarget(data)
+    default: throw malformed()
+    }
 }
 
 /// Decodes one selected user without fetching absent resources or assuming complete guild membership.

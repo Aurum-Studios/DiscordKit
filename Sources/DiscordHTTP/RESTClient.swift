@@ -105,15 +105,17 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     /// - Parameters:
     ///   - endpoint: An unsafe descriptor without read reuse.
     ///   - deadline: Original inclusive deadline in the client's clock domain.
+    ///   - evidence: Fresh per-callback evidence the caller reads after all of its deadline work joins.
     /// - Returns: The validated response from the sole allowed attempt.
     /// - Throws: Descriptor validation, rate/transport, cancellation or ambiguous submission failures.
     /// A complete 429 is recorded by the rate owner and returned to this caller without another attempt.
     package func executeSingleAttempt<Response: Sendable>(_ endpoint: Endpoint<Response>,
-                                                          deadline: C.Instant) async throws -> Response {
+                                                          deadline: C.Instant,
+                                                          evidence: HTTPSubmissionEvidence) async throws -> Response {
         guard endpoint.retrySafety == .unsafe, endpoint.readPolicy == nil else {
             throw DiscordError.validation(.invalidValue)
         }
-        return try await execute(endpoint, deadline: deadline, allowsRetries: false)
+        return try await execute(endpoint, deadline: deadline, allowsRetries: false, evidence: evidence)
     }
 
     /// Observes one joined execution while applying the caller's explicit attempt policy.
@@ -121,10 +123,12 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     ///   - endpoint: Validated operation descriptor.
     ///   - deadline: Original inclusive caller deadline.
     ///   - allowsRetries: Permits the configured finite retry policy when the operation allows it.
+    ///   - evidence: Submission evidence owned by this execution, shared with a one-shot caller when supplied.
     /// - Returns: The endpoint's decoded response.
     /// - Throws: The unchanged execution failure after owned work joins.
     private func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?,
-                                             allowsRetries: Bool) async throws -> Response {
+                                             allowsRetries: Bool,
+                                             evidence: HTTPSubmissionEvidence = HTTPSubmissionEvidence()) async throws -> Response {
         phaseTiming?.ownerAdmitted()
         let executionStarted = timing?.instant()
         let interval = intervals?.begin(.rest, stage: .operation)
@@ -132,10 +136,10 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             let result: Response
             if let interval {
                 result = try await DiscordIntervalScope.$context.withValue(interval.context) {
-                    try await executeObserved(endpoint, deadline: deadline, allowsRetries: allowsRetries)
+                    try await executeObserved(endpoint, deadline: deadline, allowsRetries: allowsRetries, evidence: evidence)
                 }
             } else {
-                result = try await executeObserved(endpoint, deadline: deadline, allowsRetries: allowsRetries)
+                result = try await executeObserved(endpoint, deadline: deadline, allowsRetries: allowsRetries, evidence: evidence)
             }
             if let timing, let executionStarted { timing.record(.httpExecutionJoined, since: executionStarted) }
             interval?.end()
@@ -154,10 +158,11 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     ///   - endpoint: Descriptor whose existing authentication, reuse and replay contracts remain authoritative.
     ///   - deadline: Original caller deadline, unchanged by instrumentation.
     ///   - allowsRetries: Whether to apply the configured finite retry policy.
+    ///   - evidence: Attempt evidence retained across the joined operation and deadline race.
     /// - Returns: Decoded complete result after existing structured cleanup.
     /// - Throws: The same normalized failures as the unobserved pipeline; no error is swallowed or retried here.
     private func executeObserved<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?,
-                                                      allowsRetries: Bool) async throws -> Response {
+                                                      allowsRetries: Bool, evidence: HTTPSubmissionEvidence) async throws -> Response {
         return try await DiscordLog.withOperation("http.execution", event: "http.operation") {
             DiscordLog.makeLogger("http.execution").debug("REST execution started", metadata: ["dk.event": "http.execute.started"])
             let context = TransportContext(clock: clock, deadline: deadline)
@@ -167,7 +172,6 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                 throw DiscordError.validation(.missingValue)
             }
             DiscordLog.makeLogger("http.execution").trace("REST descriptor and credentials validated", metadata: ["dk.event": "http.execute.validated", "dk.safe_retry": .stringConvertible(endpoint.retrySafety == .safe), "dk.read_reuse": .stringConvertible(endpoint.readPolicy != nil)])
-            let evidence = HTTPSubmissionEvidence()
             do {
                 let result = try await context.run {
                     let key = self.readKey(endpoint)
@@ -244,7 +248,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                 } else {
                     DiscordLog.makeLogger("http.execution").debug("REST execution failed", metadata: ["dk.event": "http.execute.failed"])
                 }
-                if endpoint.retrySafety == .unsafe, await evidence.wasSubmitted(),
+                if endpoint.retrySafety == .unsafe, evidence.snapshot() == .possiblySubmitted,
                    error is CancellationError || (error as? TransportFailure) == .deadlineExceeded {
                     throw self.submissionFailure(error, safety: .unsafe)
                 }
@@ -400,22 +404,24 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             catch { await recordOwnerFailure(error) }
             throw error
         }
-        do { try context.check() }
-        catch {
+        let response: HTTPResponse
+        let headersStarted = timing?.instant()
+        let headers = intervals?.begin(.httpExchange, stage: .headers, attempt: attempt)
+        do {
+            try context.check()
+        } catch {
+            if let timing, let headersStarted {
+                timing.record(.httpHeaders, since: headersStarted, outcome: OperationTiming.outcome(for: error))
+            }
+            headers?.end(Self.intervalOutcome(for: error))
             await request.body?.close()
             do { try await coordinator.release(reservation, outcome: .notSent) }
             catch { await recordOwnerFailure(error) }
             throw error
         }
-        let response: HTTPResponse
-        var headersStarted: Duration?
-        var headers: DiscordInterval?
         do {
-            await evidence.markSubmitted()
-            try context.check()
             DiscordLog.makeLogger("http.execution").trace("REST request submitted to transport", metadata: ["dk.event": "http.request.submitted"])
-            headersStarted = timing?.instant()
-            headers = intervals?.begin(.httpExchange, stage: .headers, attempt: attempt)
+            evidence.markSubmitted()
             response = try await transport.execute(request, context: context)
             if let timing, let headersStarted { timing.record(.httpHeaders, since: headersStarted) }
             headers?.end()
@@ -472,7 +478,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             throw error
         }
         DiscordLog.makeLogger("http.execution").trace("REST attempt admission released after response observation", metadata: ["dk.event": "http.request.completed", "dk.status": .stringConvertible(response.status)])
-        if response.status == 429 { await evidence.markRejected() }
+        if response.status == 429 { evidence.markRejected() }
         return WireReply(status: response.status, headers: response.headers, data: data)
     }
 
@@ -653,14 +659,34 @@ private struct WireReply: Sendable {
     let data: Data
 }
 
-/// Retains only whether a send may have started, allowing deadline races to preserve uncertainty.
-private actor HTTPSubmissionEvidence {
-    private var submitted = false
-    /// Records conservative possible submission immediately before awaiting the adapter.
-    func markSubmitted() { submitted = true }
-    /// Clears possible submission after an explicit complete 429 rejection.
-    func markRejected() { submitted = false }
-    /// Returns whether an attempt may have reached the network without known rejection.
-    /// - Returns: True after submission until a complete known rejection is recorded.
-    func wasSubmitted() -> Bool { submitted }
+/// Retains only the submission disposition for one logical REST execution, including joined deadline races.
+/// The lock protects the state alone, so the final submission boundary does not suspend.
+package final class HTTPSubmissionEvidence: @unchecked Sendable {
+    /// The latest local submission or complete rate-rejection evidence.
+    package enum Disposition: Sendable, Equatable {
+        /// REST has not handed off an attempt to the transport.
+        case notSubmitted
+        /// The transport can have sent an attempt whose delivery may be uncertain.
+        case possiblySubmitted
+        /// The rate owner recorded an explicit complete HTTP 429 rejection for the latest attempt.
+        case rateRejected
+    }
+
+    /// Serializes primitive disposition reads and writes without performing I/O or invoking callbacks.
+    private let lock = NSLock()
+    /// The latest evidence, accessed only while holding the lock.
+    private var disposition: Disposition = .notSubmitted
+
+    /// Creates fresh evidence before the REST operation or its outer timer starts.
+    package init() {}
+
+    /// Records possible submission immediately before handing the operation to the transport.
+    fileprivate func markSubmitted() { lock.withLock { disposition = .possiblySubmitted } }
+
+    /// Records complete rejection once the shared rate owner has observed the 429.
+    fileprivate func markRejected() { lock.withLock { disposition = .rateRejected } }
+
+    /// Reads evidence without suspending. A caller must join the operation before treating it as final.
+    /// - Returns: The latest submission or complete rate-rejection disposition.
+    package func snapshot() -> Disposition { lock.withLock { disposition } }
 }

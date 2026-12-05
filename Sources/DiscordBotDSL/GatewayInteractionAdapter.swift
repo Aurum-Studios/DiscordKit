@@ -59,7 +59,7 @@ public enum GatewayInteractionOverloadOutcome: Sendable, Equatable {
     case failed
     /// The callback may have been accepted or was already acknowledged remotely.
     case uncertain
-    /// Cancellation completed without evidence of a submitted callback.
+    /// Cancellation completed before the request was handed to the HTTP transport.
     case cancelled
 }
 
@@ -416,7 +416,10 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             guard interaction.type.knownValue == .applicationCommand,
                   case .value(.command(let data)) = interaction.data else { return false }
             switch data.type.knownValue {
-            case .chatInput, .user, .message: return true
+            case .chatInput: return true
+            case .user, .message:
+                try validateContextMenuInvocation(data)
+                return true
             default: return false
             }
         }, refuse: { event in
@@ -426,10 +429,12 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             guard let age = event.elapsedSinceReceipt, age >= .zero else { throw GatewayInteractionFailure.untrustedEvent }
             let interaction = try Self.busyInteraction(event, applicationID: applicationID, limits: limits)
             let deadline = transportOrigin.advanced(by: InteractionResponder.initialResponseWindow - age)
+            let evidence = HTTPSubmissionEvidence()
             let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway, clock: clock,
-                sink: services.refusalSink(for: interaction, deadline: deadline), admission: admission,
+                sink: services.refusalSink(for: interaction, deadline: deadline, evidence: evidence), admission: admission,
                 receivedAt: responseNow - age, intervals: intervals)
-            try await Self.sendBusy(message, responder: responder, observe: observe, failureObserver: observer)
+            try await Self.sendBusy(message, responder: responder, evidence: evidence, clock: transportClock,
+                                    deadline: deadline, observe: observe, failureObserver: observer)
         }, drop: { _ in observe?(.capacityExceeded) })
     }
 
@@ -454,11 +459,15 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     /// - Parameters:
     ///   - message: Fixed private response with mentions disabled.
     ///   - responder: Sole initial response owner for the refused invocation.
+    ///   - evidence: The linked REST operation's authoritative submission or rejection disposition.
+    ///   - clock: Shared monotonic transport clock.
+    ///   - deadline: Original receipt cutoff, used to distinguish rate denial from elapsed expiry.
     ///   - observe: Prompt content-free terminal outcome observer.
     ///   - failureObserver: Existing observer for terminal owner failure.
     /// - Throws: Cancellation or terminal host/transport ownership failures with their original diagnostic stage.
     /// Ordinary refusal errors end only the refusal and never fall back to normal routing.
     private nonisolated static func sendBusy(_ message: InteractionMessageCreate, responder: InteractionResponder,
+        evidence: HTTPSubmissionEvidence, clock: C, deadline: C.Instant,
         observe: (@Sendable (GatewayInteractionOverloadOutcome) -> Void)?,
         failureObserver: BotFailureObserver?) async throws {
         do {
@@ -472,12 +481,21 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         } catch {
             let operation = error as? InteractionOperationFailure
             let original = operation?.underlying ?? error
-            let outcome = busyOutcome(original, responseState: await responder.snapshot())
+            let cancelled = original is CancellationError || (original as? DiscordError) == .cancelled
+            let deadlineReached = clock.now >= deadline
+            let outcome = busyOutcome(original, submission: evidence.snapshot(), cancelled: cancelled,
+                                      deadlineReached: deadlineReached)
             observe?(outcome)
-            if outcome == .cancelled { throw CancellationError() }
-            if operation?.ownerFailure == nil, canContinue(original, stage: .acknowledgement) {
-                try Task.checkCancellation()
-                return
+            if operation?.ownerFailure == nil {
+                if cancelled {
+                    try Task.checkCancellation()
+                    if deadlineReached { return }
+                    throw CancellationError()
+                }
+                if canContinue(original, stage: .acknowledgement) {
+                    try Task.checkCancellation()
+                    return
+                }
             }
             let diagnosticSource: any Error = switch operation?.ownerFailure {
             case .rateLimit(let failure): failure
@@ -493,32 +511,41 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     /// Separates proven rejection and expiry from a callback that may have reached Discord.
     /// - Parameters:
     ///   - error: Original typed failure after joined response execution.
-    ///   - responseState: The responder's conservative acknowledgment evidence.
+    ///   - submission: Final disposition from the transport handoff and rate authority.
+    ///   - cancelled: Whether the failing callback returned a typed cancellation.
+    ///   - deadlineReached: Whether the original receipt cutoff has elapsed.
     /// - Returns: A closed diagnostic without any interaction or arbitrary error text.
-    private nonisolated static func busyOutcome(_ error: any Error, responseState: InteractionResponseState)
+    private nonisolated static func busyOutcome(_ error: any Error, submission: HTTPSubmissionEvidence.Disposition,
+                                                cancelled: Bool, deadlineReached: Bool)
         -> GatewayInteractionOverloadOutcome {
-        if error is CancellationError || (error as? DiscordError) == .cancelled {
-            return responseState == .indeterminate ? .uncertain : .cancelled
+        if submission == .rateRejected { return .rateLimited }
+        if cancelled {
+            if submission == .possiblySubmitted { return .uncertain }
+            return deadlineReached && !Task.isCancelled ? .expired : .cancelled
         }
         if case .unknownMutationOutcome = error as? DiscordError { return .uncertain }
-        if error is GatewayBusyCallbackFailure { return .expired }
         if let failure = error as? InteractionLifecycleError {
             switch failure {
-            case .deadlineExceeded: return responseState == .indeterminate ? .uncertain : .expired
+            case .deadlineExceeded: return submission == .possiblySubmitted ? .uncertain : .expired
             case .tokenExpired: return .expired
             case .acknowledgementCapacityExceeded: return .capacityExceeded
             default: break
             }
         }
-        if let response = error as? APIResponseError, response.status == 429 { return .rateLimited }
-        if let response = error as? APIResponseError, response.code == 10062 { return .expired }
+        if let response = error as? APIResponseError {
+            if response.status == 429 { return .rateLimited }
+            if response.code == 10062 { return .expired }
+            if response.code == 40060 { return .uncertain }
+            if (400...499).contains(response.status) { return .failed }
+        }
         if let failure = error as? RateLimitFailure {
             switch failure {
+            case .deadlineExceeded where deadlineReached: return .expired
             case .queueFull, .metadataFull, .deadlineExceeded, .reservationExpired: return .rateLimited
             default: return .failed
             }
         }
-        if responseState == .indeterminate { return .uncertain }
+        if submission == .possiblySubmitted { return .uncertain }
         if (error as? TransportFailure) == .deadlineExceeded { return .expired }
         return .failed
     }

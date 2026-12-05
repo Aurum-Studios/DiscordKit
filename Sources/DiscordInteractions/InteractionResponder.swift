@@ -584,6 +584,9 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
             if (400...499).contains(api.status) { return .pending }
         }
         if case .validation = error as? DiscordError { return .pending }
+        if let evidence = sink.initialSubmissionEvidence?.snapshot(), evidence != .possiblySubmitted {
+            return .pending
+        }
         return .indeterminate
     }
 }
