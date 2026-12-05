@@ -272,7 +272,9 @@ struct GatewayBusyResponseTests {
             }
             Issue.record("Malformed context-menu input must terminate the owned runtime.")
         } catch {
-            #expect((error as? DiscordError) == .validation(.invalidValue))
+            // A null snowflake fails frame decoding before command-shape validation.
+            let expected: DiscordError = payload == .nullTarget ? .transport(.invalidResponse) : .validation(.invalidValue)
+            #expect((error as? DiscordError) == expected)
         }
         #expect(fixture.evidence.outcomes.isEmpty)
         #expect(await fixture.initialHTTP.executionCount == 0)
