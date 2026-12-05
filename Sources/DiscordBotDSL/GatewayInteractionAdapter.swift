@@ -466,8 +466,11 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             let original = operation?.underlying ?? error
             let outcome = busyOutcome(original, responseState: await responder.snapshot())
             observe?(outcome)
-            if outcome == .cancelled || Task.isCancelled { throw CancellationError() }
-            if operation?.ownerFailure == nil, canContinue(original, stage: .acknowledgement) { return }
+            if outcome == .cancelled { throw CancellationError() }
+            if operation?.ownerFailure == nil, canContinue(original, stage: .acknowledgement) {
+                try Task.checkCancellation()
+                return
+            }
             let diagnosticSource: any Error = switch operation?.ownerFailure {
             case .rateLimit(let failure): failure
             case .transport(let failure): failure
@@ -486,7 +489,10 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     /// - Returns: A closed diagnostic without any interaction or arbitrary error text.
     private nonisolated static func busyOutcome(_ error: any Error, responseState: InteractionResponseState)
         -> GatewayInteractionOverloadOutcome {
-        if error is CancellationError || (error as? DiscordError) == .cancelled { return .cancelled }
+        if error is CancellationError || (error as? DiscordError) == .cancelled {
+            return responseState == .indeterminate ? .uncertain : .cancelled
+        }
+        if case .unknownMutationOutcome = error as? DiscordError { return .uncertain }
         if let failure = error as? InteractionLifecycleError {
             switch failure {
             case .deadlineExceeded, .tokenExpired: return .expired
@@ -502,8 +508,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             default: return .failed
             }
         }
-        if (error as? TransportFailure) == .deadlineExceeded { return .expired }
         if responseState == .indeterminate { return .uncertain }
+        if (error as? TransportFailure) == .deadlineExceeded { return .expired }
         return .failed
     }
 
