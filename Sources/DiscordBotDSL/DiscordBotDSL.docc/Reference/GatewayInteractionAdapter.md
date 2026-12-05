@@ -8,6 +8,7 @@
 
 - ``DiscordBotDSL/GatewayInteractionAdapter/init(applicationID:commands:services:clock:admission:guildID:configuration:authority:maximumPendingInteractions:maximumPendingBytes:maximumConcurrentHandlers:maximumDefinitionBytes:limits:failurePolicy:failureObserver:timing:intervals:)``
 - ``DiscordBotDSL/GatewayInteractionAdapter/init(applicationID:commands:services:clock:admission:guildID:configuration:authority:maximumPendingInteractions:maximumPendingBytes:maximumConcurrentHandlers:maximumDefinitionBytes:limits:serializesPerShard:failurePolicy:failureObserver:timing:intervals:)``
+- ``DiscordBotDSL/GatewayInteractionAdapter/init(applicationID:commands:services:clock:admission:guildID:configuration:authority:maximumPendingInteractions:maximumPendingBytes:maximumConcurrentHandlers:maximumDefinitionBytes:limits:serializesPerShard:overloadPolicy:failurePolicy:failureObserver:timing:intervals:)``
 
 ### Instance methods
 

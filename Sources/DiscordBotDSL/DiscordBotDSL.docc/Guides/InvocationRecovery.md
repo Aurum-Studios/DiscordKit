@@ -5,6 +5,8 @@
 Select `failurePolicy: .continueInvocations` when constructing
 ``GatewayInteractionAdapter`` to keep serving after an ordinary invocation fails.
 The default ``GatewayInvocationFailurePolicy/failFast`` preserves supervised shutdown.
+To opt into a busy reply at admission, configure
+``GatewayInteractionOverloadPolicy`` separately. See <doc:HostingModules>.
 
 ## Preserve response and lifetime ownership
 

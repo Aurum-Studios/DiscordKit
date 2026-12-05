@@ -52,6 +52,70 @@ expiry and uncertainty. `BotServiceAdapter` delegates typed REST with relative
 timeouts through the existing shared service context. Registration is explicit;
 constructing, compiling or ordinarily running a bot synchronizes zero commands.
 
+### Send a busy reply under dispatcher pressure
+
+The default ``GatewayInteractionOverloadPolicy/queue`` preserves queued
+admission. A host can explicitly select the busy policy for trusted slash,
+user context-menu, and message context-menu commands addressed to its
+application. Autocomplete, components, and modals keep their existing
+admission behavior.
+
+In the DSLBot example's application factory, use this initializer with the
+same compiled commands, service adapter, clock, and shared handler authority.
+Choose per-shard ordering according to the host's handler requirements.
+
+```swift
+let interactions = try GatewayInteractionAdapter(
+    applicationID: .init(rawValue: 2),
+    commands: commands,
+    services: services,
+    clock: clock,
+    admission: InteractionAcknowledgementAdmission(),
+    authority: handlerAuthority,
+    serializesPerShard: false,
+    overloadPolicy: .busy(observer: { outcome in
+        // Feed only the closed outcome to a prompt, concurrency-safe metrics sink.
+        _ = outcome
+    }),
+    failurePolicy: .continueInvocations
+)
+```
+
+An eligible command that cannot start normal processing immediately may get
+the ephemeral reply “The bot is busy. Try again shortly.” with mentions
+disabled. The refusal path owns at
+most one joined callback per adapter with zero waiting refusals. It counts
+against the existing retained event and byte bounds. Ordinary processing
+retains its local slots, shared permit FIFO, and configured per-shard ordering.
+
+The existing responder uses the original three-second receipt deadline and
+shared acknowledgement and HTTP rate limits. A refused command ends at that
+disposition. It bypasses the command route and constructs only the initial
+callback client. It makes at most one HTTP attempt. An HTTP 429 still updates
+the rate authority and ends the refusal.
+An additional eligible refusal while the callback is occupied yields
+``GatewayInteractionOverloadOutcome/capacityExceeded``. A selected refusal
+past the receipt deadline yields ``GatewayInteractionOverloadOutcome/expired``.
+Owner failure and joined shutdown continue through the runtime's existing
+supervision.
+
+The synchronous, concurrency-safe observer receives only a closed
+``GatewayInteractionOverloadOutcome`` and must return promptly.
+``GatewayInteractionOverloadOutcome/responded`` means the initial callback
+succeeded at the delivery boundary. Track expiry, rate limits, and uncertain
+delivery separately when evaluating responsiveness.
+
+From the repository root on a compatible Swift toolchain, run the scripted
+socket and HTTP callback fixture. It uses synthetic inputs and requires no
+Discord credential.
+
+```sh
+swift test --filter GatewayBusyResponseTests
+```
+
+The fixture holds normal work and checks that an eligible command can receive
+a busy reply over the injected transport while the held work is still running.
+
 ### Retain shared authority and actual evidence
 
 Share credential, startup, lease, event, handler, REST and resource authorities

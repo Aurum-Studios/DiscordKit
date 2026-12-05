@@ -111,8 +111,9 @@ for validation and a local static preview.
   handlers, message/component builders, existing command lowering and signed HTTP
   application composition with explicit synchronization.
 - `DiscordBotDSL`: typed Gateway selectors and protocol handlers, finite event compilation,
-  bounded event groups, shared services, trusted Gateway interactions and explicit
-  supervised bot application lifetime over existing Client/CommandDSL owners.
+  bounded event groups, shared services, trusted Gateway interactions with opt-in busy
+  replies, and an explicit supervised bot application lifetime over existing
+  Client/CommandDSL owners.
 - `DiscordOAuth`: state/issuer-bound authorization, S256 PKCE, installation URLs,
   form-encoded token operations, injected browser presentation and bounded refresh ownership.
 - `DiscordGameServices`: documented provisional/merge/unmerge/publisher backend operations

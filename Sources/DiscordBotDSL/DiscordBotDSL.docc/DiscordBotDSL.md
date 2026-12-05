@@ -30,6 +30,9 @@ The trusted Gateway interaction adapter accepts only the client's package-intern
 ingestion stream. Public event-hub publication cannot authenticate interactions.
 Command routes retain the existing response owner and HTTP callback transport;
 initial-response admission remains independent and synchronization stays explicit.
+The optional ``GatewayInteractionOverloadPolicy`` sends a bounded private busy
+reply for eligible commands under admission pressure. See <doc:HostingModules>
+for configuration and offline verification.
 Fail-fast invocation handling remains the default. Explicit
 `GatewayInvocationFailurePolicy.continueInvocations` isolates ordinary handler,
 response and stale-command failures without replay or replacement responses.

@@ -9,6 +9,13 @@ https://aurum-studios.com
 
 ## Unreleased
 
+### Gateway interactions
+
+- Add an opt-in private busy reply for trusted application commands when the
+  handler dispatcher is saturated. Refusals use the original receipt deadline
+  and share existing acknowledgement and rate limits. Queued admission remains
+  the default.
+
 ### Release automation
 
 - Promote a successful TeamCity **Offline certification** build directly to
