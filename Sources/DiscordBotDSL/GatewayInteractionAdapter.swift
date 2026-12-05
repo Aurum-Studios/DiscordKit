@@ -79,6 +79,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     private let applicationID: ApplicationID
     private let services: BotServiceAdapter<C>
     private let clock: InteractionClock
+    /// Typed view of the shared clock, used to bind the refusal transport to an absolute cutoff.
+    private let transportClock: C
     private let admission: InteractionAcknowledgementAdmission
     private let limits: JSONLimits
     private let router: CommandRouter
@@ -130,6 +132,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         self.applicationID = applicationID
         self.services = services
         self.clock = InteractionClock(clock)
+        self.transportClock = clock
         self.admission = admission
         self.limits = limits
         self.overloadPolicy = .queue
@@ -227,6 +230,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         self.applicationID = applicationID
         self.services = services
         self.clock = InteractionClock(clock)
+        self.transportClock = clock
         self.admission = admission
         self.limits = limits
         self.overloadPolicy = overloadPolicy
@@ -402,7 +406,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     private func makeOverload() throws -> GatewayEventHandlerOverload? {
         guard case .busy(let observe) = overloadPolicy else { return nil }
         let applicationID = self.applicationID, services = self.services
-        let clock = self.clock, admission = self.admission, limits = self.limits
+        let clock = self.clock, transportClock = self.transportClock
+        let admission = self.admission, limits = self.limits
         let intervals = self.intervals, observer = failureObserver
         let message = try InteractionMessageCreate(content: .value("The bot is busy. Try again shortly."),
             allowedMentions: .value(MessageAllowedMentions(parse: [])), flags: .value(.ephemeral))
@@ -415,11 +420,14 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             default: return false
             }
         }, refuse: { event in
+            // Sample the typed origin before reading receipt age so scheduling cannot extend the window.
+            let transportOrigin = transportClock.now
             let responseNow = clock.now
             guard let age = event.elapsedSinceReceipt, age >= .zero else { throw GatewayInteractionFailure.untrustedEvent }
             let interaction = try Self.busyInteraction(event, applicationID: applicationID, limits: limits)
+            let deadline = transportOrigin.advanced(by: InteractionResponder.initialResponseWindow - age)
             let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway, clock: clock,
-                sink: services.refusalSink(for: interaction), admission: admission,
+                sink: services.refusalSink(for: interaction, deadline: deadline), admission: admission,
                 receivedAt: responseNow - age, intervals: intervals)
             try await Self.sendBusy(message, responder: responder, observe: observe, failureObserver: observer)
         }, drop: { _ in observe?(.capacityExceeded) })
@@ -493,9 +501,11 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             return responseState == .indeterminate ? .uncertain : .cancelled
         }
         if case .unknownMutationOutcome = error as? DiscordError { return .uncertain }
+        if error is GatewayBusyCallbackFailure { return .expired }
         if let failure = error as? InteractionLifecycleError {
             switch failure {
-            case .deadlineExceeded, .tokenExpired: return .expired
+            case .deadlineExceeded: return responseState == .indeterminate ? .uncertain : .expired
+            case .tokenExpired: return .expired
             case .acknowledgementCapacityExceeded: return .capacityExceeded
             default: break
             }

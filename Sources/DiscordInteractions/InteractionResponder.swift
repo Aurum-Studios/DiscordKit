@@ -45,6 +45,8 @@ public struct InteractionAutoDeferPolicy: Sendable, Equatable {
 /// Receipt time is captured explicitly, construction performs no I/O, and handler/cache work never runs on
 /// a Gateway control executor. No method extends token life or reconciles an ambiguous submission silently.
 public actor InteractionResponder: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// Original-receipt window shared with exact-token transport admission.
+    package static let initialResponseWindow: Duration = .seconds(3)
     private nonisolated let interaction: Interaction
     public nonisolated let deliveryMode: InteractionDeliveryMode
     private let clock: InteractionClock
@@ -95,7 +97,7 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
         self.interaction = interaction; self.deliveryMode = deliveryMode; self.clock = clock
         self.sink = sink; self.admission = admission; self.timing = timing; self.intervals = intervals
         let receipt = receivedAt ?? clock.now
-        self.receivedAt = receipt; acknowledgementDeadline = receipt + .seconds(3)
+        self.receivedAt = receipt; acknowledgementDeadline = receipt + Self.initialResponseWindow
         tokenDeadline = receipt + .seconds(900)
     }
 

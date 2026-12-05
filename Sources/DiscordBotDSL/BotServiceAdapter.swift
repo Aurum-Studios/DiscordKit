@@ -21,6 +21,12 @@ public protocol BotServiceProviding: Sendable {
     func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, timeout: Duration?) async throws -> Response
 }
 
+/// Positive pre-send expiry evidence from the one-shot refusal sink.
+enum GatewayBusyCallbackFailure: Error, Sendable {
+    /// The original cutoff was already reached when the sink began.
+    case expiredBeforeSubmission
+}
+
 /// Explicit service composition over existing REST authorities. Ordinary authenticated operations
 /// use the supplied `ServiceContext`; interaction-token clients are separately scoped and injected.
 /// Construction starts no work, owns no transport cleanup and creates no per-token registry.
@@ -93,14 +99,16 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     }
 
     /// Binds only one initial callback attempt, without constructing any continuation capability.
-    /// - Parameter interaction: Trusted, validated application-owned interaction.
+    /// - Parameters:
+    ///   - interaction: Trusted, validated application-owned interaction.
+    ///   - deadline: Absolute original receipt cutoff in the shared transport clock.
     /// - Returns: An inert sink which asks for the exact-token client only after responder admission.
     /// A definitive 429 still updates the existing coordinator and never starts another attempt.
-    package func refusalSink(for interaction: Interaction) -> InteractionResponseSink {
-        InteractionResponseSink(initial: { response, timeout in
+    package func refusalSink(for interaction: Interaction, deadline: C.Instant) -> InteractionResponseSink {
+        InteractionResponseSink(initial: { response, _ in
+            guard clock.now < deadline else { throw GatewayBusyCallbackFailure.expiredBeforeSubmission }
             let endpoint = try InteractionEndpoints.createResponse(interactionID: interaction.id,
                 token: interaction.token, response: response, interactionType: interaction.type.knownValue)
-            let deadline = clock.now.advanced(by: timeout)
             _ = try await initialClient(interaction).executeSingleAttempt(endpoint, deadline: deadline)
         })
     }
