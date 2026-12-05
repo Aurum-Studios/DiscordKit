@@ -93,6 +93,14 @@ public actor GatewayHandlerAuthority {
         }
     }
 
+    /// Takes one immediately available permit without joining or overtaking the shared FIFO.
+    /// - Returns: Whether the caller owns a permit and must release it after its callback joins.
+    fileprivate func tryAcquire() -> Bool {
+        guard !Task.isCancelled, waitingCount == 0, activeHandlers < maximumActiveHandlers else { return false }
+        activeHandlers += 1
+        return true
+    }
+
     /// Releases one owned permit, transferring it to the oldest live admission waiter if present.
     /// The dispatcher calls this exactly once after every successful acquire, even on user failure.
     fileprivate func release() {
@@ -130,6 +138,30 @@ public actor GatewayHandlerAuthority {
     }
 }
 
+/// Package-only overflow behavior for a trusted subscription. The dispatcher owns one refusal child
+/// in the existing retention budget. It never queues a refusal or sends the event to a normal handler.
+package struct GatewayEventHandlerOverload: Sendable {
+    /// Checks whether a received event can take the refusal path after immediate normal admission fails.
+    fileprivate let isEligible: @Sendable (GatewayEvent) throws -> Bool
+    /// Performs one refusal, including any cancellation cleanup, from its structured child.
+    fileprivate let refuse: @Sendable (GatewayEvent) async throws -> Void
+    /// Observes an eligible event discarded because the refusal child is still owned.
+    fileprivate let drop: @Sendable (GatewayEvent) -> Void
+
+    /// Supplies bounded trusted overflow behavior without starting work or claiming a shared permit.
+    /// - Parameters:
+    ///   - isEligible: Synchronous trusted event check. Throws to terminate the run on invalid input.
+    ///   - refuse: Cancellation-cooperative callback for one selected event. Its failure joins the run.
+    ///   - drop: Prompt synchronous observer. The supplied event will never run as a callback.
+    package init(isEligible: @escaping @Sendable (GatewayEvent) throws -> Bool,
+                 refuse: @escaping @Sendable (GatewayEvent) async throws -> Void,
+                 drop: @escaping @Sendable (GatewayEvent) -> Void) {
+        self.isEligible = isEligible
+        self.refuse = refuse
+        self.drop = drop
+    }
+}
+
 /// Structured bounded scheduling with optional serialization per complete shard identity.
 ///
 /// By default, different shards may execute concurrently while callbacks for one complete shard
@@ -142,9 +174,14 @@ public actor GatewayHandlerAuthority {
 /// cancellation; a callback that never returns necessarily prevents structured cleanup from finishing.
 /// No callbacks, subscriptions, or tasks are created by construction.
 public struct GatewayEventHandlerDispatcher: Sendable {
+    /// Messages returned to the single owner of local scheduling and retention counters.
     private enum Completion: Sendable {
+        /// One fetched input, or end of the owned subscription.
         case input(GatewayEvent?)
+        /// A normal callback that released any shared permit and its retained payload size.
         case handled(ShardIdentity, Int)
+        /// A joined refusal and its retained payload size.
+        case refused(Int)
     }
 
     private let configuration: GatewayEventHandlerConfiguration
@@ -204,14 +241,26 @@ public struct GatewayEventHandlerDispatcher: Sendable {
     ///   or the original callback error. After an error, concurrently completed side effects are not undone.
     public func run(subscription: GatewayEventSubscription,
                     handler: @escaping @Sendable (GatewayEvent) async throws -> Void) async throws {
+        try await run(subscription: subscription, overload: nil, handler: handler)
+    }
+
+    /// Runs a trusted subscription with an optional refusal path that never waits for normal admission.
+    /// Owned input, normal callbacks and the one permitted refusal all join before the subscription closes.
+    /// - Parameters:
+    ///   - subscription: Dedicated single-consumer input with externally verified provenance.
+    ///   - overload: Optional trusted refusal behavior, using the same retained event and byte bounds.
+    ///   - handler: Normal callback that may run only after local and shared admission.
+    /// - Throws: Original scheduling, input, callback, or cancellation failure after joined cleanup.
+    package func run(subscription: GatewayEventSubscription, overload: GatewayEventHandlerOverload?,
+                     handler: @escaping @Sendable (GatewayEvent) async throws -> Void) async throws {
         let interval = intervals?.begin(.gatewayDispatch, stage: .operation)
         do {
             if let interval {
                 try await DiscordIntervalScope.$context.withValue(interval.context) {
-                    try await runOwned(subscription: subscription, handler: handler)
+                    try await runOwned(subscription: subscription, overload: overload, handler: handler)
                 }
             } else {
-                try await runOwned(subscription: subscription, handler: handler)
+                try await runOwned(subscription: subscription, overload: overload, handler: handler)
             }
             interval?.end()
         } catch {
@@ -223,9 +272,10 @@ public struct GatewayEventHandlerDispatcher: Sendable {
     /// Owns bounded children and subscription cleanup; its caller ends the enclosing interval after return.
     /// - Parameters:
     ///   - subscription: Sole input sequence owned by this run.
+    ///   - overload: Optional immediate refusal selection for trusted input.
     ///   - handler: Callback executed under explicit admission and detailed context.
     /// - Throws: The original callback, admission, input or cancellation failure after joined cleanup.
-    private func runOwned(subscription: GatewayEventSubscription,
+    private func runOwned(subscription: GatewayEventSubscription, overload: GatewayEventHandlerOverload?,
                           handler: @escaping @Sendable (GatewayEvent) async throws -> Void) async throws {
         let runStarted = timing?.instant()
         let runContext = DiscordIntervalScope.context
@@ -240,6 +290,7 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                 var pendingTiming: [Duration]? = timing.map { _ in [] }
                 var active: [ShardIdentity: Int] = [:]
                 var activeCount = 0
+                var refusalActive = false
                 var retainedEvents = 0
                 var retainedBytes = 0
                 var inputScheduled = false
@@ -280,6 +331,37 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                         }
                         retainedEvents += 1
                         retainedBytes += event.retainedByteCount
+                        if let overload {
+                            try Task.checkCancellation()
+                            // The scheduling loop above already promoted older eligible entries.
+                            // Claim a shared permit atomically before handing normal ownership to a child.
+                            if activeCount < configuration.maximumConcurrentHandlers,
+                               !serializesPerShard || active[event.shard] == nil,
+                               await tryImmediateSharedAdmission(parent: runContext) {
+                                active[event.shard, default: 0] += 1
+                                activeCount += 1
+                                group.addTask {
+                                    try await invoke(event, parent: runContext, sharedPermitAlreadyHeld: true, handler: handler)
+                                    return .handled(event.shard, event.retainedByteCount)
+                                }
+                                continue
+                            }
+                            try Task.checkCancellation()
+                            if try overload.isEligible(event) {
+                                if refusalActive {
+                                    overload.drop(event)
+                                    retainedEvents -= 1
+                                    retainedBytes -= event.retainedByteCount
+                                } else {
+                                    refusalActive = true
+                                    group.addTask {
+                                        try await overload.refuse(event)
+                                        return .refused(event.retainedByteCount)
+                                    }
+                                }
+                                continue
+                            }
+                        }
                         pending.append(event)
                         if let timing { pendingTiming?.append(timing.instant()) }
                         if let intervals {
@@ -290,6 +372,10 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                         if remaining == 0 { active.removeValue(forKey: shard) }
                         else { active[shard] = remaining }
                         activeCount -= 1
+                        retainedEvents -= 1
+                        retainedBytes -= bytes
+                    case .refused(let bytes):
+                        refusalActive = false
                         retainedEvents -= 1
                         retainedBytes -= bytes
                     }
@@ -315,36 +401,36 @@ public struct GatewayEventHandlerDispatcher: Sendable {
         DiscordLog.makeLogger("gateway.handlers").info("Gateway handler dispatcher stopped", metadata: ["dk.event": "gateway.handlers.stopped"])
     }
 
+    /// Tries immediate aggregate admission and records the result before scheduling a callback.
+    /// - Parameter parent: Owning dispatcher run context for the attempted admission interval.
+    /// - Returns: Whether normal scheduling may proceed. On success with a shared authority, the caller
+    ///   transfers the already granted permit directly to a child that releases it even if cancelled.
+    private func tryImmediateSharedAdmission(parent: DiscordIntervalContext?) async -> Bool {
+        guard let authority else { return true }
+        let admissionStarted = timing?.instant()
+        let interval = intervals?.begin(.gatewayDispatch, stage: .admission, parent: parent)
+        let acquired = await authority.tryAcquire()
+        if let timing, let admissionStarted {
+            timing.record(.gatewaySharedAdmission, since: admissionStarted, outcome: acquired ? .succeeded : .failed)
+        }
+        interval?.end(acquired ? .succeeded : .failed)
+        return acquired
+    }
+
     /// Executes one callback under optional aggregate admission, releasing ownership on every path.
     /// - Parameters:
     ///   - event: Already counted local event retained until this method completes.
     ///   - parent: Explicit run identity carried through the child-task admission boundary.
+    ///   - sharedPermitAlreadyHeld: Whether the run owner transferred a granted shared permit.
     ///   - handler: Caller-owned callback, invoked once after cancellation/admission checks.
     /// - Throws: Original user error, cancellation, or aggregate waiting-capacity failure.
-    private func invoke(_ event: GatewayEvent, parent: DiscordIntervalContext?,
+    private func invoke(_ event: GatewayEvent, parent: DiscordIntervalContext?, sharedPermitAlreadyHeld: Bool = false,
                         handler: @Sendable (GatewayEvent) async throws -> Void) async throws {
         DiscordLog.makeLogger("gateway.handlers").trace("Gateway event handler requesting admission", metadata: ["dk.event": "gateway.handler.admission", "dk.shared_authority": .stringConvertible(authority != nil)])
         if let authority {
-            let id = UUID()
-            let admissionStarted = timing?.instant()
-            let interval = intervals?.begin(.gatewayDispatch, stage: .admission, parent: parent)
-            do {
-                try await withTaskCancellationHandler {
-                    try await authority.acquire(id)
-                } onCancel: {
-                    // A cancellation callback cannot await; the short actor hop resolves its parked
-                    // continuation. Successful admission remains owned here and is always released below.
-                    Task { await authority.cancel(id) }
-                }
-            } catch {
-                if let timing, let admissionStarted {
-                    timing.record(.gatewaySharedAdmission, since: admissionStarted, outcome: OperationTiming.outcome(for: error))
-                }
-                interval?.end(Self.intervalOutcome(for: error))
-                throw error
+            if !sharedPermitAlreadyHeld {
+                try await waitForSharedAdmission(authority, parent: parent)
             }
-            if let timing, let admissionStarted { timing.record(.gatewaySharedAdmission, since: admissionStarted) }
-            interval?.end()
             do {
                 try Task.checkCancellation()
                 DiscordLog.makeLogger("gateway.handlers").trace("Gateway event handler invoked", metadata: ["dk.event": "gateway.handler.invoked"])
@@ -362,6 +448,35 @@ public struct GatewayEventHandlerDispatcher: Sendable {
             try await admittedHandler(event, parent: parent, handler: handler)
             DiscordLog.makeLogger("gateway.handlers").trace("Gateway event handler completed", metadata: ["dk.event": "gateway.handler.completed"])
         }
+    }
+
+    /// Waits for a normal shared permit, preserving the existing FIFO and instrumentation.
+    /// - Parameters:
+    ///   - authority: Shared owner that transfers the permit or cancels its single waiter.
+    ///   - parent: Owning run context for the queued admission interval.
+    /// - Throws: Cancellation or bounded shared-capacity failure. A successful return owns one permit.
+    private func waitForSharedAdmission(_ authority: GatewayHandlerAuthority,
+                                        parent: DiscordIntervalContext?) async throws {
+        let id = UUID()
+        let admissionStarted = timing?.instant()
+        let interval = intervals?.begin(.gatewayDispatch, stage: .admission, parent: parent)
+        do {
+            try await withTaskCancellationHandler {
+                try await authority.acquire(id)
+            } onCancel: {
+                // A cancellation callback cannot await; the short actor hop resolves its parked
+                // continuation. Successful admission belongs to the invoking child.
+                Task { await authority.cancel(id) }
+            }
+        } catch {
+            if let timing, let admissionStarted {
+                timing.record(.gatewaySharedAdmission, since: admissionStarted, outcome: OperationTiming.outcome(for: error))
+            }
+            interval?.end(Self.intervalOutcome(for: error))
+            throw error
+        }
+        if let timing, let admissionStarted { timing.record(.gatewaySharedAdmission, since: admissionStarted) }
+        interval?.end()
     }
 
     /// Installs the numeric admission origin only for enabled callbacks; disabled callbacks run directly.
