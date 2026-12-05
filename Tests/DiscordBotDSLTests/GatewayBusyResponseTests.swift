@@ -20,7 +20,6 @@ import Testing
 @testable import DiscordGateway
 
 /// Exercises opt-in busy replies through the real offline Gateway socket and HTTP owners.
-@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
 @Suite("Gateway busy response", .timeLimit(.minutes(1)))
 struct GatewayBusyResponseTests {
     /// Selects the normal gate that is saturated by the four held commands.
@@ -36,10 +35,23 @@ struct GatewayBusyResponseTests {
         var sharedLimit: Int { self == .shared ? 4 : 5 }
     }
 
+    /// Selects one alternate input for the saturated fifth arrival.
+    enum FifthInput: Sendable {
+        /// An ordinary slash command eligible for a busy reply.
+        case command
+        /// A valid focused autocomplete interaction that keeps its normal route.
+        case autocomplete
+        /// A complete interaction owned by a different application.
+        case wrongApplication
+        /// A trusted dispatch whose interaction body has no mandatory fields.
+        case malformed
+    }
+
     /// The fifth cross-guild command gets one private response while the first four remain held.
     /// A sixth arrival cannot queue behind it, and a later seventh command can execute normally.
     /// - Parameter pressure: The independently saturated normal admission gate.
     /// - Throws: Fixture failures or unexpected transport or runtime failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: Pressure.allCases)
     func privateReplyUsesOneIndependentSlot(_ pressure: Pressure) async throws {
         let fixture = try BusyFixture(pressure: pressure)
@@ -78,6 +90,7 @@ struct GatewayBusyResponseTests {
 
     /// The old initializer queues a fifth command and skips the busy callback.
     /// - Throws: Fixture failures or unexpected runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func legacyInitializationKeepsTheQueue() async throws {
         let fixture = try BusyFixture(pressure: .local, enableBusy: false)
         try await fixture.withRuntime {
@@ -98,6 +111,7 @@ struct GatewayBusyResponseTests {
     /// The real receive loop stamps the fifth event before a virtual three-second delay.
     /// Expiry then consumes no callback attempt even with all four normal tasks held.
     /// - Throws: Fixture errors or unexpected runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func expiredReceiptConsumesNoHTTPAttempt() async throws {
         let fixture = try BusyFixture(pressure: .local, reply: .expireBeforeDispatch)
         try await fixture.withRuntime {
@@ -112,8 +126,80 @@ struct GatewayBusyResponseTests {
         await fixture.expectJoined()
     }
 
+    /// The same receipt deadline expires while one callback is already submitted.
+    /// - Throws: Fixture errors or unexpected runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func deadlineAfterSubmissionKeepsDeliveryUncertain() async throws {
+        let fixture = try BusyFixture(pressure: .local)
+        try await fixture.withRuntime {
+            try await fixture.evidence.firstFourRouted.wait()
+            fixture.socket.allowFifth.open()
+            try await fixture.evidence.httpEntered.wait()
+            try fixture.clock.advance(by: .seconds(3))
+            try await fixture.evidence.oneDisposition.wait()
+            #expect(fixture.evidence.outcomes == [.uncertain])
+        }
+        #expect(await fixture.initialHTTP.executionCount == 1)
+        #expect(await fixture.continuationHTTP.executionCount == 0)
+        #expect(fixture.evidence.routes.sorted() == [1, 2, 3, 4])
+        await fixture.expectJoined()
+    }
+
+    /// A saturated autocomplete event waits for normal admission and sends its own type-8 response.
+    /// - Throws: Fixture errors or unexpected runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func autocompleteKeepsItsNormalResponseUnderSaturation() async throws {
+        let fixture = try BusyFixture(pressure: .local, fifthInput: .autocomplete)
+        try await fixture.withRuntime {
+            try await fixture.evidence.firstFourRouted.wait()
+            fixture.socket.allowFifth.open()
+            try await fixture.evidence.fifthQueued.wait()
+            #expect(await fixture.initialHTTP.executionCount == 0)
+            #expect(fixture.evidence.outcomes.isEmpty)
+            #expect(fixture.evidence.routes.sorted() == [1, 2, 3, 4])
+
+            fixture.releaseHTTP.open()
+            fixture.releaseNormal.open()
+            try await fixture.evidence.autocompleteDelivered.wait()
+        }
+        #expect(fixture.evidence.outcomes.isEmpty)
+        #expect(await fixture.initialHTTP.executionCount == 1)
+        #expect(await fixture.continuationHTTP.executionCount == 0)
+        #expect(fixture.evidence.routes.sorted() == [1, 2, 3, 4, 5])
+        await fixture.expectJoined()
+    }
+
+    /// Trusted but invalid saturated input remains terminal before any callback is attempted.
+    /// - Parameter input: A wrong application or a malformed body.
+    /// - Throws: Fixture construction or cleanup failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [FifthInput.wrongApplication, .malformed])
+    func invalidSaturatedInputDoesNotGetABusyReply(_ input: FifthInput) async throws {
+        let fixture = try BusyFixture(pressure: .local, fifthInput: input)
+        do {
+            try await fixture.withRuntime {
+                try await fixture.evidence.firstFourRouted.wait()
+                fixture.socket.allowFifth.open()
+                try await fixture.socket.didClose.wait()
+            }
+            Issue.record("Invalid saturated input must terminate the owned runtime.")
+        } catch {
+            if input == .wrongApplication {
+                #expect((error as? GatewayInteractionFailure) == .wrongApplication)
+            } else {
+                #expect((error as? DiscordError) == .transport(.invalidResponse))
+            }
+        }
+        #expect(fixture.evidence.outcomes.isEmpty)
+        #expect(await fixture.initialHTTP.executionCount == 0)
+        #expect(await fixture.continuationHTTP.executionCount == 0)
+        #expect(fixture.evidence.routes.sorted() == [1, 2, 3, 4])
+        await fixture.expectJoined()
+    }
+
     /// A connection loss after callback admission is reported once with no fallback or replay.
     /// - Throws: Fixture errors or unexpected runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func unknownDeliveryNeverRetriesOrRoutes() async throws {
         let fixture = try BusyFixture(pressure: .local, reply: .connectionLost)
         try await fixture.withRuntime {
@@ -132,6 +218,7 @@ struct GatewayBusyResponseTests {
 
     /// Definitive rate limiting preserves the provider delay without replaying the busy callback.
     /// - Throws: Fixture errors or unexpected joined-runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func rateLimitedBusyReplyDoesNotUseTheDefaultRetryPolicy() async throws {
         let fixture = try BusyFixture(pressure: .local, reply: .rateLimited)
         try await fixture.withRuntime {
@@ -153,8 +240,9 @@ struct GatewayBusyResponseTests {
         await fixture.expectJoined()
     }
 
-    /// Stop cancels and joins the dedicated busy child while both injected owners are suspended.
+    /// Stop joins the submitted callback and preserves possible delivery as uncertain.
     /// - Throws: Fixture errors or unexpected joined-runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func shutdownJoinsInFlightBusyReply() async throws {
         let fixture = try BusyFixture(pressure: .local)
         try await fixture.withRuntime {
@@ -163,7 +251,7 @@ struct GatewayBusyResponseTests {
             try await fixture.evidence.httpEntered.wait()
             #expect(await fixture.admission.snapshot().activeCount == 1)
         }
-        #expect(fixture.evidence.outcomes == [.cancelled])
+        #expect(fixture.evidence.outcomes == [.uncertain])
         #expect(await fixture.initialHTTP.executionCount == 1)
         #expect(await fixture.continuationHTTP.executionCount == 0)
         await fixture.expectJoined()
@@ -190,7 +278,7 @@ private struct BusyFixture: Sendable {
     /// Synchronized fixed-size assertions for this isolated runtime.
     let evidence = BusyEvidence()
     /// One test-owned Gateway socket fed by finite external gates.
-    let socket = BusySocket()
+    let socket: BusySocket
     /// Suspends all four normal handlers until release or joined cancellation.
     let releaseNormal = TestBarrier()
     /// Suspends the sole callback once the real POST passes shape validation.
@@ -217,9 +305,11 @@ private struct BusyFixture: Sendable {
     ///   - pressure: Whether local or aggregate capacity fills first.
     ///   - enableBusy: Whether to opt in using the additive adapter initializer.
     ///   - reply: Explicit response fault or cutoff selected by this test.
+    ///   - fifthInput: Alternate fifth interaction, defaulting to an ordinary application command.
     /// - Throws: Invalid finite peer or runtime configuration.
     init(pressure: GatewayBusyResponseTests.Pressure, enableBusy: Bool = true,
-         reply: Reply = .acknowledge) throws {
+         reply: Reply = .acknowledge, fifthInput: GatewayBusyResponseTests.FifthInput = .command) throws {
+        socket = BusySocket(fifthInput: fifthInput)
         let clock = self.clock, evidence = self.evidence
         let releaseHTTP = self.releaseHTTP, releaseNormal = self.releaseNormal
         let botHTTP = try ScriptedHTTPTransport(steps: [{ _ in
@@ -231,17 +321,24 @@ private struct BusyFixture: Sendable {
             let bytes = try await ResponseBody.collect(request.body, maximumBytes: 4096)
             let value = try JSONValue.parse(bytes)
             guard case .object(let response) = value,
-                  case .object(let message) = response["data"],
-                  case .object(let mentions) = message["allowed_mentions"] else {
-                throw TestSupportFailure.scripted("Missing finite busy callback payload")
+                  case .object(let message) = response["data"] else {
+                throw TestSupportFailure.scripted("Missing finite callback payload")
             }
             #expect(request.method == "POST")
             #expect(request.url.path == "/api/v10/interactions/5/busy-test-test-only/callback")
             #expect(request.headers.allSatisfy { $0.name.lowercased() != "authorization" })
-            #expect(response["type"] == .number(try JSONNumber(rawValue: "4")))
-            #expect(message["flags"] == .number(try JSONNumber(rawValue: "64")))
-            #expect(mentions["parse"] == .array([]))
-            #expect(message["content"] == .string("The bot is busy. Try again shortly."))
+            if fifthInput == .autocomplete {
+                #expect(response["type"] == .number(try JSONNumber(rawValue: "8")))
+                #expect(message["choices"] == .array([]))
+            } else {
+                guard case .object(let mentions) = message["allowed_mentions"] else {
+                    throw TestSupportFailure.scripted("Missing explicit busy callback mentions policy")
+                }
+                #expect(response["type"] == .number(try JSONNumber(rawValue: "4")))
+                #expect(message["flags"] == .number(try JSONNumber(rawValue: "64")))
+                #expect(mentions["parse"] == .array([]))
+                #expect(message["content"] == .string("The bot is busy. Try again shortly."))
+            }
             evidence.httpEntered.open()
             try await releaseHTTP.wait()
             switch reply {
@@ -274,13 +371,18 @@ private struct BusyFixture: Sendable {
 
         let observationStart = clock.now
         let timing = DiscordIntervalTiming(clockDomain: 17, sink: { interval in
-            if reply == .expireBeforeDispatch && interval.kind == .began &&
-               interval.operation == .gatewayFrame && interval.stage == .socketReceipt &&
-               evidence.countReceipt() == 6 {
+            guard interval.kind == .began else { return }
+            if interval.operation == .gatewayFrame && interval.stage == .socketReceipt {
                 // Hello precedes receive-loop instrumentation. READY and the first four dispatches
                 // contribute the first five intervals. The fifth command's receipt is already stamped.
-                do { try clock.advance(by: .seconds(3)) }
-                catch { Issue.record("A fixed positive ManualClock advance failed: \(error)") }
+                if evidence.countReceipt() == 6 && reply == .expireBeforeDispatch {
+                    do { try clock.advance(by: .seconds(3)) }
+                    catch { Issue.record("A fixed positive ManualClock advance failed: \(error)") }
+                }
+            }
+            if fifthInput == .autocomplete && interval.operation == .gatewayDispatch &&
+                interval.stage == .localQueue && evidence.fifthWasReceived {
+                evidence.fifthQueued.open()
             }
         }, now: { observationStart.duration(to: clock.now) })
         let client = DiscordClient(token: botToken,
@@ -292,12 +394,20 @@ private struct BusyFixture: Sendable {
                 budget: ClientResourceBudget()), events: GatewayEventHub(configuration: try .init()),
             intervals: timing)
         let catalog = try CommandCompilation.compile(ExistingCommandFamily(id: "busy-fixture", definitions: [
-            .slash(name: "probe", description: "Offline busy-response test")
+            .slash(name: "probe", description: "Offline busy-response test") {
+                try ApplicationCommandOptionCreate(type: .string, name: "query",
+                    description: "Offline autocomplete query", autocomplete: true)
+            }
         ], routes: [
             CommandRoute(key: .command(name: "probe"), handler: { context in
                 let id = context.interaction.id.rawValue
                 evidence.observeRoute(id)
                 if id <= 4 { try await releaseNormal.wait() }
+            }),
+            CommandRoute(key: try .autocomplete(name: "probe", focusedOption: "query"), handler: { context in
+                evidence.observeRoute(context.interaction.id.rawValue)
+                try await context.responder.respond(.autocomplete([]))
+                evidence.autocompleteDelivered.open()
             })
         ]))
         let authority = try GatewayHandlerAuthority(maximumActiveHandlers: pressure.sharedLimit,
@@ -310,7 +420,8 @@ private struct BusyFixture: Sendable {
             adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: catalog,
                 services: services, clock: clock, admission: admission,
                 configuration: configuration, authority: authority, serializesPerShard: false,
-                overloadPolicy: .busy(observer: evidence.observeOutcome), failurePolicy: .continueInvocations)
+                overloadPolicy: .busy(observer: evidence.observeOutcome), failurePolicy: .continueInvocations,
+                intervals: timing)
         } else {
             adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: catalog,
                 services: services, clock: clock, admission: admission,
@@ -371,6 +482,10 @@ private final class BusyEvidence: @unchecked Sendable {
     let firstFourRouted = TestBarrier()
     /// Opens when the legacy queue eventually routes the fifth command.
     let fifthRouted = TestBarrier()
+    /// Opens when the sole ineligible autocomplete interaction enters the normal pending queue.
+    let fifthQueued = TestBarrier()
+    /// Opens on completion of the original autocomplete response after normal admission.
+    let autocompleteDelivered = TestBarrier()
     /// Opens after the seventh command sees newly available normal capacity.
     let seventhRouted = TestBarrier()
     /// Opens on the first admitted HTTP callback request.
@@ -385,6 +500,9 @@ private final class BusyEvidence: @unchecked Sendable {
 
     /// Reports terminal overload outcomes in actual observation order.
     var outcomes: [GatewayInteractionOverloadOutcome] { lock.withLock { observed } }
+
+    /// Reports whether the receive loop has stamped the fifth interaction after READY.
+    var fifthWasReceived: Bool { lock.withLock { receipts >= 6 } }
 
     /// Counts one post-handshake original socket receipt.
     /// - Returns: The new finite receive-loop frame ordinal.
@@ -426,10 +544,20 @@ private actor BusySocket: WebSocketConnection {
     nonisolated let allowSeventh = TestBarrier()
     /// Signals the return to reading after the fifth raw frame was consumed.
     nonisolated let fifthRead = TestBarrier()
+    /// Signals actual owned socket closure after a terminal invalid-input failure.
+    nonisolated let didClose = TestBarrier()
+    /// Exact variant supplied in the controlled saturated fifth receive.
+    private let fifthInput: GatewayBusyResponseTests.FifthInput
     /// Current ordinal of the sole receive loop.
     private var next = 0
     /// Records actual owned peer closure.
     private(set) var closed = false
+
+    /// Stores one inert alternate fifth-frame variant.
+    /// - Parameter fifthInput: The synthetic interaction variant supplied after the fifth gate opens.
+    init(fifthInput: GatewayBusyResponseTests.FifthInput) {
+        self.fifthInput = fifthInput
+    }
 
     /// Accepts the SDK's control writes and advances the offline handshake.
     /// - Parameters:
@@ -461,7 +589,7 @@ private actor BusySocket: WebSocketConnection {
         case 2...5: return Self.command(id: index - 1)
         case 6:
             try await allowFifth.wait()
-            return Self.command(id: 5)
+            return Self.command(id: 5, input: fifthInput)
         case 7:
             fifthRead.open()
             try await allowSixth.wait()
@@ -476,16 +604,25 @@ private actor BusySocket: WebSocketConnection {
     }
 
     /// Builds a complete, bounded slash invocation with synthetic identifiers and token.
-    /// - Parameter id: Monotonic finite fixture identifier.
+    /// - Parameters:
+    ///   - id: Monotonic finite fixture identifier.
+    ///   - input: Variant to encode, defaulting to an eligible slash command.
     /// - Returns: A real Gateway frame carrying the synthetic cross-guild command.
-    private static func command(id: Int) -> WebSocketMessage {
+    private static func command(id: Int, input: GatewayBusyResponseTests.FifthInput = .command) -> WebSocketMessage {
+        if input == .malformed {
+            return .text(#"{"op":0,"s":\#(id + 1),"t":"INTERACTION_CREATE","d":{}}"#)
+        }
         let guild = id > 4 ? 101 : 100
-        return .text(#"{"op":0,"s":\#(id + 1),"t":"INTERACTION_CREATE","d":{"id":"\#(id)","application_id":"9","type":2,"token":"busy-test-test-only","version":1,"guild_id":"\#(guild)","member":{"user":{"id":"300"}},"data":{"id":"3","name":"probe","type":1},"app_permissions":"0","entitlements":[],"authorizing_integration_owners":{},"attachment_size_limit":1024}}"#)
+        let application = input == .wrongApplication ? 99 : 9
+        let type = input == .autocomplete ? 4 : 2
+        let options = input == .autocomplete ? #","options":[{"name":"query","type":3,"value":"a","focused":true}]"# : ""
+        return .text(#"{"op":0,"s":\#(id + 1),"t":"INTERACTION_CREATE","d":{"id":"\#(id)","application_id":"\#(application)","type":\#(type),"token":"busy-test-test-only","version":1,"guild_id":"\#(guild)","member":{"user":{"id":"300"}},"data":{"id":"3","name":"probe","type":1\#(options)},"app_permissions":"0","entitlements":[],"authorizing_integration_owners":{},"attachment_size_limit":1024}}"#)
     }
 
     /// Releases all fixture gates after the runtime closes its only connection.
     func close() {
         closed = true
+        didClose.open()
         identified.open()
         allowFifth.open()
         allowSixth.open()
