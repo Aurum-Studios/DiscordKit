@@ -30,4 +30,19 @@ The focused check used `swift test --disable-sandbox --no-parallel --jobs 8 --fo
 
 `swift test --skip-build --disable-sandbox --no-parallel --jobs 8 --force-resolved-versions` ran 2,723 tests with one failure in `DiscordNIOTransportTests.HTTPAdapterTests.requestValidation`. The `hostNUL` case returned `.connectionFailed` where the fixture expects `.invalidRequest`. The exact base reproduced the same failure with `swift test --disable-sandbox --no-parallel --jobs 8 --force-resolved-versions --filter 'HTTPAdapterTests.requestValidation'`. The test, the host validator and its transitive dependencies are unchanged by DKIT-1. The repository-wide macOS run remains non-green.
 
-Review is against the exact handoff commit. Its diff from the tested source contains Markdown receipts only. Hosted certification, Linux execution, live Discord, release and MiniCarson dependency adoption remain pending.
+## Independent-review repair
+
+Independent review of `13f3791cebdce14c4e99ec54b5d3dac5bf7eab87` found two gaps in AC-2. The repaired code is tested at `b3265336207dce7b64e4b656e5eea8f9d9556353` using the same macOS arm64 toolchain and resolved dependencies.
+
+| Finding | Regression check |
+| --- | --- |
+| Stop or expiry while waiting for REST could report uncertain delivery with no HTTP attempt | A matching mutation-order reservation parked the busy callback before submission. Stop and original-receipt expiry each produced the corresponding disposition, zero HTTP attempts and fully joined ownership. The existing after-submission timeout and Stop cases continued to report uncertainty, and the 429 case still made one attempt. |
+| Malformed user and message context menus could receive a busy reply | Both families rejected absent and literal-null target IDs and unexpected options without a callback. Valid user and message commands each received one private busy reply. Busy admission and normal preparation share the shape and target projection checks. |
+
+The new fixture was also run against the prior review candidate as a test-only diff. Its Stop and expiry dispositions failed and all four missing-target or unexpected-options cases entered HTTP. Literal-null targets were already rejected during decoding. Both valid menus passed on the prior candidate.
+
+The repaired source passed 115 tests across 17 suites in the affected Gateway, REST, rate-admission, responder and command checks. The additional REST timing, response timing, cleanup, decode and command-family filters passed 63 tests across 10 suites. The three new parameterized regression tests passed all ten cases on each of three additional runs. The affected commands used version-pinned dependencies, eight build jobs and serialized Swift Testing.
+
+Strict DiscordBotDSL DocC conversion, rendered hosting and overload reference inspection, curation, all 32 documentation examples, curated Knowledge Base verification, copyright and `git diff --check` passed. The full package result above belongs to the earlier source. The repair reran the affected checks.
+
+Review is against the exact handoff commit. Its diff from the tested repair source contains Markdown receipts only. Hosted certification, Linux execution, live Discord, release and MiniCarson dependency adoption remain pending.

@@ -18,6 +18,14 @@ The full package run reported one HTTP host-validation failure among
 2,723 tests. The identical failure reproduced on the exact base.
 Strict DiscordBotDSL DocC conversion and the documentation examples
 passed. Hosted qualification and release remain pending.
+
+The DKIT-1 review repair verifies Stop and receipt expiry while busy
+callbacks wait for REST admission, preserved uncertainty after
+submission, and validation of both context-menu command families at
+`b3265336207dce7b64e4b656e5eea8f9d9556353`. The affected
+Swift checks passed 115 tests, followed by 63 timing, cleanup, decode
+and command-family checks. All three repeated regression runs,
+strict DocC conversion and the documentation examples passed.
 [DKIT-1 evidence](Tasks/DKIT-1/20261205T172741Z/EVIDENCE.md)
 
 ## GitHub release preparation DNS failure
