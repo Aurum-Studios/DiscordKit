@@ -7,6 +7,19 @@ copyright:end -->
 
 # Verification record
 
+## Trusted Gateway busy response
+
+DKIT-1 adds an opt-in private busy reply when normal Gateway command
+admission is full. On macOS arm64, Apple Swift 6.4.2 verified the local
+and shared saturation cases, original receipt deadline, one-attempt
+delivery, uncertainty and joined cleanup at
+`9389a83d0da6ff3a3c2ab4d9f998b1317df52269`. All 54 focused tests passed.
+The full package run reported one HTTP host-validation failure among
+2,723 tests. The identical failure reproduced on the exact base.
+Strict DiscordBotDSL DocC conversion and the documentation examples
+passed. Hosted qualification and release remain pending.
+[DKIT-1 evidence](Tasks/DKIT-1/20261205T172741Z/EVIDENCE.md)
+
 ## GitHub release preparation DNS failure
 
 On November 25, 2026, Prepare GitHub release #5 failed on a DNS lookup and the
