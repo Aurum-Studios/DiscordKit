@@ -35,6 +35,34 @@ public enum GatewayInvocationFailurePolicy: Sendable {
     case continueInvocations
 }
 
+/// Dispatch behavior when a trusted command cannot enter normal handler admission immediately.
+public enum GatewayInteractionOverloadPolicy: Sendable {
+    /// Keep the established bounded queue, including receipt-relative response expiry.
+    case queue
+
+    /// Permit one joined, private busy reply per adapter, within existing retained input bounds.
+    /// The optional synchronous observer receives closed terminal outcomes and must return promptly.
+    case busy(observer: (@Sendable (GatewayInteractionOverloadOutcome) -> Void)? = nil)
+}
+
+/// Closed observation of a refused invocation, with no request, credential or identity fields.
+public enum GatewayInteractionOverloadOutcome: Sendable, Equatable {
+    /// The initial callback returned a validated HTTP success.
+    case responded
+    /// The refusal slot or initial acknowledgment capacity was already occupied.
+    case capacityExceeded
+    /// The original callback window expired or the server reported an expired interaction.
+    case expired
+    /// Rate admission rejected the callback or Discord returned HTTP 429.
+    case rateLimited
+    /// A failure supplied no evidence of an accepted or possibly submitted callback.
+    case failed
+    /// The callback may have been accepted or was already acknowledged remotely.
+    case uncertain
+    /// Cancellation completed without evidence of a submitted callback.
+    case cancelled
+}
+
 /// Internal aggregate ownership evidence without event, credential or per-interaction labels.
 internal struct GatewayInteractionSnapshot: Sendable {
     let activeHandlers: Int
@@ -57,6 +85,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     private let reconciler: CommandReconciler
     private let hub: GatewayEventHub
     private let dispatcher: GatewayEventHandlerDispatcher
+    /// Stored opt-in policy used only by the private trusted interaction subscription.
+    private let overloadPolicy: GatewayInteractionOverloadPolicy
     private let failurePolicy: GatewayInvocationFailurePolicy
     private let failureObserver: BotFailureObserver?
     /// Explicit observer shared with dispatcher and responders; nil bypasses timing work.
@@ -102,6 +132,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         self.clock = InteractionClock(clock)
         self.admission = admission
         self.limits = limits
+        self.overloadPolicy = .queue
         self.failurePolicy = failurePolicy
         self.failureObserver = failureObserver
         self.timing = timing
@@ -155,11 +186,50 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         maximumConcurrentHandlers: Int = 64, maximumDefinitionBytes: Int = 1_048_576,
         limits: JSONLimits = .default, serializesPerShard: Bool, failurePolicy: GatewayInvocationFailurePolicy = .failFast,
         failureObserver: BotFailureObserver? = nil, timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil) throws {
+        try self.init(applicationID: applicationID, commands: commands, services: services,
+            clock: clock, admission: admission, guildID: guildID, configuration: configuration, authority: authority,
+            maximumPendingInteractions: maximumPendingInteractions, maximumPendingBytes: maximumPendingBytes,
+            maximumConcurrentHandlers: maximumConcurrentHandlers, maximumDefinitionBytes: maximumDefinitionBytes,
+            limits: limits, serializesPerShard: serializesPerShard, overloadPolicy: .queue,
+            failurePolicy: failurePolicy, failureObserver: failureObserver, timing: timing, intervals: intervals)
+    }
+
+    /// Composes the trusted Gateway adapter with an explicit policy for commands that cannot enter normal admission.
+    /// - Parameters:
+    ///   - applicationID: Exact trusted application and command registration owner.
+    ///   - commands: Validated command definitions and bounded routes.
+    ///   - services: Existing bot and exact-token callback factories.
+    ///   - clock: Same monotonic domain as the client and callback transport.
+    ///   - admission: Shared bounded initial callback authority, used by normal and busy responses.
+    ///   - guildID: Optional registration scope. Incoming events still verify application identity.
+    ///   - configuration: Normal handler concurrency and combined retained event and byte limits.
+    ///   - authority: Optional shared normal handler admission. Busy replies own no normal permit.
+    ///   - maximumPendingInteractions: Private hub event bound.
+    ///   - maximumPendingBytes: Private hub byte bound.
+    ///   - maximumConcurrentHandlers: Existing command-router aggregate cap.
+    ///   - maximumDefinitionBytes: Existing registration request byte cap.
+    ///   - limits: Existing bounds for interaction JSON decoding.
+    ///   - serializesPerShard: Preserves normal handler order when true. A busy reply runs outside the normal route.
+    ///   - overloadPolicy: Existing queue behavior or one joined private reply with no refusal waiters.
+    ///   - failurePolicy: Existing policy for failures of normal invocations. Fatal owner failures still propagate.
+    ///   - failureObserver: Optional prompt observer for invocation failures.
+    ///   - timing: Optional content-free operation observer.
+    ///   - intervals: Optional owner-boundary interval observer.
+    /// - Throws: Existing catalog, registration or finite configuration validation failures. Construction is inert.
+    public init(applicationID: ApplicationID, commands: CompiledCommands, services: BotServiceAdapter<C>,
+        clock: C, admission: InteractionAcknowledgementAdmission, guildID: GuildID? = nil,
+        configuration: GatewayEventHandlerConfiguration = try! .init(), authority: GatewayHandlerAuthority? = nil,
+        maximumPendingInteractions: Int = 256, maximumPendingBytes: Int = 8 * 1_024 * 1_024,
+        maximumConcurrentHandlers: Int = 64, maximumDefinitionBytes: Int = 1_048_576,
+        limits: JSONLimits = .default, serializesPerShard: Bool, overloadPolicy: GatewayInteractionOverloadPolicy,
+        failurePolicy: GatewayInvocationFailurePolicy = .failFast, failureObserver: BotFailureObserver? = nil,
+        timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil) throws {
         self.applicationID = applicationID
         self.services = services
         self.clock = InteractionClock(clock)
         self.admission = admission
         self.limits = limits
+        self.overloadPolicy = overloadPolicy
         self.failurePolicy = failurePolicy
         self.failureObserver = failureObserver
         self.timing = timing
@@ -245,8 +315,9 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             let dispatcher = self.dispatcher, applicationID = self.applicationID, services = self.services
             let clock = self.clock, admission = self.admission, router = self.router, limits = self.limits
             let policy = failurePolicy, observer = failureObserver, timing = self.timing, intervals = self.intervals
+            let overload = try makeOverload()
             let task = Task {
-                try await dispatcher.run(subscription: subscription) { event in
+                try await dispatcher.run(subscription: subscription, overload: overload) { event in
                     do {
                         DiscordLog.makeLogger("bot.interactions").trace("Decoding trusted Gateway interaction envelope", metadata: ["dk.event": "bot_dsl.interactions.decoding"])
                         let responseNow = clock.now
@@ -323,6 +394,117 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         }
         await cancel()
         DiscordLog.makeLogger("bot.interactions").info("Trusted Gateway interaction dispatcher stopped", metadata: ["dk.event": "bot_dsl.interactions.stopped"])
+    }
+
+    /// Creates a refusal policy for this single run, retaining only the existing immutable service authorities.
+    /// - Returns: Nil for the legacy queue, or a policy for trusted overloaded application commands.
+    /// - Throws: A model validation error if the fixed reply cannot be constructed.
+    private func makeOverload() throws -> GatewayEventHandlerOverload? {
+        guard case .busy(let observe) = overloadPolicy else { return nil }
+        let applicationID = self.applicationID, services = self.services
+        let clock = self.clock, admission = self.admission, limits = self.limits
+        let intervals = self.intervals, observer = failureObserver
+        let message = try InteractionMessageCreate(content: .value("The bot is busy. Try again shortly."),
+            allowedMentions: .value(MessageAllowedMentions(parse: [])), flags: .value(.ephemeral))
+        return GatewayEventHandlerOverload(isEligible: { event in
+            let interaction = try Self.busyInteraction(event, applicationID: applicationID, limits: limits)
+            guard interaction.type.knownValue == .applicationCommand,
+                  case .value(.command(let data)) = interaction.data else { return false }
+            switch data.type.knownValue {
+            case .chatInput, .user, .message: return true
+            default: return false
+            }
+        }, refuse: { event in
+            let responseNow = clock.now
+            guard let age = event.elapsedSinceReceipt, age >= .zero else { throw GatewayInteractionFailure.untrustedEvent }
+            let interaction = try Self.busyInteraction(event, applicationID: applicationID, limits: limits)
+            let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway, clock: clock,
+                sink: services.refusalSink(for: interaction), admission: admission,
+                receivedAt: responseNow - age, intervals: intervals)
+            try await Self.sendBusy(message, responder: responder, observe: observe, failureObserver: observer)
+        }, drop: { _ in observe?(.capacityExceeded) })
+    }
+
+    /// Validates the exact trusted event before any refused callback can acquire a response owner.
+    /// - Parameters:
+    ///   - event: Event delivered by the sole private subscription.
+    ///   - applicationID: Exact expected application owner.
+    ///   - limits: Existing JSON and interaction decoder bounds.
+    /// - Returns: Validated input without retaining additional copies or executing a route.
+    /// - Throws: Untrusted or malformed event, wrong application or invalid route shape.
+    private nonisolated static func busyInteraction(_ event: GatewayEvent, applicationID: ApplicationID,
+                                                     limits: JSONLimits) throws -> Interaction {
+        guard let age = event.elapsedSinceReceipt, age >= .zero,
+              let dispatch = try event.decodeDispatch(limits: limits),
+              case .interactionCreate(let interaction) = dispatch else { throw GatewayInteractionFailure.untrustedEvent }
+        guard interaction.applicationID == applicationID else { throw GatewayInteractionFailure.wrongApplication }
+        guard CommandRouteKey.incoming(interaction) != nil else { throw DiscordError.validation(.invalidValue) }
+        return interaction
+    }
+
+    /// Sends exactly one reply through the original receipt-relative responder and joins its transport.
+    /// - Parameters:
+    ///   - message: Fixed private response with mentions disabled.
+    ///   - responder: Sole initial response owner for the refused invocation.
+    ///   - observe: Prompt content-free terminal outcome observer.
+    ///   - failureObserver: Existing observer for terminal owner failure.
+    /// - Throws: Cancellation or terminal host/transport ownership failures with their original diagnostic stage.
+    /// Ordinary refusal errors end only the refusal and never fall back to normal routing.
+    private nonisolated static func sendBusy(_ message: InteractionMessageCreate, responder: InteractionResponder,
+        observe: (@Sendable (GatewayInteractionOverloadOutcome) -> Void)?,
+        failureObserver: BotFailureObserver?) async throws {
+        do {
+            try await InteractionFailureScope.$captureOperationFailures.withValue(true) {
+                try await InteractionFailureScope.withOperationCapture {
+                    do { try await responder.reply(message) }
+                    catch { throw await InteractionFailureScope.annotate(error, at: .acknowledgement) }
+                }
+            }
+            observe?(.responded)
+        } catch {
+            let operation = error as? InteractionOperationFailure
+            let original = operation?.underlying ?? error
+            let outcome = busyOutcome(original, responseState: await responder.snapshot())
+            observe?(outcome)
+            if outcome == .cancelled || Task.isCancelled { throw CancellationError() }
+            if operation?.ownerFailure == nil, canContinue(original, stage: .acknowledgement) { return }
+            let diagnosticSource: any Error = switch operation?.ownerFailure {
+            case .rateLimit(let failure): failure
+            case .transport(let failure): failure
+            case .none: original
+            }
+            let diagnostic = BotFailureDiagnostic(classifying: diagnosticSource, stage: .acknowledgement)
+            failureObserver?(diagnostic)
+            throw BotFailureObservationError(original: original, diagnostic: diagnostic)
+        }
+    }
+
+    /// Separates proven rejection and expiry from a callback that may have reached Discord.
+    /// - Parameters:
+    ///   - error: Original typed failure after joined response execution.
+    ///   - responseState: The responder's conservative acknowledgment evidence.
+    /// - Returns: A closed diagnostic without any interaction or arbitrary error text.
+    private nonisolated static func busyOutcome(_ error: any Error, responseState: InteractionResponseState)
+        -> GatewayInteractionOverloadOutcome {
+        if error is CancellationError || (error as? DiscordError) == .cancelled { return .cancelled }
+        if let failure = error as? InteractionLifecycleError {
+            switch failure {
+            case .deadlineExceeded, .tokenExpired: return .expired
+            case .acknowledgementCapacityExceeded: return .capacityExceeded
+            default: break
+            }
+        }
+        if let response = error as? APIResponseError, response.status == 429 { return .rateLimited }
+        if let response = error as? APIResponseError, response.code == 10062 { return .expired }
+        if let failure = error as? RateLimitFailure {
+            switch failure {
+            case .queueFull, .metadataFull, .deadlineExceeded, .reservationExpired: return .rateLimited
+            default: return .failed
+            }
+        }
+        if (error as? TransportFailure) == .deadlineExceeded { return .expired }
+        if responseState == .indeterminate { return .uncertain }
+        return .failed
     }
 
     /// Determines whether a failed, already authenticated invocation may release the dispatcher callback.

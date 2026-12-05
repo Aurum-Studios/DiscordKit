@@ -91,4 +91,17 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
                 deadline: clock.now.advanced(by: timeout))
         })
     }
+
+    /// Binds only one initial callback attempt, without constructing any continuation capability.
+    /// - Parameter interaction: Trusted, validated application-owned interaction.
+    /// - Returns: An inert sink which asks for the exact-token client only after responder admission.
+    /// A definitive 429 still updates the existing coordinator and never starts another attempt.
+    package func refusalSink(for interaction: Interaction) -> InteractionResponseSink {
+        InteractionResponseSink(initial: { response, timeout in
+            let endpoint = try InteractionEndpoints.createResponse(interactionID: interaction.id,
+                token: interaction.token, response: response, interactionType: interaction.type.knownValue)
+            let deadline = clock.now.advanced(by: timeout)
+            _ = try await initialClient(interaction).executeSingleAttempt(endpoint, deadline: deadline)
+        })
+    }
 }

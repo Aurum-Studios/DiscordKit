@@ -98,6 +98,33 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     ///   or indeterminate mutation outcome when an unsafe send may already have succeeded.
     ///   Decoder errors are replaced with a safe invalid-response category.
     public func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant? = nil) async throws -> Response {
+        try await execute(endpoint, deadline: deadline, allowsRetries: true)
+    }
+
+    /// Executes a single unsafe exchange while preserving rate admission and mutation-order ownership.
+    /// - Parameters:
+    ///   - endpoint: An unsafe descriptor without read reuse.
+    ///   - deadline: Original inclusive deadline in the client's clock domain.
+    /// - Returns: The validated response from the sole allowed attempt.
+    /// - Throws: Descriptor validation, rate/transport, cancellation or ambiguous submission failures.
+    /// A complete 429 is recorded by the rate owner and returned to this caller without another attempt.
+    package func executeSingleAttempt<Response: Sendable>(_ endpoint: Endpoint<Response>,
+                                                          deadline: C.Instant) async throws -> Response {
+        guard endpoint.retrySafety == .unsafe, endpoint.readPolicy == nil else {
+            throw DiscordError.validation(.invalidValue)
+        }
+        return try await execute(endpoint, deadline: deadline, allowsRetries: false)
+    }
+
+    /// Observes one joined execution while applying the caller's explicit attempt policy.
+    /// - Parameters:
+    ///   - endpoint: Validated operation descriptor.
+    ///   - deadline: Original inclusive caller deadline.
+    ///   - allowsRetries: Permits the configured finite retry policy when the operation allows it.
+    /// - Returns: The endpoint's decoded response.
+    /// - Throws: The unchanged execution failure after owned work joins.
+    private func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?,
+                                             allowsRetries: Bool) async throws -> Response {
         phaseTiming?.ownerAdmitted()
         let executionStarted = timing?.instant()
         let interval = intervals?.begin(.rest, stage: .operation)
@@ -105,10 +132,10 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             let result: Response
             if let interval {
                 result = try await DiscordIntervalScope.$context.withValue(interval.context) {
-                    try await executeObserved(endpoint, deadline: deadline)
+                    try await executeObserved(endpoint, deadline: deadline, allowsRetries: allowsRetries)
                 }
             } else {
-                result = try await executeObserved(endpoint, deadline: deadline)
+                result = try await executeObserved(endpoint, deadline: deadline, allowsRetries: allowsRetries)
             }
             if let timing, let executionStarted { timing.record(.httpExecutionJoined, since: executionStarted) }
             interval?.end()
@@ -126,9 +153,11 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     /// - Parameters:
     ///   - endpoint: Descriptor whose existing authentication, reuse and replay contracts remain authoritative.
     ///   - deadline: Original caller deadline, unchanged by instrumentation.
+    ///   - allowsRetries: Whether to apply the configured finite retry policy.
     /// - Returns: Decoded complete result after existing structured cleanup.
     /// - Throws: The same normalized failures as the unobserved pipeline; no error is swallowed or retried here.
-    private func executeObserved<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?) async throws -> Response {
+    private func executeObserved<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?,
+                                                      allowsRetries: Bool) async throws -> Response {
         return try await DiscordLog.withOperation("http.execution", event: "http.operation") {
             DiscordLog.makeLogger("http.execution").debug("REST execution started", metadata: ["dk.event": "http.execute.started"])
             let context = TransportContext(clock: clock, deadline: deadline)
@@ -163,7 +192,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                         let shared = endpoint.readPolicy?.coalescing == true && self.coalescer != nil
                         let sharedDeadline = shared ? maximumDeadline : min(deadline ?? maximumDeadline, maximumDeadline)
                         let started = self.clock.now
-                        let reply = try await self.perform(endpoint, deadline: sharedDeadline, evidence: evidence)
+                        let reply = try await self.perform(endpoint, deadline: sharedDeadline, evidence: evidence,
+                                                           allowsRetries: allowsRetries)
                         let data = reply.data
                         // Validate before retention so malformed successes never become cached data.
                         let value = try self.decode(endpoint, data: data)
@@ -238,22 +268,25 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     ///   - endpoint: Validated operation descriptor.
     ///   - deadline: Bounded exchange deadline, separate from individual shared subscribers.
     ///   - evidence: Operation-local conservative submission evidence for deadline races.
+    ///   - allowsRetries: Whether to retry qualifying outcomes within the configured budget.
     /// - Returns: Successful bounded response metadata/bytes after invalidating declared local-write tags.
     /// - Throws: Safe failure categories; 429 replays only explicit server rejection, while
     ///   ambiguous transport and 5xx retries require demonstrably safe operation semantics.
-    private func perform<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant, evidence: HTTPSubmissionEvidence) async throws -> WireReply {
+    private func perform<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant,
+                                               evidence: HTTPSubmissionEvidence, allowsRetries: Bool) async throws -> WireReply {
         let context = TransportContext(clock: clock, deadline: deadline)
         let operation: @Sendable () async throws -> WireReply = { try await context.run {
+            let maximumAttempts = allowsRetries ? self.retryPolicy.maximumAttempts : 1
             var attempt = 0
             while true {
                 try context.check()
                 attempt += 1
-                DiscordLog.makeLogger("http.execution").trace("REST attempt started", metadata: ["dk.event": "http.attempt.started", "dk.attempt": .stringConvertible(attempt), "dk.maximum_attempts": .stringConvertible(self.retryPolicy.maximumAttempts)])
+                DiscordLog.makeLogger("http.execution").trace("REST attempt started", metadata: ["dk.event": "http.attempt.started", "dk.attempt": .stringConvertible(attempt), "dk.maximum_attempts": .stringConvertible(maximumAttempts)])
                 let reply: WireReply
                 do { reply = try await self.send(endpoint, context: context, evidence: evidence,
                                                 attempt: UInt32(attempt)) }
                 catch let error as DiscordError {
-                    if case .transport = error, endpoint.retrySafety == .safe,
+                    if allowsRetries, case .transport = error, endpoint.retrySafety == .safe,
                        let delay = self.retryPolicy.delay(after: attempt) {
                         DiscordLog.makeLogger("http.retry").notice("Retrying safe REST transport failure", metadata: ["dk.event": "http.retry.transport", "dk.attempt": .stringConvertible(attempt)])
                         try await self.retrySleep(delay)
@@ -267,13 +300,13 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                     return reply
                 }
                 let error = APIResponseError(status: reply.status, headers: reply.headers, body: reply.data)
-                if reply.status == 429, self.retryPolicy.delay(after: attempt) != nil {
+                if allowsRetries, reply.status == 429, self.retryPolicy.delay(after: attempt) != nil {
                     DiscordLog.makeLogger("http.retry").notice("Retrying REST server rejection", metadata: ["dk.event": "http.retry.rate_limit", "dk.attempt": .stringConvertible(attempt)])
                     // A complete 429 establishes rejection; queued retry cancellation
                     // must not be misreported as an indeterminate mutation.
                     continue
                 }
-                if (500...599).contains(reply.status), endpoint.retrySafety == .safe,
+                if allowsRetries, (500...599).contains(reply.status), endpoint.retrySafety == .safe,
                    let delay = self.retryPolicy.delay(after: attempt) {
                     DiscordLog.makeLogger("http.retry").warning("Retrying safe REST server failure", metadata: ["dk.event": "http.retry.server", "dk.attempt": .stringConvertible(attempt), "dk.status": .stringConvertible(reply.status)])
                     try await self.retrySleep(delay)
