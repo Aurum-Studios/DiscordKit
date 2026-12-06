@@ -187,14 +187,17 @@ public struct RPCRequest: Sendable, CustomStringConvertible, CustomDebugStringCo
         self.event = event
     }
 
-    /// Creates AUTHORIZE; user approval/testing restrictions remain controlled by the Discord client.
+    /// Creates AUTHORIZE with the legacy `scopes` array. Discord controls approval and tester access.
+    ///
+    /// Use ``RPCRequest/authorizeWithScope(clientID:scope:options:)`` for a canonical `scope` argument
+    /// and additional OAuth options.
     /// - Parameters:
-    ///   - clientID: Exact application snowflake; zero is rejected.
-    ///   - scopes: Nonempty OAuth scope spellings; bot scope is rejected, order and future scopes retained.
-    ///   - rpcToken: Optional one-time RPC token. Incompatible with messages.read as documented by Discord.
-    ///   - username: Optional guest-account name, retained verbatim when nonempty.
-    /// - Returns: A redacted descriptor whose response contains an authorization code for external exchange.
-    /// - Throws: Catalog validation or JSON bounds errors. Token exchange and secure storage are caller-owned.
+    ///   - clientID: Exact nonzero application snowflake.
+    ///   - scopes: Nonempty list of scope names in wire order. The `bot` scope is rejected.
+    ///   - rpcToken: Optional one-time RPC token, incompatible with `messages.read`.
+    ///   - username: Optional nonempty guest-account name, retained verbatim.
+    /// - Returns: A redacted descriptor whose response carries a code for caller-owned token exchange.
+    /// - Throws: Catalog validation or JSON bounds errors.
     public static func authorize(clientID: ApplicationID, scopes: [String], rpcToken: String? = nil,
                                  username: String? = nil) throws -> Self {
         var args: [String: JSONValue] = ["client_id": .string(clientID.description), "scopes": .array(scopes.map(JSONValue.string))]
@@ -405,17 +408,7 @@ private func rpcValidateArguments(_ command: RPCCommand, _ fields: [String: JSON
     do {
         let object = try RPCObject(.object(fields))
         switch command {
-        case .authorize:
-            let _: ApplicationID = try object.id("client_id")
-            let scopes = try object.array("scopes").map { try RPCObject.string($0) }
-            guard !scopes.isEmpty, scopes.allSatisfy({ !$0.isEmpty && !$0.contains(where: { $0.isWhitespace }) && $0 != "bot" })
-            else { throw RPCCatalogError.invalidArguments }
-            if let token = fields["rpc_token"] {
-                guard !(try RPCObject.string(token)).isEmpty, !scopes.contains("messages.read") else {
-                    throw RPCCatalogError.invalidArguments
-                }
-            }
-            if let username = fields["username"], try RPCObject.string(username).isEmpty { throw RPCCatalogError.invalidArguments }
+        case .authorize: try rpcValidateAuthorizeArguments(object)
         case .authenticate:
             _ = try RPCUserAccessToken(oauthAccessToken: object.string("access_token"))
         case .getGuild, .getChannels: let _: GuildID = try object.id("guild_id")

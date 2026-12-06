@@ -23,6 +23,7 @@ version stays retrievable. See [staging qualification](../Qualify/README.md) and
 - [DKIT-1 · Trusted Gateway busy response](../Tasks/DKIT-1/20261205T172741Z/PLAN.md) (original approved plan)
 - [DKIT-3 · Decode Discord audio link previews as typed message embeds](DKIT-3.md)
 - [DKIT-4 · Enforce Discord’s 4,000-character Text Display limit](DKIT-4.md)
+- [DKIT-5 · Support the documented Desktop RPC AUTHORIZE arguments](DKIT-5.md)
 - [DKIT-7 · Align Application Identity user IDs with the documented lookup contract](DKIT-7.md)
 - [DKIT-8 · Validate the negotiated Voice Gateway version from Hello](DKIT-8.md)
 - [DKIT-12 · Refresh the upstream review ledger and compatibility fixtures](DKIT-12.md)

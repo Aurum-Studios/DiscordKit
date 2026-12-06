@@ -9,6 +9,11 @@ copyright:end -->
 
 ## Unreleased
 
+- Support canonical Desktop RPC `AUTHORIZE` scope strings and arrays, nullable
+  OAuth arguments, and canonical S256 PKCE challenges. The legacy factory
+  emits its `scopes` array. Raw requests validate the documented OAuth field
+  types and values.
+  [Desktop RPC authorization](RPC.md#catalog-authorization-and-compatibility)
 - Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
   before opening a connection.
 - Validate the Voice Gateway version advertised in Hello on initial connection

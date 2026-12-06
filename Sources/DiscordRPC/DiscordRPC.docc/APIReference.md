@@ -14,6 +14,11 @@ Browse the public types and operations provided by DiscordRPC.
 - ``DiscordRPC/RPCPan``
 - ``DiscordRPC/RPCVoiceSettingsUpdate``
 
+### RPC Authorize Arguments
+
+- ``DiscordRPC/RPCAuthorizeOptions``
+- ``DiscordRPC/RPCAuthorizeScope``
+
 ### RPC Catalog
 
 - ``DiscordRPC/RPCCatalogError``

@@ -324,17 +324,16 @@ public struct RPCErrorPayload: RPCPayload {
     }
 }
 
-/// AUTHORIZE result. The code must be exchanged by a trusted OAuth2 owner and is redacted in diagnostics.
-/// RPC v1 reference verified 2026-10-17; all unknown fields and numeric lexemes remain in rawFields.
+/// AUTHORIZE result for caller-owned OAuth code exchange.
+/// Descriptor diagnostics redact the authorization code and raw payload.
 public struct RPCAuthorization: RPCPayload {
-    /// Typed `code` wire field.
+    /// OAuth authorization code, retained verbatim. Treat direct access as sensitive.
     public let code: String
-    /// Complete original object, including future fields and exact numeric spellings.
+    /// Complete response data, including the code, future fields and exact numeric spellings.
     public let rawFields: [String: JSONValue]
-    /// Projects a bounded RPC object without I/O, suspension or mutable resource ownership.
-    /// - Parameter value: Immutable object subtree from the bounded envelope parser.
-    /// - Throws: Sanitized invalid-payload errors for absent required fields or incompatible modeled types.
-    /// Optional fields preserve absence; explicitly nullable fields preserve null. Unknown values are retained.
+    /// Validates the shape of successful AUTHORIZE response data.
+    /// - Parameter value: Correlated response data returned by ``RPCClient``.
+    /// - Throws: A sanitized payload error when data is not an object or `code` is absent or mistyped.
     public init(value: JSONValue) throws {
         let object = try RPCObject(value)
         code = try RPCObject.string(object.required("code"))

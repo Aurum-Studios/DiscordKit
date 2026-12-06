@@ -24,5 +24,6 @@ Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance
 - [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md)
 - [DKIT-3 · Typed message audio previews](DKIT-3.md)
 - [DKIT-4 · Shared Text Display limit](DKIT-4.md)
+- [DKIT-5 · Desktop RPC AUTHORIZE arguments](DKIT-5.md)
 - [DKIT-7 · Application Identity lookup compatibility](DKIT-7.md)
 - [DKIT-8 · Voice Gateway Hello version validation](DKIT-8.md)

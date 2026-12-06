@@ -75,9 +75,31 @@ event names**. Typed requests cover AUTHORIZE/AUTHENTICATE, guild/channel reads,
 voice settings/selections, presence/invites, subscriptions and certified devices.
 Only a raw local OAuth access token is accepted by the authentication builder;
 bot and Authorization-header credential forms are rejected. AUTHORIZE returns a
-code to exchange through a separately adopted OAuth/backend flow. Tester lists,
-approval and requested/rejected scopes remain server-authoritative. Advisory
-scope metadata does not establish access or Social SDK session equivalence.
+code to exchange promptly through an application-owned OAuth/backend flow.
+Discord controls tester access, approval, granted scopes, and expiry. The
+application owns the PKCE verifier, code exchange, and secure token storage.
+
+Use `RPCRequest.authorizeWithScope(clientID:scope:options:)` to write canonical
+`scope` as an array or space-delimited string. The existing
+`authorize(clientID:scopes:rpcToken:username:)` factory continues to write
+the legacy `scopes` array. The raw initializer accepts either form under
+either name and preserves the supplied keys. A nonnull `scopes` value takes
+precedence. A null `scopes` falls back to `scope`. Omission or null under both
+names requests no scopes. Scope strings use one ASCII space between tokens and
+reject Unicode whitespace scalars within a token. Empty scope values and
+malformed list elements fail validation. The effective scopes cannot include
+`bot`. A one-time `rpc_token` is incompatible with the effective
+`messages.read` scope.
+
+`RPCAuthorizeOptions` preserves omission, null, and supplied values for OAuth
+options. Use `code` for the response type, `consent` or `none` for the prompt,
+and a canonical 43-character unpadded base64url SHA-256 challenge paired
+with the `S256` method for PKCE. Keep caller state and any OAuth nonce in the
+request arguments. The client owns the separate frame nonce
+used for reply correlation. Callers using the raw initializer should review
+previously unchecked OAuth fields, which now reject invalid types, response
+modes, prompts and PKCE pairs. See the canonical example in the
+[Desktop Sessions guide](../Sources/DiscordRPC/DiscordRPC.docc/Guides/DesktopSessions.md#request-an-authorization-code).
 
 Known projections retain complete `rawFields`, exact numeric lexemes and omitted/
 null/value distinctions. Nested resource projections are partial; remote HTTP and
