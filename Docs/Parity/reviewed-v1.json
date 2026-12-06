@@ -69158,6 +69158,7 @@
         "evidence.9.OAuthClientTests.facadeExecutesBoundedGrantSequence",
         "evidence.9.OAuthClientTests.tokenResponseVariants",
         "evidence.9.OAuthClientTests.facadeAuthenticationMatrix",
+        "evidence.9.OAuthPublicCompatibilityTests.legacyFactoryReferencesCanStillBeInferred",
         "evidence.9.OAuthClientTests.basicRejectsInvalidSelectionsBeforeSending",
         "evidence.9.OAuthClientTests.basicEncodedHeaderBoundary",
         "evidence.9.OAuthClientTests.structuredLoggingRedactsGrantMaterial",
@@ -69165,7 +69166,7 @@
       ],
       "notes": "Verified 2026-10-17. REST v10; browser OAuth unversioned. Original OAuth source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope. Authentication verified 2026-12-06. See Docs/Parity/changes/2026-12-06-oauth-client-authentication.md for the reviewed grant and revocation matrix.",
       "manual": {
-        "behavior": "Bounded form code/refresh/client-credential grants, typed redacted tokens/advanced bot guild/incoming webhook responses and unsafe replay semantics. Full generic device authorization acquisition/polling and native-only provisional grants remain separate. Verified/local support 2026-10-17. REST v10; browser OAuth unversioned. Original OAuth source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity. An advanced bot-only code exchange returns an empty token scope. Exchange and refresh return the granted access-token scopes; bot is an installation scope. Confidential grants default to form credentials and can opt into HTTP Basic. No-secret code exchange requires matching S256; no-secret refresh requires public-client configuration and client credentials requires client authentication."
+        "behavior": "Bounded form code/refresh/client-credential grants, typed redacted tokens/advanced bot guild/incoming webhook responses and unsafe replay semantics. Full generic device authorization acquisition/polling and native-only provisional grants remain separate. Verified/local support 2026-10-17. REST v10; browser OAuth unversioned. Original OAuth source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity. An advanced bot-only code exchange returns an empty token scope. Exchange and refresh return the granted access-token scopes; bot is an installation scope. Confidential grants default to form credentials. Named factories opt into HTTP Basic while preserving inference for existing factory references. No-secret code exchange requires matching S256; no-secret refresh requires public-client configuration and client credentials requires client authentication."
       }
     },
     {
@@ -96491,6 +96492,11 @@
       "id": "evidence.9.OAuthClientTests.facadeAuthenticationMatrix",
       "path": "Tests/DiscordOAuthTests/OAuthClientTests.swift",
       "anchor": "facadeAuthenticationMatrix"
+    },
+    {
+      "id": "evidence.9.OAuthPublicCompatibilityTests.legacyFactoryReferencesCanStillBeInferred",
+      "path": "Tests/DiscordOAuthTests/OAuthPublicCompatibilityTests.swift",
+      "anchor": "legacyFactoryReferencesCanStillBeInferred"
     },
     {
       "id": "evidence.9.OAuthClientTests.basicRejectsInvalidSelectionsBeforeSending",

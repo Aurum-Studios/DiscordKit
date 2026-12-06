@@ -19,9 +19,9 @@ not proof of account authority. Inject OAuthBrowserAdapter and transactional sec
 storage with atomic generation replacement and publisher-child invalidation.
 Keep confidential secrets on the backend. Use `publicPKCE` to exchange a matching
 S256 code without a secret. No-secret refresh requires a configured public
-client. A confidential backend can opt into HTTP Basic for ordinary token and
-revocation requests. Explicit bounded device polling remains a distinct
-confidential backend operation.
+client. A confidential backend can select HTTP Basic for ordinary token and
+revocation requests through `OAuthClient.confidential(rest:authentication:method:)`.
+Explicit bounded device polling belongs to the confidential backend.
 
 Share the relevant REST/application authorities. Cancel browser sessions and
 await token-owner shutdown as required by your composition. Secure storage and

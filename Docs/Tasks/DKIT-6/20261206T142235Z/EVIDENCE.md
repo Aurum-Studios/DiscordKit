@@ -107,3 +107,38 @@ The local curated guide verifier reported no link warnings at the committed
 source-and-guide revision. Task publishing is pending a verified managed
 Project History receipt. Hosted platform certification and live Discord
 eligibility remain outside this local review handoff.
+
+## Repair after independent review
+
+The rejected candidate `5487ecc6d8f56e801355dbfe16951812f32f6521` and
+approved base `9abd9d2ee0aba8458e93eba67465ac93e869c185` remain in the
+same lineage. Git-common storage retains the independent review receipt
+`independent-review-5487ecc6d8f5.md` and the focused repair check logs in
+`rework-5487ecc6d8f5/`. The receipt SHA-256 remains
+`9a7274a1eab2012169c0f898841f434e3e66c8c44130231afa4fcccdda99f989`.
+
+| Finding | Repair and validation |
+| --- | --- |
+| P2 · AC-01 source compatibility | Added the named `OAuthClient.confidential(rest:authentication:method:)` factory and distinctly named direct endpoint factories. A regular-import consumer regression infers the old refresh, client-credentials and initializer references, and executes the legacy form path. All five named descriptors passed their Basic wire fixture. The approved-base public API comparison reports nine additions and zero changed or removed declarations. |
+| P3 · AC-02 Basic encoding | The Basic-specific form component escapes tilde as `%7E` and retains literal asterisk before Base64. Wire fixtures distinguish these from the legacy and explicit post body bytes `~` and `%2A` and retain raw, form and Base64 redaction checks. |
+| P3 · AC-06 admission documentation | REST API and guide docs now describe egress-global selection for a globally limited descriptor using ambient `.none` with a configured outbound-IP identity, including descriptor-owned Basic. Existing egress-focused suites passed. |
+
+The native Swift 6.4.2 macOS arm64 root build and affected selection passed.
+The focus filter exercised **102 tests across 12 suites**, including the
+consumer fixture, the direct endpoint factory fixture, the earlier grant and
+revocation table, submission behavior and egress-global suites. The pinned
+OAuthApp build and both Basic sample type-checks passed. The historical
+full-package run above belongs to the rejected code checkpoint.
+
+The repaired root symbol graphs passed all six maintained release API
+comparisons. Strict DocC converted and merged all 33 root product modules.
+Rendered navigation resolved the single original initializer, the new client
+factory and all five named endpoint factories. The OAuth and egress-guide
+pages were checked. Inventory, generation and parity passed with five exact
+generated artifacts and 956 reviewed definitions. The documentation audit
+found zero missing comments across 10,778 callable declarations. Example
+listing, release-maintenance, link and copyright checks passed.
+
+The exact commit, final focused rerun, tracker read-back and fresh review
+request are recorded in the Git-common rework handoff. Independent review,
+hosted qualification and live Discord qualification remain pending.

@@ -23,8 +23,9 @@ copyright:end -->
   URL strings, content type, and `mediaDescription`. Handle `.audio` in
   exhaustive switches on `MessageEmbedType`. [Audio preview behavior and compatibility](Parity/changes/2026-12-06-audio-link-previews.md)
 - Offer HTTP Basic client authentication for OAuth code exchange, refresh,
-  client credentials and revocation. Existing confidential calls use form
-  credentials, and no-secret S256 exchange is available independently of the
+  client credentials and revocation through `OAuthClient.confidential` and
+  the explicit descriptor factories. Existing confidential calls keep form
+  credentials. No-secret S256 exchange is available independently of the
   Developer Portal setting required for no-secret refresh.
   [OAuth client authentication](Parity/changes/2026-12-06-oauth-client-authentication.md)
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.

@@ -7676,7 +7676,7 @@ Verified 2026-10-17. REST v10; browser OAuth unversioned. Original OAuth source 
 
 Status: partial. Support since: 2026-10-17. Source: developers/topics/oauth2. Upstream announcement: unknown; effective: unknown.
 
-Evidence: evidence.9.OAuthClientTests.basicEncodedHeaderBoundary, evidence.9.OAuthClientTests.basicRejectsInvalidSelectionsBeforeSending, evidence.9.OAuthClientTests.codeExchangeFormsAndClientMatching, evidence.9.OAuthClientTests.facadeAuthenticationMatrix, evidence.9.OAuthClientTests.facadeExecutesBoundedGrantSequence, evidence.9.OAuthClientTests.structuredLoggingRedactsGrantMaterial, evidence.9.OAuthClientTests.tokenResponseVariants, evidence.9.OAuthClientTests.transportUncertaintyAndCancellation.
+Evidence: evidence.9.OAuthClientTests.basicEncodedHeaderBoundary, evidence.9.OAuthClientTests.basicRejectsInvalidSelectionsBeforeSending, evidence.9.OAuthClientTests.codeExchangeFormsAndClientMatching, evidence.9.OAuthClientTests.facadeAuthenticationMatrix, evidence.9.OAuthClientTests.facadeExecutesBoundedGrantSequence, evidence.9.OAuthClientTests.structuredLoggingRedactsGrantMaterial, evidence.9.OAuthClientTests.tokenResponseVariants, evidence.9.OAuthClientTests.transportUncertaintyAndCancellation, evidence.9.OAuthPublicCompatibilityTests.legacyFactoryReferencesCanStillBeInferred.
 
 ## TokenRevocation
 

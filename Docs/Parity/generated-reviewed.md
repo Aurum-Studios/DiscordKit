@@ -930,7 +930,7 @@ Verified 2026-12-06. These 956 reviewed records are a selected subset of discove
 | manual.9.ProvisionalBot | manual | supported | 1 | 1 | 4 |
 | manual.9.ProvisionalExternal | manual | supported | 1 | 1 | 4 |
 | manual.9.PublisherChild | manual | supported | 1 | 1 | 4 |
-| manual.9.TokenGrants | manual | partial | 1 | 1 | 8 |
+| manual.9.TokenGrants | manual | partial | 1 | 1 | 9 |
 | manual.9.TokenRevocation | manual | supported | 1 | 1 | 3 |
 | manual.api20261105.ApplicationRoleConnection.writtenContract | manual | partial | 5 | 1 | 2 |
 | manual.api20261105.AuditLogEvent.positionUpdates | manual | supported | 3 | 2 | 3 |

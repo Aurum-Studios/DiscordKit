@@ -11,23 +11,24 @@ Keep confidential authentication on the backend and make refresh replacement ato
 ``OAuthClient`` executes code exchange, refresh, client credentials and
 revocation through an injected REST client. Confidential clients keep their
 secrets on the backend. The existing initializer sends confidential credentials
-as form fields. Pass `confidentialMethod: .clientSecretBasic` to choose HTTP
-Basic with the same credentials. Basic places the encoded client ID and secret
-in a single Authorization header. Form authentication places both values in the
-request body. Select `clientSecretPost` to request that default explicitly.
+as form fields. Use `OAuthClient.confidential(rest:authentication:method:)`
+with `.clientSecretBasic` when the backend should send HTTP Basic. Basic
+places the form-encoded client ID and secret in one Authorization header.
+Select `.clientSecretPost` to send the credentials as form fields explicitly.
 
 ```swift
-let oauth = try OAuthClient(
+let oauth = try OAuthClient.confidential(
     rest: rest,
     authentication: .confidential(clientID: clientID, secret: clientSecret),
-    confidentialMethod: .clientSecretBasic
+    method: .clientSecretBasic
 )
 ```
 
 Use `OAuthClientAuthentication.publicPKCE(clientID:)` to send the client ID
-without a secret. The initializer with an explicit confidential method requires
-confidential credentials and rejects a public PKCE value. Each operation uses
-one method and leaves ambient bot and bearer credentials out of the request.
+without a secret. The `confidential` factory requires confidential credentials
+and rejects a public PKCE value. Each operation uses one method and leaves
+ambient bot and bearer credentials out of the request. An egress identity still
+selects outbound-IP admission when the descriptor supplies its own Basic header.
 
 | Operation | Basic or form credentials | Client ID without a secret |
 | --- | --- | --- |
@@ -44,8 +45,9 @@ bearer policy.
 [Discord HTTP revocation example](https://docs.discord.com/developers/topics/oauth2#token-revocation-example) ·
 [Authorization-server metadata](https://discord.com/.well-known/oauth-authorization-server)
 
-``OAuthEndpoints`` provides the corresponding descriptors. The existing REST
-policy bounds retries after an explicit 429. A submitted request with an
+``OAuthEndpoints`` provides the corresponding descriptors. Choose the
+`WithConfidentialMethod` factories to select authentication explicitly.
+The existing REST policy bounds retries after an explicit 429. A submitted request with an
 uncertain outcome needs reconciliation before retrying. Client authentication
 never falls back to another method. OAuth failures use closed error categories
 and omit server descriptions that could reveal codes or tokens.

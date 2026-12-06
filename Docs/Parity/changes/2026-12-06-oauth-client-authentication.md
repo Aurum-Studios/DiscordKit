@@ -7,11 +7,10 @@ copyright:end -->
 
 # OAuth token and revocation client authentication
 
-DKIT-6 adds an explicit HTTP Basic choice to the ordinary OAuth client and
-descriptor factories. Confidential form credentials remain the default.
-Legacy credential cases and method declarations remain available. If a caller
-takes a descriptor factory as a function value, its function type can
-disambiguate the new overload.
+DKIT-6 adds an explicit HTTP Basic choice through `OAuthClient.confidential`
+and named descriptor factories. Confidential form credentials remain the
+default. The existing initializer and factory names preserve Swift function
+type inference.
 
 ## Reviewed contract
 
@@ -41,18 +40,23 @@ The exact dates when the upstream behaviors were enabled remain unknown.
 ## Wire behavior and evidence
 
 Basic sends one Authorization header with individually form-encoded ID and
-secret, a literal colon, and standard Base64. The request form contains only
+secret, a literal colon, and standard Base64. Basic credential serialization
+escapes tilde as `%7E` and preserves asterisk. The request form contains only
 the selected grant or revocation fields. Form auth supplies both client
 credentials in the body. The no-secret mode supplies only the client ID
 alongside those fields. Redirect exchange binds the same application,
 redirect and verifier in all cases. Revocation preserves access and refresh
 token hints and the bounded acknowledgement variants. The local store owner
-handles erasure. [OAuth adoption and grant matrix](../../OAuth.md#token-operations-and-request-policy)
+handles erasure. When egress is configured, OAuth requests use the outbound-IP
+global budget even when the descriptor supplies a Basic header.
+[OAuth adoption and grant matrix](../../OAuth.md#token-operations-and-request-policy)
 
 The scripted façade and HTTP descriptor fixtures cover method exclusivity,
 credential redaction and representation, request bounds, and retained
-unsafe-submission behavior. Static discovery and local HTTP fixtures leave
-live portal, public HTTP revocation and Social SDK qualification separate.
+unsafe-submission behavior. A separate consumer fixture exercises inference
+for the existing initializer and factory references. Live portal, public HTTP
+revocation and Social SDK qualification remain pending.
 [OAuth fixtures](../../../Tests/DiscordOAuthTests/OAuthClientTests.swift) ·
+[Swift consumer fixture](../../../Tests/DiscordOAuthTests/OAuthPublicCompatibilityTests.swift) ·
 [HTTP fixtures](../../../Tests/DiscordHTTPTests/HTTPContractTests.swift) ·
 [Run evidence](../../Tasks/DKIT-6/20261206T142235Z/EVIDENCE.md)

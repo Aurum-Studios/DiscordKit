@@ -22,8 +22,8 @@ Interactions, GameServices, Commerce and concrete network adapters.
 A real host supplies `OAuthBrowserAdapter` with its main-actor OS browser session,
 binds the flow to the authenticated user session, and passes the validated code
 to `OAuthClient.exchange`. Confidential server applications keep their client
-secret on the backend and may opt into Basic with
-`confidentialMethod: .clientSecretBasic`. Use
+secret on the backend and may pass `.clientSecretBasic` to
+`OAuthClient.confidential(rest:authentication:method:)`. Use
 `OAuthClientAuthentication.publicPKCE` to exchange an S256 code without a
 secret. No-secret refresh requires Public Client configuration in the
 Developer Portal. Inject and share a REST rate authority/application identity

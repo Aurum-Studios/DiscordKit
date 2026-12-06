@@ -126,17 +126,19 @@ Current authorization and bot application reads use their respective REST
 credential policies.
 
 The existing confidential initializer sends `client_id` and `client_secret` in
-the form. Pass `confidentialMethod: .clientSecretBasic` to put both credentials
-in a single HTTP Basic Authorization header. Pass `.clientSecretPost` to select
-the form explicitly. Basic form-encodes each credential before joining with a
-colon and applying Base64. The client caps the combined Basic header name and
-value at 24 KiB. Exactly one method is used per request.
+the form. Use `OAuthClient.confidential(rest:authentication:method:)` to select
+a method explicitly. `.clientSecretBasic` puts both credentials in a single
+HTTP Basic Authorization header. `.clientSecretPost` selects form
+authentication. Basic form-encodes each credential before joining with a colon
+and applying Base64. The form serializer escapes `~` as `%7E` and preserves
+`*`. The client caps the combined Basic header name and value at 24 KiB.
+Exactly one method is used per request.
 
 ```swift
-let oauth = try OAuthClient(
+let oauth = try OAuthClient.confidential(
     rest: rest,
     authentication: .confidential(clientID: clientID, secret: clientSecret),
-    confidentialMethod: .clientSecretBasic
+    method: .clientSecretBasic
 )
 ```
 
@@ -152,9 +154,11 @@ acknowledgements. Discord's documented revocation effect covers the active
 tokens for the authorization. The local storage owner handles erasure.
 [Discord HTTP revocation](https://docs.discord.com/developers/topics/oauth2#token-revocation-example)
 
-Existing calls retain their signatures. If you previously stored an overloaded
-descriptor factory as an inferred function value, give the reference its original
-function type to select the form-default overload.
+Direct descriptor callers can select the method through
+`authorizationCodeWithConfidentialMethod`, `refreshWithConfidentialMethod`,
+`clientCredentialsWithConfidentialMethod`, and `revokeWithConfidentialMethod`
+on `OAuthEndpoints`. Existing calls and inferred factory references keep
+their original signatures and behavior.
 
 For authorization-code exchanges and refreshes, `OAuthTokenResponse.scopes`
 contains the access-token scopes returned by Discord. The `bot` scope controls

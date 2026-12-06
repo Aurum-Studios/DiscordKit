@@ -9,15 +9,20 @@ copyright:end -->
 
 ## OAuth client authentication
 
-The Swift 6.4.2 macOS arm64 run reported 89 focused tests across nine suites
-at the DKIT-6 implementation checkpoint. The offline fixtures check form,
-Basic and no-secret request shapes, exact wire placement, S256 and revocation
-binding, redaction and bounded retry behavior. The Basic adoption snippet
-type-checked against the emitted modules. The full macOS run reported 2,745
-tests across 342 suites with one opt-in MLS++ interoperability skip.
-The fresh affected-module graphs show nine additive declarations and no
-changed or removed declarations against the approved base. Strict DocC merged
-36 product modules and verified the rendered OAuth pages.
+The earlier DKIT-6 candidate `5487ecc6d8f56e801355dbfe16951812f32f6521`
+reported 89 focused tests across nine suites on Swift 6.4.2 and macOS arm64.
+Independent review then found a function-type inference regression. Named
+opt-in entry points now preserve the legacy references. The repair adds a
+consumer regression and checks Basic punctuation independently of the
+legacy form encoding.
+
+The earlier offline fixtures checked form, Basic and no-secret request
+shapes, S256 and revocation binding, redaction and bounded retry behavior.
+The full macOS run reported 2,745 tests across 342 suites with one opt-in
+MLS++ interoperability skip. The repair passed 102 focused tests across
+12 suites, including the inferred Swift references and all five named Basic
+descriptor factories. The OAuthApp build, API comparison against the approved
+base and strict 33-module root DocC conversion passed.
 [OAuth parity and provenance](Parity/changes/2026-12-06-oauth-client-authentication.md) ·
 [DKIT-6 evidence](Tasks/DKIT-6/20261206T142235Z/EVIDENCE.md)
 

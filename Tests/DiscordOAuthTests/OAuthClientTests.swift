@@ -254,8 +254,8 @@ import Testing
         let confidential = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawClientSecret))
         let client: OAuthClient<ManualClock>
         switch mode {
-        case "basic": client = try OAuthClient(rest: rest, authentication: confidential, confidentialMethod: .clientSecretBasic)
-        case "explicit-post": client = try OAuthClient(rest: rest, authentication: confidential, confidentialMethod: .clientSecretPost)
+        case "basic": client = try OAuthClient.confidential(rest: rest, authentication: confidential, method: .clientSecretBasic)
+        case "explicit-post": client = try OAuthClient.confidential(rest: rest, authentication: confidential, method: .clientSecretPost)
         case "none": client = OAuthClient(rest: rest, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
         default: client = OAuthClient(rest: rest, authentication: confidential)
         }
@@ -280,6 +280,42 @@ import Testing
         await rate.close()
     }
 
+    /// Verifies each named Basic factory preserves its operation fields and binds the exact header.
+    /// - Throws: Unexpected descriptor construction or synthetic body collection failures.
+    @Test func namedBasicFactoriesUseSingleAuthenticationMethod() async throws {
+        let authorization = try await codeResult()
+        let verifier = authorization.pkce.verifier.withUnsafeValue { $0 }
+        let auth = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawClientSecret))
+        let access = try BearerToken("access+fixture")
+        let refresh = try OAuthRefreshToken("refresh+fixture")
+        let grants = [
+            (try OAuthEndpoints.authorizationCodeWithConfidentialMethod(authorization, authentication: auth,
+                method: .clientSecretBasic), [
+                    "grant_type=authorization_code", "code=synthetic%2Bcode",
+                    "redirect_uri=https%3A%2F%2Fexample.com%2Fcallback", "code_verifier=\(verifier)"
+                ]),
+            (try OAuthEndpoints.refreshWithConfidentialMethod(refresh, authentication: auth, method: .clientSecretBasic),
+                ["grant_type=refresh_token", "refresh_token=refresh%2Bfixture"]),
+            (try OAuthEndpoints.clientCredentialsWithConfidentialMethod(scopes: ["identify"],
+                authentication: auth, method: .clientSecretBasic), ["grant_type=client_credentials", "scope=identify"])
+        ]
+        for (endpoint, fields) in grants {
+            try await expectOAuthWire(endpoint.makeRequest(credential: .none, userAgent: "test"),
+                fields: fields, authorization: basicAuthorization)
+        }
+
+        let revocations = [
+            (try OAuthEndpoints.revokeWithConfidentialMethod(accessToken: access, authentication: auth,
+                method: .clientSecretBasic), ["token=access%2Bfixture", "token_type_hint=access_token"]),
+            (try OAuthEndpoints.revokeWithConfidentialMethod(refreshToken: refresh, authentication: auth,
+                method: .clientSecretBasic), ["token=refresh%2Bfixture", "token_type_hint=refresh_token"])
+        ]
+        for (endpoint, fields) in revocations {
+            try await expectOAuthWire(endpoint.makeRequest(credential: .none, userAgent: "test"),
+                path: "/api/v10/oauth2/token/revoke", fields: fields, authorization: basicAuthorization)
+        }
+    }
+
     /// Rejects incompatible client modes, unbound codes and invalid grant fields before transport admission.
     /// - Throws: Unexpected synthetic fixture construction failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -293,13 +329,13 @@ import Testing
         let refresh = try OAuthRefreshToken("refresh+fixture")
         let confidentialMethods: [OAuthConfidentialClientMethod] = [.clientSecretBasic, .clientSecretPost]
         for method in confidentialMethods {
-            #expect(throws: OAuthError.unsupportedClient) { try OAuthClient(rest: rest, authentication: noSecret, confidentialMethod: method) }
-            #expect(throws: OAuthError.unsupportedClient) { try OAuthEndpoints.refresh(refresh, authentication: noSecret, confidentialMethod: method) }
+            #expect(throws: OAuthError.unsupportedClient) { try OAuthClient.confidential(rest: rest, authentication: noSecret, method: method) }
+            #expect(throws: OAuthError.unsupportedClient) { try OAuthEndpoints.refreshWithConfidentialMethod(refresh, authentication: noSecret, method: method) }
         }
 
         let secret = try ClientSecret(rawClientSecret)
         let auth = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: secret)
-        let client = try OAuthClient(rest: rest, authentication: auth, confidentialMethod: .clientSecretBasic)
+        let client = try OAuthClient.confidential(rest: rest, authentication: auth, method: .clientSecretBasic)
         await #expect(throws: OAuthError.invalidRequest) {
             try await client.exchange(authorization, externalAuthType: "STEAM")
         }
@@ -311,18 +347,18 @@ import Testing
         }
         await #expect(throws: OAuthError.invalidRequest) {
             let other = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 2), secret: secret)
-            let mismatched = try OAuthClient(rest: rest, authentication: other, confidentialMethod: .clientSecretBasic)
+            let mismatched = try OAuthClient.confidential(rest: rest, authentication: other, method: .clientSecretBasic)
             return try await mismatched.exchange(authorization)
         }
         await #expect(throws: OAuthError.invalidRequest) {
             let zero = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 0), secret: secret)
-            let invalid = try OAuthClient(rest: rest, authentication: zero, confidentialMethod: .clientSecretBasic)
+            let invalid = try OAuthClient.confidential(rest: rest, authentication: zero, method: .clientSecretBasic)
             return try await invalid.refresh(refreshToken: refresh)
         }
         await #expect(throws: OAuthError.invalidRequest) {
             let oversized = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1),
                 secret: try ClientSecret(String(repeating: "x", count: 8_193)))
-            let invalid = try OAuthClient(rest: rest, authentication: oversized, confidentialMethod: .clientSecretBasic)
+            let invalid = try OAuthClient.confidential(rest: rest, authentication: oversized, method: .clientSecretBasic)
             return try await invalid.refresh(refreshToken: refresh)
         }
         #expect(await transport.executionCount == 0)
@@ -354,12 +390,12 @@ import Testing
         let refresh = try OAuthRefreshToken("limit")
         await #expect(throws: DiscordError.validation(.limitExceeded)) {
             let oversized = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawPrefix + "xy"))
-            let invalid = try OAuthClient(rest: rest, authentication: oversized, confidentialMethod: .clientSecretBasic)
+            let invalid = try OAuthClient.confidential(rest: rest, authentication: oversized, method: .clientSecretBasic)
             return try await invalid.refresh(refreshToken: refresh)
         }
         #expect(await transport.executionCount == 0)
         let fits = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawPrefix + "x"))
-        let client = try OAuthClient(rest: rest, authentication: fits, confidentialMethod: .clientSecretBasic)
+        let client = try OAuthClient.confidential(rest: rest, authentication: fits, method: .clientSecretBasic)
         #expect(try await client.refresh(refreshToken: refresh).expiresIn == 60)
         #expect(await transport.executionCount == 1)
         #expect(await rate.snapshot().activeCount == 0)
@@ -525,14 +561,17 @@ import Testing
     }
 }
 
-/// Synthetic client secret with a colon, form separators and multibyte input.
-private let rawClientSecret = "dk6:client+&=%é"
+/// Synthetic client secret with separators, multibyte input, tilde and asterisk.
+private let rawClientSecret = "dk6:client+&=%é~*"
 
-/// Expected exactly-once UTF-8 form encoding of the synthetic secret.
-private let encodedClientSecret = "dk6%3Aclient%2B%26%3D%25%C3%A9"
+/// Pinned legacy form bytes keep the tilde literal and escape the asterisk.
+private let encodedClientSecret = "dk6%3Aclient%2B%26%3D%25%C3%A9~%2A"
 
-/// Known padded Base64 for the synthetic application ID and separately form-escaped secret.
-private let basicAuthorization = "Basic MTpkazYlM0FjbGllbnQlMkIlMjYlM0QlMjUlQzMlQTk="
+/// Canonical UTF-8 form escaping for Basic encodes the tilde and keeps the asterisk.
+private let basicEncodedClientSecret = "dk6%3Aclient%2B%26%3D%25%C3%A9%7E*"
+
+/// Exact Basic header for the synthetic application ID and the canonical escaped secret.
+private let basicAuthorization = "Basic MTpkazYlM0FjbGllbnQlMkIlMjYlM0QlMjUlQzMlQTklN0Uq"
 
 /// Checks the request boundary, preserves multiplicity and compares exact form encoding.
 /// - Parameters:
@@ -596,7 +635,7 @@ private func expectRefreshDiagnostics(_ request: HTTPRequest, useBasic: Bool, cr
 private func testOAuthClient(rest: RESTClient<ManualClock>, useBasic: Bool) throws -> OAuthClient<ManualClock> {
     if useBasic {
         let auth = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawClientSecret))
-        return try OAuthClient(rest: rest, authentication: auth, confidentialMethod: .clientSecretBasic)
+        return try OAuthClient.confidential(rest: rest, authentication: auth, method: .clientSecretBasic)
     }
     return OAuthClient(rest: rest, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
 }
@@ -641,7 +680,8 @@ extension OAuthClientTests {
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: [false, true]) func structuredLoggingRedactsGrantMaterial(useBasic: Bool) async throws {
         let recorder = LogRecorder()
-        let credentialMaterial = [rawClientSecret, encodedClientSecret, String(basicAuthorization.dropFirst("Basic ".count))]
+        let credentialMaterial = [rawClientSecret, encodedClientSecret, basicEncodedClientSecret,
+                                  String(basicAuthorization.dropFirst("Basic ".count))]
         let responseDetail = (["private-response-secret"] + credentialMaterial).joined(separator: " ")
         try await DiscordLog.$loggerFactory.withValue({ recorder.makeLogger($0) }) {
             let transport = try ScriptedHTTPTransport(steps: [

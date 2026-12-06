@@ -7,13 +7,16 @@
 ### Creating a value
 
 - ``DiscordOAuth/OAuthClient/init(rest:authentication:)``
-- ``DiscordOAuth/OAuthClient/init(rest:authentication:confidentialMethod:)``
 
 ### Instance properties
 
 - ``DiscordOAuth/OAuthClient/customMirror``
 - ``DiscordOAuth/OAuthClient/debugDescription``
 - ``DiscordOAuth/OAuthClient/description``
+
+### Type methods
+
+- ``DiscordOAuth/OAuthClient/confidential(rest:authentication:method:)``
 
 ### Instance methods
 

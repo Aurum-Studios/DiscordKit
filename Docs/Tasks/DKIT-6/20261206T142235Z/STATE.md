@@ -65,3 +65,19 @@ verdict, hosted qualification, integration and live provider acceptance remain
 pending their applicable gates. The Knowledge Base task article is pending a
 verified managed Project History receipt. The exact-plan approval line above
 remains the publication authority for this run.
+
+## Review rework handoff
+
+Carson authorized scoped repair of the three findings against
+`5487ecc6d8f56e801355dbfe16951812f32f6521` and its original base
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`. The blocked candidate is an
+ancestor of this repair. The independent review receipt is preserved in the
+Git-common run storage with its digest recorded in [evidence](EVIDENCE.md).
+The coordinator reused `impl/DKIT6`, the approved plan and run.
+
+Review identified legacy Swift overload inference, Basic credential form
+escaping and egress documentation issues. The repair and check results are
+recorded in [evidence](EVIDENCE.md). Fresh review is requested against the
+exact repair SHA using the existing `rev/DKIT6` handoff and the same base.
+The rework handoff records the repaired pin and the YouTrack read-back.
+Documentation readiness remains pending an accepted review of the repair.

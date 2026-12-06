@@ -2113,7 +2113,7 @@
       "localCommit": "unknown",
       "changeType": "upstream_api_update",
       "previousBehavior": "Standard OAuth token and revocation requests used confidential form credentials or a client ID alone. Guidance attributed no-secret redirect exchanges to the Public Client portal toggle.",
-      "currentBehavior": "Explicit Basic is available on the standard token and revocation paths. Confidential form remains the default. S256 code exchange, configured-public-client refresh and revocation have distinct eligibility evidence.",
+      "currentBehavior": "Named OAuth client and descriptor factories select Basic or form credentials explicitly. Existing factories and the initializer retain their signatures and function type inference. Confidential form remains the default. S256 code exchange, configured-public-client refresh and revocation have distinct eligibility evidence.",
       "affectedSymbols": [
         "OAuthClient",
         "OAuthClientAuthentication",
@@ -2122,7 +2122,7 @@
       ],
       "affectedPayloads": "OAuth POST token grant and token revocation headers and form bodies at the versioned Discord REST origin.",
       "breakingChanges": [],
-      "migration": "Existing calls use their original methods. To opt into Basic, supply the confidential method. A stored descriptor factory reference can use its explicit function type to resolve the original overload.",
+      "migration": "Existing calls require no migration. To select Basic, use OAuthClient.confidential or the named WithConfidentialMethod descriptor factory.",
       "sources": [
         "https://docs.discord.com/developers/topics/oauth2#shared-resources",
         "https://discord.com/.well-known/openid-configuration",
