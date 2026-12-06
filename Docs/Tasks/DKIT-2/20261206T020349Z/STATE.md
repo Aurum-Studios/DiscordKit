@@ -10,37 +10,38 @@ copyright:end -->
 ## Identity and gate
 
 - Run `20261206T020349Z`, branch `codex/DKIT-2-message-actor`.
-- Base `a63def878341ac6df6a5daba33d483857649dabb`, verified against GitHub `main`.
-- Carson approved the [exact plan](PLAN.md) and both implementation phases, with Git commits
-  kept local through review handoff. Track validation in [evidence](EVIDENCE.md).
-- The implementation coordinator resumed the same clean attached checkout.
+- Base `a63def878341ac6df6a5daba33d483857649dabb`.
+- Carson approved the [exact plan](PLAN.md) and both phases, with Git commits
+  kept local through review handoff.
+- Both implementation phases are committed. Tested source and fixtures are at
+  `c08b62d03b3218b487fc6dac30e82c76d05a81f6`. The exact handoff SHA and
+  independent review receipt are recorded outside this commit.
+- See [acceptance and validation evidence](EVIDENCE.md). Repository-wide
+  macOS and parity freshness checks retain failures reproduced on the base.
+  This checkpoint is the local review handoff.
 
 ## Tracker synchronization
 
-Tracker mode is YouTrack. The canonical issue was in **Backlog** at the
-planning read, with no comments, linked issues or attachments. The connector
-verified the project State field and **Awaiting Approval** as an available
-target. The project settings also confirmed both state names. The repository's
-state mapping is empty, and these authenticated views did not expose the
-required project field and bundle value IDs. The transition is pending until
-those IDs are verified. Record the reconciliation in the external handoff receipt.
+YouTrack read back **Backlog** at issue revision `2026-12-05 19:50:19`. The
+required field and state IDs remain unavailable through the connector, and
+the repository mapping is empty. Lifecycle synchronization is pending.
 [YouTrack DKIT-2](https://issues.aurum-studios.com/issue/DKIT-2)
 
 Knowledge Base plan approval: 5967133077440404b8d96a49b9312557ffc1a773
 
-Knowledge Base publication awaits verification of the issue article audience.
+The publication preflight reached the missing local Project History receipt
+gate. Task publication awaits that receipt and verified issue visibility.
 
-## Ownership and handoff
+## Ownership and resources
 
-The planning coordinator is the sole writer. Three workers investigated source,
-validation and workflow read-only. There was no existing DKIT-2 issue workspace
-and Air task tooling was unavailable. Planning used one ordinary isolated Git
-worktree under the configured Codex worktree root. The standard checkout started
-clean on `main` at the verified base. No product or build scratch was allocated.
+The implementation coordinator reused the single attached issue worktree and
+made no changes to the standard checkout. The separate LOCAL-1 task
+advanced local `main` during validation. GitHub `main` still resolved to
+the approved DKIT-2 base at read-back. The local issue branch and its
+attached checkout are retained for Carson's review. Reuse that checkout at the
+verified tip for further in-scope work. Release it when idle and the branch
+and records are verified.
 
-The coordinator hands off the issue branch and its clean attached worktree to
-the user for review. The verified plan tip and resource receipt live under the
-Git common directory at `dkit-receipts/DKIT-2/20261206T020349Z/`. After approval,
-reconcile the tracker gate and reuse the same worktree and verified plan tip for
-`discordkit-implement`. If review closes without implementation, release the
-ordinary worktree after verifying its inventory and the preserved branch and records.
+Keep compact receipts under the Git common directory at
+`dkit-receipts/DKIT-2/20261206T020349Z/implementation/`. The worktree and build
+resource disposition are recorded with the exact local handoff in that directory.

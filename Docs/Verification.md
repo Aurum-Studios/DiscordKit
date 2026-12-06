@@ -7,6 +7,19 @@ copyright:end -->
 
 # Verification record
 
+## Message actor decoding
+
+The DKIT-2 Swift build and all 35 focused tests passed on macOS 27.2.1 arm64.
+The public API comparison against the approved base showed two additions,
+`Message.actor` and `GatewayMessageUpdate.actor`. Strict DocC conversion
+merged 36 public module archives from verified library graphs. Both actor
+references rendered and resolved from their parent pages.
+
+The full Swift run reported one `hostNUL` case failure that reproduced on
+the exact base. Current-date parity still stops at inherited source freshness
+requirements. The structural diagnostic verified all five generated outputs
+without changing the repository policy. [DKIT-2 evidence](Tasks/DKIT-2/20261206T020349Z/EVIDENCE.md)
+
 ## Blank guidance alignment
 
 DiscordKit's local candidate based on `a1e8cdce9fc29184c852f9094a6c433fcfffb135`
