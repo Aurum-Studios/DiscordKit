@@ -287,7 +287,7 @@
         "Tests/DiscordVoiceTests/VoiceStateMachineTests.swift",
         "Tests/DiscordVoiceTests/VoiceSessionTests.swift"
       ],
-      "remainingGates": "Voice v8 reducer and supervised sessions handle heartbeat intervals and authenticated Speaking associations. Typed client Opcode 15 replaces the whole Media Sink Wants map after Ready on the active socket. The caller can reapply after Resumed. A fresh Identify uses the receive-all default, and inbound Opcode 15 remains opaque. Scripted peers verify the outbound contract. Hello v validation, version fallback negotiation, authorized Discord service behavior, full-client interoperability, independent review and platform qualification remain open.",
+      "remainingGates": "Voice v8 reducer and supervised sessions handle heartbeat intervals and authenticated Speaking associations. Typed client Opcode 15 replaces the whole Media Sink Wants map after Ready on the active socket. The caller can reapply after Resumed. A fresh Identify uses the receive-all default, and inbound Opcode 15 remains opaque. Scripted peers and the independent DKIT-9 implementation review verify the outbound client contract. Hello v validation, version fallback negotiation, authorized Discord service behavior, full-client interoperability and platform qualification remain open.",
       "verifiedOn": "2026-12-06",
       "sourceSnapshot": "Docs/Release/sources/2026-12-06-upstream-review.json",
       "selectionPolicy": "Select Protocol is one-shot per voice session and survives established resume. Loss after selection and before Session Description closes the reducer and requires fresh main-Gateway credentials."

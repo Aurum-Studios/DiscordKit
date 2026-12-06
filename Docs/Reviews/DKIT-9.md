@@ -85,3 +85,25 @@ The coordinator can resolve the acceptance gaps on the implementation
 lineage and submit the new exact candidate for independent review. The
 review worktree, index and history were inspected read-only. No YouTrack
 write was needed at this gate.
+
+## Review of the repair candidate
+
+| Field | Value |
+| --- | --- |
+| Candidate | `2fa2f04cc80fd7e78a1941119fb0c44a0010aadb` |
+| Base | `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
+| Independent review | **Pass** on December 6, 2026 |
+| Receipt SHA-256 | `d93c2db7e593e2dc51c19a99d1bc55f45bbc2049f345934a9385f02da48da9be` |
+
+The new AC4 fixture reaches reconnect retirement with a writable socket and
+the previous selection complete. It verifies no additional writes and no
+automatic replay. AC5 guidance now explains how the E2EE wrapper tracks
+Speaking SSRCs. The guide and API describe shared-socket recovery after
+cancellation or deadline expiry. The reviewer reconciled all five criteria,
+the product diff and the repair candidate’s checks.
+[Review rework evidence](../Tasks/DKIT-9/20261206T142416Z/EVIDENCE.md#review-rework)
+
+The independent implementation receipt is in the run’s Git-common receipt
+directory as `independent-review-2fa2f04cc80fd7e78a1941119fb0c44a0010aadb.md`.
+The exact documentation candidate has a separate final review receipt and
+readiness record in that directory.

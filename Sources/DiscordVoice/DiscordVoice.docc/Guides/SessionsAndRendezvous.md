@@ -57,10 +57,12 @@ DiscordDAVE's adapter implements ``VoiceSessionE2EE`` from a separate product. S
 ### Select which streams to receive
 
 Pass the value returned by `VoiceManager.join` or `move` when your factory
-returns a `VoiceSession<ContinuousClock>`. Wait for Voice Gateway Ready
-before calling ``VoiceSession/setMediaSinkWants(_:)``. Voice Gateway Ready
-admits the control while UDP discovery or DAVE media authorization is
-still in progress.
+returns a `VoiceSession<ContinuousClock>`. On initial negotiation, the
+session snapshot enters `.awaitingProtocolSelection` after Voice Gateway
+Ready. On that socket, call ``VoiceSession/setMediaSinkWants(_:)`` during
+UDP discovery or DAVE media authorization if you already have current SSRCs.
+Waiting for `.ready` also waits for media authorization. Handle `unavailable`
+if the socket retires after you observe the phase.
 
 Incoming Voice Gateway Speaking controls supply remote user and SSRC
 bindings. In the session factory, wrap the real ``VoiceSessionE2EE`` backend
@@ -77,7 +79,13 @@ manager owns the run task throughout.
 ```swift
 import DiscordVoice
 
-/// Requests one remote stream and replaces it with another on the same managed session.
+/// Requests one remote stream, then replaces the map to request another in the managed session.
+/// - Parameters:
+///   - managed: Owner returned by the manager. Call after initial Ready or accepted Resumed.
+///   - firstSSRC: Current SSRC of the first requested stream.
+///   - secondSSRC: Current SSRC of the replacement stream.
+/// - Throws: `VoiceSessionFailure.unavailable` if the owner type or socket admission is
+///   unavailable. Selection validation and write errors propagate to the caller.
 func replaceReceivedStream(
     in managed: any VoiceManagedSession,
     firstSSRC: UInt32,

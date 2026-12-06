@@ -17,7 +17,9 @@ copyright:end -->
 | Base and parent | `origin/main`, `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
 | Planning predecessor | `plan/DKIT9` at `eb2e071a86c2e19c73f082512d9bfd336dc080d9` |
 | Implementation ref and relative path | `impl/DKIT9` |
-| Logical stage | Implementation complete, independent review handoff |
+| Logical stage | Documentation checkpoint |
+| Accepted implementation review | [Pass](../../../Reviews/DKIT-9.md#review-of-the-repair-candidate) for `2fa2f04cc80fd7e78a1941119fb0c44a0010aadb` |
+| Documentation ref and relative path | `docs/DKIT9`, opened at the accepted implementation candidate |
 | Plan and evidence | [Plan](../../../Plans/DKIT-9.md) and [evidence](EVIDENCE.md) |
 | Approval | The user approved `eb2e071a86c2e19c73f082512d9bfd336dc080d9` in the task chat on December 6, 2026 |
 | Implementation entry | `impl/DKIT9` opened at the exact approved commit |
@@ -68,3 +70,14 @@ receipt and first handoff are preserved in Git-common
 `rev/DKIT9` workspace after validating the repair. Preserve `impl/DKIT9`
 for fresh independent review. That review compares the new exact SHA in
 the candidate-specific handoff with the same approved base.
+
+
+## Documentation checkpoint
+
+The coordinator read back Documentation `162-21` at displayed revision
+`2026-12-06 12:59:49` after verifying the independent implementation pass.
+The documentation worktree preserves the recorded base and approved plan.
+[Documentation checks](EVIDENCE.md#documentation-checkpoint)
+
+The exact sealed commit, final independent review, and readiness handoff are
+recorded outside candidate history in the run’s Git-common receipt directory.

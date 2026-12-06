@@ -30,6 +30,11 @@ The affected DocC archive shows how to refresh authenticated SSRC bindings
 and recover when cancellation or deadline expiry closes the shared socket.
 [Review rework evidence](Tasks/DKIT-9/20261206T142416Z/EVIDENCE.md#review-rework)
 
+The documentation checkpoint describes how a supervised caller can observe
+initial Voice Gateway Ready and submit a selection before media authorization.
+It links the offline VoiceBot example to that supervised path.
+[Documentation checks](Tasks/DKIT-9/20261206T142416Z/EVIDENCE.md#documentation-checkpoint)
+
 ## December 6 UTC upstream maintenance and compatibility
 
 DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local

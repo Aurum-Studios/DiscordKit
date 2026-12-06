@@ -92,10 +92,12 @@ Call `setMediaSinkWants(_:)` on the concrete `VoiceSession`. With a
 `VoiceManager`, use the session returned by `join` or `move` when its
 factory supplies that concrete owner. The manager runs the session. Its
 return precedes some connection negotiation, so wait for a valid Voice
-Gateway Ready before submitting a selection. The command is eligible
-during UDP discovery or DAVE authorization as well as during authorized
-media. Use `snapshot().phase` to observe negotiation and handle an
-`unavailable` result if the socket changes. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
+Gateway Ready before submitting a selection. On initial negotiation,
+`snapshot().phase` enters `.awaitingProtocolSelection` as soon as Ready is
+accepted. A caller with current SSRCs can submit the map during UDP
+discovery or DAVE authorization. Waiting for `.ready` also waits for media
+authorization. A snapshot reports the phase at the time it was taken.
+Handle `unavailable` if the socket retires before the write starts. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
 
 `VoiceMediaSinkWants(fallback:overrides:)` validates integer levels
 from 0 through 100. The fallback applies to every SSRC absent from the

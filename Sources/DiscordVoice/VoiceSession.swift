@@ -340,9 +340,11 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     }
 
     /// Replaces the complete incoming stream selection on the current Voice Gateway socket.
-    /// Call after Gateway Ready or, on a resumed socket, after Resumed. Selection admission is
-    /// independent of media authorization. The session sends no selection by default and the caller
-    /// owns reapplication after Resume. A successful write confirms transport completion only.
+    /// Call after Gateway Ready or, on a resumed socket, after Resumed. On initial negotiation,
+    /// the snapshot enters `.awaitingProtocolSelection` once Ready is accepted. The `.ready` phase
+    /// also requires media authorization. An observed phase can change before the call begins.
+    /// The session sends no selection by default. The caller owns reapplication after Resume.
+    /// A successful write confirms transport completion only.
     /// - Parameter selection: Validated fallback and per-SSRC overrides for the current session.
     /// - Throws: `VoiceSessionFailure.unavailable` before admission or during another selection
     ///   write, `VoiceControlFailure.closed` on terminal closure, or

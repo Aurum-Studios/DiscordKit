@@ -187,3 +187,23 @@ baseline comparisons, exact-base public API delta and earlier aggregate
 DocC results remain recorded against their original candidate. The new
 candidate's exact post-commit checks and review request are in its
 candidate-specific handoff.
+
+
+## Documentation checkpoint
+
+The [independent implementation review](../../../Reviews/DKIT-9.md#review-of-the-repair-candidate)
+accepted `2fa2f04cc80fd7e78a1941119fb0c44a0010aadb`. The documentation
+checkpoint clarifies the observed phase after Gateway Ready in the
+[session guide](../../../VoiceSessions.md#selecting-received-streams), the
+DocC guide and the public method contract. The DocC snippet documents the
+manager-owned input and propagated failures. The offline VoiceBot README
+points to the supervised path. The changelog and partial capability
+inventory reflect the current contract and its remaining qualification.
+
+Reconcile the full diff from the accepted implementation before reusing
+product tests. The documentation checks cover the Swift source documentation
+audit and parity validator, changed links and fragments, example listings,
+the local Knowledge Base render, scoped strict DiscordVoice DocC conversion,
+rendered API navigation, and the selection snippet against the built module.
+The exact check outputs, final independent review and readiness handoff
+identify the sealed documentation commit in the run’s Git-common receipts.
