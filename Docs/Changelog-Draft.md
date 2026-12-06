@@ -9,6 +9,8 @@ copyright:end -->
 
 ## Unreleased
 
+- Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
+  before opening a connection.
 - Decode Discord-generated audio link previews in REST messages and Gateway
   message events. `MessageEmbed.audio` exposes the URL, proxy URL, content type,
   and description as optional metadata. Exhaustive switches on

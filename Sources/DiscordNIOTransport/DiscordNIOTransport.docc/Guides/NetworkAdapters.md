@@ -60,6 +60,8 @@ A connect context covers connection and upgrade only. Every returned connection 
 
 ``TLSPolicy`` performs full verification and uses default trust roots unless the caller explicitly supplies PEM roots. Despite the parameter name `additionalTrustRootsPEM`, supplied roots replace the defaults. Use that parameter only for a deliberately selected private PKI or controlled test trust store. It does not disable hostname verification, and there is no insecure verification setting.
 
+NIO HTTP and WebSocket reject hostnames containing ASCII whitespace or control bytes, including bytes exposed by percent decoding, before DNS lookup or socket admission.
+
 Do not place bearer credentials in diagnostic URLs or manually supply adapter-owned Host, framing or WebSocket upgrade headers. Adapter failures are deliberately redacted because native errors can contain private request details.
 
 ### Test ownership, limits and failure

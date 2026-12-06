@@ -70,6 +70,9 @@ struct NIORequestTarget: Sendable, Hashable {
               let scheme = parts.scheme?.lowercased(),
               let host = parts.host, !host.isEmpty,
               host.utf8.allSatisfy({ $0 > 32 && $0 != 127 }),
+              // Foundation can leave an encoded control byte in `host`.
+              let decodedHost = parts.percentEncodedHost?.removingPercentEncoding,
+              decodedHost.utf8.allSatisfy({ $0 > 32 && $0 != 127 }),
               parts.user == nil, parts.password == nil, parts.fragment == nil,
               (webSocket ? ["ws", "wss"] : ["http", "https"]).contains(scheme),
               Self.isToken(request.method), !webSocket || request.method == "GET",

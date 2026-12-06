@@ -651,6 +651,18 @@ private final class HTTPTestHandler: ChannelInboundHandler {
         await transport.close()
     }
 
+    /// Rejects an encoded host control byte before either transport reserves a connection.
+    /// - Parameter scheme: The scheme for the HTTP or WebSocket request target.
+    /// - Throws: A fixture failure if the URL cannot be constructed.
+    @Test(arguments: ["http", "ws"])
+    func encodedHostControlFailsDuringRequestValidation(_ scheme: String) throws {
+        let url = try #require(URL(string: "\(scheme)://foo%00bar/"))
+        let request = HTTPRequest(method: "GET", url: url)
+        #expect(throws: NIOAdapterFailure.invalidRequest) {
+            try NIORequestTarget(request, webSocket: scheme == "ws", headerLimit: 1024)
+        }
+    }
+
     /// Rejects invalid numeric configurations and malformed custom trust roots.
     /// No invalid configuration allocates an event loop or opens a network socket.
     @Test func configurationValidation() {
