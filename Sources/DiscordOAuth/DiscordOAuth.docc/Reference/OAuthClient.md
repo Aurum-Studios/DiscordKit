@@ -7,6 +7,7 @@
 ### Creating a value
 
 - ``DiscordOAuth/OAuthClient/init(rest:authentication:)``
+- ``DiscordOAuth/OAuthClient/init(rest:authentication:confidentialMethod:)``
 
 ### Instance properties
 

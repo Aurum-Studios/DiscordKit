@@ -8,9 +8,47 @@ Keep confidential authentication on the backend and make refresh replacement ato
 
 ### Use the correct token client
 
-``OAuthClientAuthentication`` distinguishes confidential form authentication from a portal-enabled public PKCE client. Public apps must not ship a client secret. ``OAuthClient`` executes code exchange, refresh, client credentials and revocation through an injected RESTClient. Token operations require a header-free REST client because client authentication is carried in their form body; current-authorization reads use their own bearer policy.
+``OAuthClient`` executes code exchange, refresh, client credentials and
+revocation through an injected REST client. Confidential clients keep their
+secrets on the backend. The existing initializer sends confidential credentials
+as form fields. Pass `confidentialMethod: .clientSecretBasic` to choose HTTP
+Basic with the same credentials. Basic places the encoded client ID and secret
+in a single Authorization header. Form authentication places both values in the
+request body. Select `clientSecretPost` to request that default explicitly.
 
-``OAuthEndpoints`` produces bounded fixed-origin descriptors. Code/refresh/revocation mutations disable read reuse and unsafe automatic replay. Explicit rejected 429 handling remains bounded by REST policy; uncertain submission or unsafe 5xx must not be replayed blindly. Closed OAuth failures avoid server descriptions that could leak codes or tokens.
+```swift
+let oauth = try OAuthClient(
+    rest: rest,
+    authentication: .confidential(clientID: clientID, secret: clientSecret),
+    confidentialMethod: .clientSecretBasic
+)
+```
+
+Use `OAuthClientAuthentication.publicPKCE(clientID:)` to send the client ID
+without a secret. The initializer with an explicit confidential method requires
+confidential credentials and rejects a public PKCE value. Each operation uses
+one method and leaves ambient bot and bearer credentials out of the request.
+
+| Operation | Basic or form credentials | Client ID without a secret |
+| --- | --- | --- |
+| Authorization-code exchange | The exact redirect URI and the matching S256 verifier accompany the code. | Any application can exchange its code with the matching S256 verifier. |
+| Refresh | Use the credentials that own the authorization. | Discord requires the application to be configured as a public client. |
+| Client credentials | Client authentication is required. | The client rejects this grant before sending a request. |
+| Access or refresh token revocation | Discord documents Basic for revocation and advertises Basic and form credentials. | Discord separately advertises `none` for revocation. The client sends the token, its type hint and the application ID. Eligibility for a specific application remains subject to Discord. |
+
+Revoking either token can invalidate the active tokens for the authorization.
+The storage owner handles any local erasure. These operations use bounded forms
+on Discord's fixed HTTPS API origin. Current-authorization reads use their own
+bearer policy.
+[Discord OAuth2 methods and grants](https://docs.discord.com/developers/topics/oauth2#shared-resources) ·
+[Discord HTTP revocation example](https://docs.discord.com/developers/topics/oauth2#token-revocation-example) ·
+[Authorization-server metadata](https://discord.com/.well-known/oauth-authorization-server)
+
+``OAuthEndpoints`` provides the corresponding descriptors. The existing REST
+policy bounds retries after an explicit 429. A submitted request with an
+uncertain outcome needs reconciliation before retrying. Client authentication
+never falls back to another method. OAuth failures use closed error categories
+and omit server descriptions that could reveal codes or tokens.
 
 A response's scopes describe that authorization snapshot. Optional advanced-bot guild/webhook data remains partial and sensitive; it does not create another credential category or prove future membership.
 

@@ -35,3 +35,12 @@ implementation until inclusion and readable records are verified. The separate
 standard checkout remains on its existing local `main`; remote `main` agreed
 with the approved base at implementation entry. Its three local CI commits
 were inspected and remain outside the approved plan lineage.
+
+## Phase 1 handoff
+
+AC-01 through AC-05 passed the focused suite. The implementation handoff
+verified Carson Rau's assignment as `CarsonAurum`. YouTrack recorded
+Implementation `162-18`, then Testing `162-19` with read-back on
+December 6, 2026. The approved-plan article publication runner requires a
+verified managed Project History receipt and left publication pending.
+Proceed with Phase 2 adoption, parity and exact-candidate validation.

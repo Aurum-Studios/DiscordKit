@@ -7,13 +7,18 @@
 ### Type methods
 
 - ``DiscordOAuth/OAuthEndpoints/activityAuthorizationCode(_:authentication:pkceVerifier:)``
+- ``DiscordOAuth/OAuthEndpoints/authorizationCode(_:authentication:confidentialMethod:externalAuthType:externalAuthToken:)``
 - ``DiscordOAuth/OAuthEndpoints/authorizationCode(_:authentication:externalAuthType:externalAuthToken:)``
 - ``DiscordOAuth/OAuthEndpoints/clientCredentials(scopes:authentication:)``
+- ``DiscordOAuth/OAuthEndpoints/clientCredentials(scopes:authentication:confidentialMethod:)``
 - ``DiscordOAuth/OAuthEndpoints/currentAuthorization()``
 - ``DiscordOAuth/OAuthEndpoints/currentBotApplication()``
 - ``DiscordOAuth/OAuthEndpoints/refresh(_:authentication:)``
+- ``DiscordOAuth/OAuthEndpoints/refresh(_:authentication:confidentialMethod:)``
 - ``DiscordOAuth/OAuthEndpoints/revoke(accessToken:authentication:)``
+- ``DiscordOAuth/OAuthEndpoints/revoke(accessToken:authentication:confidentialMethod:)``
 - ``DiscordOAuth/OAuthEndpoints/revoke(refreshToken:authentication:)``
+- ``DiscordOAuth/OAuthEndpoints/revoke(refreshToken:authentication:confidentialMethod:)``
 
 ## See Also
 

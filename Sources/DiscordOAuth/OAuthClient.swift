@@ -9,12 +9,17 @@ import DiscordHTTP
 import DiscordModels
 import Foundation
 
-/// Explicit client authentication. Public PKCE clients must be enabled for that flow in the Developer Portal.
-/// A public app must never embed a confidential client secret. No native Social SDK capability is implied.
-/// Discord's [authorization-server metadata](https://discord.com/.well-known/oauth-authorization-server),
-/// verified 2026-10-17, advertises client_secret_post and none for token/revocation authentication, S256 and issuer responses.
+/// OAuth client credentials owned by the application.
+///
+/// Confidential credentials use form authentication by default. To opt in to HTTP Basic,
+/// select an `OAuthConfidentialClientMethod` on the client or a token/revocation descriptor.
+/// Applications may exchange a redirect-bound S256 code without a secret. Discord
+/// requires Developer Portal public-client configuration for no-secret refresh.
+/// The authorization-server metadata advertises no-secret revocation separately.
 public enum OAuthClientAuthentication: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// Backend-owned application ID and secret. Never embed the secret in a distributed client.
     case confidential(clientID: ApplicationID, secret: ClientSecret)
+    /// Client identity for no-secret S256 exchange, configured-public-client refresh or no-secret revocation.
     case publicPKCE(clientID: ApplicationID)
 
     /// Returns the initiating application's nonsecret identity without revealing a secret.
@@ -29,6 +34,21 @@ public enum OAuthClientAuthentication: Sendable, CustomStringConvertible, Custom
     public var debugDescription: String { description }
     /// Prevents reflection from walking client authentication data.
     public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
+}
+
+/// Selects one wire method for confidential OAuth client credentials.
+public struct OAuthConfidentialClientMethod: Sendable {
+    /// Sends the client ID and secret in a single HTTP Basic Authorization header.
+    public static let clientSecretBasic = Self(usesBasicHeader: true)
+    /// Sends the client ID and secret in the URL-encoded form, the existing default.
+    public static let clientSecretPost = Self(usesBasicHeader: false)
+
+    /// Whether this method keeps both client credentials in the Authorization header.
+    fileprivate let usesBasicHeader: Bool
+
+    /// Creates a supported confidential wire method without accepting custom schemes.
+    /// - Parameter usesBasicHeader: Selects Basic when true and confidential form fields otherwise.
+    private init(usesBasicHeader: Bool) { self.usesBasicHeader = usesBasicHeader }
 }
 
 /// Partial guild data returned by advanced bot authorization. It is a snapshot, never proof of current membership.
@@ -181,8 +201,9 @@ public struct OAuthAuthorizationInformation: Sendable, CustomStringConvertible, 
     public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
 }
 
-/// Explicit API v10 OAuth descriptors. All grants/revocations use bounded form bodies, header-free client authentication,
-/// no read reuse and unsafe submission semantics. Discord's server/resource/global admission remains in the injected REST pipeline.
+/// Explicit API v10 OAuth descriptors with bounded form bodies for grants and revocations.
+/// Each write selects one client-authentication method and uses unsafe submission semantics without read reuse.
+/// Discord's server/resource/global admission remains in the injected REST pipeline.
 public enum OAuthEndpoints {
     /// Exchanges one Activity AUTHORIZE code exclusively on a confidential backend, independently of redirect flows.
     /// The [official Activity tutorial](https://docs.discord.com/developers/activities/building-an-activity#step-5-authorizing--authenticating-users)
@@ -212,7 +233,7 @@ public enum OAuthEndpoints {
     /// Exchanges a redirect-validated authorization code, preserving its exact redirect and S256 verifier.
     /// - Parameters:
     ///   - authorization: One redirect-validated code result. The caller must avoid redeeming copied values repeatedly.
-    ///   - authentication: Matching confidential client or deliberately enabled public PKCE client.
+    ///   - authentication: Matching confidential client or a no-secret client with a bound S256 verifier.
     ///   - externalAuthType: Optional provisional-account merge credential type; paired with externalAuthToken.
     ///   - externalAuthToken: Optional redacted provisional access token; never an external user identifier.
     /// - Returns: Unsafe POST /oauth2/token descriptor; HTTP 200 decodes a bounded redacted token response.
@@ -220,6 +241,38 @@ public enum OAuthEndpoints {
     ///   Execution can fail with OAuth/API/admission/transport errors or indeterminate submitted mutation outcomes.
     public static func authorizationCode(_ authorization: OAuthAuthorizationCode, authentication: OAuthClientAuthentication,
                                          externalAuthType: String? = nil, externalAuthToken: BearerToken? = nil) throws -> Endpoint<OAuthTokenResponse> {
+        try authorizationCode(authorization, authentication: authentication, confidentialMethod: nil,
+            externalAuthType: externalAuthType, externalAuthToken: externalAuthToken)
+    }
+
+    /// Exchanges a redirect-bound code with an explicit confidential client-authentication method.
+    /// - Parameters:
+    ///   - authorization: Previously validated single-use result containing the client, redirect and S256 verifier.
+    ///   - authentication: Confidential credentials for the same application as the code.
+    ///   - confidentialMethod: Basic header or form credentials.
+    ///   - externalAuthType: Optional provisional-account merge credential type, paired with the token.
+    ///   - externalAuthToken: Optional redacted provisional access token, paired with its type.
+    /// - Returns: Unsafe POST descriptor for a bounded token response with one authentication method.
+    /// - Throws: `OAuthError.unsupportedClient` for public credentials or a validation error for invalid grant fields or bounds.
+    public static func authorizationCode(_ authorization: OAuthAuthorizationCode, authentication: OAuthClientAuthentication,
+                                         confidentialMethod: OAuthConfidentialClientMethod, externalAuthType: String? = nil,
+                                         externalAuthToken: BearerToken? = nil) throws -> Endpoint<OAuthTokenResponse> {
+        try authorizationCode(authorization, authentication: authentication, confidentialMethod: Optional(confidentialMethod),
+            externalAuthType: externalAuthType, externalAuthToken: externalAuthToken)
+    }
+
+    /// Shares redirect and merge validation across legacy and explicitly selected methods.
+    /// - Parameters:
+    ///   - authorization: Validated code result containing the bound identity, redirect and S256 verifier.
+    ///   - authentication: Credentials for that application.
+    ///   - confidentialMethod: Explicit confidential placement, or nil for the credentials' existing default.
+    ///   - externalAuthType: Optional paired provisional merge type.
+    ///   - externalAuthToken: Optional paired provisional merge token.
+    /// - Returns: The bounded token endpoint.
+    /// - Throws: Closed errors for invalid identity, merge fields, authentication or request bounds.
+    fileprivate static func authorizationCode(_ authorization: OAuthAuthorizationCode, authentication: OAuthClientAuthentication,
+                                              confidentialMethod: OAuthConfidentialClientMethod?, externalAuthType: String?,
+                                              externalAuthToken: BearerToken?) throws -> Endpoint<OAuthTokenResponse> {
         guard authorization.clientID == authentication.clientID,
               (externalAuthType == nil) == (externalAuthToken == nil),
               externalAuthType.map({ !$0.isEmpty && $0.utf8.count <= 128 && $0.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) || $0 == 95 }) }) ?? true
@@ -232,7 +285,7 @@ public enum OAuthEndpoints {
             fields += [QueryItem(name: "external_auth_type", value: externalAuthType),
                 QueryItem(name: "external_auth_token", value: externalAuthToken.withUnsafeValue { $0 })]
         }
-        return try token(fields: fields, authentication: authentication)
+        return try token(fields: fields, authentication: authentication, confidentialMethod: confidentialMethod)
     }
 
     /// Exchanges a refresh credential without caching or replaying an ambiguous send.
@@ -242,8 +295,33 @@ public enum OAuthEndpoints {
     /// - Returns: Unsafe POST /oauth2/token descriptor. Omitted refresh tokens remain nil for store policy.
     /// - Throws: Local size/client/body validation failures now; execution follows shared bounded HTTP policy.
     public static func refresh(_ refreshToken: OAuthRefreshToken, authentication: OAuthClientAuthentication) throws -> Endpoint<OAuthTokenResponse> {
+        try refresh(refreshToken, authentication: authentication, confidentialMethod: nil)
+    }
+
+    /// Exchanges an owned refresh token with an explicit confidential method.
+    /// - Parameters:
+    ///   - refreshToken: Current redacted refresh credential, which Discord may rotate.
+    ///   - authentication: Confidential credentials for its application.
+    ///   - confidentialMethod: Basic header or form credentials.
+    /// - Returns: Unsafe token descriptor preserving refresh-token omission in its response.
+    /// - Throws: `OAuthError.unsupportedClient` for public credentials or a request validation error.
+    public static func refresh(_ refreshToken: OAuthRefreshToken, authentication: OAuthClientAuthentication,
+                               confidentialMethod: OAuthConfidentialClientMethod) throws -> Endpoint<OAuthTokenResponse> {
+        try refresh(refreshToken, authentication: authentication, confidentialMethod: Optional(confidentialMethod))
+    }
+
+    /// Builds a refresh grant through the shared authentication path.
+    /// - Parameters:
+    ///   - refreshToken: Current owned refresh token.
+    ///   - authentication: Client credentials or identity.
+    ///   - confidentialMethod: Explicit confidential placement, or nil for the existing default.
+    /// - Returns: A bounded, unsafe token descriptor.
+    /// - Throws: Closed authentication or request validation errors.
+    fileprivate static func refresh(_ refreshToken: OAuthRefreshToken, authentication: OAuthClientAuthentication,
+                                    confidentialMethod: OAuthConfidentialClientMethod?) throws -> Endpoint<OAuthTokenResponse> {
         try token(fields: [QueryItem(name: "grant_type", value: "refresh_token"),
-            QueryItem(name: "refresh_token", value: refreshToken.withUnsafeValue { $0 })], authentication: authentication)
+            QueryItem(name: "refresh_token", value: refreshToken.withUnsafeValue { $0 })],
+            authentication: authentication, confidentialMethod: confidentialMethod)
     }
 
     /// Requests an application bearer using confidential client credentials.
@@ -253,10 +331,35 @@ public enum OAuthEndpoints {
     /// - Returns: Unsafe POST /oauth2/token descriptor; client-credentials responses generally omit a refresh token.
     /// - Throws: `OAuthError.unsupportedClient` for public clients; scope/body/descriptor validation failures now.
     public static func clientCredentials(scopes: Set<String>, authentication: OAuthClientAuthentication) throws -> Endpoint<OAuthTokenResponse> {
+        try clientCredentials(scopes: scopes, authentication: authentication, confidentialMethod: nil)
+    }
+
+    /// Requests an application bearer with an explicit confidential method.
+    /// - Parameters:
+    ///   - scopes: Nonempty, bounded requested scopes, subject to Discord approval and app eligibility.
+    ///   - authentication: Confidential credentials for the requesting application.
+    ///   - confidentialMethod: Basic header or form credentials.
+    /// - Returns: Unsafe token descriptor with a bounded token response.
+    /// - Throws: `OAuthError.unsupportedClient` for public credentials or a request validation error.
+    public static func clientCredentials(scopes: Set<String>, authentication: OAuthClientAuthentication,
+                                         confidentialMethod: OAuthConfidentialClientMethod) throws -> Endpoint<OAuthTokenResponse> {
+        try clientCredentials(scopes: scopes, authentication: authentication, confidentialMethod: Optional(confidentialMethod))
+    }
+
+    /// Validates client-credentials eligibility and scopes before building the shared token request.
+    /// - Parameters:
+    ///   - scopes: Nonempty requested scopes.
+    ///   - authentication: Confidential credentials for the requesting application.
+    ///   - confidentialMethod: Explicit confidential placement, or nil for the existing form default.
+    /// - Returns: A bounded, unsafe token descriptor.
+    /// - Throws: Closed authentication, scope or request validation errors.
+    fileprivate static func clientCredentials(scopes: Set<String>, authentication: OAuthClientAuthentication,
+                                              confidentialMethod: OAuthConfidentialClientMethod?) throws -> Endpoint<OAuthTokenResponse> {
         guard case .confidential = authentication else { throw OAuthError.unsupportedClient }
         try oauthValidateScopes(scopes, allowEmpty: false)
         return try token(fields: [QueryItem(name: "grant_type", value: "client_credentials"),
-            QueryItem(name: "scope", value: scopes.sorted().joined(separator: " "))], authentication: authentication)
+            QueryItem(name: "scope", value: scopes.sorted().joined(separator: " "))],
+            authentication: authentication, confidentialMethod: confidentialMethod)
     }
 
     /// Revokes an access token and every active token associated with that authorization, per Discord's contract.
@@ -267,7 +370,32 @@ public enum OAuthEndpoints {
     ///   and 204 compatibility. Acknowledgement does not itself erase local secure storage.
     /// - Throws: Local client/body/descriptor errors now; submitted uncertainty requires caller reconciliation.
     public static func revoke(accessToken: BearerToken, authentication: OAuthClientAuthentication) throws -> Endpoint<EmptyResponse> {
-        try revocation(token: accessToken.withUnsafeValue { $0 }, hint: "access_token", authentication: authentication)
+        try revoke(accessToken: accessToken, authentication: authentication, confidentialMethod: nil)
+    }
+
+    /// Revokes an access token and its authorization with an explicit confidential method.
+    /// - Parameters:
+    ///   - accessToken: Access credential to revoke.
+    ///   - authentication: Confidential credentials for the owning application.
+    ///   - confidentialMethod: Basic header or form credentials.
+    /// - Returns: Unsafe revocation descriptor accepting the existing bounded acknowledgement variants.
+    /// - Throws: `OAuthError.unsupportedClient` for public credentials or a request validation error.
+    public static func revoke(accessToken: BearerToken, authentication: OAuthClientAuthentication,
+                              confidentialMethod: OAuthConfidentialClientMethod) throws -> Endpoint<EmptyResponse> {
+        try revoke(accessToken: accessToken, authentication: authentication, confidentialMethod: Optional(confidentialMethod))
+    }
+
+    /// Supplies the access-token hint to the common revocation request.
+    /// - Parameters:
+    ///   - accessToken: Access credential to revoke.
+    ///   - authentication: Credentials or identity for its application.
+    ///   - confidentialMethod: Explicit confidential placement, or nil for the existing default.
+    /// - Returns: Unsafe revocation descriptor.
+    /// - Throws: Closed authentication or request validation errors.
+    fileprivate static func revoke(accessToken: BearerToken, authentication: OAuthClientAuthentication,
+                                   confidentialMethod: OAuthConfidentialClientMethod?) throws -> Endpoint<EmptyResponse> {
+        try revocation(token: accessToken.withUnsafeValue { $0 }, hint: "access_token",
+            authentication: authentication, confidentialMethod: confidentialMethod)
     }
 
     /// Revokes a refresh token and its associated authorization tokens.
@@ -277,7 +405,32 @@ public enum OAuthEndpoints {
     /// - Returns: The same bounded acknowledgement descriptor as access-token revocation, with refresh_token hint.
     /// - Throws: Local client/body/descriptor errors now; HTTP/API/transport/cancellation failures on execution.
     public static func revoke(refreshToken: OAuthRefreshToken, authentication: OAuthClientAuthentication) throws -> Endpoint<EmptyResponse> {
-        try revocation(token: refreshToken.withUnsafeValue { $0 }, hint: "refresh_token", authentication: authentication)
+        try revoke(refreshToken: refreshToken, authentication: authentication, confidentialMethod: nil)
+    }
+
+    /// Revokes a refresh token and its authorization with an explicit confidential method.
+    /// - Parameters:
+    ///   - refreshToken: Refresh credential to revoke.
+    ///   - authentication: Confidential credentials for the owning application.
+    ///   - confidentialMethod: Basic header or form credentials.
+    /// - Returns: Unsafe revocation descriptor accepting the existing bounded acknowledgement variants.
+    /// - Throws: `OAuthError.unsupportedClient` for public credentials or a request validation error.
+    public static func revoke(refreshToken: OAuthRefreshToken, authentication: OAuthClientAuthentication,
+                              confidentialMethod: OAuthConfidentialClientMethod) throws -> Endpoint<EmptyResponse> {
+        try revoke(refreshToken: refreshToken, authentication: authentication, confidentialMethod: Optional(confidentialMethod))
+    }
+
+    /// Supplies the refresh-token hint to the common revocation request.
+    /// - Parameters:
+    ///   - refreshToken: Refresh credential to revoke.
+    ///   - authentication: Credentials or identity for its application.
+    ///   - confidentialMethod: Explicit confidential placement, or nil for the existing default.
+    /// - Returns: Unsafe revocation descriptor.
+    /// - Throws: Closed authentication or request validation errors.
+    fileprivate static func revoke(refreshToken: OAuthRefreshToken, authentication: OAuthClientAuthentication,
+                                   confidentialMethod: OAuthConfidentialClientMethod?) throws -> Endpoint<EmptyResponse> {
+        try revocation(token: refreshToken.withUnsafeValue { $0 }, hint: "refresh_token",
+            authentication: authentication, confidentialMethod: confidentialMethod)
     }
 
     /// Gets the current bearer authorization without retained read reuse.
@@ -296,27 +449,32 @@ public enum OAuthEndpoints {
             retrySafety: .safe, decode: { try Application(data: $0) })
     }
 
-    /// Wraps finite grant fields in the versioned token descriptor without header authentication.
+    /// Builds an unsafe token endpoint with a bounded OAuth token response decoder.
     /// - Parameters:
-    ///   - fields: Owned grant-specific form fields; token strings never enter route metadata.
-    ///   - authentication: Appends client_id and, only for confidential clients, client_secret.
-    /// - Returns: Unsafe, uncached HTTP 200 token descriptor with a 64 KiB body cap.
-    /// - Throws: Client or bounded-body/descriptor errors, without untrusted input diagnostics.
-    private static func token(fields: [QueryItem], authentication: OAuthClientAuthentication) throws -> Endpoint<OAuthTokenResponse> {
-        try Endpoint(method: "POST", path: ["oauth2", "token"], authentication: .none,
-            body: form(fields: fields, authentication: authentication), decode: { try OAuthTokenResponse(data: $0) })
+    ///   - fields: Owned grant fields without client-authentication material.
+    ///   - authentication: Application credentials or public identity.
+    ///   - confidentialMethod: Explicit confidential placement, or nil for the existing default.
+    /// - Returns: Fixed-origin POST token descriptor without read reuse.
+    /// - Throws: Closed authentication or request validation errors.
+    private static func token(fields: [QueryItem], authentication: OAuthClientAuthentication,
+                              confidentialMethod: OAuthConfidentialClientMethod? = nil) throws -> Endpoint<OAuthTokenResponse> {
+        try oauthPost(path: ["oauth2", "token"], fields: fields, authentication: authentication,
+            confidentialMethod: confidentialMethod, successStatuses: [200], decode: { try OAuthTokenResponse(data: $0) })
     }
 
-    /// Encodes one bounded client-authenticated revocation descriptor with explicit success variants.
+    /// Builds an unsafe revocation endpoint for the selected token type.
     /// - Parameters:
-    ///   - token: Raw secret used only to build the bounded form body; never retained in diagnostics.
-    ///   - hint: Closed caller-owned access_token or refresh_token value.
-    ///   - authentication: Client ID and optional confidential secret.
-    /// - Returns: Unsafe descriptor accepting empty bytes or an exact empty object on 200/204.
-    /// - Throws: Bounded form/descriptor errors now; malformed nonempty success responses fail safely later.
-    private static func revocation(token: String, hint: String, authentication: OAuthClientAuthentication) throws -> Endpoint<EmptyResponse> {
-        try Endpoint(method: "POST", path: ["oauth2", "token", "revoke"], authentication: .none, successStatuses: [200, 204],
-            body: form(fields: [QueryItem(name: "token", value: token), QueryItem(name: "token_type_hint", value: hint)], authentication: authentication), decode: { data in
+    ///   - token: Raw access or refresh token used only in the form.
+    ///   - hint: Closed access_token or refresh_token field value.
+    ///   - authentication: Application credentials or public identity.
+    ///   - confidentialMethod: Explicit confidential placement, or nil for the existing default.
+    /// - Returns: Fixed-origin descriptor accepting the bounded empty and empty-object acknowledgement variants.
+    /// - Throws: Closed authentication or request validation errors. Malformed acknowledgement fails at execution.
+    private static func revocation(token: String, hint: String, authentication: OAuthClientAuthentication,
+                                   confidentialMethod: OAuthConfidentialClientMethod?) throws -> Endpoint<EmptyResponse> {
+        try oauthPost(path: ["oauth2", "token", "revoke"],
+            fields: [QueryItem(name: "token", value: token), QueryItem(name: "token_type_hint", value: hint)],
+            authentication: authentication, confidentialMethod: confidentialMethod, successStatuses: [200, 204], decode: { data in
                 if !data.isEmpty {
                     guard case .object(let value) = try JSONValue.parse(data), value.isEmpty else { throw OAuthError.malformedResponse }
                 }
@@ -324,21 +482,41 @@ public enum OAuthEndpoints {
             })
     }
 
-    /// Adds owned client authentication fields and percent-encodes each form value exactly once.
+    /// Places client authentication once, then builds a bounded OAuth POST without ambient REST credentials.
     /// - Parameters:
-    ///   - fields: Finite internal grant fields whose individual values are capped at 8 KiB.
-    ///   - authentication: Nonzero client ID; confidential secrets are submitted in the body, never URL/userinfo.
-    /// - Returns: Redacted materialized form body capped at 64 KiB.
-    /// - Throws: Closed invalid-request/client errors or safe body-size validation failures.
-    private static func form(fields: [QueryItem], authentication: OAuthClientAuthentication) throws -> RequestBody {
+    ///   - path: Fixed token or revocation route.
+    ///   - fields: Internal grant fields with raw values capped at 8 KiB.
+    ///   - authentication: Nonzero application identity and optional backend secret.
+    ///   - confidentialMethod: Explicit confidential placement, or nil for the existing default.
+    ///   - successStatuses: Expected HTTP success statuses for this operation.
+    ///   - decode: Bounded success response decoder for the operation.
+    /// - Returns: Redacted, unsafe descriptor with an encoded form and the selected authentication.
+    /// - Throws: Closed errors for conflicting authentication, invalid identities, or exceeded request bounds.
+    private static func oauthPost<Response: Sendable>(
+        path: [String], fields: [QueryItem], authentication: OAuthClientAuthentication,
+        confidentialMethod: OAuthConfidentialClientMethod?, successStatuses: Set<Int>,
+        decode: @escaping @Sendable (Data) throws -> Response
+    ) throws -> Endpoint<Response> {
         guard authentication.clientID.rawValue != 0,
               fields.allSatisfy({ ($0.value?.utf8.count ?? 0) <= 8_192 }) else { throw OAuthError.invalidRequest }
-        var fields = fields + [QueryItem(name: "client_id", value: authentication.clientID.description)]
-        if case .confidential(_, let secret) = authentication {
-            guard secret.withUnsafeValue({ $0.utf8.count <= 8_192 }) else { throw OAuthError.invalidRequest }
-            fields.append(QueryItem(name: "client_secret", value: secret.withUnsafeValue { $0 }))
+        let clientID = authentication.clientID.description
+        var formFields = fields + [QueryItem(name: "client_id", value: clientID)]
+        switch authentication {
+        case .publicPKCE:
+            guard confidentialMethod == nil else { throw OAuthError.unsupportedClient }
+        case .confidential(_, let secret):
+            let value = secret.withUnsafeValue { $0 }
+            guard value.utf8.count <= 8_192 else { throw OAuthError.invalidRequest }
+            if confidentialMethod?.usesBasicHeader == true {
+                let credentials = RequestBody.formComponent(clientID) + ":" + RequestBody.formComponent(value)
+                let authorization = "Basic " + Data(credentials.utf8).base64EncodedString()
+                return try Endpoint(oauthBasicAuthorization: authorization, path: path, successStatuses: successStatuses,
+                    formFields: fields, decode: decode)
+            }
+            formFields.append(QueryItem(name: "client_secret", value: value))
         }
-        return try RequestBody.form(fields, maximumBytes: 65_536)
+        return try Endpoint(method: "POST", path: path, authentication: .none, successStatuses: successStatuses,
+            body: RequestBody.form(formFields, maximumBytes: 65_536), decode: decode)
     }
 }
 
@@ -348,13 +526,33 @@ public enum OAuthEndpoints {
 public struct OAuthClient<C: Clock>: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable where C.Duration == Duration {
     private let rest: RESTClient<C>
     private let authentication: OAuthClientAuthentication
+    private let confidentialMethod: OAuthConfidentialClientMethod?
 
-    /// Binds a client-authentication mode to an existing bounded HTTP pipeline without taking ownership of it.
+    /// Binds OAuth client authentication to an existing bounded HTTP pipeline without taking ownership of it.
     /// - Parameters:
-    ///   - rest: Header-free REST pipeline, normally credential .none, with shared IP/egress admission and finite retry budgets.
-    ///     Endpoint authentication .none prevents any configured bot/bearer header from reaching token requests.
-    ///   - authentication: Confidential server credentials or explicitly configured public PKCE client; never inferred.
-    public init(rest: RESTClient<C>, authentication: OAuthClientAuthentication) { self.rest = rest; self.authentication = authentication }
+    ///   - rest: REST pipeline with shared IP/egress admission and finite retry budgets. These OAuth
+    ///     descriptors suppress any ambient REST bot or bearer authentication.
+    ///   - authentication: Confidential form credentials or a client identity for no-secret operations.
+    public init(rest: RESTClient<C>, authentication: OAuthClientAuthentication) {
+        self.rest = rest
+        self.authentication = authentication
+        confidentialMethod = nil
+    }
+
+    /// Binds an explicit confidential method to the ordinary token and revocation operations.
+    /// Construction stores credentials without creating a request or starting I/O.
+    /// - Parameters:
+    ///   - rest: REST pipeline with shared IP/egress admission and finite retry budgets.
+    ///   - authentication: Backend-owned confidential credentials.
+    ///   - confidentialMethod: Basic header or form credentials for this client's token and revocation requests.
+    /// - Throws: `OAuthError.unsupportedClient` if `authentication` is public.
+    public init(rest: RESTClient<C>, authentication: OAuthClientAuthentication,
+                confidentialMethod: OAuthConfidentialClientMethod) throws {
+        guard case .confidential = authentication else { throw OAuthError.unsupportedClient }
+        self.rest = rest
+        self.authentication = authentication
+        self.confidentialMethod = confidentialMethod
+    }
 
     /// Exchanges one redirect-validated code, optionally merging a provisional account in the same grant.
     /// - Parameters:
@@ -367,7 +565,7 @@ public struct OAuthClient<C: Clock>: Sendable, CustomStringConvertible, CustomDe
     public func exchange(_ authorization: OAuthAuthorizationCode, externalAuthType: String? = nil,
                          externalAuthToken: BearerToken? = nil) async throws -> OAuthTokenResponse {
         try await execute(OAuthEndpoints.authorizationCode(authorization, authentication: authentication,
-            externalAuthType: externalAuthType, externalAuthToken: externalAuthToken))
+            confidentialMethod: confidentialMethod, externalAuthType: externalAuthType, externalAuthToken: externalAuthToken))
     }
 
     /// Exchanges the current refresh token. Coordinate simultaneous refreshes through OAuthTokenCoordinator.
@@ -375,7 +573,8 @@ public struct OAuthClient<C: Clock>: Sendable, CustomStringConvertible, CustomDe
     /// - Returns: New token response, preserving refresh-token omission.
     /// - Throws: `.invalidGrant` only for an explicit OAuth invalid_grant response, plus closed OAuth/HTTP failures.
     public func refresh(refreshToken: OAuthRefreshToken) async throws -> OAuthTokenResponse {
-        try await execute(OAuthEndpoints.refresh(refreshToken, authentication: authentication))
+        try await execute(OAuthEndpoints.refresh(refreshToken, authentication: authentication,
+            confidentialMethod: confidentialMethod))
     }
 
     /// Requests an application bearer via the confidential-client credentials grant.
@@ -383,25 +582,28 @@ public struct OAuthClient<C: Clock>: Sendable, CustomStringConvertible, CustomDe
     /// - Returns: New application bearer token; no scheduled work or persistence starts.
     /// - Throws: `.unsupportedClient` for public PKCE clients, plus closed OAuth and bounded HTTP failures.
     public func clientCredentials(scopes: Set<String>) async throws -> OAuthTokenResponse {
-        try await execute(OAuthEndpoints.clientCredentials(scopes: scopes, authentication: authentication))
+        try await execute(OAuthEndpoints.clientCredentials(scopes: scopes, authentication: authentication,
+            confidentialMethod: confidentialMethod))
     }
 
     /// Revokes the supplied access token and associated authorization tokens remotely.
     /// - Parameter accessToken: Credential to revoke. Local secure-store erasure is a separate caller-owned transaction.
     /// - Throws: Closed OAuth failures and safe bounded HTTP errors; uncertain submitted outcomes require reconciliation.
     public func revoke(accessToken: BearerToken) async throws {
-        _ = try await execute(OAuthEndpoints.revoke(accessToken: accessToken, authentication: authentication))
+        _ = try await execute(OAuthEndpoints.revoke(accessToken: accessToken, authentication: authentication,
+            confidentialMethod: confidentialMethod))
     }
 
     /// Revokes the supplied refresh token and associated authorization tokens remotely.
     /// - Parameter refreshToken: Credential to revoke; the secure-store owner remains responsible for erasure.
     /// - Throws: Closed OAuth failures and safe bounded HTTP errors; cancellation/transport after submission can be uncertain.
     public func revoke(refreshToken: OAuthRefreshToken) async throws {
-        _ = try await execute(OAuthEndpoints.revoke(refreshToken: refreshToken, authentication: authentication))
+        _ = try await execute(OAuthEndpoints.revoke(refreshToken: refreshToken, authentication: authentication,
+            confidentialMethod: confidentialMethod))
     }
 
     /// Maps only recognized OAuth machine error codes; raw descriptions and payloads never escape this facade.
-    /// - Parameter endpoint: Bounded OAuth descriptor with header-free client authentication.
+    /// - Parameter endpoint: Bounded OAuth descriptor owning the request's single client-authentication method.
     /// - Returns: Descriptor result after coordinated HTTP execution.
     /// - Throws: Explicit invalidGrant/accessDenied/invalidRequest or fixed authorizationFailed for API errors;
     ///   transport/admission/cancellation/uncertainty errors propagate with their existing safe categories.

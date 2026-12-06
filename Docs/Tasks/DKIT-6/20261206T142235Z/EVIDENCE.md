@@ -37,3 +37,29 @@ The final plan diff, link checks, copyright and tracker read-back are recorded
 in the Git-common plan handoff after the resulting plan SHA is known. Independent
 review and candidate validation are pending. The plan ref preserves all run records
 while the approval gate is open.
+
+## Phase 1 implementation checks
+
+At the Phase 1 code and fixture checkpoint, the native root Swift build passed
+and the focused run completed **89 tests in nine suites**. The compiler
+identified a missing availability annotation in a new test helper on the first
+attempt. The corrected fixture compiled, and the full focused selection passed.
+The product sources were unchanged between these two fixture builds.
+
+- The scripted façade matrix covers legacy form default, explicit form, Basic
+  and no-secret execution with both ambient REST credential categories. It
+  verifies exact wire methods, path, form and header placement, S256 and merge
+  fields, both revocation hints and all supported acknowledgement variants.
+- Focused validation covers pre-send conflicts and field limits, including the
+  largest representable Basic value within the local header budget and the
+  first value over it. The HTTP suite verifies the reserved header boundary and
+  metadata accounting. Redaction, 429, cancellation, deadline and ambiguity
+  fixtures passed with Basic using the existing REST pipeline.
+- The Basic DocC example type-checked against the built modules.
+  The OAuth catalog checks matched 39 type pages and 187 member links against
+  an emitted Swift symbol graph. Copyright and scoped diff checks passed.
+
+Commands used Apple Swift 6.4.2 on macOS arm64 with pinned dependencies,
+native SwiftPM, disabled prebuilts and sandbox, and two compiler jobs. The
+focused tests ran with the suites in the plan and `--no-parallel`. Raw logs
+and the exact staged tree receipt are preserved in Git-common task storage.

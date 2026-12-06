@@ -84,10 +84,17 @@ public struct RequestBody: Sendable, CustomStringConvertible, CustomDebugStringC
     /// - Throws: Safe size or configuration validation failures.
     public static func form(_ fields: [QueryItem], maximumBytes: Int = 8_388_608) throws -> Self {
         let text = fields.map { field in
-            let name = percentEncode(field.name).replacingOccurrences(of: "%20", with: "+")
-            return field.value.map { name + "=" + percentEncode($0).replacingOccurrences(of: "%20", with: "+") } ?? name
+            let name = formComponent(field.name)
+            return field.value.map { name + "=" + formComponent($0) } ?? name
         }.joined(separator: "&")
         return try Self(bytes: Data(text.utf8), contentType: "application/x-www-form-urlencoded", maximumBytes: maximumBytes)
+    }
+
+    /// Escapes one UTF-8 application/x-www-form-urlencoded component for a form or OAuth Basic credential.
+    /// - Parameter value: Raw component before escaping or combining it with separators.
+    /// - Returns: Encoded component, with spaces represented as `+` and literal plus signs as `%2B`.
+    package static func formComponent(_ value: String) -> String {
+        percentEncode(value).replacingOccurrences(of: "%20", with: "+")
     }
 
     /// Builds multipart form data with caller-selected, reproducible boundary bytes.

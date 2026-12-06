@@ -37,6 +37,7 @@ Browse the public types and operations provided by DiscordOAuth.
 - ``DiscordOAuth/OAuthAuthorizedGuild``
 - ``DiscordOAuth/OAuthClient``
 - ``DiscordOAuth/OAuthClientAuthentication``
+- ``DiscordOAuth/OAuthConfidentialClientMethod``
 - ``DiscordOAuth/OAuthEndpoints``
 - ``DiscordOAuth/OAuthTokenResponse``
 

@@ -7,8 +7,9 @@ import DiscordCore
 import DiscordTransport
 import Foundation
 
-/// Authorization-header authentication accepted by a descriptor. Typed path-carried
-/// tokens bind separately through `Endpoint.pathCredential` and never become headers.
+/// Authorization-header policy for credentials configured on the executing REST client.
+/// Typed path credentials and the OAuth endpoint's client credentials bind to the
+/// descriptor independently of this policy.
 public enum AuthenticationPolicy: String, Sendable, Hashable {
     case none, bot, bearer, botOrBearer
 }
@@ -74,19 +75,24 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
     public let successStatuses: Set<Int>
     public let majorParameter: String?
     /// Whether Discord's applicable credential-global or outbound-IP-global budget applies;
-    /// interaction response operations explicitly opt out. Header-free execution with an egress
-    /// identity selects the IP-global scope rather than the credential-global scope.
+    /// interaction response operations explicitly opt out. A descriptor with
+    /// `.none` policy and an egress identity uses IP-global admission.
     public let usesGlobalLimit: Bool
     public let auditReason: String?
     public let body: RequestBody?
+    /// Additional representation headers. Descriptor-owned authentication is attached only to wire requests.
     public let headers: [HTTPHeader]
     public let retrySafety: RetrySafety
     public let readPolicy: ReadPolicy?
     public let invalidates: Set<String>
     public let bulk: BulkOperationMetadata?
-    /// Accounted retained descriptor text bytes, excluding bodies and runtime/container overhead.
+    /// Accounted retained descriptor text bytes, including the reserved OAuth header when present.
+    /// Excludes bodies and runtime/container overhead.
     public let accountedMetadataBytes: Int
     public let decode: @Sendable (Data) throws -> Response
+
+    /// OAuth client authentication retained for one fixed route and emitted only during wire construction.
+    private let oauthBasicAuthorization: HTTPHeader?
 
     /// Validates an operation without executing it or inspecting credentials.
     /// - Parameters:
@@ -103,8 +109,8 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
     ///   - successStatuses: Explicit HTTP success statuses, default `[200]`; values must be in `200...299`.
     ///   - majorParameter: Opaque major-resource partition key, or `nil` when none applies. Never include a token.
     ///   - usesGlobalLimit: Whether the applicable credential-global or outbound-IP-global budget
-    ///     applies, default `true`. Header-free requests with an egress identity select IP-global;
-    ///     interaction response operations explicitly opt out.
+    ///     applies, default `true`. A `.none` policy with an egress identity selects IP-global.
+    ///     Interaction response operations explicitly opt out.
     ///     Set `false` only for an officially documented exempt operation, such as an interaction callback.
     ///   - auditReason: Optional reason, at most 512 Unicode scalars, encoded once for the audit header.
     ///   - body: Optional replayable, already bounded body.
@@ -134,6 +140,83 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
         maximumQueryItems: Int = 256, maximumMetadataBytes: Int = 65_536,
         decode: @escaping @Sendable (Data) throws -> Response
     ) throws {
+        try self.init(method: method, path: path, route: route, query: query, authentication: authentication,
+                      pathCredential: pathCredential, successStatuses: successStatuses, majorParameter: majorParameter,
+                      usesGlobalLimit: usesGlobalLimit, auditReason: auditReason, body: body, headers: headers,
+                      retrySafety: retrySafety, readPolicy: readPolicy, invalidates: invalidates, bulk: bulk,
+                      maximumQueryItems: maximumQueryItems, maximumMetadataBytes: maximumMetadataBytes,
+                      oauthBasicAuthorization: nil, decode: decode)
+    }
+
+    /// Creates a bounded OAuth-only POST descriptor that binds one Basic header to a token or revocation route.
+    /// - Parameters:
+    ///   - oauthBasicAuthorization: Complete Basic value with Base64-encoded OAuth client credentials.
+    ///   - path: Exact token or token revocation path segments at the fixed Discord origin.
+    ///   - successStatuses: Accepted HTTP success statuses. Token exchange defaults to 200.
+    ///   - formFields: Raw grant fields without client authentication.
+    ///   - decode: Synchronous decoder for the complete accepted response.
+    /// - Throws: Safe validation errors for the route, authentication syntax, conflicting fields, or byte limits.
+    package init(
+        oauthBasicAuthorization: String, path: [String], successStatuses: Set<Int> = [200],
+        formFields: [QueryItem], decode: @escaping @Sendable (Data) throws -> Response
+    ) throws {
+        let headerName = "Authorization"
+        let scheme = "Basic "
+        guard oauthBasicAuthorization.utf8.count <= 24 * 1_024 - headerName.utf8.count else {
+            throw DiscordError.validation(.limitExceeded)
+        }
+        guard path == ["oauth2", "token"] || path == ["oauth2", "token", "revoke"],
+              oauthBasicAuthorization.hasPrefix(scheme),
+              let credentials = Data(base64Encoded: String(oauthBasicAuthorization.dropFirst(scheme.count))),
+              let separator = credentials.firstIndex(of: UInt8(ascii: ":")),
+              separator != credentials.startIndex,
+              credentials.index(after: separator) != credentials.endIndex,
+              credentials.lastIndex(of: UInt8(ascii: ":")) == separator,
+              formFields.allSatisfy({ field in
+                  let name = field.name.lowercased()
+                  return name != "client_id" && name != "client_secret"
+              })
+        else { throw DiscordError.validation(.invalidValue) }
+
+        let body = try RequestBody.form(formFields, maximumBytes: 65_536)
+        try self.init(method: "POST", path: path, route: nil, query: [], authentication: .none,
+                      pathCredential: nil, successStatuses: successStatuses, majorParameter: nil,
+                      usesGlobalLimit: true, auditReason: nil, body: body, headers: [], retrySafety: .unsafe,
+                      readPolicy: nil, invalidates: [], bulk: nil, maximumQueryItems: 256, maximumMetadataBytes: 65_536,
+                      oauthBasicAuthorization: HTTPHeader(name: headerName, value: oauthBasicAuthorization), decode: decode)
+    }
+
+    /// Applies the shared descriptor policy after the public or OAuth-specific initializer selects credentials.
+    /// - Parameters:
+    ///   - method: Uppercase wire method.
+    ///   - path: Unescaped relative path segments.
+    ///   - route: Optional stable rate-limit route.
+    ///   - query: Ordered raw query fields.
+    ///   - authentication: Accepted REST-client credential category.
+    ///   - pathCredential: Optional exact path binding.
+    ///   - successStatuses: Explicit accepted 2xx statuses.
+    ///   - majorParameter: Optional nonsecret rate-limit partition.
+    ///   - usesGlobalLimit: Whether the applicable global admission applies.
+    ///   - auditReason: Optional bounded reason.
+    ///   - body: Optional bounded replayable body.
+    ///   - headers: Additional unreserved representation headers.
+    ///   - retrySafety: Replay safety on ambiguous submission.
+    ///   - readPolicy: Optional explicit read reuse policy.
+    ///   - invalidates: Tags invalidated on a successful mutation.
+    ///   - bulk: Optional upstream bulk contract.
+    ///   - maximumQueryItems: Local query count bound.
+    ///   - maximumMetadataBytes: Local descriptor text budget, including the reserved OAuth header.
+    ///   - oauthBasicAuthorization: Header bound by the OAuth-only constructor, if present.
+    ///   - decode: Complete accepted response decoder.
+    /// - Throws: Closed descriptor validation or byte-limit errors.
+    private init(
+        method: String, path: [String], route: String?, query: [QueryItem],
+        authentication: AuthenticationPolicy, pathCredential: Credential?, successStatuses: Set<Int>,
+        majorParameter: String?, usesGlobalLimit: Bool, auditReason: String?, body: RequestBody?,
+        headers: [HTTPHeader], retrySafety: RetrySafety, readPolicy: ReadPolicy?,
+        invalidates: Set<String>, bulk: BulkOperationMetadata?, maximumQueryItems: Int, maximumMetadataBytes: Int,
+        oauthBasicAuthorization: HTTPHeader?, decode: @escaping @Sendable (Data) throws -> Response
+    ) throws {
         let token = Set("!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ".utf8)
         let reserved: Set<String> = ["authorization", "proxy-authorization", "host", "content-length", "transfer-encoding", "user-agent", "content-type", "x-audit-log-reason"]
         guard (1...2_048).contains(maximumQueryItems), (1...1_048_576).contains(maximumMetadataBytes),
@@ -144,7 +227,8 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
         let resolvedRoute = route ?? "/" + path.joined(separator: "/")
         let metadata = path + [method, resolvedRoute, majorParameter ?? "", auditReason ?? "", bulk?.documentationURL.absoluteString ?? ""] + query.flatMap { [$0.name, $0.value ?? ""] } +
             headers.flatMap { [$0.name, $0.value] } + Array(invalidates) + Array(readPolicy?.tags ?? [])
-        var metadataBytes = 0
+        var metadataBytes = oauthBasicAuthorization.map { $0.name.utf8.count + $0.value.utf8.count } ?? 0
+        guard metadataBytes <= maximumMetadataBytes else { throw DiscordError.validation(.limitExceeded) }
         for field in metadata {
             guard field.utf8.count <= maximumMetadataBytes - metadataBytes else { throw DiscordError.validation(.limitExceeded) }
             metadataBytes += field.utf8.count
@@ -196,6 +280,7 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
         self.query = query; self.authentication = authentication; self.successStatuses = successStatuses
         self.majorParameter = majorParameter; self.usesGlobalLimit = usesGlobalLimit
         self.auditReason = auditReason; self.body = body; self.headers = headers
+        self.oauthBasicAuthorization = oauthBasicAuthorization
         self.retrySafety = retrySafety; self.readPolicy = readPolicy; self.invalidates = invalidates; self.bulk = bulk; self.decode = decode
         accountedMetadataBytes = metadataBytes
     }
@@ -203,7 +288,8 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
     /// Creates a request for one attempt and attaches credentials only to Discord's fixed origin.
     /// - Parameters:
     ///   - credential: Accepted bot/bearer header credential or exact typed path credential.
-    ///     `.none` header policies omit Authorization; path bindings still require a matching secret.
+    ///     A `.none` policy omits the REST client's Authorization. An OAuth descriptor can attach its
+    ///     own Basic header. Path bindings require a matching secret.
     ///   - userAgent: Nonempty control-free DiscordBot library identification supplied by the client.
     /// - Returns: A version-10 request with newly owned replayable-body stream.
     /// - Throws: Safe validation errors for credential-policy mismatch or invalid user-agent text.
@@ -213,7 +299,8 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
         else { throw DiscordError.validation(.invalidValue) }
         var wireHeaders = [HTTPHeader(name: "User-Agent", value: userAgent)] + headers
         switch (authentication, credential) {
-        case (.none, _): break
+        case (.none, _):
+            if let oauthBasicAuthorization { wireHeaders.append(oauthBasicAuthorization) }
         case (.bot, .bot(let token)), (.botOrBearer, .bot(let token)):
             wireHeaders.append(token.withUnsafeValue { HTTPHeader(name: "Authorization", value: "Bot " + $0) })
         case (.bearer, .bearer(let token)), (.botOrBearer, .bearer(let token)):
@@ -231,7 +318,7 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
 
     /// Checks credential category and exact token binding before cache lookup or rate admission.
     /// This synchronous comparison neither exposes a token in errors nor checks expiry/permissions.
-    /// Header-free unbound operations continue to accept any client credential without sending it.
+    /// A `.none` policy without a path binding accepts any REST client credential without sending it.
     /// - Parameter credential: Immutable client credential associated with its opaque rate/read scope.
     /// - Throws: `DiscordError.validation(.missingValue)` on category, webhook-ID or token mismatch.
     package func validateCredential(_ credential: Credential) throws {
@@ -289,6 +376,7 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
     /// Contains sensitive path/query/body data and must never be emitted as diagnostics or metric labels.
     /// Expected success statuses are included because reuse stores response bytes after status validation.
     /// Typed path-credential categories are included so unbound raw operations cannot reuse bound results.
+    /// OAuth Basic descriptors have no read reuse and omit their reserved header from this identity.
     /// The client must separately partition by credential identity and scope generation, then invoke
     /// each caller's decoder on the reused bytes; decoder closures are deliberately not compared.
     /// Descriptors sharing this identity must use equivalent decoder validation: the initiating
