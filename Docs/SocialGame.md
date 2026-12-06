@@ -83,11 +83,23 @@ the caller must establish the documented linked-channel and membership prerequis
 
 ## Identity keys and complete statistics replacement
 
-ApplicationIdentity keeps provider_type, optional provider_id, external
-provider_issued_user_id and the lookup examples' optional Discord user_id.
-Provider types remain open strings and external identifiers are encoded as path
-segments rather than interpreted as snowflakes. Wrapped identity lookups preserve
-empty matches. provider_id disambiguates external lookup and deletion.
+`ApplicationIdentityEndpoints.byUser` lists a Discord user's external
+identities. `byExternal` finds identities using an exact provider tuple.
+Both GETs require the owning application's bot token. The selected user for
+`byUser` or the matched user for `byExternal` must have granted
+`application_identities.write` to that application through OAuth2.
+Both routes return records in server order, with an empty list for no
+matches. Discord requires a snowflake string in each result's `user_id`
+and can omit the optional `provider_id` when absent or empty. Provider types
+remain open strings and `provider_issued_user_id` stays an opaque external
+account ID. [Discord's identity contract](https://docs.discord.com/developers/resources/application-identity-profile#application-identity-object)
+
+To resolve the Discord user from an external lookup, use a returned identity's
+`userID` when it is `.value(let userID)`. DiscordKit accepts older records that
+omit `user_id` and returns `.absent` for that field. Handle absence explicitly
+even when searching by a known Discord user or when
+`provider_issued_user_id` contains only digits. A supplied null or malformed Discord ID fails the response.
+An optional `provider_id` disambiguates the external lookup and deletion.
 
 Profile snapshots include required nullable username, arbitrary metadata and data;
 data contains optional primary statistics and dynamic fields. All 18 primary fields,
@@ -107,9 +119,13 @@ custom strings are a separate portal surface. No helper fetches and merges stats
 or assumes that a sparse patch preserves omitted fields.
 
 A first profile write can create a NONE-provider identity. Subsequent writes must
-match an existing external ID. Deletion removes an identity and its profile data, but Discord blocks deletion
-of the last account-linking identity. Profile-only NONE identities can be deleted. Callers own external
-account conflict recovery and consent. A read snapshot grants no deletion authority.
+match an existing external ID. To delete an identity and its profile, explicitly
+select the target Discord user and exact provider key, then use the separate
+bot-authenticated deletion operation. A lookup supplies data for this choice.
+Discord checks the bot's application ownership and target-user consent on
+deletion, and blocks deletion of the last account-linking identity.
+Profile-only NONE identities can be deleted. Callers own consent and external
+account conflict recovery.
 
 ## Compatibility and qualification
 

@@ -6,9 +6,10 @@
 import DiscordCore
 import Foundation
 
-/// External application account returned by the API v10 identity resource. Provider strings remain open
-/// for future providers. The optional user ID is projected from the documented lookup examples; this
-/// snapshot grants no ownership, consent, freshness or authority to delete the linked account.
+/// An external application account returned by an API v10 identity lookup. Discord requires a
+/// snowflake string in each result's `user_id`. DiscordKit accepts legacy results that omit it.
+/// Provider strings remain open for future providers. Deletion requires a separate, authorized
+/// request with an explicitly selected Discord user and provider key.
 public struct ApplicationIdentity: MessageResponseValue, MessageTreeProjectable, Equatable {
     /// Exact provider type, including NONE for profile-only identities and future provider strings.
     public let providerType: String
@@ -16,7 +17,8 @@ public struct ApplicationIdentity: MessageResponseValue, MessageTreeProjectable,
     public let providerID: Field<String>
     /// Exact external account identifier; this is not a Discord snowflake.
     public let providerIssuedUserID: String
-    /// Discord user from lookup examples; omitted values remain absent, never guessed.
+    /// Discord user ID supplied by the lookup. Legacy omission is `.absent`. A present value must
+    /// be a valid snowflake string. The provider's account ID and lookup target stay separate.
     public let userID: Field<UserID>
     /// Complete original object, retaining unknown fields and exact numeric spellings; diagnostics redact it.
     public let rawFields: [String: JSONValue]
@@ -25,17 +27,19 @@ public struct ApplicationIdentity: MessageResponseValue, MessageTreeProjectable,
     /// - Parameters:
     ///   - data: UTF-8 JSON object, including any unknown fields to retain.
     ///   - limits: Whole-document byte/depth/node bounds; defaults to 1 MiB/64/100,000.
-    /// - Throws: JSON syntax/bounds errors, or sanitized invalid-response errors for missing,
-    ///   forbidden-null, incorrectly typed or malformed modeled fields. Correct the source before retrying.
+    /// - Throws: JSON syntax or bounds errors, or a sanitized invalid-response error for malformed modeled
+    ///   values, including a null or invalid supplied `user_id`. Missing provider type or external ID also fails.
     public init(data: Data, limits: JSONLimits = .default) throws {
         try self.init(value: JSONValue.parse(data, limits: limits), limits: limits)
     }
 
-    /// Projects an immutable subtree after the complete containing document passed its resource bounds.
+    /// Projects an immutable subtree after the containing document has passed its resource bounds.
+    /// An omitted legacy `user_id` remains absent.
     /// - Parameters:
     ///   - value: Original object subtree, including forward-compatible unmodeled keys.
     ///   - limits: The same limits used to parse the containing document.
-    /// - Throws: Sanitized invalid-response errors for invalid modeled fields; no I/O or cleanup is needed.
+    /// - Throws: A sanitized invalid-response error for invalid modeled values, including a malformed
+    ///   supplied Discord user ID.
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
         providerType = try object.required("provider_type", String.self)
@@ -46,8 +50,8 @@ public struct ApplicationIdentity: MessageResponseValue, MessageTreeProjectable,
     }
 }
 
-/// Wrapped identity lookup result. An empty identities array reports no matches; it is not an
-/// error and does not cause another request. Ordering and one-to-one matching are not inferred.
+/// Wrapped identity lookup result in server order. An empty identities array reports no matches
+/// and requires no further request. A malformed identity fails validation of the entire result.
 public struct ApplicationIdentityList: MessageResponseValue, MessageTreeProjectable, Equatable {
     /// Exact returned identities in server order; zero matches are represented by an empty array.
     public let identities: [ApplicationIdentity]

@@ -25,6 +25,9 @@ copyright:end -->
 - Enforce a shared limit of 4,000 Unicode scalars across all Text Displays in
   an outgoing Components V2 message or modal. Oversized typed requests and DSL
   responses fail during construction. [Text Display validation](Parity/changes/2026-12-06-text-display-budget.md)
+- Document the owning bot and user consent requirements for both Application
+  Identity lookups. Typed fixtures cover Discord `user_id` values and older
+  results that decode an omitted ID as `.absent`. [Application Identity lookup contract](Parity/changes/2026-12-06-application-identity-user-id.md)
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.
 - Define TeamCity certification for Linux x64 and macOS ARM64, with independent
   build and test jobs, a manual GitHub Release deployment and a retained DocC

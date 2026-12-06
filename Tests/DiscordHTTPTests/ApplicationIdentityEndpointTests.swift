@@ -71,7 +71,7 @@ import Testing
     }
 
     /// Profile updates accept empty 201/204 responses and validate present bodies instead of requiring a fabricated success object.
-    /// Every other read validates its own complete schema and deletion strictly requires empty data.
+    /// The profile read validates the complete profile and deletion strictly requires empty data.
     /// - Throws: Unexpected descriptor/model parsing fails the test.
     @Test func responseContracts() throws {
         let app = ApplicationID(rawValue: 1), user = UserID(rawValue: 2)
@@ -87,13 +87,56 @@ import Testing
             #expect(throws: DiscordError.transport(.invalidResponse)) { try get.decode(Data(invalid.utf8)) }
             #expect(throws: DiscordError.transport(.invalidResponse)) { try deletion.decode(Data(invalid.utf8)) }
         }
-        for index in [0, 1] {
-            let endpoint = try Self.catalog()[index].0
-            #expect(try endpoint.decode(Data(#"{"identities":[]}"#.utf8)) == Data(#"{"identities":[]}"#.utf8))
-            for invalid in ["null", "{}", "[]", #"{"identities":[{}]}"#] {
-                #expect(throws: DiscordError.transport(.invalidResponse)) { try endpoint.decode(Data(invalid.utf8)) }
+    }
+
+    /// Both typed GET descriptors preserve current and legacy records in order and distinguish empty results
+    /// from malformed wrappers. A decimal-looking external ID stays opaque when the Discord ID is omitted.
+    /// - Throws: Unexpected descriptor or response decoding failures fail the test.
+    @Test func typedLookupResults() throws {
+        let fixture = """
+            {"identities":[
+                {"provider_type":"FUTURE","provider_issued_user_id":"00037","user_id":"18446744073709551615"},
+                {"provider_type":"FUTURE","provider_id":"provider&雪","provider_issued_user_id":"external%雪","user_id":"42"},
+                {"provider_type":"FUTURE","provider_issued_user_id":"00029"}
+            ]}
+            """
+        for endpoint in try Self.typedLookupEndpoints() {
+            let identities = try endpoint.decode(Data(fixture.utf8)).identities
+            #expect(identities.map(\.providerID) == [.absent, .value("provider&雪"), .absent])
+            #expect(identities.map(\.providerIssuedUserID) == ["00037", "external%雪", "00029"])
+            #expect(identities.map(\.userID) == [.value(.init(rawValue: UInt64.max)), .value(.init(rawValue: 42)), .absent])
+            #expect(try endpoint.decode(Data(#"{"identities":[]}"#.utf8)).identities.isEmpty)
+            for malformed in ["null", "{}", "[]", #"{"identities":[{}]}"#] {
+                #expect(throws: DiscordError.transport(.invalidResponse)) {
+                    try endpoint.decode(Data(malformed.utf8))
+                }
             }
         }
+    }
+
+    /// Both typed GET descriptors reject a list when an identity after a valid row carries a malformed Discord ID.
+    /// - Parameter userIDJSON: Invalid value encoded as a JSON literal for the response's user ID.
+    /// - Throws: Unexpected descriptor construction failures fail the test.
+    @Test(arguments: ["null", "42", "\"\"", #""not-decimal""#, #""18446744073709551616""#])
+    func malformedTypedLookupUserIDs(userIDJSON: String) throws {
+        let valid = #"{"provider_type":"FUTURE","provider_issued_user_id":"00037","user_id":"18446744073709551615"}"#
+        let invalid = #"{"provider_type":"FUTURE","provider_issued_user_id":"00029","user_id":\#(userIDJSON)}"#
+        let bytes = Data(#"{"identities":[\#(valid),\#(invalid)]}"#.utf8)
+        for endpoint in try Self.typedLookupEndpoints() {
+            #expect(throws: DiscordError.transport(.invalidResponse)) { try endpoint.decode(bytes) }
+        }
+    }
+
+    /// Creates both typed lookup descriptors with request IDs distinct from valid wire IDs.
+    /// - Returns: By-user and by-external GET descriptors whose response projections are directly accessible.
+    /// - Throws: Unexpected request key or descriptor validation failures fail the caller's test.
+    private static func typedLookupEndpoints() throws -> [Endpoint<ApplicationIdentityList>] {
+        let applicationID = ApplicationID(rawValue: 1)
+        let key = try ApplicationIdentityKey(providerType: "FUTURE", providerIssuedUserID: "00029")
+        return try [
+            ApplicationIdentityEndpoints.byUser(applicationID: applicationID, userID: UserID(rawValue: 2)),
+            ApplicationIdentityEndpoints.byExternal(applicationID: applicationID, key: key)
+        ]
     }
 
     /// Caller-selected coalescing/TTL/tags remain intact; nil disables reuse and invalid TTL/path values fail before I/O.
@@ -143,6 +186,6 @@ import Testing
 
     /// Complete nullable profile with future exact numeric metadata.
     static let profileJSON = #"{"username":"same","metadata":{"future":1e1000},"data":null}"#
-    /// Wrapped identity lookup includes the written examples' Discord user ID and open provider strings.
+    /// Wrapped identity lookup includes the documented Discord user ID and open provider strings.
     static let listJSON = #"{"identities":[{"provider_type":"FUTURE","provider_id":"provider&雪","provider_issued_user_id":"external%雪","user_id":"18446744073709551615"}]}"#
 }

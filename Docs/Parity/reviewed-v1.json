@@ -54547,11 +54547,15 @@
         "evidence.5j.ApplicationIdentityIntegrationTests.cancellingOneCoalescedSubscriber",
         "evidence.5j.ApplicationIdentityIntegrationTests.profileUpdateSuccessVariants",
         "evidence.5j.ApplicationIdentityIntegrationTests.writesInvalidateScopedSnapshots",
-        "evidence.5j.ApplicationIdentityIntegrationTests.rejectedWritesPreserveSnapshots"
+        "evidence.5j.ApplicationIdentityIntegrationTests.rejectedWritesPreserveSnapshots",
+        "evidence.dkit7.identityLookup.httpTyped",
+        "evidence.dkit7.identityLookup.httpMalformed",
+        "evidence.dkit7.identityLookup.social",
+        "evidence.dkit7.identityLookup.explicitDeletion"
       ],
-      "notes": "REST API v10 verified 2026-10-16. Current semantic fingerprints are in Docs/Parity/social-game-current-sources.json; historical discovery pins are unchanged. Written contracts control explicit specification conflicts. Native Social SDK, OAuth consent acquisition, event dispatch, live Discord, other-host/device, distributed and sustained-capacity qualification remain separate.",
+      "notes": "REST v10 Application Identity lookup contract reviewed 2026-12-06 in Docs/Parity/changes/2026-12-06-application-identity-user-id.md. The reviewed-source refresh records the current field table. Historical discovery pins and field membership preserve the earlier source. OAuth consent acquisition, native Social SDK, live Discord and other-host qualification remain separate.",
       "manual": {
-        "behavior": "Typed GET /users/{user_id}/application-identities/{application_id} descriptor with documented credential category, success/empty response validation, scoped reuse/invalidation and shared bounded rate/retry/cancellation ownership. Writes use unsafe replay semantics; no hidden permission or related-resource fetch. REST API v10 verified and locally added 2026-10-16. Current semantic fingerprints are in Docs/Parity/social-game-current-sources.json; historical discovery pins are unchanged. Written contracts control explicit specification conflicts. Native Social SDK, OAuth consent acquisition, event dispatch, live Discord, other-host/device, distributed and sustained-capacity qualification remain separate."
+        "behavior": "Bot-authenticated GET /users/{user_id}/application-identities/{application_id} for an explicitly selected user with application_identities.write consent. Current results require a user_id snowflake and may omit provider_id. Legacy omission remains absent regardless of the selected URL user. The response preserves order and empty results and fails on malformed supplied IDs. Uses scoped read reuse and shared bounded rate, retry and cancellation policies. Deletion is a separate explicit authorized operation."
       }
     },
     {
@@ -54587,11 +54591,15 @@
         "evidence.5j.ApplicationIdentityIntegrationTests.cancellingOneCoalescedSubscriber",
         "evidence.5j.ApplicationIdentityIntegrationTests.profileUpdateSuccessVariants",
         "evidence.5j.ApplicationIdentityIntegrationTests.writesInvalidateScopedSnapshots",
-        "evidence.5j.ApplicationIdentityIntegrationTests.rejectedWritesPreserveSnapshots"
+        "evidence.5j.ApplicationIdentityIntegrationTests.rejectedWritesPreserveSnapshots",
+        "evidence.dkit7.identityLookup.httpTyped",
+        "evidence.dkit7.identityLookup.httpMalformed",
+        "evidence.dkit7.identityLookup.social",
+        "evidence.dkit7.identityLookup.explicitDeletion"
       ],
-      "notes": "REST API v10 verified 2026-10-16. Current semantic fingerprints are in Docs/Parity/social-game-current-sources.json; historical discovery pins are unchanged. Written contracts control explicit specification conflicts. Native Social SDK, OAuth consent acquisition, event dispatch, live Discord, other-host/device, distributed and sustained-capacity qualification remain separate.",
+      "notes": "REST v10 Application Identity lookup contract reviewed 2026-12-06 in Docs/Parity/changes/2026-12-06-application-identity-user-id.md. The reviewed-source refresh records the current field table. Historical discovery pins and field membership preserve the earlier source. OAuth consent acquisition, native Social SDK, live Discord and other-host qualification remain separate.",
       "manual": {
-        "behavior": "Typed GET /applications/{application_id}/application-identities/{provider_type}/{provider_issued_user_id} descriptor with documented credential category, success/empty response validation, scoped reuse/invalidation and shared bounded rate/retry/cancellation ownership. Writes use unsafe replay semantics; no hidden permission or related-resource fetch. REST API v10 verified and locally added 2026-10-16. Current semantic fingerprints are in Docs/Parity/social-game-current-sources.json; historical discovery pins are unchanged. Written contracts control explicit specification conflicts. Native Social SDK, OAuth consent acquisition, event dispatch, live Discord, other-host/device, distributed and sustained-capacity qualification remain separate."
+        "behavior": "Bot-authenticated GET /applications/{application_id}/application-identities/{provider_type}/{provider_issued_user_id} with an optional provider_id query. Discord requires the owning application's bot token and the matched user's OAuth2 application_identities.write grant to that application for this lookup. A caller resolves the Discord user from a supplied user_id snowflake. Legacy omission remains absent, and the exact external account ID stays opaque. The ordered result may be empty, and a malformed supplied Discord ID fails validation. Uses scoped read reuse and shared bounded rate, retry and cancellation policies. Deletion requires a separate authorized request."
       }
     },
     {
@@ -55823,11 +55831,12 @@
         "evidence.5j.ApplicationIdentityProfileTests.invalidPrimaryFields",
         "evidence.5j.ApplicationIdentityProfileTests.invalidIdentities",
         "evidence.5j.ApplicationIdentityProfileTests.invalidDynamicFields",
-        "evidence.5j.ApplicationIdentityProfileTests.documentBoundsAndSyntax"
+        "evidence.5j.ApplicationIdentityProfileTests.documentBoundsAndSyntax",
+        "evidence.dkit7.identityLookup.modelMalformed"
       ],
-      "notes": "REST API v10 verified 2026-10-16. Current semantic fingerprints are in Docs/Parity/social-game-current-sources.json; historical discovery pins are unchanged. Written contracts control explicit specification conflicts. Native Social SDK, OAuth consent acquisition, event dispatch, live Discord, other-host/device, distributed and sustained-capacity qualification remain separate.",
+      "notes": "REST v10 Application Identity lookup contract reviewed 2026-12-06 in Docs/Parity/changes/2026-12-06-application-identity-user-id.md. The reviewed-source refresh records the current field table. Historical discovery pins and field membership preserve the earlier source. OAuth consent acquisition, native Social SDK, live Discord and other-host qualification remain separate.",
       "manual": {
-        "behavior": "Bounded immutable owned response projection preserving missing/null distinctions, typed known fields and exact unknown data. REST API v10 verified and locally added 2026-10-16. Current semantic fingerprints are in Docs/Parity/social-game-current-sources.json; historical discovery pins are unchanged. Written contracts control explicit specification conflicts. Native Social SDK, OAuth consent acquisition, event dispatch, live Discord, other-host/device, distributed and sustained-capacity qualification remain separate.",
+        "behavior": "Discord's current Application Identity object requires a Discord snowflake string in user_id and permits omitting provider_id. ApplicationIdentity.userID retains Field<UserID> for source compatibility. Legacy omission yields absent, and null, numeric JSON and malformed supplied snowflakes fail response validation. The provider-issued ID stays an opaque string. Bounded projection preserves unknown JSON and raw lexemes.",
         "fields": [
           {
             "wireName": "provider_type",
@@ -55916,11 +55925,14 @@
         "evidence.5j.ApplicationIdentityProfileTests.invalidPrimaryFields",
         "evidence.5j.ApplicationIdentityProfileTests.invalidIdentities",
         "evidence.5j.ApplicationIdentityProfileTests.invalidDynamicFields",
-        "evidence.5j.ApplicationIdentityProfileTests.documentBoundsAndSyntax"
+        "evidence.5j.ApplicationIdentityProfileTests.documentBoundsAndSyntax",
+        "evidence.dkit7.identityLookup.modelMalformed",
+        "evidence.dkit7.identityLookup.httpTyped",
+        "evidence.dkit7.identityLookup.httpMalformed"
       ],
-      "notes": "REST API v10 verified 2026-10-16. Current semantic fingerprints are in Docs/Parity/social-game-current-sources.json; historical discovery pins are unchanged. Written contracts control explicit specification conflicts. Native Social SDK, OAuth consent acquisition, event dispatch, live Discord, other-host/device, distributed and sustained-capacity qualification remain separate.",
+      "notes": "REST v10 Application Identity lookup contract reviewed 2026-12-06 in Docs/Parity/changes/2026-12-06-application-identity-user-id.md. The reviewed-source refresh records the current field table. Historical discovery pins and field membership preserve the earlier source. OAuth consent acquisition, native Social SDK, live Discord and other-host qualification remain separate.",
       "manual": {
-        "behavior": "Validated finite handwritten ApplicationIdentityList contract. All documented writable shapes, explicit omission/null behavior and local bounds are covered through observable callers; no hidden fetch, generic mutation batching or assumed authority. REST API v10 verified and locally added 2026-10-16. Current semantic fingerprints are in Docs/Parity/social-game-current-sources.json; historical discovery pins are unchanged. Written contracts control explicit specification conflicts. Native Social SDK, OAuth consent acquisition, event dispatch, live Discord, other-host/device, distributed and sustained-capacity qualification remain separate."
+        "behavior": "Both lookup routes return a wrapped ordered identity list. An empty identities array succeeds. Records from current responses carry a Discord user_id snowflake and may omit provider_id. Legacy omission of user_id remains absent. A single malformed record fails the entire result, including after a valid record."
       }
     },
     {
@@ -98829,6 +98841,31 @@
       "id": "evidence.dkit3.audioLinkPreviews.request",
       "path": "Tests/DiscordModelsTests/MessageRequestTests.swift",
       "anchor": "audioLinkPreviewsAreResponseOnly"
+    },
+    {
+      "id": "evidence.dkit7.identityLookup.modelMalformed",
+      "path": "Tests/DiscordModelsTests/ApplicationIdentityProfileTests.swift",
+      "anchor": "malformedLookupUserIDs"
+    },
+    {
+      "id": "evidence.dkit7.identityLookup.httpTyped",
+      "path": "Tests/DiscordHTTPTests/ApplicationIdentityEndpointTests.swift",
+      "anchor": "typedLookupResults"
+    },
+    {
+      "id": "evidence.dkit7.identityLookup.httpMalformed",
+      "path": "Tests/DiscordHTTPTests/ApplicationIdentityEndpointTests.swift",
+      "anchor": "malformedTypedLookupUserIDs"
+    },
+    {
+      "id": "evidence.dkit7.identityLookup.social",
+      "path": "Tests/DiscordSocialTests/SocialHTTPProviderTests.swift",
+      "anchor": "applicationIdentityLookups"
+    },
+    {
+      "id": "evidence.dkit7.identityLookup.explicitDeletion",
+      "path": "Tests/DiscordSocialTests/SocialHTTPProviderTests.swift",
+      "anchor": "applicationIdentityOperations"
     }
   ]
 }

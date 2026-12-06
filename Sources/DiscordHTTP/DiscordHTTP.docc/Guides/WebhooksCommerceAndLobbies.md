@@ -30,6 +30,12 @@ Use DiscordCommerce to fetch authoritative entitlement data and validate exact a
 
 Member bulk workflows use documented incremental groups and report silently omitted upserts separately from removals. Supplying a modify-lobby array can have replacement semantics; do not convert it into incremental chunks. Recent messages have a finite limit and no invented history cursor.
 
+``ApplicationIdentityEndpoints`` lists external identities by Discord user or by an exact external provider key. Both GETs use the owning application's bot token. The selected user for a by-user lookup or the matched user for an external-key lookup must have granted the application `application_identities.write` through OAuth2. Both lookups return an ordered list, which may be empty. Discord requires a `user_id` snowflake in each record and may omit the optional `provider_id`.
+
+When resolving an external account, use the record's `userID` if it is `.value(let userID)`. Older results without `user_id` decode to `.absent`. Handle that absence explicitly, keeping the provider-issued ID opaque and any by-user request target separate. A supplied null or malformed Discord ID fails the lookup.
+
+To delete a record, explicitly select a Discord user ID and exact provider key for the separate deletion request. Discord checks application-bot ownership and the target user's `application_identities.write` authorization for that operation. [Discord's identity lookup and deletion reference](https://docs.discord.com/developers/resources/application-identity-profile)
+
 ``ApplicationIdentityProfileEndpoints`` treats provider-issued user IDs as opaque strings and validates profile statistics. Including `data` replaces the complete statistics object, removing omitted fields; omitting it preserves existing data. Bot ownership and application_identities.write consent remain required independently.
 
 Snapshot conveniences in DiscordGameServices may avoid an unchanged write, but do not establish freshness or permissions. Explicitly invalidate other credential scopes when one scope's mutation changes what another can observe; one cache identity cannot automatically invalidate another account's reads.
