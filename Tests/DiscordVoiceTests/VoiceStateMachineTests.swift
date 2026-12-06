@@ -100,6 +100,21 @@ struct VoiceStateMachineTests {
         return state
     }
 
+    /// Keeps a reported inbound opcode 15 opaque and updates the resume sequence without interpreting its body.
+    @Test func inboundMediaSinkWantsStaysRaw() throws {
+        var state = try negotiated()
+        let message = #"{"op":15,"d":[null,{"future":123}],"seq":77,"extra":"opaque"}"#
+        let inbound = try VoiceGatewayFrame(.text(message))
+        guard case .event(let event) = try state.receive(inbound) else {
+            Issue.record("Inbound opcode 15 must stay an opaque event"); return
+        }
+        #expect(event == inbound)
+        #expect(event.rawFields?["extra"] == .string("opaque"))
+        #expect(event.payload == .json(.array([.null, .object(["future": voiceControlNumber(123)])])))
+        #expect(event.sequence == 77)
+        #expect(state.lastSequence == 77 && state.phase == .awaitingE2EE)
+    }
+
     /// Configuration rejects obsolete/duplicate/incomplete mode policies; initial APIs acquire no resources.
     @Test func configurationAndInitialState() throws {
         for modes in [[], ["xsalsa20_poly1305"], ["aead_aes256_gcm_rtpsize"],

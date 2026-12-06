@@ -85,3 +85,15 @@ exact plan SHA, scoped staged/committed paths, final tracker read-back and
 retained worktree disposition. The plan branch remains available for
 approval and later ancestry verification. The scoped validation and
 disposable output receipt is recorded there.
+
+## Phase 1 implementation
+
+AC1 passed on the staged product and test tree
+`8aa4cf3f2361bbbe47bc9debfef49dd3b58cc42e`. On Apple Swift 6.4.2
+with Xcode 27.2, `swift test --force-resolved-versions --jobs 2 --filter
+'VoiceGatewayTests|VoiceStateMachineTests'` passed 28 tests in two suites.
+The new cases cover decimal SSRC boundaries, integer preference limits,
+active envelope bounds and opaque inbound opcode 15 with sequence.
+Copyright and staged whitespace checks passed. The product files in the
+commit match the tested tree. This evidence entry is the only added file
+content beyond that tested tree.

@@ -121,6 +121,59 @@ struct VoiceGatewayTests {
         }
     }
 
+    /// Projects the complete client selection with decimal SSRC boundaries and integer levels.
+    @Test func mediaSinkWantsClientFrame() throws {
+        let wants = try VoiceMediaSinkWants(fallback: 99, overrides: [0: 1, 2: 0, UInt32.max: 100])
+        let frame = try VoiceGatewayFrame(mediaSinkWants: wants)
+        let message = try frame.message()
+        guard case .text(let text) = message else {
+            Issue.record("Media Sink Wants must use a text frame"); return
+        }
+        #expect(try JSONValue.parse(text) == JSONValue.parse(
+            #"{"op":15,"d":{"any":99,"0":1,"2":0,"4294967295":100}}"#))
+        #expect(try VoiceGatewayFrame(message, direction: .clientToServer) == frame)
+        #expect(frame.sequence == nil)
+        #expect(VoiceGatewayOpcode(rawValue: 15) == nil)
+    }
+
+    /// Rejects preference levels outside the protocol range for both kinds of entries.
+    /// - Parameter level: A disallowed integer including extremes of the Swift input type.
+    @Test(arguments: [Int.min, -1, 101, Int.max])
+    func invalidMediaSinkWantsLevels(_ level: Int) {
+        #expect(throws: VoiceControlFailure.invalidPayload) { try VoiceMediaSinkWants(fallback: level) }
+        #expect(throws: VoiceControlFailure.invalidPayload) {
+            try VoiceMediaSinkWants(fallback: 0, overrides: [2: level])
+        }
+    }
+
+    /// Enforces the default allocation ceiling and the actual frame byte, depth and node budgets.
+    @Test func mediaSinkWantsFrameBounds() throws {
+        let excess = Dictionary(uniqueKeysWithValues: (0..<100_000).map { (UInt32($0), 0) })
+        #expect(throws: JSONValueError.maximumNodesExceeded) {
+            try VoiceMediaSinkWants(fallback: 0, overrides: excess)
+        }
+        let wants = try VoiceMediaSinkWants(fallback: 100, overrides: [UInt32.max: 100])
+        let bytes = #"{"d":{"4294967295":100,"any":100},"op":15}"#.utf8.count
+        let exact = JSONLimits(maximumBytes: bytes, maximumDepth: 2, maximumNodes: 5)
+        let frame = try VoiceGatewayFrame(mediaSinkWants: wants, limits: exact)
+        #expect(try frame.message(limits: exact) == .text(#"{"d":{"4294967295":100,"any":100},"op":15}"#))
+        #expect(throws: JSONValueError.maximumBytesExceeded) {
+            try VoiceGatewayFrame(mediaSinkWants: wants, limits: JSONLimits(maximumBytes: bytes - 1))
+        }
+        #expect(throws: JSONValueError.maximumBytesExceeded) {
+            try VoiceGatewayFrame(mediaSinkWants: wants, limits: JSONLimits(maximumBytes: 24))
+        }
+        #expect(throws: JSONValueError.maximumNodesExceeded) {
+            try VoiceGatewayFrame(mediaSinkWants: wants, limits: JSONLimits(maximumNodes: 4))
+        }
+        #expect(throws: JSONValueError.maximumDepthExceeded) {
+            try VoiceGatewayFrame(mediaSinkWants: wants, limits: JSONLimits(maximumDepth: 1))
+        }
+        #expect(throws: JSONValueError.invalidLimits) {
+            try VoiceGatewayFrame(mediaSinkWants: wants, limits: JSONLimits(maximumNodes: 0))
+        }
+    }
+
     /// Ensures generic descriptions/reflection cannot reveal token-bearing payloads.
     @Test func redactedDiagnostics() throws {
         let frame = try VoiceGatewayFrame(opcode: 0, data: .string("secret-session-token"))

@@ -16,7 +16,8 @@ public enum VoiceControlFailure: Error, Equatable, Sendable {
 }
 
 /// Voice Gateway v8 opcodes recognized by the typed frame catalog.
-/// Unknown numeric opcodes, including Media Sink Wants, remain available in raw frames.
+/// Inbound Media Sink Wants remains available as a raw frame. Use
+/// `VoiceGatewayFrame.init(mediaSinkWants:limits:)` for a typed outbound request.
 /// This catalog identifies DAVE envelopes; it does not implement MLS or DAVE cryptography.
 /// https://docs.discord.com/developers/topics/opcodes-and-status-codes#voice
 public enum VoiceGatewayOpcode: UInt8, Sendable, CaseIterable {
@@ -83,6 +84,35 @@ public struct VoiceGatewayFrame: Sendable, Equatable, CustomStringConvertible, C
         let object: [String: JSONValue] = ["op": voiceControlNumber(opcode), "d": data]
         _ = try JSONValue.object(object).serialized(limits: limits)
         self.opcode = opcode; sequence = nil; payload = .json(data); rawFields = object
+    }
+
+    /// Creates the client JSON opcode 15 command for a whole-map receive selection.
+    /// - Parameters:
+    ///   - mediaSinkWants: Validated fallback and overrides. SSRC keys use decimal notation.
+    ///   - limits: Bounds for the complete envelope, including opcode and fallback.
+    /// - Throws: A bounded `JSONValueError` for invalid limits or an oversized envelope.
+    ///   This initializer performs no I/O. Inbound opcode 15 remains an opaque raw frame.
+    public init(mediaSinkWants: VoiceMediaSinkWants, limits: JSONLimits = .default) throws {
+        // Validate the supplied JSON limits before using them in count arithmetic.
+        _ = try voiceControlNumber(0).serialized(limits: limits)
+        guard limits.maximumDepth >= 2 else { throw JSONValueError.maximumDepthExceeded }
+        let count = mediaSinkWants.overrides.count
+        guard count <= limits.maximumNodes - VoiceMediaSinkWants.fixedJSONNodes else {
+            throw JSONValueError.maximumNodesExceeded
+        }
+        // Each entry adds at least the UTF-8 bytes of ,"0":0 to the minimal envelope.
+        let minimumEnvelopeBytes = #"{"op":15,"d":{"any":0}}"#.utf8.count
+        let minimumEntryBytes = #","0":0"#.utf8.count
+        guard limits.maximumBytes >= minimumEnvelopeBytes,
+              count <= (limits.maximumBytes - minimumEnvelopeBytes) / minimumEntryBytes else {
+            throw JSONValueError.maximumBytesExceeded
+        }
+        var data: [String: JSONValue] = ["any": voiceControlNumber(mediaSinkWants.fallback)]
+        data.reserveCapacity(count + 1)
+        for (ssrc, preference) in mediaSinkWants.overrides {
+            data[String(ssrc)] = voiceControlNumber(preference)
+        }
+        try self.init(opcode: 15, data: .object(data), limits: limits)
     }
 
     /// Parses a complete text or binary message before any higher-level state mutation.
