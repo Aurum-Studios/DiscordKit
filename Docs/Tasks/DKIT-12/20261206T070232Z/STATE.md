@@ -17,9 +17,9 @@ copyright:end -->
 | Base | `origin/main`, `46320de66feebdedd0a65900f29ff8360ae8bae9` |
 | Planning predecessor | `plan/DKIT12` at `762bf849989eaab9b2972182806de6550cf7eaec` |
 | Implementation ref and relative path | `impl/DKIT12` |
-| Logical stage | Implementation, approved [plan](../../../Plans/DKIT-12.md) |
+| Logical stage | Testing against the approved [plan](../../../Plans/DKIT-12.md) |
 | Current phase | 3, bind the weekly ledger and validate the candidate |
-| Candidate and delivery | Pending implementation validation and review |
+| Candidate and delivery | Weekly ledger and compatibility candidate under validation. Review and delivery pending their gates. |
 
 Verified the standard checkout, Git refs, worktree registrations, Air plan entries,
 run records, checkout paths, local receipts and active chats before allocating this
