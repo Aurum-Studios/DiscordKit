@@ -21,8 +21,8 @@ explicit environment/index budget. Windows names are modeled, but the owned
 Windows named-pipe I/O provider remains unimplemented; inject a separately
 qualified provider before advertising Windows operation.
 
-Await `client.connect(context:)`, perform the documented AUTHORIZE/OAuth code
-exchange/AUTHENTICATE sequence with approved local user scopes, then call
+Await `client.connect(context:)`, follow the [Desktop authorization example](../../Sources/DiscordRPC/DiscordRPC.docc/Guides/DesktopSessions.md#request-an-authorization-code)
+for AUTHORIZE, code exchange, and AUTHENTICATE with approved local user scopes, then call
 `client.request` and pull `client.nextEvent`. OAuth/backend code exchange is a
 separate adoption decision. Always await `client.close()` on success or error.
 Explicit reconnect rejects old pending calls and requires fresh authentication

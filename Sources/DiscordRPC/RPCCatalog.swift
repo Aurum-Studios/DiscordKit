@@ -187,14 +187,17 @@ public struct RPCRequest: Sendable, CustomStringConvertible, CustomDebugStringCo
         self.event = event
     }
 
-    /// Creates AUTHORIZE; user approval/testing restrictions remain controlled by the Discord client.
+    /// Creates AUTHORIZE with the legacy `scopes` array. Discord controls approval and tester access.
+    ///
+    /// Use ``RPCRequest/authorizeWithScope(clientID:scope:options:)`` for a canonical `scope` argument
+    /// and additional OAuth options.
     /// - Parameters:
-    ///   - clientID: Exact application snowflake; zero is rejected.
-    ///   - scopes: Nonempty OAuth scope spellings; bot scope is rejected, order and future scopes retained.
-    ///   - rpcToken: Optional one-time RPC token. Incompatible with messages.read as documented by Discord.
-    ///   - username: Optional guest-account name, retained verbatim when nonempty.
-    /// - Returns: A redacted descriptor whose response contains an authorization code for external exchange.
-    /// - Throws: Catalog validation or JSON bounds errors. Token exchange and secure storage are caller-owned.
+    ///   - clientID: Exact nonzero application snowflake.
+    ///   - scopes: Nonempty list of scope names in wire order. The `bot` scope is rejected.
+    ///   - rpcToken: Optional one-time RPC token, incompatible with `messages.read`.
+    ///   - username: Optional nonempty guest-account name, retained verbatim.
+    /// - Returns: A redacted descriptor whose response carries a code for caller-owned token exchange.
+    /// - Throws: Catalog validation or JSON bounds errors.
     public static func authorize(clientID: ApplicationID, scopes: [String], rpcToken: String? = nil,
                                  username: String? = nil) throws -> Self {
         var args: [String: JSONValue] = ["client_id": .string(clientID.description), "scopes": .array(scopes.map(JSONValue.string))]

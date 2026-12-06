@@ -168,3 +168,36 @@ verified at rework entry and handoff.
 - The Git-common `rework-09f30e57d8b7/` receipt directory holds the commands,
   tested input tree, outcomes, rendered checksums, and exact review SHA.
   Hosted and live-provider qualification await their own gates.
+
+## Sealed documentation checkpoint
+
+Documentation starts from the independent pass for
+`3fe22cb93c6dfa2018cb6aa9a0714af10e4776e8` against the approved base
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`.
+The [review history](../../../Reviews/DKIT-5.md) records both the original
+findings and the accepted rework.
+
+- The Desktop Sessions guide constructs and sends AUTHORIZE, projects the
+  correlated response, and identifies the caller's code exchange and
+  credential boundaries. The RPCApp README links to it. The Swift contracts
+  distinguish argument validation from JSON bounds errors, document the
+  legacy array and canonical builder, and identify direct access to
+  authorization data as sensitive. The unreleased changelog describes the
+  canonical S256 input requirement.
+- The complete diff from the accepted candidate contains Markdown and
+  Swift documentation comments. The comparison verified identical
+  non-comment Swift lines in every affected source file. The existing
+  48-test RPC run therefore supplies behavior evidence for this seal.
+- A fresh macOS arm64 DiscordRPC target build, symbol extraction, curation,
+  and strict DiscordRPC DocC conversion passed. The scoped API comparison
+  matched all 741 public symbol fingerprints and their relationships.
+  The rendered guide and symbol pages showed the submitted request,
+  correlated response, legacy navigation, typed errors and code sensitivity.
+  The public Swift snippet type-checked, all 32 DocC example listings
+  verified, and RPCApp built and printed redacted construction output.
+- Local Markdown links and fragments, copyright, and Git whitespace checks
+  passed. Exact checks and the sealed revision's local Knowledge Base render
+  are in `documentation-3fe22cb93c6d/` in the Git-common run directory.
+  Final independent review and the readiness receipt are held there
+  separately so they can identify the exact seal. Hosted certification
+  and live Discord qualification remain later gates.

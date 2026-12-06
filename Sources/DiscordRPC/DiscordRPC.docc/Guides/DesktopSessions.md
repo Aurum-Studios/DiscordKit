@@ -58,12 +58,13 @@ func connectDesktop(
 
 Build a request with ``RPCRequest/authorizeWithScope(clientID:scope:options:)`` and
 send it after READY. Provide the same registered application ID used for the
-handshake. This example requests two scopes and uses an S256 challenge prepared
-by the caller.
+handshake. The request below asks for two scopes and uses a caller-prepared
+S256 challenge. Use a caller-owned deadline that allows time for consent.
 
 ```swift
 import DiscordCore
 import DiscordRPC
+import DiscordTransport
 
 /// Builds a Desktop RPC authorization request from caller-owned OAuth inputs.
 /// - Parameters:
@@ -91,6 +92,22 @@ func makeDesktopAuthorization(
             nonce: .value(nonce)
         )
     )
+}
+
+/// Sends the prepared AUTHORIZE request and projects the correlated reply.
+/// - Parameters:
+///   - request: The validated request from `makeDesktopAuthorization`.
+///   - client: The caller-owned desktop client after READY.
+///   - context: The caller's cancellation and deadline context for the consent attempt.
+/// - Returns: The authorization result for caller-owned code exchange.
+/// - Throws: A request failure or an invalid authorization response.
+func requestDesktopAuthorization(
+    _ request: RPCRequest,
+    using client: RPCClient<ContinuousClock>,
+    context: TransportContext<ContinuousClock>
+) async throws -> RPCAuthorization {
+    let data = try await client.request(request, context: context)
+    return try RPCAuthorization(value: data)
 }
 ```
 
@@ -121,10 +138,12 @@ verifier for code exchange.
 State and the OAuth nonce remain caller-owned. The OAuth `args.nonce` does
 not affect the independent frame nonce used to match replies.
 
-Exchange the returned authorization code promptly through your trusted OAuth
-owner. Discord controls code and token expiry, and the application owns secure
-token storage and refresh. Use ``RPCUserAccessToken`` to wrap the resulting
-user token for AUTHENTICATE.
+Pass `authorization.code` and the retained verifier to your trusted OAuth
+exchanger promptly. Discord controls code and token expiry, and the application
+owns secure token storage and refresh. Keep direct access to the code,
+`rawFields`, and the request's `arguments` out of logs. Their containing
+descriptors redact diagnostic output. Use ``RPCUserAccessToken`` to wrap the
+resulting user token for AUTHENTICATE.
 
 If you previously supplied OAuth options through the raw initializer, check
 your arguments before upgrading. Known keys now reject invalid types and

@@ -90,7 +90,8 @@ extension RPCRequest {
     ///   - scope: Omit the key, send null for no requested scopes, or provide a string or array.
     ///   - options: OAuth and guest options. Absent values are omitted and supported nulls are preserved.
     /// - Returns: A redacted request descriptor whose response carries an authorization code.
-    /// - Throws: Sanitized `RPCCatalogError.invalidArguments` for invalid options or JSON bounds errors.
+    /// - Throws: Sanitized `RPCCatalogError.invalidArguments` for an invalid application ID, scope or option.
+    ///   Argument serialization can also throw `JSONValueError` when a JSON limit is exceeded.
     public static func authorizeWithScope(clientID: ApplicationID,
                                           scope: Field<RPCAuthorizeScope> = .absent,
                                           options: RPCAuthorizeOptions = .init()) throws -> Self {
