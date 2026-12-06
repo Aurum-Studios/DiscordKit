@@ -20,4 +20,5 @@ candidate is sealed, store its receipt in surviving handoff storage until an
 authorized writer can commit it while preserving the reviewed candidate identity.
 Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance.
 
+- [DKIT-12 · Upstream review ledger and compatibility fixtures](DKIT-12.md)
 - [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md)

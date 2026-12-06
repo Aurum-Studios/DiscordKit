@@ -7,6 +7,20 @@ copyright:end -->
 
 # Verification record
 
+## December 6 UTC upstream maintenance and compatibility
+
+DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local
+freshness check accepted the December 13 UTC deadline and rejected December 14
+as overdue. Inventory, parity and generation checks passed.
+[Upstream maintenance review](Parity/changes/2026-12-06-upstream-review.md)
+
+The macOS run at `f59ab667bba34211793b05ad73b5f2fc0afdffb7` reported 2,732 Swift
+tests across 342 suites, with one opt-in MLS++ interoperability skip. Strict
+DocC conversion merged 36 public modules and verified the six affected symbol
+links. Hosted certification and live Discord qualification remain separate.
+[DKIT-12 evidence](Tasks/DKIT-12/20261206T070232Z/EVIDENCE.md) ·
+[Independent review](Reviews/DKIT-12.md)
+
 ## Message actor decoding
 
 The DKIT-2 Swift build and all 35 focused tests passed on macOS 27.2.1 arm64.

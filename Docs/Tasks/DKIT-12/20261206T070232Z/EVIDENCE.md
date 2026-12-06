@@ -54,11 +54,13 @@ synchronization is pending as described in [STATE](STATE.md#tracker-synchronizat
 Independent candidate review, hosted platform qualification, merge, release
 and live Discord acceptance await their applicable stages and evidence.
 
-## Preservation
+## Planning preservation
 
-The DKIT-12 planning checkout and ref are retained for approval. The local
-handoff records the exact tip and the verified standard-checkout status. The
-read-only workers used no separate build or restore reservations.
+The coordinator retained the planning checkout and ref while approval was
+pending. The implementation handoff released the clean checkout and preserved
+the approval ref. The [current run state](STATE.md#ownership-and-handoff)
+points to the surviving handoff. The planning workers used no separate build
+or restore reservations.
 
 ## Phase 1 · Pinned source review
 
@@ -144,3 +146,26 @@ Hosted TeamCity certification, execution on other native platforms and live
 Discord qualification remain separate from the local results. The tracker
 assignment is verified. Tracker State and Knowledge Base publication remain
 pending as described in [STATE](STATE.md#tracker-synchronization).
+
+## Documentation checkpoint
+
+The checkpoint closes the historical wording finding, records the accepted
+[implementation review](../../../Reviews/DKIT-12.md), and links sparse Gateway
+reference states to the REST contract. The verification record and changelog
+draft summarize the maintenance and fixture coverage.
+
+The Swift declarations, native catalogs, tutorial resources, examples,
+manifests, locks and documentation tools compare byte-identical to the
+full-validation revision `f59ab667bba34211793b05ad73b5f2fc0afdffb7`. The
+coordinator checked the original strict DocC conversion and the receipt for
+six rendered declarations and their parent topics against the independent
+review's recorded hashes. Those local native results retain their original
+revision. The checkpoint needs the exact-seal Markdown, examples, ledger and
+curated guide checks recorded in the surviving documentation handoff.
+
+The documentation preview checked all 32 example listings and rendered
+36 curated guide pages from 30 inputs without link warnings. The current
+UTC release maintenance audit passed with 29 maintained rows and a
+December 13 deadline. The independent final review and readiness receipts
+live outside the sealed commit in the Git-common `docs/` handoff directory
+for this run.
