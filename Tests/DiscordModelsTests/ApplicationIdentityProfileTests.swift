@@ -26,8 +26,9 @@ import Testing
         #expect(wrapped.identities == [value])
         #expect(wrapped.rawFields["future"] == .bool(true))
         #expect(try ApplicationIdentityList(data: Data(#"{"identities":[]}"#.utf8)).identities.isEmpty)
-        let minimum = try ApplicationIdentity(data: Data(#"{"provider_type":"NONE","provider_issued_user_id":"x"}"#.utf8))
-        #expect(minimum.providerID == .absent && minimum.userID == .absent)
+        let legacy = try ApplicationIdentity(data: Data(#"{"provider_type":"NONE","provider_issued_user_id":"00042"}"#.utf8))
+        #expect(legacy.providerID == .absent && legacy.userID == .absent)
+        #expect(legacy.providerIssuedUserID == "00042")
         #expect(try ApplicationIdentity(data: Data(#"{"provider_type":"NONE","provider_id":"","provider_issued_user_id":"x"}"#.utf8)).providerID == .value(""))
         #expect(value.description == "ApplicationIdentity(redacted)")
         #expect(!value.debugDescription.contains("external%id"))
@@ -109,13 +110,26 @@ import Testing
         }
     }
 
-    /// Incomplete identity tuples, nullable optional fields and malformed large snowflakes never become valid account mappings.
+    /// Incomplete identity tuples and explicit null provider IDs fail at both identity boundaries.
     /// - Parameter fixture: Invalid tuple or wrapped identity array.
     /// - Throws: Unexpected harness errors fail the test.
-    @Test(arguments: ["{}", #"{"provider_type":"NONE"}"#, #"{"provider_issued_user_id":"x"}"#, #"{"provider_type":1,"provider_issued_user_id":"x"}"#, #"{"provider_type":"NONE","provider_id":null,"provider_issued_user_id":"x"}"#, #"{"provider_type":"NONE","provider_issued_user_id":"x","user_id":"18446744073709551616"}"#])
+    @Test(arguments: ["{}", #"{"provider_type":"NONE"}"#, #"{"provider_issued_user_id":"x"}"#, #"{"provider_type":1,"provider_issued_user_id":"x"}"#, #"{"provider_type":"NONE","provider_id":null,"provider_issued_user_id":"x"}"#])
     func invalidIdentities(fixture: String) throws {
         #expect(throws: DiscordError.transport(.invalidResponse)) { try ApplicationIdentity(data: Data(fixture.utf8)) }
         #expect(throws: DiscordError.transport(.invalidResponse)) { try ApplicationIdentityList(data: Data("{\"identities\":[\(fixture)]}".utf8)) }
+    }
+
+    /// Rejects a supplied invalid Discord ID in an individual identity and in a list following a valid record.
+    /// - Parameter userIDJSON: Invalid value encoded as a JSON literal for the response's user ID.
+    @Test(arguments: ["null", "42", "\"\"", #""not-decimal""#, #""18446744073709551616""#])
+    func malformedLookupUserIDs(userIDJSON: String) {
+        let invalid = #"{"provider_type":"NONE","provider_issued_user_id":"00042","user_id":\#(userIDJSON)}"#
+        #expect(throws: DiscordError.transport(.invalidResponse)) {
+            try ApplicationIdentity(data: Data(invalid.utf8))
+        }
+        #expect(throws: DiscordError.transport(.invalidResponse)) {
+            try ApplicationIdentityList(data: Data(#"{"identities":[\#(Self.identity),\#(invalid)]}"#.utf8))
+        }
     }
 
     /// Dynamic discriminators and known value shapes are strict; unknown complete variants remain separately supported.

@@ -35,3 +35,30 @@ records the exact SHA, tracker read-back, clean-scope checks and workspace
 disposition in the surviving local handoff after the commit. Independent
 review, delivery evidence and placement in the project Knowledge Base follow
 their later approval gates.
+
+## Phase 1 · Lookup contract and fixtures
+
+The focused baseline at the approved plan SHA passed 31 tests in four
+suites on macOS 27.2.1 arm64, Swift 6.4.2 and Xcode 27.2 (27B52).
+The same command passed 35 tests in four suites with the Phase 1 source
+and fixtures. Both runs used:
+
+```sh
+swift test --jobs 4 --force-resolved-versions --filter 'ApplicationIdentity(Profile|Endpoint|Integration)Tests|SocialHTTPProviderTests'
+```
+
+`typedLookupResults` checks ordered results with full-width Discord IDs,
+optional provider IDs, legacy omission and empty lists (DKIT-7-AC2 and
+AC4). `malformedLookupUserIDs` and `malformedTypedLookupUserIDs` cover
+five invalid values each and reject a malformed member following a valid
+row (AC3). `applicationIdentityLookups` passes both paths through the
+scripted REST client and checks typed current and legacy results,
+sanitized response errors, exact bot-authenticated GETs and finished
+coordinator work. `applicationIdentityOperations` verifies the request
+count before invoking the isolated deletion POST (AC4).
+
+The production diff in the three Swift files consists of declaration
+comments. Its comparison after removing Swift documentation comment
+lines was identical to the base. Documentation rendering and the API
+comparison are Phase 2 gates (AC1 and AC5). Local focused logs are
+retained with the handoff.

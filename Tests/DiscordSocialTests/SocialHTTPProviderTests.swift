@@ -93,6 +93,69 @@ import Testing
         await coordinator.close()
     }
 
+    /// Both lookup routes project only IDs supplied by Discord, preserve the external keys and use GET.
+    /// Malformed IDs surface as invalid responses through the shared REST decoder.
+    /// - Throws: Unexpected fixture, descriptor or response failures fail the test.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func applicationIdentityLookups() async throws {
+        let mixed = #"""
+            {"identities":[
+                {"user_id":"18446744073709551615","provider_type":"NONE","provider_issued_user_id":"opaque"},
+                {"provider_type":"FUTURE","provider_id":"response-tenant","provider_issued_user_id":"00042"}
+            ]}
+            """#
+        let malformed = #"{"identities":[{"user_id":42,"provider_type":"FUTURE","provider_issued_user_id":"00042"}]}"#
+        let userPath = "/api/v10/users/23/application-identities/1"
+        let externalPath = "/api/v10/applications/1/application-identities/FUTURE/00042"
+        let paths = [userPath, externalPath, userPath, externalPath]
+        let queries: [String?] = [nil, "provider_id=request-tenant", nil, "provider_id=request-tenant"]
+        let bodies = [mixed, mixed, malformed, malformed]
+        // Each script step verifies the complete read request before returning its fixture.
+        let transport = try ScriptedHTTPTransport(steps: paths.indices.map { index in { request in
+            #expect(request.method == "GET")
+            #expect(request.url.scheme == "https" && request.url.host == "discord.com")
+            #expect(request.url.path == paths[index] && request.url.query == queries[index])
+            let authorization = request.headers.filter { $0.name.lowercased() == "authorization" }
+            #expect(authorization.map(\.value) == ["Bot application-bot"])
+            #expect(request.body == nil)
+            return try Self.response(bodies[index], bucket: paths[index])
+        } })
+        let credential = Credential.bot(try BotToken("application-bot"))
+        let key = try ApplicationIdentityKey(providerType: "FUTURE", providerIssuedUserID: "00042", providerID: "request-tenant")
+        let clock = ManualClock()
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: credential, identity: RateLimitIdentity(), transport: transport,
+            coordinator: coordinator, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let provider = SocialHTTPApplicationProvider(applicationID: .init(rawValue: 1), client: client)
+        let context = TransportContext(clock: clock), userID = UserID(rawValue: 23)
+
+        do {
+            let byUser = try await provider.identities(userID: userID, context: context)
+            let byExternal = try await provider.identities(key: key, context: context)
+            for list in [byUser, byExternal] {
+                #expect(list.identities.map(\.userID) == [.value(UserID(rawValue: .max)), .absent])
+                #expect(list.identities.map(\.providerType) == ["NONE", "FUTURE"])
+                #expect(list.identities.map(\.providerIssuedUserID) == ["opaque", "00042"])
+                #expect(list.identities.map(\.providerID) == [.absent, .value("response-tenant")])
+            }
+            #expect(await transport.executionCount == 2)
+            await #expect(throws: DiscordError.transport(.invalidResponse)) {
+                try await provider.identities(userID: userID, context: context)
+            }
+            await #expect(throws: DiscordError.transport(.invalidResponse)) {
+                try await provider.identities(key: key, context: context)
+            }
+            #expect(await transport.executionCount == 4)
+            #expect(await coordinator.snapshot().activeCount == 0)
+            #expect(await coordinator.snapshot().orderedOperationsCount == 0)
+            #expect(clock.pendingSleepCount == 0)
+        } catch {
+            await coordinator.close()
+            throw error
+        }
+        await coordinator.close()
+    }
+
     /// Identity/profile equivalents retain bot-only authentication, exact external keys and nullable updates.
     /// Both lookup routes are separate from account linking, and deletes target one explicitly selected key.
     /// - Throws: Unexpected valid execution or decoding failures fail the test.
@@ -127,6 +190,7 @@ import Testing
         #expect(try await provider.profile(userID: userID, providerIssuedUserID: "external-key", context: context).username == .null)
         #expect(try await provider.updateProfile(userID: userID, providerIssuedUserID: "external-key",
             request: .init(username: .value("New name")), context: context) == .null)
+        #expect(await transport.executionCount == 4)
         try await provider.deleteIdentity(userID: userID, key: key, context: context)
         #expect(await transport.executionCount == 5)
         await coordinator.close()

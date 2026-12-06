@@ -135,8 +135,11 @@ public struct SocialHTTPApplicationProvider<C: Clock>: Sendable where C.Duration
     /// - Parameters:
     ///   - userID: User granting application_identities.write; the supplied ID does not prove consent.
     ///   - context: Cancellation and optional deadline in the HTTP clock domain.
-    /// - Returns: Ordered identity records, including an empty list; no profile fetch or linking occurs.
-    /// - Throws: Authentication, ownership/consent, API, cancellation, deadline, transport or schema failures.
+    /// - Returns: Ordered identity records, possibly empty. Discord requires `user_id` as a snowflake
+    ///   and permits omission of `provider_id`. An older result without `user_id` remains absent
+    ///   regardless of the requested user. The lookup reads identity records only.
+    /// - Throws: Authentication, ownership/consent, API, cancellation, deadline, transport or schema failures,
+    ///   including an invalid supplied `user_id`.
     public func identities(userID: UserID, context: TransportContext<C>) async throws -> ApplicationIdentityList {
         try await client.execute(ApplicationIdentityEndpoints.byUser(applicationID: applicationID, userID: userID), deadline: context.deadline)
     }
@@ -145,8 +148,11 @@ public struct SocialHTTPApplicationProvider<C: Clock>: Sendable where C.Duration
     /// - Parameters:
     ///   - key: Validated provider tuple; external identifiers never become inferred Discord identifiers.
     ///   - context: Cancellation and optional HTTP-clock deadline.
-    /// - Returns: Matching identity list, possibly empty; no account authentication or linking is performed.
-    /// - Throws: Validation, bot ownership/consent, API, cancellation, deadline, transport or schema failures.
+    /// - Returns: Matching identity records, possibly empty. Resolve the Discord user from the supplied
+    ///   `user_id` snowflake field. Legacy omission stays absent, and the optional `provider_id`
+    ///   remains a separate external identifier. Deletion requires its own authorized call.
+    /// - Throws: Validation, bot ownership/consent, API, cancellation, deadline, transport or schema failures,
+    ///   including an invalid supplied `user_id`.
     public func identities(key: ApplicationIdentityKey, context: TransportContext<C>) async throws -> ApplicationIdentityList {
         try await client.execute(ApplicationIdentityEndpoints.byExternal(applicationID: applicationID, key: key), deadline: context.deadline)
     }

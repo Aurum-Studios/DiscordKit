@@ -6,7 +6,7 @@
 import DiscordCore
 import DiscordModels
 
-/// Complete written API v10 identity lookup/deletion operations, verified 2026-10-16 against
+/// Written API v10 identity lookup and deletion operations. See
 /// https://docs.discord.com/developers/resources/application-identity-profile. Each requires the
 /// application's bot token and target user's application_identities.write OAuth2 authorization.
 /// Discord checks ownership/consent; a descriptor never establishes either. Operations share the
@@ -18,8 +18,11 @@ public enum ApplicationIdentityEndpoints {
     ///   - userID: Target Discord user whose consent must include application_identities.write.
     ///   - readPolicy: Optional credential-scoped read reuse; default coalesces in flight without completed caching.
     /// - Returns: Safe bot-only GET /users/{user.id}/application-identities/{application.id}, returning a
-    ///   wrapped ordered list; empty identities remain an explicit successful empty result.
-    /// - Throws: Descriptor/policy errors now; ownership/consent/API/transport/schema/cancellation errors on execution.
+    ///   wrapped list in server order. Discord requires `user_id` as a snowflake and permits omitting
+    ///   `provider_id`. Legacy `user_id` omission stays absent, independently of the lookup target.
+    ///   An empty list succeeds.
+    /// - Throws: Descriptor or policy errors now. Execution can fail on authorization, API, transport,
+    ///   cancellation or response validation, including a malformed supplied `user_id`.
     ///   No pagination, background discovery, account linking or automatic profile read is introduced.
     public static func byUser(applicationID: ApplicationID, userID: UserID,
                               readPolicy: ReadPolicy? = ReadPolicy()) throws -> Endpoint<ApplicationIdentityList> {
@@ -35,8 +38,11 @@ public enum ApplicationIdentityEndpoints {
     ///   - key: Validated open provider type, external account ID and optional exact provider_id query value.
     ///   - readPolicy: Optional credential-scoped read reuse; nil disables it, positive TTL may be stale.
     /// - Returns: Safe bot-only GET /applications/{application.id}/application-identities/{provider.type}/{provider.issued.user.id}.
-    ///   The wrapped list is empty when no match exists; returned user IDs are not inferred from external IDs.
-    /// - Throws: Descriptor/policy errors now; ownership/consent/API/transport/schema/cancellation failures later.
+    ///   A matching record supplies the documented `user_id` snowflake and may omit `provider_id`.
+    ///   When an older record omits `user_id`, the field remains absent. Use the returned field to
+    ///   resolve the user and keep the external account ID opaque. An empty list succeeds.
+    /// - Throws: Descriptor or policy errors now. Execution can fail on authorization, API, transport,
+    ///   cancellation or response validation, including a malformed supplied `user_id`.
     ///   This does not fetch stats, perform OAuth, claim account ownership or automatically retry a missing match.
     public static func byExternal(applicationID: ApplicationID, key: ApplicationIdentityKey,
                                   readPolicy: ReadPolicy? = ReadPolicy()) throws -> Endpoint<ApplicationIdentityList> {
@@ -53,8 +59,9 @@ public enum ApplicationIdentityEndpoints {
     /// - Parameters:
     ///   - applicationID: Application owned by the authenticated bot.
     ///   - userID: Target Discord user whose matching identity and stored profile will be deleted.
-    ///   - key: Exact provider tuple, preferably explicitly selected from a prior lookup; provider_id becomes the
-    ///     optional JSON body. Nil omits the body entirely; an empty string remains explicit.
+    ///   - key: Exact provider tuple, optionally selected using data from a prior lookup. The lookup
+    ///     supplies only tuple data. Discord checks authorization on this request. A supplied `provider_id`
+    ///     is sent in the JSON body, including an explicit empty string. Nil omits the body.
     /// - Returns: Unsafe bot-only POST /users/{user.id}/application-identities/{application.id}/{provider.type}/{provider.issued.user.id}/delete
     ///   accepting only empty HTTP 204. Success invalidates identity/profile reads within the credential scope.
     /// - Throws: Descriptor/body errors now; Discord blocks deleting the final account-linking identity and checks
