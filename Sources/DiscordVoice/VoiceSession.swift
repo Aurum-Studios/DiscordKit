@@ -403,13 +403,15 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
               var parts = URLComponents(string: "wss://" + endpoint),
               let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
               parts.port == nil || (1...65_535).contains(parts.port!) else { throw VoiceSessionFailure.invalidEndpoint }
-        parts.path = "/"; parts.queryItems = [URLQueryItem(name: "v", value: "8")]
+        parts.path = "/"
+        parts.queryItems = [URLQueryItem(name: "v", value: String(VoiceGatewayFrame.version))]
         guard let url = parts.url else { throw VoiceSessionFailure.invalidEndpoint }
         return url
     }
 
-    /// Runs one socket generation with independent structured control/heartbeat/deadline children.
-    /// - Throws: Original protocol, timeout or transport errors; children are cancelled and joined.
+    /// Validates Hello for one socket generation before sending Identify or Resume and starting its children.
+    /// - Throws: A terminal `invalidPayload` for a rejected Hello version, or the original protocol,
+    ///   timeout or transport error. Started children are cancelled and joined.
     private func attempt() async throws {
         let logger = DiscordLog.makeLogger("voice.session")
         logger.trace("Voice WebSocket opening", metadata: ["dk.event": "voice.connection.opening"])
@@ -508,7 +510,18 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         let logger = DiscordLog.makeLogger("voice.session")
         logger.trace("Voice control admitted", metadata: ["dk.event": "voice.control.admitted",
             "dk.opcode": .stringConvertible(frame.opcode), "dk.phase": .string(Self.phaseCategory(state.phase))])
-        let effect = try state.receive(frame)
+        let effect: VoiceGatewayEffect
+        do {
+            effect = try state.receiveReportingHelloVersionRejection(frame)
+        } catch let rejection as VoiceGatewayHelloVersionRejection {
+            logger.warning("Voice Hello version rejected", metadata: [
+                "dk.event": "voice.session.hello.version_rejected",
+                "dk.reason": .string(rejection.rawValue),
+                "dk.expected_version": .stringConvertible(VoiceGatewayFrame.version),
+                "dk.connection": .string(state.phase == .reconnecting ? "reconnect" : "initial"),
+            ])
+            throw VoiceControlFailure.invalidPayload
+        }
         logger.trace("Voice control reduced", metadata: ["dk.event": "voice.control.reduced",
             "dk.opcode": .stringConvertible(frame.opcode), "dk.phase": .string(Self.phaseCategory(state.phase))])
         if state.phase != .ready { await media?.setAuthorized(false) }

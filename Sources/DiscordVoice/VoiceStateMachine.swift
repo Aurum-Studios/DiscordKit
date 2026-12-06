@@ -73,6 +73,14 @@ public enum VoiceGatewayEffect: Sendable, Equatable {
     case event(VoiceGatewayFrame)
 }
 
+/// Fixed diagnostic reasons for a present Hello version rejected before the handshake.
+enum VoiceGatewayHelloVersionRejection: String, Error {
+    /// The field cannot represent a positive, exact version integer.
+    case malformed = "malformed_version"
+    /// The field reports a valid version outside the implemented v8 protocol.
+    case incompatible = "incompatible_version"
+}
+
 /// Pure bounded Voice Gateway v8 handshake, heartbeat, and buffered-resume bookkeeping.
 /// This reducer never connects, schedules heartbeats, encrypts media, processes MLS, or retries.
 /// Callers serialize inputs in socket order and use their own bounded clock/transport ownership.
@@ -117,13 +125,27 @@ public struct VoiceGatewaySessionState: Sendable, CustomStringConvertible, Custo
     /// Processes one validated server frame atomically on ordinary payload failures.
     /// - Parameter frame: Server-to-client frame delivered in socket order. Client-only opcodes,
     ///   malformed control fields, and invalid phase edges are rejected without state mutation.
-    /// - Returns: A transport-neutral effect. HELLO requests Identify/Resume; READY requests UDP
-    ///   discovery; Session Description requests key installation but does not authorize media.
-    /// - Throws: `VoiceControlFailure` for invalid fields/edges/modes/E2EE. A malformed present
+    /// - Returns: A transport-neutral effect. Hello requests Identify or Resume after checking
+    ///   the reported Voice Gateway version. An omitted version uses v8 without confirmation.
+    ///   Ready requests UDP discovery. Session Description requests key installation without authorizing media.
+    /// - Throws: `VoiceControlFailure` for invalid fields/edges/modes/E2EE, including
+    ///   `invalidPayload` for a malformed or incompatible Hello version. A malformed present
     ///   DAVE protocol-version field, downgrade to zero, or version change closes the reducer.
     ///   Callers must terminate or rejoin on errors rather than silently passing through audio.
     /// Sequence values replace the last observation in arrival order, never numeric-max order.
     public mutating func receive(_ frame: VoiceGatewayFrame) throws -> VoiceGatewayEffect {
+        do {
+            return try receiveReportingHelloVersionRejection(frame)
+        } catch is VoiceGatewayHelloVersionRejection {
+            throw VoiceControlFailure.invalidPayload
+        }
+    }
+
+    /// Applies the same atomic receive contract with a bounded Hello version rejection for the session owner.
+    /// - Parameter frame: Server frame in socket order.
+    /// - Returns: The accepted frame's single owner effect.
+    /// - Throws: A fixed Hello version rejection or the same other control failures as `receive(_:)`.
+    mutating func receiveReportingHelloVersionRejection(_ frame: VoiceGatewayFrame) throws -> VoiceGatewayEffect {
         guard phase != .closed else { throw VoiceControlFailure.closed }
         if let opcode = VoiceGatewayOpcode(rawValue: frame.opcode), !opcode.isServerSent {
             throw VoiceControlFailure.invalidPayload
@@ -278,6 +300,7 @@ public struct VoiceGatewaySessionState: Sendable, CustomStringConvertible, Custo
         case 8:
             guard phase == .awaitingHello || phase == .reconnecting else { throw VoiceControlFailure.invalidTransition }
             let object = try jsonObject(frame)
+            try validateHelloVersion(object["v"])
             let interval: UInt32 = try integer(object["heartbeat_interval"])
             guard interval > 0 else { throw VoiceControlFailure.invalidPayload }
             heartbeatIntervalMilliseconds = interval
@@ -360,6 +383,19 @@ public struct VoiceGatewaySessionState: Sendable, CustomStringConvertible, Custo
             throw VoiceControlFailure.invalidPayload
         }
         return result
+    }
+
+    /// Checks a reported Hello version without treating an omitted version as confirmation.
+    /// - Parameter value: The optional exact JSON field. A present null value is malformed.
+    /// - Throws: A fixed rejection reason when the version is malformed or differs from the request.
+    private func validateHelloVersion(_ value: JSONValue?) throws {
+        guard let value else { return }
+        guard let version: UInt16 = try? integer(value), version > 0 else {
+            throw VoiceGatewayHelloVersionRejection.malformed
+        }
+        guard Int(version) == VoiceGatewayFrame.version else {
+            throw VoiceGatewayHelloVersionRejection.incompatible
+        }
     }
 
     /// Encodes the last server sequence verbatim, using Discord's -1 sentinel before any message.

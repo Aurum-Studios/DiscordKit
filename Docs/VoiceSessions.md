@@ -7,7 +7,8 @@ https://aurum-studios.com
 
 # Supervised voice sessions
 
-Implemented and verified **2026-10-18**. `DiscordVoice` provides bounded per-guild
+The original supervisor was implemented and verified offline on **2026-10-18**.
+`DiscordVoice` provides bounded per-guild
 network/media ownership; `DiscordDAVE` supplies the independently selected actual
 E2EE adapter. Voice Gateway **v8**, DAVE **v1** and MLS **1.0/ciphersuite 2** are
 explicit. Current official source fingerprints are in
@@ -52,11 +53,20 @@ Cache and concrete adapters remain independently adoptable. Constructors open no
 sockets or devices. A standalone caller owns and awaits `run`; the manager owns
 that task when it creates the session.
 
-The supervisor validates the endpoint authority, explicitly connects with `v=8`,
-uses HELLO's heartbeat interval, discovers the external UDP address only from the
-negotiated peer and installs the selected RTP-size AEAD key. Initial/resume
-negotiation and each control write have finite deadlines. ACK debt, resume
-sequence acknowledgements and protocol closure have independent ownership.
+The supervisor validates the endpoint authority and requests
+`VoiceGatewayFrame.version` (`v=8`) on every socket. Opcode 8 Hello confirms v8
+when its `d.v` is 8. If the peer omits the field, the session proceeds with
+unconfirmed v8 and sends v8 control frames. A present version must be a
+positive JSON integer in the `UInt16` range, written without a fraction or
+exponent. A present `null` is malformed. A valid integer other than 8 is
+incompatible. Validation happens independently on the initial socket and each
+replacement socket. [Discord Voice Gateway versioning](https://docs.discord.com/developers/topics/voice-connections#voice-gateway-versioning)
+
+After accepting Hello, the supervisor schedules heartbeats using its interval,
+discovers the external UDP address only from the negotiated peer and installs
+the selected RTP-size AEAD key. Initial and resume negotiation and each control
+write have finite deadlines. ACK debt, resume sequence acknowledgements and
+protocol closure have independent ownership.
 Resumable socket replacement preserves transport/DAVE nonce authorities and
 reauthorizes actual E2EE before enabling media. The selected protocol is retained;
 Select Protocol is sent only once. Socket loss after selection but before Session
@@ -85,6 +95,23 @@ revoke media until actual epoch/membership state reauthorizes it. Readiness merg
 only the authorized phase, preserving heartbeat/sequence state changed during
 cross-actor suspension. Old media references remain revocation-gated; late async
 results cannot recreate removed sources or restore closed state.
+
+### Diagnose a rejected Hello
+
+A malformed or incompatible version ends the session before the affected
+socket sends Identify, Resume or a heartbeat. A standalone `run()` throws
+`VoiceControlFailure.invalidPayload` after releasing owned resources.
+A managed `join()` returns when ownership is installed. A subsequent Hello
+rejection is recorded in the manager's aggregate `snapshot().failedSessionCount`,
+and the manager retires the affected session if its generation is still current.
+
+Look for `voice.session.hello.version_rejected` in `dk.event`. The event carries
+`dk.reason` as `malformed_version` or `incompatible_version`,
+`dk.expected_version` as 8, and `dk.connection` as `initial` or `reconnect`.
+These fields omit credentials and raw peer data. Check that the session
+connects to the intended v8-capable endpoint. Once the endpoint and version
+are compatible, obtain fresh credentials through a main-Gateway voice join.
+The rejected session ends even when its reconnect budget has room.
 
 ## Sending, receiving and recording
 
@@ -141,7 +168,11 @@ records the regressions, local measurements and remaining qualification gates.
 [Deterministic tests](../Tests/DiscordVoiceTests/VoiceSessionTests.swift) exercise
 handshake/discovery, both main-event orders, replacement, deadlines, heartbeat debt,
 resume sequence wrap, peer-close policy, early DAVE, membership, cancellation,
-injected source disappearance and repeated cleanup. Real MLS/DAVE adapter tests
+injected source disappearance and repeated cleanup. Scripted peers cover
+explicit and omitted v8 Hello on both socket generations, rejected versions,
+redacted diagnostics and terminal cleanup. [DKIT-8 test evidence](Tasks/DKIT-8/20261206T142317Z/EVIDENCE.md#acceptance-coverage)
+
+Real MLS/DAVE adapter tests
 exercise complete PCM/Opus/RTP/AEAD duplex, replay/tamper and bounded admission.
 [The qualification harness](../Tools/VoiceSessionQualification/README.md) performs
 actual localhost UDP with synthetic PCM and a two-member owned MLS/DAVE exchange.

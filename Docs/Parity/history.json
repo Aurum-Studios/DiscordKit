@@ -2131,6 +2131,40 @@
       ],
       "details": "changes/2026-12-06-application-identity-user-id.md",
       "remainingGates": "coverage.md"
+    },
+    {
+      "id": "2026-12-06-voice-hello-version",
+      "recordedOn": "2026-12-06",
+      "upstreamVersions": {
+        "voice": "8"
+      },
+      "upstreamAnnouncementDate": "unknown",
+      "upstreamEffectiveDate": "unknown",
+      "verifiedOn": "2026-12-06",
+      "localSupportDate": "2026-12-06",
+      "localRelease": "unknown",
+      "localCommit": "unknown",
+      "changeType": "bug_fix",
+      "previousBehavior": "VoiceSession requested v8 and the reducer used its control shapes while ignoring the optional Hello version advertisement.",
+      "currentBehavior": "The reducer accepts explicit v8 and omitted Hello versions on initial connection and reconnect. A malformed or incompatible advertisement fails before v8 control traffic starts and ends the supervised session with joined cleanup.",
+      "affectedSymbols": [
+        "VoiceGatewaySessionState.receive",
+        "VoiceSession.run",
+        "VoiceGatewayFrame.version"
+      ],
+      "affectedPayloads": "Voice Gateway v8 Hello d.v on initial and replacement sockets. The existing Identify, Heartbeat, Heartbeat ACK and buffered Resume shapes retain their v8 semantics.",
+      "breakingChanges": [
+        "Sessions now reject a present malformed or non-v8 version in Hello."
+      ],
+      "migration": "Scripted peers can include the integer 8 or omit d.v. A peer that reports another version must support v8 for this library to connect. Direct reducer owners close the socket and discard the reducer after a rejected advertisement.",
+      "sources": [
+        "https://docs.discord.com/developers/topics/voice-connections#voice-gateway-versioning",
+        "https://docs.discord.com/developers/topics/voice-connections#heartbeating",
+        "https://docs.discord.com/developers/topics/voice-connections#buffered-resume",
+        "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/voice-connections.mdx"
+      ],
+      "details": "changes/2026-12-06-voice-hello-version.md",
+      "remainingGates": "coverage.md"
     }
   ]
 }

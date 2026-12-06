@@ -61,3 +61,5 @@ This offline consumer does not start the separately implemented
 microphone/playback adapter or perceptual/realtime qualification. Discord
 requires DAVE for eligible live sessions; this offline example cannot join one.
 It is not the ten-minute duplex or authorized Discord smoke qualification.
+The [scripted session suite](../../Tests/DiscordVoiceTests/VoiceSessionTests.swift)
+exercises v8 Hello on initial and replacement sockets. [Voice Gateway version handling](../../Docs/VoiceSessions.md#session-supervision-and-secure-composition)

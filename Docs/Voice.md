@@ -356,12 +356,19 @@ generation. Replacement/leave/null endpoint invalidates old state. The Gateway
 wire itself carries no local generation, so the integration owner must associate
 incoming events with its current join and enforce timeout/cancellation ownership.
 
-`VoiceGatewaySessionState` is a pure protocol reducer, not a running session. It
-uses HELLO's heartbeat interval, exact v8 `seq_ack` values, matching ACK nonces and
-explicit reconnect/resume/close state transitions. Callers schedule deadlines and close
-sockets. Select Protocol is sent once per voice session; a successful resume
-retains the selected protocol. Losing the socket after selection but before
-Session Description closes the reducer and requires a fresh main-Gateway join.
+`VoiceGatewaySessionState` validates Hello on the initial socket and after
+resumable loss. An explicit `d.v` of 8 confirms the Voice Gateway version.
+Omitting `d.v` proceeds with unconfirmed v8. A malformed or incompatible
+version throws `VoiceControlFailure.invalidPayload` before the reducer changes
+phase, heartbeat interval or sequence or produces an Identify or Resume effect.
+Direct callers own socket deadlines and closure. On rejection, close the socket
+and discard the reducer. [Supervised failure and recovery](VoiceSessions.md#diagnose-a-rejected-hello)
+
+After accepting Hello, the reducer uses its heartbeat interval, exact v8
+`seq_ack` values and matching ACK nonces. Select Protocol is sent once per voice
+session, and a successful Resume retains the selected protocol. Losing the
+socket after selection but before Session Description closes the reducer and
+requires a fresh main-Gateway join.
 Repeated selection can invalidate the server session with close code 4006;
 that code also requires the [Connecting to Voice flow](https://docs.discord.com/developers/topics/voice-connections#connecting-to-voice).
 Valid DAVE controls for the negotiated version suspend media and are

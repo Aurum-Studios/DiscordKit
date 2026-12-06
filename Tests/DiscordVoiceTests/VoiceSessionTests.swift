@@ -300,6 +300,9 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
     private var pendingBinding: Task<Void, Never>?
     private let beforeRemoval: (@Sendable (UserID) async -> Void)?
     private var pendingRemoval: Task<Void, Never>?
+    private var startedVersions: [UInt16] = []
+    private var authorizations = 0
+    private var closes = 0
 
     /// Creates an inert exact-identity fixture without key material or network access.
     /// - Parameters:
@@ -315,12 +318,14 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
         self.beforeBind = beforeBind; self.beforeRemoval = beforeRemoval
     }
 
-    /// Accepts only the nonzero fixture version without pretending to establish real MLS.
+    /// Records negotiation of the nonzero fixture version without pretending to establish real MLS.
     /// - Parameter protocolVersion: Version from Session Description.
     /// - Returns: No outbound fixture messages.
     /// - Throws: Closed or unsupported-version errors.
     func start(protocolVersion: UInt16) async throws -> [VoiceGatewayFrame] {
-        guard !closed, protocolVersion == 1 else { throw VoiceControlFailure.e2eeUnavailable }; return []
+        guard !closed, protocolVersion == 1 else { throw VoiceControlFailure.e2eeUnavailable }
+        startedVersions.append(protocolVersion)
+        return []
     }
 
     /// Records authenticated membership/control delivery without interpreting MLS.
@@ -333,14 +338,17 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
         guard !closed else { throw VoiceControlFailure.closed }; controls.append(frame.opcode); return []
     }
 
-    /// Authorizes the copied reducer through the existing whole-identity test verifier.
+    /// Records successful authorization through the existing whole-identity test verifier.
     /// - Parameter state: Suspended fixture reducer.
     /// - Returns: Ready fixture reducer, preserving its other fields.
     /// - Throws: Closure, explicitly unavailable E2EE, or exact identity/version mismatch.
     func authorizeGateway(_ state: VoiceGatewaySessionState) async throws -> VoiceGatewaySessionState {
         guard !closed else { throw VoiceControlFailure.closed }
         guard authorizesMedia else { throw VoiceControlFailure.e2eeUnavailable }
-        var result = state; try result.authorizeMedia(using: SessionTestReadiness(identity: identity)); return result
+        var result = state
+        try result.authorizeMedia(using: SessionTestReadiness(identity: identity))
+        authorizations += 1
+        return result
     }
 
     /// Records trusted SSRC association from synthetic signaling after its optional gate.
@@ -394,8 +402,9 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
         return Data(frame.dropFirst())
     }
 
-    /// Permanently closes the fixture, clears metadata and joins admitted binding/removal hooks.
+    /// Records closure, clears metadata and joins admitted binding/removal hooks.
     func close() async {
+        closes += 1
         closed = true; bindings.removeAll()
         await pendingBinding?.value; await pendingRemoval?.value
     }
@@ -403,6 +412,12 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
     /// Reports bounded cleanup and membership-delivery evidence.
     /// - Returns: Closed state and processed server opcode list.
     func recorded() -> (Bool, [UInt8]) { (closed, controls) }
+
+    /// Reports negotiation, readiness and close calls for the exact session owner.
+    /// - Returns: Successful start versions, readiness grants and closure invocations.
+    func lifecycle() -> (startedVersions: [UInt16], authorizations: Int, closes: Int) {
+        (startedVersions, authorizations, closes)
+    }
 }
 
 /// Manual-clock wrapper observing exact heartbeat/retry sleep admission without polling.
@@ -565,11 +580,22 @@ struct VoiceSessionTests {
             endpoint: endpoint, generation: 7)
     }
 
-    /// Builds normal Hello/Ready/Description controls with an intentionally false READY interval.
+    /// Builds Hello with the authoritative one-second interval and an optional advertised version.
+    /// - Parameter version: Exact numeric advertisement, or nil to omit the version field.
+    /// - Returns: A complete initial or replacement Hello WebSocket message.
+    /// - Throws: Fixture serialization failures.
+    private func hello(version: Int? = nil) throws -> WebSocketMessage {
+        var fields = ["heartbeat_interval": voiceControlNumber(1_000)]
+        if let version { fields["v"] = voiceControlNumber(version) }
+        return try sessionServerFrame(8, .object(fields))
+    }
+
+    /// Builds normal Hello/Ready/Description controls with an intentionally false Ready interval.
+    /// - Parameter helloVersion: Exact numeric advertisement, or nil to omit it.
     /// - Returns: Complete server script; only HELLO's one-second interval is authoritative.
     /// - Throws: Fixture serialization failures.
-    private func initialFrames() throws -> [WebSocketMessage] {
-        [try sessionServerFrame(8, .object(["heartbeat_interval": voiceControlNumber(1_000)])),
+    private func initialFrames(helloVersion: Int? = nil) throws -> [WebSocketMessage] {
+        [try hello(version: helloVersion),
          try sessionServerFrame(2, .object(["ssrc": voiceControlNumber(42), "ip": .string("127.0.0.1"),
             "port": voiceControlNumber(50_000), "heartbeat_interval": voiceControlNumber(1),
             "modes": .array([.string("aead_xchacha20_poly1305_rtpsize")])]), sequence: 65_535),
@@ -667,33 +693,53 @@ struct VoiceSessionTests {
         #expect(clock.base.pendingSleepCount == 0)
     }
 
-    /// Resumable service loss preserves the native-style UDP reader, pipeline and both RTP/AEAD counters.
-    /// A fake that closes on receive cancellation catches accidental per-WebSocket UDP supervision.
+    /// Both Hello forms preserve v8 Identify, Resume and heartbeat framing across socket generations.
+    /// The native-style UDP reader, pipeline and RTP/AEAD counters survive, with DAVE reauthorization.
+    /// - Parameters:
+    ///   - initialAdvertisesVersion: Whether the initial peer confirms the requested v8.
+    ///   - replacementAdvertisesVersion: Whether the replacement peer independently confirms v8.
+    /// - Throws: Unexpected fixture, protocol or joined session failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func bufferedResumeKeepsMatchedIdentity() async throws {
-        let tuple = credentials(), first = SessionTestSocket(try initialFrames())
-        let second = SessionTestSocket([try sessionServerFrame(8, .object(["heartbeat_interval": voiceControlNumber(1_000)])),
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func bufferedResumeKeepsMatchedIdentity(initialAdvertisesVersion: Bool, replacementAdvertisesVersion: Bool) async throws {
+        let tuple = credentials()
+        let first = SessionTestSocket(try initialFrames(helloVersion: initialAdvertisesVersion ? 8 : nil))
+        let second = SessionTestSocket([try hello(version: replacementAdvertisesVersion ? 8 : nil),
                                        try sessionServerFrame(9, .null)])
         let connector = SessionTestConnector([first, second]), clock = SessionTestClock()
         let backend = SessionTestE2EE(tuple.identity), udp = SessionTestDatagram(discovery())
         let owner = try VoiceSession(credentials: tuple, webSocket: connector, makeDatagram: { _ in udp },
             e2ee: backend, clock: clock, configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50)))
         let run = Task { try await owner.run() }
+        defer { run.cancel() }
         try await first.waitForRead(4)
+        try await clock.firstHeartbeat.wait()
         try await udp.mediaReadStarted.wait()
         let originalMedia = try #require(await owner.mediaPipeline())
+        let firstFrames = await first.recorded().0
+        #expect(firstFrames.map(\.opcode) == [0, 1, 5])
+        let identify = try #require(firstFrames.first)
+        #expect(identify.payload == .json(.object([
+            "server_id": .string("1"), "user_id": .string("2"), "session_id": .string("synthetic-session"),
+            "token": .string("synthetic-token"), "max_dave_protocol_version": voiceControlNumber(1)])))
         try await originalMedia.sendOpus(Data([0xf8, 0xff, 0xfe]), context: TransportContext(clock: clock))
         await first.disconnect(code: 4015)
-        try await clock.retry.wait(); try clock.base.advance(by: .milliseconds(50))
+        try await clock.retry.wait()
+        #expect(await owner.mediaPipeline() == nil)
+        #expect(await originalMedia.snapshot().authorized == false)
+        try clock.base.advance(by: .milliseconds(50))
         try await second.waitForRead(3)
         let snapshot = await owner.snapshot()
         #expect(snapshot.phase == .ready && snapshot.reconnectAttempts == 1)
-        let resume = try #require(await second.recorded().0.first)
-        #expect(resume.opcode == 7)
-        #expect(await first.recorded().0.filter { $0.opcode == 1 }.count == 1)
-        #expect(await second.recorded().0.allSatisfy { $0.opcode != 1 })
-        guard case .json(.object(let body)) = resume.payload else { Issue.record("Expected JSON Resume"); return }
-        #expect(body["seq_ack"] == voiceControlNumber(0) && body["session_id"] == .string("synthetic-session"))
+        let secondFrames = await second.recorded().0
+        #expect(secondFrames.map(\.opcode) == [7, 5])
+        let resume = try #require(secondFrames.first)
+        #expect(resume.payload == .json(.object([
+            "server_id": .string("1"), "session_id": .string("synthetic-session"), "token": .string("synthetic-token"),
+            "seq_ack": voiceControlNumber(0)])))
+        #expect(await connector.recorded().map(\.url.absoluteString) == Array(repeating: "wss://voice.discord.media:443/?v=8", count: 2))
+        let e2ee = await backend.lifecycle()
+        #expect(e2ee.startedVersions == [1] && e2ee.authorizations == 2)
         #expect(await first.recorded().2 == 1)
         let resumedMedia = try #require(await owner.mediaPipeline())
         #expect(resumedMedia === originalMedia)
@@ -707,8 +753,16 @@ struct VoiceSessionTests {
         #expect(beforeResume.timestamp == 0 && afterResume.timestamp == 960)
         #expect(sent[1].bytes.suffix(4) == Data([0, 0, 0, 0]))
         #expect(sent[2].bytes.suffix(4) == Data([0, 0, 0, 1]))
+        try await clock.secondHeartbeat.wait()
+        try clock.base.advance(by: .seconds(1))
+        // The scripted peer echoes the nonce; the next read follows successful ACK reduction.
+        try await second.waitForRead(4)
+        let heartbeat = try #require(await second.recorded().0.last)
+        #expect(heartbeat.opcode == 3)
+        #expect(heartbeat.payload == .json(.object(["t": voiceControlNumber(1), "seq_ack": voiceControlNumber(0)])))
         await owner.stop(); try await run.value
         #expect(await udp.lifecycle().closed)
+        #expect(await backend.lifecycle().closes == 1)
         #expect(clock.base.pendingSleepCount == 0)
     }
 
@@ -1199,6 +1253,94 @@ extension VoiceSessionTests {
 }
 
 extension VoiceSessionTests {
+    /// An advertised bad version closes the current generation before any handshake command or retry.
+    /// - Parameters:
+    ///   - version: Exact JSON spelling and its expected fixed diagnostic category.
+    ///   - reconnecting: True to first establish a working session and lose its socket.
+    /// - Throws: Unexpected fixture, resource or diagnostic errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        ("7", "incompatible_version"), ("9", "incompatible_version"),
+        ("null", "malformed_version"), (#""8""#, "malformed_version"), ("true", "malformed_version"),
+        ("[]", "malformed_version"), ("{}", "malformed_version"), ("0", "malformed_version"),
+        ("-1", "malformed_version"), ("8.0", "malformed_version"), ("8e0", "malformed_version"),
+        ("65536", "malformed_version")
+    ], [false, true])
+    func rejectsAdvertisedHelloVersion(version: (String, String), reconnecting: Bool) async throws {
+        let (wireVersion, reason) = version
+        let recorder = LogRecorder()
+        try await DiscordLog.$loggerFactory.withValue({ recorder.makeLogger($0) }) {
+            let tuple = credentials()
+            let first = SessionTestSocket(try initialFrames(helloVersion: 8))
+            let rejectedHello = WebSocketMessage.text(#"{"op":8,"seq":555,"d":{"heartbeat_interval":1000,"v":\#(wireVersion),"private-voice-control":true}}"#)
+            // End an erroneous extra read/open promptly so a regression cannot stall the fixture.
+            let unexpectedControl = WebSocketMessage.text(#"{"op":0,"d":null}"#)
+            let rejected = SessionTestSocket([rejectedHello, unexpectedControl])
+            let spare = SessionTestSocket([unexpectedControl])
+            let connector = SessionTestConnector(reconnecting ? [first, rejected, spare] : [rejected, spare])
+            let backend = SessionTestE2EE(tuple.identity), udp = SessionTestDatagram(discovery())
+            let clock = SessionTestClock(), datagramOpens = Mutex(0)
+            let owner = try VoiceSession(credentials: tuple, webSocket: connector, makeDatagram: { _ in
+                datagramOpens.withLock { $0 += 1 }
+                return udp
+            }, e2ee: backend, clock: clock,
+                configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50), maximumReconnectAttempts: 2))
+            let run = Task { try await owner.run() }
+            defer { run.cancel() }
+            var media: VoiceMediaPipeline<SessionTestClock>?
+            if reconnecting {
+                try await first.waitForRead(4)
+                try await udp.mediaReadStarted.wait()
+                let readyMedia = try #require(await owner.mediaPipeline())
+                media = readyMedia
+                await first.disconnect(code: 4015)
+                try await clock.retry.wait()
+                #expect(await readyMedia.snapshot().authorized == false)
+                #expect(await udp.lifecycle().closed == false)
+                try clock.base.advance(by: .milliseconds(50))
+            }
+            await #expect(throws: VoiceControlFailure.invalidPayload) {
+                try await withTaskCancellationHandler { try await run.value } onCancel: { run.cancel() }
+            }
+            let snapshot = await owner.snapshot()
+            #expect(snapshot.phase == .closed && !snapshot.isRunning && !snapshot.hasDatagramTransport)
+            #expect(snapshot.reconnectAttempts == (reconnecting ? 1 : 0))
+            #expect(await owner.mediaPipeline() == nil)
+            #expect(await connector.recorded().map(\.url.absoluteString) ==
+                Array(repeating: "wss://voice.discord.media:443/?v=8", count: reconnecting ? 2 : 1))
+            let rejectedCommands = await rejected.recorded()
+            #expect(rejectedCommands.0.isEmpty && rejectedCommands.1 == 1 && rejectedCommands.2 == 0)
+            #expect(datagramOpens.withLock { $0 } == (reconnecting ? 1 : 0))
+            #expect(await udp.sentDatagrams().count == (reconnecting ? 1 : 0))
+            #expect(await udp.lifecycle().closed == reconnecting)
+            if let media {
+                #expect(await media.snapshot().closed)
+                #expect(await first.recorded().2 == 1)
+            }
+            let e2ee = await backend.lifecycle()
+            #expect(e2ee.startedVersions == (reconnecting ? [1] : []))
+            #expect(e2ee.authorizations == (reconnecting ? 1 : 0) && e2ee.closes == 1)
+            #expect(clock.base.pendingSleepCount == 0)
+            await owner.stop(); await owner.stop()
+            #expect(await backend.lifecycle().closes == 1)
+            #expect(await rejected.recorded().1 == 1)
+        }
+        let entries = recorder.entries.filter { $0.label == "discordkit.voice.session" }
+        let rejected = entries.indices.filter { entries[$0].metadata["dk.event"] == "voice.session.hello.version_rejected" }
+        #expect(rejected.count == 1)
+        let diagnostic = try #require(rejected.first)
+        let cleaned = try #require(entries.firstIndex { $0.metadata["dk.event"] == "voice.session.cleanup.completed" })
+        let metadata = entries[diagnostic].metadata
+        #expect(diagnostic < cleaned)
+        #expect(metadata["dk.reason"]?.description == reason)
+        #expect(metadata["dk.expected_version"]?.description == "8")
+        #expect(metadata["dk.connection"]?.description == (reconnecting ? "reconnect" : "initial"))
+        let rendered = entries.map { $0.message + String(describing: $0.metadata) }.joined()
+        for privateValue in ["private-voice-control", "synthetic-session", "synthetic-token", "voice.discord.media"] {
+            #expect(!rendered.contains(privateValue))
+        }
+    }
+
     /// Preserves a causal handshake failure before cleanup and emits no peer payload or retry.
     /// - Throws: Unexpected fixture construction or diagnostic timeline requirements.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
