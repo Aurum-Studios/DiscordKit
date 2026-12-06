@@ -45,8 +45,24 @@ The [December 6 maintenance review](changes/2026-12-06-upstream-review.md)
 links offline evidence for thread-starter reference presence, observed audit
 actions for channel-category moves, and granted OAuth token scopes. Scope is
 limited to request encoding and supplied response or event decoding. The
-review lists open cases for inline audio, shared component limits, RPC, OAuth
-discovery, Application Identity, Voice, DAVE and Social deauthorization.
+review lists cases for inline audio, shared component limits, RPC, OAuth
+discovery, Application Identity and Voice/DAVE.
+
+## Social game deauthorization
+
+Discord clears a game's relationships from the original account after
+permanent deauthorization. For a previously merged account, Discord can
+transfer eligible relationships to the new provisional account asynchronously.
+Unlinking and relinking flows must account for relationships that Discord
+deletes when a transfer cannot succeed. The guides distinguish permanent
+deauthorization from a temporary-ban unmerge and explain the limits of local
+invalidation and upstream acknowledgement. [Backend account linking](../../Sources/DiscordGameServices/DiscordGameServices.docc/Guides/BackendAccountLinking.md#relationship-effects-of-deauthorization) ·
+[Social consent](../../Sources/DiscordSocial/DiscordSocial.docc/Guides/ConsentAndProviders.md#bound-structured-work-and-revoke-correctly) ·
+[Dated source review](changes/2026-12-06-reviewed-source-refresh.md)
+
+The reviewed backend unmerge contract covers the bounded acknowledgement.
+Discord owns relationship migration, and native SDK and live migration
+qualification are separate from that contract.
 
 ## Probe evidence
 
