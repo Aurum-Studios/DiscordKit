@@ -111,3 +111,36 @@ historical deadline check while the current weekly ledger awaits phase 3.
   documentation examples matched, and the curated guide renderer reported zero
   link warnings. The five production Swift diffs contain declaration comment
   changes only.
+
+## Phase 3 · Ledger and candidate verification
+
+The full native build, tests and rendered documentation were checked at
+`f59ab667bba34211793b05ad73b5f2fc0afdffb7` against
+`46320de66feebdedd0a65900f29ff8360ae8bae9` on macOS 27.2.1 arm64,
+Apple Swift 6.4.2, Xcode 27.2 and Python 3.14.0. The exact review handoff
+receipt records the later evidence-only checkpoint and that checkpoint's
+read-back checks. Logs are under
+`dkit-receipts/DKIT-12/20261206T070232Z/checks/` in Git common storage.
+
+| Check | Outcome |
+| --- | --- |
+| AC-01 · Weekly snapshot and history | Committed the 14-commit, 29-path written disposition, distinct announcement and Git publication dates, exact stable and preview comparison, and append-only history. |
+| AC-02 · Discovery and reviewed contracts | Current UTC inventory, parity and generated output passed. Historical IDs and pins compare equal to the base. The new OpenAPI rows identify the renamed component and both request-body references in both specifications. The three supplemental reviewed contracts retain their bounded scope. |
+| AC-03 to AC-05 · Compatibility | All 53 selected Swift tests passed using the corrected suite-name filter. The full package run exercised the same fixtures. No production Swift declaration or implementation changed beyond documentation comments. Both generated Swift files compare byte-for-byte to the base. |
+| AC-06 · Maintenance gate | All 29 maintained rows point to committed snapshot digest `bf087f1c7c79dab809dc7d9a874c46d8121babd95698d22db7a827e4f97f94aa`. The current UTC check and the inclusive December 13 deadline passed. December 14 returned the expected overdue error. The existing transition and fixture digest are preserved. |
+| Native Swift package and tooling | Pinned root build passed. The full Swift Testing run reported 2,732 tests in 342 suites and skipped one opt-in MLS++ interoperability case because its external executable was unavailable. All 106 tooling tests passed. |
+| Python and browser checks | 236 Python release tooling tests and two targeted collector tests passed. The configured CI Python suite completed 705 tests with eight skips. All 38 browser bridge tests passed. |
+| DocC and guides | The callable audit found zero missing comments across 10,740 declarations. Verified 32 example listings and 36 curated guide pages with zero link warnings. Strict DocC converted and merged all 36 public modules. Verified the rendered complete and sparse message references, both audit actions, the guild position method and OAuth token scopes, including all six parent topic links. |
+
+SwiftPM's archive shortcut reported a missing synthesized test module for
+each nested DocC package after emitting its public graphs. Checked the only
+compiler errors, verified that all required public graph shards were present,
+then ran the archive helper with `--skip-symbol-graphs`. Curation and strict
+conversion ran for the root and both nested packages. The archive and graph
+build trees are disposable. The six render hashes and topic-link receipts are
+retained with the local validation logs.
+
+Hosted TeamCity certification, execution on other native platforms and live
+Discord qualification remain separate from the local results. The tracker
+assignment is verified. Tracker State and Knowledge Base publication remain
+pending as described in [STATE](STATE.md#tracker-synchronization).

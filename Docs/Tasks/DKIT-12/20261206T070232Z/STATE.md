@@ -17,9 +17,10 @@ copyright:end -->
 | Base | `origin/main`, `46320de66feebdedd0a65900f29ff8360ae8bae9` |
 | Planning predecessor | `plan/DKIT12` at `762bf849989eaab9b2972182806de6550cf7eaec` |
 | Implementation ref and relative path | `impl/DKIT12` |
-| Logical stage | Testing against the approved [plan](../../../Plans/DKIT-12.md) |
-| Current phase | 3, bind the weekly ledger and validate the candidate |
-| Candidate and delivery | Weekly ledger and compatibility candidate under validation. Review and delivery pending their gates. |
+| Logical stage | Ready for independent review of the approved [scope](../../../Plans/DKIT-12.md) |
+| Current phase | All three implementation phases complete |
+| Full-validation revision | `f59ab667bba34211793b05ad73b5f2fc0afdffb7` |
+| Review workspace | `rev/DKIT12` at the sealed evidence checkpoint identified in the local review handoff |
 
 Verified the standard checkout, Git refs, worktree registrations, Air plan entries,
 run records, checkout paths, local receipts and active chats before allocating this
@@ -53,8 +54,15 @@ An authenticated audience read is needed before sending the plan or checkpoint.
 
 ## Ownership and handoff
 
-The DKIT-12 coordinator owns the implementation checkout and retains the
-planning predecessor through implementation. The standard checkout was clean
-on `main` at the verified base on entry. Phase 1 workers use read-only source
-inspection and bounded public-source retrieval. Git-common receipts retain
-exact handoffs and local resource paths. See [evidence](EVIDENCE.md).
+The DKIT-12 coordinator retains `impl/DKIT12` through completion of independent
+review. The planning predecessor is included in the candidate. Its exact
+approval ref remains available; the checkout can close after this handoff
+passes the worktree preservation checks. The standard checkout was clean on
+`main` at the verified base throughout implementation.
+
+The independent reviewer uses the exact candidate and base in
+`dkit-receipts/DKIT-12/20261206T070232Z/review-handoff.json` under Git common
+storage. [Evidence](EVIDENCE.md) records the affected contracts, exact native
+validation and remaining qualification. The same local handoff records the
+review workspace, cleanup receipts and current tracker read-back. Review is
+the next gate.
