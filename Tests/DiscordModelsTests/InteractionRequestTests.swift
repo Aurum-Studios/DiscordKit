@@ -212,6 +212,96 @@ import Testing
         }
     }
 
+    /// Modal displays have one inclusive ASCII limit across single and sibling roots, with fresh capacity on reuse.
+    /// - Throws: Unexpected fixture, validation or serialization errors fail the test.
+    @Test func textDisplayModalBudget() throws {
+        let full = try textDisplayPayload(String(repeating: "a", count: 4_000))
+        let first = try textDisplayPayload(String(repeating: "b", count: 2_100))
+        let last = try textDisplayPayload(String(repeating: "c", count: 1_900))
+        let overflow = try textDisplayPayload(String(repeating: "c", count: 1_901))
+        let overlong = try textDisplayPayload(String(repeating: "a", count: 4_001))
+        let empty = try textDisplayPayload("")
+        let missing = try JSONValue.parse(#"{"type":10}"#)
+
+        for payloads in [[overlong], [first, overflow], [empty], [missing]] {
+            let components = try payloads.map { try MessageComponent(jsonValue: $0) }
+            #expect(throws: DiscordError.validation(.invalidValue)) {
+                try InteractionModal(customID: "edit", title: "Edit", components: components)
+            }
+        }
+        for payloads in [[full], [first, last]] {
+            let components = try payloads.map { try MessageComponent(jsonValue: $0) }
+            let modal = try InteractionModal(customID: "edit", title: "Edit", components: components)
+            let expected: JSONValue = .object(["custom_id": .string("edit"), "title": .string("Edit"),
+                                               "components": .array(payloads)])
+            #expect(try JSONValue.parse(modal.jsonValue().serialized()) == expected)
+        }
+    }
+
+    /// A labeled Text Input can use its full preset allowance independently of the modal's Text Displays.
+    /// - Throws: Unexpected fixture, validation or serialization errors fail the test.
+    @Test func textDisplayBudgetExcludesTextInputPreset() throws {
+        let text = String(repeating: "e\u{301}🦊", count: 1_333) + "x"
+        let displayPayload = try textDisplayPayload(text)
+        let display = try MessageComponent(jsonValue: displayPayload)
+        let overlongDisplay = try MessageComponent(jsonValue: textDisplayPayload(text + "x"))
+        let inputPayload = try modalInputPayload(preset: String(repeating: "🦊", count: 4_000))
+        let textInput = try MessageComponent(jsonValue: inputPayload)
+        let overlongInput = try MessageComponent(jsonValue: modalInputPayload(preset: String(repeating: "🦊", count: 4_001)))
+
+        let modal = try InteractionModal(customID: "edit", title: "Edit", components: [display, textInput])
+        let expected = try JSONValue.object(["custom_id": .string("edit"), "title": .string("Edit"),
+                                              "components": .array([displayPayload, inputPayload])]).serialized()
+        let encoded = try modal.jsonValue().serialized()
+        #expect(encoded == expected)
+        guard case .object(let fields) = try JSONValue.parse(encoded),
+              case .array(let components) = fields["components"],
+              case .object(let displayFields) = components.first,
+              case .string(let decodedText) = displayFields["content"]
+        else { Issue.record("Expected the encoded Text Display"); return }
+        #expect(decodedText.utf8.elementsEqual(text.utf8))
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try InteractionModal(customID: "edit", title: "Edit", components: [overlongDisplay, textInput])
+        }
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try InteractionModal(customID: "edit", title: "Edit", components: [display, overlongInput])
+        }
+    }
+
+    /// A modal submission retains partial, unknown and oversized display content while parsing its incoming wire shape.
+    /// - Throws: Unexpected fixture or projection errors fail the test.
+    @Test func textDisplayProjectionDoesNotApplyModalRequestBudget() throws {
+        let partial = try JSONValue.parse(#"{"type":10,"id":1}"#)
+        let future = try JSONValue.parse(#"{"type":99,"id":2,"content":null,"future":{"value":1.2300}}"#)
+        let text = String(repeating: "a", count: 4_001)
+        let oversized = try textDisplayPayload(text)
+        let wire: JSONValue = .object(["custom_id": .string("edit"), "components": .array([partial, future, oversized])])
+
+        let submission = try InteractionModalData(data: wire.serialized())
+        #expect(submission.components.map(\.content) == [.absent, .absent, .value(text)])
+        #expect(try submission.components.map { try $0.jsonValue() } == [partial, future, oversized])
+        #expect(submission.jsonValue() == wire)
+    }
+
+    /// Encodes one complete modal Text Display wire object for use in boundary tests.
+    /// - Parameter text: Supplied outgoing content, which may exceed the request limit.
+    /// - Returns: A type-10 fixture with no optional fields.
+    /// - Throws: An unexpected error parsing the fixed wire type.
+    private func textDisplayPayload(_ text: String) throws -> JSONValue {
+        .object(["type": .number(try JSONNumber(rawValue: "10")), "content": .string(text)])
+    }
+
+    /// Encodes a modern modal Label with a Text Input that has its own length bounds.
+    /// - Parameter preset: Original Unicode preset to preserve in the wire object.
+    /// - Returns: A complete Label containing a type-4 multiline Text Input.
+    /// - Throws: Unexpected errors parsing the fixed wire types or input bounds.
+    private func modalInputPayload(preset: String) throws -> JSONValue {
+        let input: JSONValue = .object(["type": .number(try JSONNumber(rawValue: "4")), "custom_id": .string("notes"),
+            "style": .number(try JSONNumber(rawValue: "2")), "min_length": .number(try JSONNumber(rawValue: "1")),
+            "max_length": .number(try JSONNumber(rawValue: "4000")), "value": .string(preset)])
+        return .object(["type": .number(try JSONNumber(rawValue: "18")), "label": .string("Notes"), "component": input])
+    }
+
     /// Builds the complete written callback catalog with independently authored minimal valid payloads.
     /// - Returns: Nine variants in discriminator order, including the deprecated premium callback.
     /// - Throws: Unexpected fixture/model validation errors.

@@ -50,3 +50,20 @@ was removed. The planning volume showed about 315 GiB available before the
 probe. Read-only workers finished. Keep the attached `plan/DKIT4` checkout
 and its ref at the sealed planning tip for the approval gate.
 [Run state](STATE.md) records the next action.
+
+## Phase 1 · Models validation
+
+New tests against the approved base reproduced five failed assertions across
+four tests. The message validator accepted a single or combined display over
+the limit, including nested and Unicode fixtures, and the modal initializer
+accepted oversized sibling totals. The same tests then passed with the
+implementation. The isolated four-suite run passed all 52 tests in
+`ComponentTests`, `InteractionRequestTests`, `ComponentEmbedTests` and
+`MessageTests`. The offline SwiftPM probe used unmodified local sources from
+the approved base for the red run and overlaid the two implementation files
+for the green run. Logs are in the Git-common `dkit-receipts/DKIT-4/20261206T142235Z/checks/`.
+
+AC-01, AC-02 and AC-04 have focused coverage. The tests assert the inclusive
+boundary, nested traversal, exact JSON and Unicode text, independence from
+Text Input limits, fresh budgets, edit field presence, permissive inbound
+projections and the existing Component Embed cap.

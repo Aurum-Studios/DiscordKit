@@ -133,7 +133,8 @@ public struct InteractionMessageEdit: Sendable, CustomStringConvertible, CustomD
 }
 
 /// Validated modal definition covering legacy text-input rows and all current label child types.
-/// This is an outgoing definition; submitted partial component values use InteractionModalData.
+/// The modal's root Text Displays share 4,000 Unicode scalars of content.
+/// Submitted partial component values use InteractionModalData.
 public struct InteractionModal: GuildRequestPayload {
     private let fields: [String: JSONValue]
 
@@ -142,13 +143,18 @@ public struct InteractionModal: GuildRequestPayload {
     ///   - customID: Developer identifier of 1...100 Unicode scalars, returned on submission.
     ///   - title: Visible title of 1...45 Unicode scalars.
     ///   - components: One through five label/text-display components or deprecated single-text-input action rows.
+    ///     Each Text Display requires nonempty content within the modal's shared 4,000-scalar limit.
     ///     Label children support text inputs, all selects, file uploads, radio groups, checkbox groups and checkboxes.
     /// - Throws: Safe invalid-value errors for unsupported fields/types, invalid limits/nesting, duplicate nonzero IDs
     ///   or custom IDs, invalid defaults or incompatible selection/required constraints. Unknown outgoing fields fail.
     public init(customID: String, title: String, components: [MessageComponent]) throws {
         guard (1...5).contains(components.count) else { throw DiscordError.validation(.invalidValue) }
         var customIDs = Set<String>(), ids = Set<UInt32>()
-        for component in components { try interactionModalComponent(component, parent: nil, customIDs: &customIDs, ids: &ids) }
+        var textDisplayBudget = TextDisplayBudget()
+        for component in components {
+            try interactionModalComponent(component, parent: nil, customIDs: &customIDs, ids: &ids,
+                                          textDisplayBudget: &textDisplayBudget)
+        }
         fields = ["custom_id": try guildRequestText(customID, length: 1...100),
                   "title": try guildRequestText(title, length: 1...45),
                   "components": .array(try components.map { try $0.jsonValue() })]
@@ -245,9 +251,11 @@ public enum InteractionResponse: Sendable, CustomStringConvertible, CustomDebugS
 ///   - parent: Nil at the root, 1 for a legacy row, or 18 for a label.
 ///   - customIDs: Global developer-identifier set, updated synchronously on successful traversal.
 ///   - ids: Global nonzero numeric-ID set; zero remains Discord's generate-ID sentinel.
+///   - textDisplayBudget: Shared remaining allowance across the modal's Text Displays.
 /// - Throws: Invalid-value for unknown fields/types, wrong placement, invalid limits/defaults or duplicates.
 private func interactionModalComponent(_ component: MessageComponent, parent: Int?,
-                                       customIDs: inout Set<String>, ids: inout Set<UInt32>) throws {
+                                       customIDs: inout Set<String>, ids: inout Set<UInt32>,
+                                       textDisplayBudget: inout TextDisplayBudget) throws {
     let kind = component.type.rawValue
     var allowed: Set<String> = ["type", "id"]
     if case .value(let id) = component.id, id != 0, !ids.insert(id).inserted { throw DiscordError.validation(.invalidValue) }
@@ -257,17 +265,20 @@ private func interactionModalComponent(_ component: MessageComponent, parent: In
             allowed.insert("components")
             guard case .value(let children) = component.components, children.count == 1, children[0].type.rawValue == 4
             else { throw DiscordError.validation(.invalidValue) }
-            try interactionModalComponent(children[0], parent: 1, customIDs: &customIDs, ids: &ids)
+            try interactionModalComponent(children[0], parent: 1, customIDs: &customIDs, ids: &ids,
+                                          textDisplayBudget: &textDisplayBudget)
         case 10:
             allowed.insert("content")
-            guard case .value(let text) = component.content, (1...4_000).contains(text.unicodeScalars.count)
+            guard case .value(let text) = component.content, !text.isEmpty
             else { throw DiscordError.validation(.invalidValue) }
+            try textDisplayBudget.consume(text)
         case 18:
             allowed.formUnion(["label", "description", "component"])
             guard case .value(let text) = component.label, (1...45).contains(text.unicodeScalars.count),
                   case .value(let child) = component.component else { throw DiscordError.validation(.invalidValue) }
             try interactionModalOptionalText(component.componentDescription, maximum: 100)
-            try interactionModalComponent(child, parent: 18, customIDs: &customIDs, ids: &ids)
+            try interactionModalComponent(child, parent: 18, customIDs: &customIDs, ids: &ids,
+                                          textDisplayBudget: &textDisplayBudget)
         default: throw DiscordError.validation(.invalidValue)
         }
     } else {
