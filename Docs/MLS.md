@@ -128,7 +128,7 @@ Successful use of one owner cannot accept the same Welcome twice.
 `MLSGroupPolicy` fixes the trusted external sender and resource budgets. A group
 keeps a separate current participant-authorization set. Use
 `setExpectedParticipants(_:)` only with authenticated session membership; a changed
-set invalidates its tentative commit, and cached Add proposals are rechecked
+set releases all retained candidates, and cached Add proposals are rechecked
 before application. Membership mutations still arrive as authorized proposals.
 
 The group actor's explicit handshake sequence is:
@@ -143,13 +143,19 @@ The group actor's explicit handshake sequence is:
 3. Call `prepareCommit()` to construct one `MLSTentativeCommit` containing the
    signed commit, optional addressed inline-tree Welcome and proposed epoch.
    The actor continues exporting from the current epoch. Repeated preparation
-   returns the same retained candidate until proposals or authorization change.
+   returns the same candidate until proposals or authorization change. The actor
+   retains up to 16 candidates for the epoch in creation order and evicts the
+   oldest after a successful new prepare at capacity.
 4. Deliver the wire outputs through the application's authenticated channel.
    Call `acceptCommit(_:)` only for the delivery-service-selected commit. The
-   actor selects an exact echo of its local candidate or verifies a remote
-   winning commit before atomically replacing the epoch. At epoch zero, DAVE
-   permits only the creator's own exact candidate. A valid remote winner discards
-   the local tentative state; a failed candidate preserves it.
+   actor accepts an exact echo of any retained local commit that covers the
+   current unrevoked proposal set and satisfies trusted membership. Removing a
+   reference makes its candidate inapplicable while that reference is absent.
+   An authenticated reappend of the same proposal can restore applicability
+   within the retention window. Deliver the Welcome paired with the selected
+   commit. At epoch zero, only an applicable local candidate can win. A fully
+   validated local or remote winner installs its epoch and releases the retained
+   candidates. Failed selection preserves the active epoch and retained state.
 5. Handle `.advanced` by installing the newly approved exporter output in the
    separate media/session owner. Handle `.removed` by tearing down that owner's
    media state; the MLS group immediately closes its keys on authenticated removal.
@@ -157,8 +163,8 @@ The group actor's explicit handshake sequence is:
 Use `export(label:context:length:)` for purpose- and context-bound current-epoch
 secrets. `epochAuthenticator()` returns a 32-byte secret for an explicit independent
 comparison. Both outputs require caller-controlled retention and redaction.
-`snapshot()` exposes only epoch/counts, queued bytes, pending/closed state and no
-participant identifiers or keys. `close()` releases current and tentative epochs,
+`snapshot()` reports epoch, counts, queued bytes, whether a retained candidate
+covers the current proposal set, and closure. `close()` releases current and tentative epochs,
 proposal storage and signing authority. Recovery after close/removal requires a
 fresh package owner, fresh external authorization and an authenticated new Welcome;
 an existing group replaces a previous member through Remove followed by Add.

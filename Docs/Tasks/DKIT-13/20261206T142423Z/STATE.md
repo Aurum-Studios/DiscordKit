@@ -17,7 +17,7 @@ copyright:end -->
 | Workspace key | `DKIT13` |
 | Active branch and relative path | `impl/DKIT13` |
 | Approved plan | `1252f0fc1c41760557aff972d0e3162efe61209e`, [plan](../../../Plans/DKIT-13.md) |
-| Active milestone | Phase 1 established the reference and red baseline. Next is bounded MLS retention. |
+| Active milestone | Phase 2 validated MLS retention. Next is DAVE delivery and candidate qualification. |
 | Planning predecessor | `plan/DKIT13` at the exact approved SHA, retained through implementation |
 | Entry and handoff | Git-common `dkit-receipts/DKIT-13/20261206T142423Z/` |
 
@@ -63,6 +63,5 @@ Reuse only compatible locked inputs and verify actual footprint before growth.
 
 ## Handoff
 
-Implement bounded MLS retention against the reproduced earlier-selection
-failure, then validate DAVE delivery. Independent review waits for the tested implementation
+Validate DAVE delivery, finish scoped documentation and seal the candidate. Independent review waits for the tested implementation
 candidate. See [evidence](EVIDENCE.md).

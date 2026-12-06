@@ -43,7 +43,7 @@ public struct MLSGroupPolicy: Sendable {
 }
 
 /// Wire deliverables for one tentative commit, with no private keys or epoch secrets.
-/// The owner retains a single candidate until the delivery service selects a commit.
+/// The owner can retain this candidate with other same-epoch candidates until selection.
 public struct MLSTentativeCommit: Sendable {
     public let commit: Data
     public let welcome: Data?
@@ -56,6 +56,7 @@ public struct MLSGroupSnapshot: Sendable, Equatable {
     public let memberCount: Int
     public let pendingProposalCount: Int
     public let pendingProposalBytes: Int
+    /// True when a retained candidate covers the current unrevoked proposal set.
     public let hasTentativeCommit: Bool
     public let isClosed: Bool
 }
@@ -249,9 +250,11 @@ public actor MLSKeyPackageOwner: CustomStringConvertible, CustomDebugStringConve
 /// Constructors start no work. Calls serialize without internal suspension points;
 /// all expensive cryptography runs within bounded actor admission. Tentative state
 /// becomes current only when a matching authenticated delivery-service commit wins.
-/// A remote winner discards the local candidate; failed validation preserves current
-/// state. This is experimental protocol code pending independent cryptographic review.
-/// It supplies no DAVE signaling, frame transform, network session or production claim.
+/// Retains up to 16 local candidates in creation order for the current epoch. A
+/// successful local or remote winner releases all candidates. Failed validation
+/// preserves the active epoch and candidates. This is experimental protocol code
+/// pending independent cryptographic review. It supplies no DAVE signaling,
+/// frame transform, network session or production claim.
 public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     private var state: MLSEpochState?
     private var signingKey: Data?
@@ -261,7 +264,22 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
     private var proposals: [Data: (proposal: MLSProposal, bytes: Int)] = [:]
     private var proposalOrder: [Data] = []
     private var proposalBytes = 0
-    private var pending: (result: MLSTentativeCommit, state: MLSEpochState)?
+    /// Binds the exact authenticated wire result to its proposed epoch and references.
+    private struct Candidate {
+        /// The original commit bytes and the Welcome paired with this exact update.
+        let result: MLSTentativeCommit
+        /// Proposed epoch state held by the group until the delivery decision.
+        let state: MLSEpochState
+        /// Unique references signed in the candidate's public Commit.
+        let proposalReferences: Set<Data>
+    }
+
+    /// Candidate count per group, matching the libdave v1.3.0 FIFO bound.
+    private static let maximumRetainedCandidates = 16
+    /// Oldest-first entries for the current epoch and trusted membership.
+    private var candidates: [Candidate] = []
+    /// A real proposal mutation invalidates replay while older candidates remain selectable.
+    private var replayLatestCandidate = false
 
     /// Transfers fully validated private state from its single-use package owner.
     /// - Parameters:
@@ -279,7 +297,9 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
     public func snapshot() -> MLSGroupSnapshot {
         MLSGroupSnapshot(epoch: state?.context.epoch, memberCount: state?.tree.memberCount ?? 0,
             pendingProposalCount: proposals.count, pendingProposalBytes: proposalBytes,
-            hasTentativeCommit: pending != nil, isClosed: state == nil)
+            hasTentativeCommit: state.map { current in
+                candidates.contains { isApplicable($0, to: current.context) }
+            } ?? false, isClosed: state == nil)
     }
 
     /// Retrieves authenticated live member identity keys for media and human verification.
@@ -300,19 +320,23 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
         return identities
     }
 
-    /// Replaces trusted session membership and drops any tentative commit based on it.
+    /// Replaces trusted session membership and releases all candidates if it changes.
     /// Already cached Add proposals are revalidated when a commit is created/applied.
     /// - Parameter participants: Current authenticated participant IDs within the member budget.
     /// - Throws: `closed`, cancellation, or `invalidConfiguration` for zero/excessive IDs.
     public func setExpectedParticipants(_ participants: Set<UInt64>) throws {
         try Task.checkCancellation(); guard state != nil else { throw MLSError.closed }
         guard participants.count <= policy.maximumMembers, !participants.contains(0) else { throw MLSError.invalidConfiguration }
-        if participants != expectedParticipants { expectedParticipants = participants; pending = nil }
+        if participants != expectedParticipants {
+            expectedParticipants = participants
+            clearCandidates()
+        }
     }
 
     /// Verifies one externally signed Add/Remove and caches its RFC proposal reference.
     /// Duplicate byte-identical authenticated proposals are idempotent. Authentication
-    /// and participant checks precede mutation; overflow never evicts older proposals.
+    /// and participant checks precede mutation; overflow preserves the admitted queue.
+    /// A new reference can change which retained candidates cover the full queue.
     /// - Parameter bytes: Complete versioned public external message for the current group/epoch.
     /// - Returns: Thirty-two-byte reference for commit selection or later revocation.
     /// - Throws: `closed`, cancellation, malformed/invalid signature/proposal/identity,
@@ -330,32 +354,39 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
         let reference = try MLSCipherSuite2.refHash(label: "MLS 1.0 Proposal Reference", value: message.authenticatedContent())
         if proposals[reference] != nil { return reference }
         guard proposals.count < policy.maximumProposals, bytes.count <= policy.maximumProposalBytes - proposalBytes else { throw MLSError.capacityExceeded }
-        proposals[reference] = (proposal, bytes.count); proposalOrder.append(reference); proposalBytes += bytes.count; pending = nil
+        proposals[reference] = (proposal, bytes.count)
+        proposalOrder.append(reference)
+        proposalBytes += bytes.count
+        replayLatestCandidate = false
         return reference
     }
 
     /// Revokes a cached proposal on an authenticated delivery-service instruction.
-    /// This method does not authenticate that instruction; the calling adapter must.
+    /// The calling delivery adapter authenticates the revocation. Retained candidates
+    /// remain eligible only when their references cover the updated queue exactly.
     /// - Parameter reference: Exact thirty-two-byte reference; unknown references are harmless.
     /// - Throws: `closed`, cancellation, or `invalidProposal` for a malformed reference.
     public func revokeProposal(_ reference: Data) throws {
         try Task.checkCancellation(); guard state != nil else { throw MLSError.closed }
         guard reference.count == 32 else { throw MLSError.invalidProposal }
         if let removed = proposals.removeValue(forKey: reference) {
-            proposalBytes -= removed.bytes; proposalOrder.removeAll { $0 == reference }; pending = nil
+            proposalBytes -= removed.bytes
+            proposalOrder.removeAll { $0 == reference }
+            replayLatestCandidate = false
         }
     }
 
-    /// Creates one tentative next epoch using every unrevoked external proposal.
-    /// A repeated call returns the existing candidate without generating more key state.
-    /// The method always includes a fresh TreeKEM path, preserving forward secrecy.
+    /// Prepares a tentative next epoch using every unrevoked external proposal.
+    /// Repeated preparation with unchanged inputs returns the same wire result. A
+    /// fresh candidate has a fresh TreeKEM path and evicts the oldest if the group
+    /// already retains 16 candidates.
     /// - Returns: Signed public commit and optional addressed inline-tree Welcome.
     /// - Throws: `closed`, cancellation, invalid/duplicate membership, self removal,
     ///   missing proposals, epoch exhaustion, or cryptographic/capacity failures. Current
     ///   state is unchanged on all failures; only a complete candidate is retained.
     public func prepareCommit() throws -> MLSTentativeCommit {
         try Task.checkCancellation(); guard let current = state, let signingKey else { throw MLSError.closed }
-        if let pending { return pending.result }
+        if replayLatestCandidate, let latest = candidates.last { return latest.result }
         guard current.context.epoch < .max, !proposalOrder.isEmpty else { throw MLSError.invalidCommit }
         let applied = try applyProposals(proposalOrder, to: current, committer: current.ownLeaf)
         var tree = applied.tree
@@ -382,19 +413,25 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
             keys: MLSEpochKeys(schedule), interimTranscript: mlsInterimTranscript(confirmed: confirmed, confirmation: message.confirmationTag))
         let welcome = try makeWelcome(added: applied.added, generated: generated, state: candidate, schedule: schedule, confirmation: message.confirmationTag, signingKey: signingKey)
         let result = MLSTentativeCommit(commit: commit, welcome: welcome, epoch: context.epoch)
-        pending = (result, candidate); return result
+        if candidates.count == Self.maximumRetainedCandidates {
+            candidates.removeFirst()
+        }
+        candidates.append(Candidate(result: result, state: candidate, proposalReferences: Set(proposalOrder)))
+        replayLatestCandidate = true
+        return result
     }
 
     /// Processes the delivery-service-selected public commit for this exact epoch.
-    /// An exact echo of the local candidate atomically selects it. Remote winners
-    /// are fully verified and discard local tentative state only after success.
-    /// Initial epoch zero accepts only the creator's exact candidate, per DAVE v1.
+    /// An exact echo of a retained local candidate selects its associated epoch
+    /// when it still covers the current unrevoked proposals and is authorized for
+    /// the current membership. Only such a local candidate can win in epoch zero.
+    /// Remote winners undergo full validation. Either winner releases all candidates.
     /// - Parameter bytes: Complete selected MLS public commit, within the configured bound.
     /// - Returns: `advanced` after confirmation verification, or `removed` after an
     ///   authenticated removal of this owner, which immediately closes all key state.
     /// - Throws: `closed`, cancellation, wrong epoch, invalid signature/MAC/proposals,
-    ///   confirmation/tree/capacity errors. Failed remote validation preserves current
-    ///   state and candidate. Removed clients cannot verify a next-epoch confirmation,
+    ///   confirmation/tree/capacity errors. Failed validation preserves the active
+    ///   epoch and candidates. Removed clients cannot verify a next-epoch confirmation,
     ///   so they release secrets after verifying the old-epoch signature/membership.
     public func acceptCommit(_ bytes: Data) throws -> MLSCommitOutcome {
         try Task.checkCancellation(); guard let current = state else { throw MLSError.closed }
@@ -402,10 +439,12 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
         logger.trace("MLS selected commit validation started", metadata: ["dk.event": "mls.commit.started"])
         guard bytes.count <= policy.maximumMessageBytes else { throw MLSError.capacityExceeded }
         logger.trace("MLS commit bounds admitted", metadata: ["dk.event": "mls.commit.admitted",
-            "dk.participants": .stringConvertible(expectedParticipants.count), "dk.candidate": .stringConvertible(pending != nil)])
-        if let pending, pending.result.commit == bytes {
-            try Self.validateTree(pending.state.tree, context: pending.state.context, participants: expectedParticipants)
-            state = pending.state; clearPending()
+            "dk.participants": .stringConvertible(expectedParticipants.count), "dk.candidate": .stringConvertible(!candidates.isEmpty)])
+        // Only the full locally produced wire message can select its stored state.
+        if let candidate = candidates.first(where: { $0.result.commit == bytes }) {
+            guard isApplicable(candidate, to: current.context) else { throw MLSError.invalidCommit }
+            try Self.validateTree(candidate.state.tree, context: candidate.state.context, participants: expectedParticipants)
+            state = candidate.state; clearPending()
             logger.info("MLS local commit selected", metadata: ["dk.event": "mls.commit.local_selected"])
             return .advanced
         }
@@ -676,5 +715,29 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
 
     /// Releases all tentative/proposal metadata after an accepted epoch or closure.
     /// No resources remain awaiting callbacks; repeated calls are harmless.
-    private func clearPending() { pending = nil; proposals.removeAll(); proposalOrder.removeAll(); proposalBytes = 0 }
+    private func clearPending() {
+        clearCandidates()
+        proposals.removeAll()
+        proposalOrder.removeAll()
+        proposalBytes = 0
+    }
+
+    /// Releases all candidate-only epoch state and invalidates the cached prepare result.
+    private func clearCandidates() {
+        candidates.removeAll()
+        replayLatestCandidate = false
+    }
+
+    /// Checks whether a candidate's signed commit still covers the exact prior epoch
+    /// and authoritative proposal queue without reinterpreting its signed contents.
+    /// - Parameters:
+    ///   - candidate: Fully constructed local result and its original proposal references.
+    ///   - current: Authenticated current group and epoch.
+    /// - Returns: True for the same group, next epoch and exact coverage of the current queue.
+    private func isApplicable(_ candidate: Candidate, to current: MLSGroupContext) -> Bool {
+        let proposed = candidate.state.context
+        return proposed.groupID == current.groupID && proposed.epoch > 0 && proposed.epoch - 1 == current.epoch
+            && candidate.proposalReferences.count == proposals.count
+            && candidate.proposalReferences.allSatisfy { proposals[$0] != nil }
+    }
 }

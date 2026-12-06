@@ -74,3 +74,25 @@ native --disable-experimental-prebuilts --jobs 2`. The first filtered
 `MLSGroupTests|MLSPolicyTests|MLSRemoteCommitTests|MLSNativeDAVEInteropTests|DAVESessionLifecycleTests|DAVEProtocolSessionTests|DiscordVoiceTests`.
 The second set `DISCORDKIT_LIBDAVE_SESSION_ORACLE` to the verified adapter and
 filtered `MLSLibDAVESelectionTests`.
+
+## Phase 2 MLS retention
+
+- `swift build --force-resolved-versions --build-system native
+  --disable-experimental-prebuilts --jobs 2 --target DiscordMLS` passed on the
+  phase 2 source. The log records the existing SwiftPM native build flag
+  deprecation warning.
+- The focused MLS regression run reported 28 tests in six suites, including
+  both libdave earlier/latest cases and five Cisco MLS++ initial-candidate
+  cases. Exact logs are `04-mls-regressions-final.log` in the Git-common
+  receipts. Both FIFO branches rejected the first candidate at entry 17 and
+  selected a retained earlier candidate with its full current proposal set.
+  The branch selecting the second entry verifies that the limit retains all
+  16 newest candidates.
+- Offline actor coverage includes proposal reappend, failed preparation,
+  exact wire and epoch fences, membership invalidation, close, competing
+  local winners and a fully authenticated remote winner. The MLS declaration
+  and delivery guide document replay, cap, applicability and cleanup.
+- The compatible baseline symbol graphs were exported before source edits.
+  The resulting source API snapshot covers 14,888 symbols in 33 root modules
+  from the approved base product tree. The exact candidate comparison follows
+  the final DocC build.
