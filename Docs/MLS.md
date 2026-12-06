@@ -241,12 +241,12 @@ epoch authenticator. Its transient synthetic inputs are never committed or logge
 ordinary consumers/tests fetch no native dependency. The initial membership MAC
 and complete native/live session remain outside that comparison.
 
-Synthetic local peers and published vectors do not establish interoperability
-with a live Discord voice deployment, an independent complete MLS client, all
-supported platforms or all deployment minima. External crypto review, complete
-complete DAVE-client interoperability, approved Discord smoke tests, device qualification and
-ten-minute hardware duplex remain release gates. Protocol component support does
-not make those gates pass implicitly.
+The separate [libdave session fixture](Parity/changes/2026-12-06-dave-candidate-selection.md)
+compares established-epoch Commit acceptance and candidate-specific Welcome
+handling with the pinned libdave release. Its roster and authenticator agreement
+covers the exercised synthetic scenarios. Independent cryptographic review,
+complete DAVE-client interoperability, approved Discord smoke tests, device
+qualification and ten-minute hardware duplex remain release gates.
 
 Run root `swift build` and `swift test` after changes. Media/voice integration
 changes additionally build and run the offline VoiceBot example and preserve its

@@ -17,7 +17,7 @@ copyright:end -->
 | Workspace key | `DKIT13` |
 | Active branch and relative path | `impl/DKIT13` |
 | Approved plan | `1252f0fc1c41760557aff972d0e3162efe61209e`, [plan](../../../Plans/DKIT-13.md) |
-| Active milestone | Phase 2 validated MLS retention. Next is DAVE delivery and candidate qualification. |
+| Active milestone | Phase 3 DAVE delivery tested. Exact-candidate checks govern review entry. |
 | Planning predecessor | `plan/DKIT13` at the exact approved SHA, retained through implementation |
 | Entry and handoff | Git-common `dkit-receipts/DKIT-13/20261206T142423Z/` |
 
@@ -51,8 +51,9 @@ backlink read-back remain pending.
 ## Ownership and resources
 
 The implementation coordinator owns Git, the tracker, the Swift workspace and
-Swift validation. The native harness and Swift fixture workers own separate
-paths and disjoint build responsibilities. They return receipts before handoff.
+Swift validation. The native harness, CI inventory and fixture workers returned
+scoped changes and receipts. The coordinator tracks disposal and bounded reuse
+in the Git-common review handoff.
 
 The host reported about 306 GiB available, 14 logical CPUs and 36 GiB RAM.
 Known active DiscordKit build roots were approximately 6 GiB plus 215 MiB of
@@ -63,5 +64,6 @@ Reuse only compatible locked inputs and verify actual footprint before growth.
 
 ## Handoff
 
-Validate DAVE delivery, finish scoped documentation and seal the candidate. Independent review waits for the tested implementation
-candidate. See [evidence](EVIDENCE.md).
+The Git-common `review-handoff.json` identifies the sealed candidate,
+exact-base validation, tracker state and review workspace when the gate passes.
+Independent review is pending. See [evidence](EVIDENCE.md).

@@ -14,11 +14,11 @@ Related sessions share the signing identity when continuity is required. Recover
 
 The constructor starts no transport or timers. `start(protocolVersion:)` accepts version one and emits ordered key-package commands. Version zero or unsupported negotiation does not enable a plaintext fallback.
 
-### Follow selection and execution, not local optimism
+### Follow delivery selection and execution
 
-The owner decodes authenticated DAVE controls, updates expected membership and exchanges bounded MLS proposals/candidates/Welcome. Several members may prepare a commit. A local candidate does not automatically win, and preparing receive keys does not immediately authorize sending.
+The owner decodes authenticated DAVE controls, updates expected membership and exchanges bounded MLS proposals, Commit candidates and Welcome messages. The MLS group retains local candidates for the current epoch. The delivery service may select an earlier Commit when its exact authenticated bytes are retained and its references still cover the current unrevoked proposal set. Deliver the Welcome paired with the selected Commit.
 
-The authenticated delivery choice and Ready/Execute transition control decide which epoch becomes active. ``DAVEProtocolSession`` retains that ordering and can prepare a selected remote candidate before execution. Membership changes revoke media until the current epoch actually authorizes it. Invalid messages and downgrade fail closed rather than keeping stale optimistic readiness.
+``DAVEProtocolSession`` validates the selected local or remote Commit, or joins its paired Welcome. A successful choice sends Ready (opcode 23) and waits for Execute (opcode 22) to activate media. Transition zero activates immediately. Membership changes revoke media authorization until the current epoch permits it. Invalid Commit or Welcome triggers a recovery notification and a fresh KeyPackage.
 
 ```swift
 import DiscordDAVE
@@ -47,6 +47,6 @@ A fresh Voice identity gets a fresh DAVE backend. Resuming the same authorized c
 
 ### Exercise recovery and failure
 
-Use scripted authenticated controls with an owned MLS peer to test external sender mismatch, unauthorized members, candidate loss, remote candidate selection, selected Welcome, Ready-before-Execute, unsupported version, early controls, replay and removal. Bound both count and bytes for retained control frames, attempts and pending operations.
+Use scripted authenticated controls with an owned MLS peer to test external sender mismatch, unauthorized members, earlier and later winners, revoked or evicted candidates, remote selection, selected Welcome, Ready-before-Execute, unsupported version, early controls, replay and removal. Bound both count and bytes for retained control frames, attempts and pending operations.
 
 The [offline DAVE example](https://github.com/CarsonAurum/DiscordKit/blob/main/Examples/VoiceBot/Sources/VoiceBot/DAVEExample.swift) models a trusted synthetic delivery service and has no network/device I/O. It does not establish independent cryptographic review, complete external-client interoperability or live Discord acceptance.

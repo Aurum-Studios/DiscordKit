@@ -85,7 +85,8 @@ ordinary tests without either native executable.
 
 Set `libdave_dir` to the verified clean release checkout and `interop_out` to an
 owned absolute build root. Install the release's native dependencies under
-`deps_dir`, including GoogleTest to run libdave's upstream tests. The release
+`deps_dir`, including GoogleTest to run libdave's upstream tests. Use
+`openssl_dir` for the installed OpenSSL prefix. The release
 [OpenSSL 3 manifest](https://github.com/discord/libdave/blob/b5463c443df74db75a713c775b09a847621e6d62/cpp/vcpkg-alts/openssl_3/vcpkg.json)
 pins OpenSSL 3.0.7. You can use the release vcpkg toolchain and manifest, or
 preinstall dependencies through their CMake build with `MLS_CXX_NAMESPACE=mlspp`

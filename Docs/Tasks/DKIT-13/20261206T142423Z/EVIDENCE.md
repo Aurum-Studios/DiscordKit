@@ -32,11 +32,11 @@ copyright:end -->
 
 ## Acceptance coverage
 
-| ID | Planning evidence | Implementation evidence pending |
-| --- | --- | --- |
-| AC-1 | Single-slot failure path and pinned native reference tests identified | Mixed-peer earlier/latest results and candidate-specific authenticator agreement |
-| AC-2 | Existing membership, selection, recovery and capacity paths inventoried | Exact-reference and byte checks, deterministic eviction and cleanup, remote and signaling regressions |
-| AC-3 | Affected declaration docs, guides and evidence paths identified | Updated API documentation, rendered navigation, example checks and a scoped parity receipt |
+| ID | Evidence |
+| --- | --- |
+| AC-1 | Both pinned libdave cases passed after the baseline's earlier-only failure. Selected Commit and Welcome agree with the native peers on roster and authenticator. Replay and competing local selections advance MLS at most once. |
+| AC-2 | Focused MLS and DAVE tests cover exact wire and queue checks, reappend, eviction at 17, changed membership, failed preparation, remote selection, close and removal. Earlier/latest DAVE selections gate media on Ready/Execute. The obsolete B+C echo produces fresh-key recovery. |
+| AC-3 | Swift declaration contracts, DAVE/MLS DocC guides and the focused parity receipt describe candidate lifetime and validation limits. Exact-candidate documentation validation is in the review handoff. |
 
 ## Seal and handoff
 
@@ -96,3 +96,22 @@ filtered `MLSLibDAVESelectionTests`.
   The resulting source API snapshot covers 14,888 symbols in 33 root modules
   from the approved base product tree. The exact candidate comparison follows
   the final DocC build.
+
+## Phase 3 DAVE delivery and candidate checks
+
+- The combined focused run reported 153 tests in 15 suites on macOS arm64.
+  Both native oracles ran. The DAVE epoch-zero regression executed three
+  independent choices, with Ready/Execute and an authenticated frame for both
+  B-only candidates and `[31, 26]` for the obsolete B+C candidate. Recovery
+  retained the signer, renewed HPKE keys and kept media closed. Existing
+  established-epoch tests exercised remote winner, removal and recovery.
+- The repository Python CI suite ran 705 tests with eight skips. The
+  `05-voice-dave-mls.log` and `05-python-ci.log` receipts preserve the focused
+  working-tree results before sealing. Exact-candidate checks use the same
+  root pins, native execution and offline fixtures.
+- [Parity evidence](../../../Parity/changes/2026-12-06-dave-candidate-selection.md)
+  binds the reference version and both earlier/latest scenarios to their
+  offline scope. The Git-common `review-handoff.json` and `qualification.tsv`
+  record exact candidate checks and retained or removed resources. Hosted
+  certification, live Discord and independent cryptographic review require
+  separate evidence.

@@ -99,8 +99,11 @@ identifies the source chain and scope. No alternate encoding is probed or retrie
 runtime. Complete live service acceptance remains unverified.
 
 Before an initial Welcome, the owner retains its KeyPackage and a provisional
-epoch-zero group. Cached proposals produce a tentative opcode 28 Commit/Welcome;
-the MLS group advances only after delivery-service selection. A validated Commit
+epoch-zero group. Cached proposals produce a tentative opcode 28 Commit/Welcome.
+The MLS group retains up to 16 local candidates for the current epoch. An
+opcode 29 echo can select an earlier candidate when its authenticated bytes
+match the stored Commit and its references cover the current unrevoked queue.
+The paired Welcome follows the delivery-service selection. A validated Commit
 or Welcome installs pending receiving ciphers and emits readiness (opcode 23).
 Sending stays on the active epoch until execute (opcode 22). Initialization
 transition zero activates immediately, including the sole-member epoch-zero case.
@@ -253,6 +256,11 @@ algorithm bytes. The [codec oracle record](Parity/dave-codec-oracle.json) record
 eight exact comparisons between production Swift transforms and the unmodified
 pinned C++ codec/LEB128 algorithms with minimal collection adapters. That comparison
 does not build a complete libdave client or exercise an RTP packetizer.
+
+The [libdave selection fixture](Parity/changes/2026-12-06-dave-candidate-selection.md)
+exercises both earlier and later same-epoch winners against the pinned release.
+An established native peer accepts the selected Commit. A fresh invitee joins
+its paired Welcome, and both agree with Swift on the roster and epoch authenticator.
 
 After changes, run root `swift build`/`swift test`, build and run the offline
 VoiceBot, and run inventory/generation/parity checks when their records change.

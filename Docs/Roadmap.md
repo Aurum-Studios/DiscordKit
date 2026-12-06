@@ -13,3 +13,6 @@ copyright:end -->
 - Review the [parity ledger](Parity/README.md) and [task records](Tasks/README.md)
   when selecting the next product milestone. Use `discordkit-plan` to record its
   acceptance criteria and verification commands.
+- For DAVE, the [same-epoch selection evidence](Parity/changes/2026-12-06-dave-candidate-selection.md)
+  covers pinned offline libdave scenarios. Hosted platform qualification, live Discord
+  voice acceptance and independent cryptographic review remain open.

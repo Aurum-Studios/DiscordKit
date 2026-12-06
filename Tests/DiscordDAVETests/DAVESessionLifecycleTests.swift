@@ -86,14 +86,15 @@ import Testing
 
     /// Separates the complete commit and bare optional Welcome using MLS framing.
     /// - Parameter command: One client opcode 28 candidate from a real session.
-    /// - Returns: Canonical commit and bare Welcome bytes; no invented length prefix.
+    /// - Returns: Exact emitted Commit and bare Welcome byte slices.
     /// - Throws: Fixture shape or MLS parsing errors.
     private func candidate(_ command: VoiceGatewayFrame) throws -> (commit: Data, welcome: Data) {
         #expect(command.opcode == 28)
         guard case .binary(let data) = command.payload else { throw DAVESessionError.invalidMessage }
         var reader = try MLSReader(data)
-        let message = try MLSPublicMessage.decode(&reader)
-        return try (message.encoded(), reader.readRaw(count: reader.remainingCount))
+        _ = try MLSPublicMessage.decode(&reader)
+        let commit = data.prefix(data.count - reader.remainingCount)
+        return try (commit, reader.readRaw(count: reader.remainingCount))
     }
 
     /// Delivers the selected commit or Welcome and verifies ready admission precedes execute.
@@ -111,14 +112,16 @@ import Testing
         #expect(await session.snapshot().pendingTransition == id)
     }
 
-    /// Initial groups keep only the newest tentative state across proposal append/revocation.
-    /// Selection requires its exact public commit: a superseded candidate triggers bounded
-    /// recovery with the same signing identity, while a current self-echo acknowledges Ready
-    /// and retains the media gate until Execute. Welcome addresses only the unrevoked member.
-    /// - Parameter selectStale: True selects the superseded commit to exercise recovery.
+    /// Independent delivery-service choices for the initial proposal and revoke sequence.
+    enum InitialCandidate: String, CaseIterable, Sendable { case earlier, latest, obsolete }
+
+    /// Exercises both applicable B-only candidates and the B+C candidate that references
+    /// the revoked Add. Valid echoes install the paired Welcome and gate transmit until
+    /// Execute. The obsolete echo triggers recovery with fresh HPKE keys and the same signer.
+    /// - Parameter choice: Candidate selected by the synthetic delivery service.
     /// - Throws: Unexpected synthetic protocol, MLS or authenticated frame errors.
-    @Test(arguments: [false, true])
-    func initialCandidateRevocationAndExactSelfEcho(selectStale: Bool) async throws {
+    @Test(arguments: InitialCandidate.allCases)
+    func initialCandidateRevocationAndExactSelfEcho(_ choice: InitialCandidate) async throws {
         let external = P256.Signing.PrivateKey(compactRepresentable: false)
         let sender = try MLSExternalSender(signatureKey: external.publicKey.x963Representation,
             credential: MLSCredential(identity: Data("gateway".utf8)))
@@ -133,44 +136,71 @@ import Testing
             signaturePrivateKey: external.rawRepresentation)
         let addC = try MLSProposal.add(carol).externalMessage(groupID: groupID, epoch: 0,
             signaturePrivateKey: external.rawRepresentation)
+        let referenceB = try MLSCipherSuite2.refHash(label: "MLS 1.0 Proposal Reference",
+            value: MLSPublicMessage.decode(addB).authenticatedContent())
+        let referenceC = try MLSCipherSuite2.refHash(label: "MLS 1.0 Proposal Reference",
+            value: MLSPublicMessage.decode(addC).authenticatedContent())
         let first = try await a.receive(proposals([addB]), now: 0)
-        let stale = try candidate(#require(first.first))
-        _ = try await a.receive(proposals([addC]), now: 0)
+        let earlier = try candidate(#require(first.first))
+        let expanded = try await a.receive(proposals([addC]), now: 0)
+        let obsolete = try candidate(#require(expanded.first))
         var reference = MLSWriter()
-        try reference.writeVector(MLSCipherSuite2.refHash(label: "MLS 1.0 Proposal Reference", value: MLSPublicMessage.decode(addC).authenticatedContent()))
+        try reference.writeVector(referenceC)
         var revoked = MLSWriter(); revoked.write(UInt8(1))
         try revoked.writeVector(reference.data)
         let replacement = try await a.receive(binary(27, revoked.data), now: 0)
-        let current = try candidate(#require(replacement.first))
-        #expect(current.commit != stale.commit)
-        let message = try MLSPublicMessage.decode(current.commit)
+        let latest = try candidate(#require(replacement.first))
+        for commands in [first, expanded, replacement] { #expect(commands.map(\.opcode) == [28]) }
+        #expect(earlier.commit != latest.commit)
+        #expect(earlier.welcome != latest.welcome)
+
+        let winningCandidate = switch choice {
+        case .earlier: earlier
+        case .latest: latest
+        case .obsolete: obsolete
+        }
+        let message = try MLSPublicMessage.decode(winningCandidate.commit)
         #expect(message.groupID == groupID && message.epoch == 0 && message.sender == .member(0))
         guard case .commit(let commit) = message.body else { throw DAVESessionError.invalidMessage }
-        #expect(commit.references == [try MLSCipherSuite2.refHash(label: "MLS 1.0 Proposal Reference", value: MLSPublicMessage.decode(addB).authenticatedContent())])
+        #expect(commit.references == (choice == .obsolete ? [referenceB, referenceC] : [referenceB]))
         let path = try #require(commit.path)
         #expect(path.leafNode.credential == alice.leafNode.credential)
         #expect(path.leafNode.signatureKey == alice.leafNode.signatureKey)
-        let welcome = try MLSWelcome.decode(Data([0, 1, 0, 3]) + current.welcome)
-        #expect(welcome.secrets.map(\.reference) == [try bob.reference()])
+        let welcome = try MLSWelcome.decode(Data([0, 1, 0, 3]) + winningCandidate.welcome)
+        let recipientB = try bob.reference()
+        let recipientC = try carol.reference()
+        #expect(welcome.secrets.map(\.reference) == (choice == .obsolete ? [recipientB, recipientC] : [recipientB]))
+
+        let frame = Data([0xF8, 1])
         #expect(await a.snapshot().activeEpoch == nil)
-        await #expect(throws: DAVESessionError.mediaUnavailable) { try await a.seal(Data([0xF8, 1]), codec: .opus) }
-        let selected = try await a.receive(binary(29, Data([0, 9]) + (selectStale ? stale.commit : current.commit)), now: 1)
-        if selectStale {
+        await #expect(throws: DAVESessionError.mediaUnavailable) { try await a.seal(frame, codec: .opus) }
+        let selected = try await a.receive(binary(29, Data([0, 9]) + winningCandidate.commit), now: 1)
+        if choice == .obsolete {
             #expect(selected.map(\.opcode) == [31, 26])
             guard case .binary(let freshBytes) = try #require(selected.last).payload else { throw DAVESessionError.invalidMessage }
             let fresh = try MLSKeyPackage.decode(freshBytes, messageWrapped: false)
             #expect(fresh.leafNode.signatureKey == alice.leafNode.signatureKey)
             #expect(fresh.initKey != alice.initKey)
-            #expect(await a.snapshot().pendingTransition == nil)
+            #expect(fresh.leafNode.encryptionKey != alice.leafNode.encryptionKey)
+            let recovered = await a.snapshot()
+            #expect(recovered.pendingTransition == nil && recovered.activeEpoch == nil && recovered.retainedEpochCount == 0)
+            await #expect(throws: DAVESessionError.mediaUnavailable) { try await a.seal(frame, codec: .opus) }
         } else {
             #expect(selected.map(\.opcode) == [23])
             #expect(await a.snapshot().pendingTransition == 9)
             #expect(await a.snapshot().activeEpoch == nil)
-            await #expect(throws: DAVESessionError.mediaUnavailable) { try await a.seal(Data([0xF8, 1]), codec: .opus) }
-            try await select(b, selection: current.welcome, joining: true, id: 9, now: 1)
-            for owner in [a, b] { _ = try await owner.receive(json(22, transition(9)), now: 1) }
-            let packet = try await a.seal(Data([0xF8, 1]), codec: .opus)
-            #expect(try await b.open(packet, senderID: 1, mediaType: .audio, now: 1) == Data([0xF8, 1]))
+            await #expect(throws: DAVESessionError.mediaUnavailable) { try await a.seal(frame, codec: .opus) }
+            try await select(b, selection: winningCandidate.welcome, joining: true, id: 9, now: 1)
+            #expect(await b.snapshot().activeEpoch == nil)
+            for owner in [a, b] {
+                let executed = try await owner.receive(json(22, transition(9)), now: 1)
+                #expect(executed.isEmpty)
+                let active = await owner.snapshot()
+                #expect(active.activeEpoch == 1 && active.pendingTransition == nil && active.retainedEpochCount == 1)
+            }
+            let packet = try await a.seal(frame, codec: .opus)
+            #expect(try await b.open(packet, senderID: 1, mediaType: .audio, now: 1) == frame)
+            #expect(await c.snapshot().activeEpoch == nil)
         }
         for owner in [a, b, c] {
             try await owner.close()
