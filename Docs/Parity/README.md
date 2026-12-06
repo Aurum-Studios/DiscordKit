@@ -34,6 +34,8 @@ operation counts.
   The [December 5 Message actor review](changes/2026-12-05-message-actor.md) covers that field and
   its REST and Gateway projections. The reviewed inventory date records the
   update. Freshness checks use the review date on each source pin.
+  The [December 6 UTC source review](changes/2026-12-06-reviewed-source-refresh.md)
+  refreshes the 57 inherited pins with a comparison to immutable current source bytes.
 - [Ambiguities](ambiguities.json) names contradictions, adopted precedence and missing
   contracts. Unresolved schemas or access requirements remain explicit blockers.
 - [History](history.json) and the [change records](changes/) preserve dated support
