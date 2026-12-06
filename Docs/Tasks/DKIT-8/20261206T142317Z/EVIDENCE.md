@@ -72,3 +72,17 @@ The same reducer assertions passed with the fix, including the mixed
 explicit/omitted paths. The pinned focused frame and reducer run passed
 all 26 tests in two suites. This covers AC1 and AC2 at the reducer
 boundary. The scripted supervisor and cleanup checks follow in Phase 2.
+
+## Phase 2 · Scripted connections and cleanup
+
+The pinned focused Voice/manager/DAVE run passed 85 tests across six suites.
+The session cases exercised four explicit/omitted version pairings and 24
+rejections across both connection generations. They checked secure v8 URLs,
+Identify fields, v8 heartbeat/ACK and wrapped Resume payloads, single protocol
+selection, DAVE reauthorization, and preservation of RTP/AEAD counters.
+Rejected sockets sent no control frames, opened no further connections and
+released their owned resources. The diagnostics preserved the public failure
+and excluded fixture payloads, endpoint and credentials. Both capability JSON
+files parsed and the `voice-control` change retained the partial coverage and
+qualification gates. The compiled public DiscordVoice comparison across
+376 symbols found no declaration or relationship changes.

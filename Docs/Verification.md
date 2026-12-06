@@ -7,6 +7,16 @@ copyright:end -->
 
 # Verification record
 
+## Voice Gateway Hello version
+
+DKIT-8's focused offline suites passed 85 tests on macOS with Swift 6.4.2.
+The suites exercised explicit and omitted v8 Hello on initial connections and
+Resume, malformed and incompatible advertisements, heartbeat/ACK sequence
+handling, DAVE reauthorization, terminal diagnostics and resource cleanup.
+The scripted evidence covers the expected wire behavior without a live peer.
+[Voice session guide](VoiceSessions.md#session-supervision-and-secure-composition) ·
+[DKIT-8 evidence](Tasks/DKIT-8/20261206T142317Z/EVIDENCE.md)
+
 ## December 6 UTC upstream maintenance and compatibility
 
 DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local

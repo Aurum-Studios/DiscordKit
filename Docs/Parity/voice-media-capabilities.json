@@ -277,6 +277,7 @@
       "implementation": [
         "Sources/DiscordVoice/VoiceGateway.swift",
         "Sources/DiscordVoice/VoiceRendezvous.swift",
+        "Sources/DiscordVoice/VoiceSession.swift",
         "Sources/DiscordVoice/VoiceStateMachine.swift"
       ],
       "evidence": [
@@ -285,9 +286,9 @@
         "Tests/DiscordVoiceTests/VoiceStateMachineTests.swift",
         "Tests/DiscordVoiceTests/VoiceSessionTests.swift"
       ],
-      "remainingGates": "Voice v8 reducer and supervised sessions handle heartbeat intervals and authenticated Speaking associations. The session requests v8; validation of Hello v and version fallback negotiation remain unsupported. Opcode 15 Media Sink Wants remains outside typed and supervised-session support. Authorized Discord, full-client interoperability, independent review and platform qualification remain open.",
-      "verifiedOn": "2026-11-21",
-      "sourceSnapshot": "Docs/Release/sources/2026-11-21-upstream-review.json",
+      "remainingGates": "Voice v8 sessions validate Hello v before initial Identify and buffered Resume. An omitted field proceeds with unconfirmed v8. A malformed value or a different advertised version terminates the supervised session and releases its owned resources. Voice Gateway v8 is the sole supported version. The reducer and supervisor handle heartbeat intervals and authenticated Speaking associations. Opcode 15 Media Sink Wants remains outside typed and supervised-session support. Authorized Discord, full-client interoperability, independent review and platform qualification remain open.",
+      "verifiedOn": "2026-12-06",
+      "sourceSnapshot": "Docs/Parity/reviewed-source-refresh-2026-12-06.json",
       "selectionPolicy": "Select Protocol is one-shot per voice session and survives established resume. Loss after selection and before Session Description closes the reducer and requires fresh main-Gateway credentials."
     },
     {

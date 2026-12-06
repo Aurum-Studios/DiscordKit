@@ -15,7 +15,7 @@ copyright:end -->
 | Verified base | `origin/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
 | Predecessor | `plan/DKIT8` at `170e7140049c09a79fa707184e879c0e73172bc4` |
 | Implementation checkout | `impl/DKIT8`, opened at the exact plan SHA |
-| Active phase | Phase 1 complete, Phase 2 scripted peers next |
+| Active phase | Phase 2 complete, Phase 3 candidate validation next |
 | Approval and candidate | User approved `170e7140049c09a79fa707184e879c0e73172bc4` in the DKIT-8 chat. |
 | Coordinator | DKIT-8 planning chat `01a24bbb-98df-74b3-a2da-3d7bd0728bd2` |
 
