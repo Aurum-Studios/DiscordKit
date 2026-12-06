@@ -5,9 +5,9 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 copyright:end -->
 
-# DKIT-11 planning evidence
+# DKIT-11 evidence
 
-## Acceptance coverage
+## Planning acceptance coverage
 
 | Acceptance ID | Evidence at the planning gate | Candidate work |
 | --- | --- | --- |
@@ -32,3 +32,15 @@ Plan-link, copyright, explicit scoped-diff and whitespace results are recorded a
 ## Tracker and preservation
 
 [Run state](STATE.md#tracker-synchronization) records the issue and Planning read-back. The exact plan SHA, approval-waiting tracker receipt, post-commit inventory and worktree disposition are in the Git-common receipt for this run. The planning ref preserves this evidence for the approval gate. No independent candidate review, integration or delivery evidence exists at this stage.
+
+## Phase 1 guide verification
+
+On 2026-12-06 UTC the coordinator rechecked the [current Discord sources](../../../Plans/DKIT-11.md#source-decisions), the official refresh failure guidance and the baseline caller contracts. The updated backend guide covers both pending-request directions, both scopes, transfer failures, deletion, ordinary Discord friendships and the temporary-ban exception. The Social guide covers the local session boundary, authorization signals, request acknowledgement and Discord-owned migration. [Backend relationship section](../../../../Sources/DiscordGameServices/DiscordGameServices.docc/Guides/BackendAccountLinking.md#relationship-effects-of-deauthorization) · [Social consent section](../../../../Sources/DiscordSocial/DiscordSocial.docc/Guides/ConsentAndProviders.md#bound-structured-work-and-revoke-correctly)
+
+The phase 1 checkpoint passed a focused diff and content review for
+DKIT-11-AC-1 and DKIT-11-AC-2, including the delayed migration and
+ambiguous remote outcome distinctions. `git diff --check` passed and
+`python3 Tools/ci/documentation_examples.py` verified all 32 existing listings.
+The guide check compared both code listing sets with the approved plan
+parent's product guides and found no differences. Git identifies the exact
+checkpoint that seals these edits and this record.

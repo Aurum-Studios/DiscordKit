@@ -15,7 +15,7 @@ copyright:end -->
 | Repository and exact base | Aurum-Studios/DiscordKit · `main` · `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
 | Approved plan and predecessor | [Canonical plan](../../../Plans/DKIT-11.md) · `plan/DKIT11` · `7ed285d3e0000ab9d915f982b5e7df9fab959a24` |
 | Active phase and workspace | Implementation · `refs/heads/impl/DKIT11` · relative path `impl/DKIT11` |
-| Current milestone | Entry verified. Next is phase 1, the two consumer guides. |
+| Current milestone | Phase 1 guide changes and focused checks complete. Next is phase 2, parity, changelog and strict documentation verification. |
 | Records | [Evidence](EVIDENCE.md) · [Air plan view](../../../../.air/plans/DKIT-11-20261206T142421Z.plan.md) |
 
 Carson Rau explicitly approved the exact plan in the planning chat. The
