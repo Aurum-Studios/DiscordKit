@@ -62,10 +62,17 @@ before calling ``VoiceSession/setMediaSinkWants(_:)``. Voice Gateway Ready
 admits the control while UDP discovery or DAVE media authorization is
 still in progress.
 
-This example receives only the first stream, then replaces that selection
-with the second. Both SSRCs come from the application's current stream
-metadata for this session. Refresh those identifiers when the authenticated
-stream mapping changes. The manager owns the run task throughout.
+Incoming Voice Gateway Speaking controls supply remote user and SSRC
+bindings. In the session factory, wrap the real ``VoiceSessionE2EE`` backend
+and forward its calls. Update the current owner's caller-owned stream table
+after each successful `bindSSRC(_:userID:)` for a remote user. Drop entries
+on `removeParticipant(_:)` and clear them on `close()`. Give each replacement
+owner its own table and ignore late completions from closed owners.
+[Discord Speaking payloads](https://docs.discord.com/developers/topics/voice-connections#speaking)
+
+This example takes two SSRCs from that current table. It requests only
+the first stream, then replaces the map to request only the second. The
+manager owns the run task throughout.
 
 ```swift
 import DiscordVoice
@@ -94,10 +101,13 @@ fallback 0 requests no streams. An empty map with fallback 100 requests all
 streams. Discord sends every stream by default until a call changes the
 selection. Each successful call completes one local control write.
 
-If the connection drops, wait for accepted Resumed and reapply the full
-selection from current SSRCs. The library sends no automatic selection on
-Resume or a fresh connection. If a dispatched write fails or is cancelled,
-the server may have applied it. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
+Cancellation or deadline expiry during an admitted write can close the
+shared socket in the Foundation or NIO adapter. A failed dispatched write
+may already have changed the server's selection. If the socket closes,
+wait for accepted Resumed on a resumed socket or Ready on a fresh handshake.
+If the owner terminates, join again with fresh credentials and wait for
+Ready on the new owner. Rebuild and reapply the full map from the current
+SSRC table. Reapplication is caller-driven. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
 
 ### Verify supervision without credentials
 

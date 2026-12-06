@@ -24,6 +24,12 @@ module archives and verified eight links in the rendered selection guide
 and API navigation. Scripted peers establish the client contract. Live
 Discord delivery and server retention across Resume remain unverified. [DKIT-9 evidence](Tasks/DKIT-9/20261206T142416Z/EVIDENCE.md)
 
+The DKIT-9 review rework verified selection rejection while the retiring
+socket could still accept writes and the write reservation was free.
+The affected DocC archive shows how to refresh authenticated SSRC bindings
+and recover when cancellation or deadline expiry closes the shared socket.
+[Review rework evidence](Tasks/DKIT-9/20261206T142416Z/EVIDENCE.md#review-rework)
+
 ## December 6 UTC upstream maintenance and compatibility
 
 DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local

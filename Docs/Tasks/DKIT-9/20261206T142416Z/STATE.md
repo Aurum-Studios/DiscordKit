@@ -22,13 +22,12 @@ copyright:end -->
 | Approval | The user approved `eb2e071a86c2e19c73f082512d9bfd336dc080d9` in the task chat on December 6, 2026 |
 | Implementation entry | `impl/DKIT9` opened at the exact approved commit |
 | Tested product revision | `b48eba66ba853874f761358ed3a5bbe63eba5280` |
-| Sealed review candidate | Exact SHA and checks in the Git-common review handoff |
+| Prior reviewed candidate | `1f9f94dea6c930f9c5357f92551573c12d92e0be`, [Pending](../../../Reviews/DKIT-9.md#december-6-2026-review-of-the-first-candidate) |
+| Review rework | Existing implementation lineage and pinned base, with the new exact SHA in the rework handoff |
 
-The coordinator verified Git refs, worktree registrations, Air plan pointers,
-local task records, active chat and Air session metadata, and scoped local
-receipt paths before opening the planning workspace. These checks found no
-prior DKIT-9 run or competing writer. The ordinary Git planning worktree
-is attached to the current Codex chat.
+The coordinator verified the review receipt, approved plan ancestry, clean
+phase worktrees, Git refs and active chat before starting rework. The existing
+review workspace stayed pinned to the first candidate during repair.
 
 ## Tracker synchronization
 
@@ -39,8 +38,10 @@ State `Implementation` and that assignee at displayed revision
 `2026-12-06 08:32:29`. The configured State field `186-37` advanced from
 Awaiting Approval `162-17` to Implementation `162-18`. The coordinator
 verified Testing `162-19` while validating each completed slice. The
-candidate qualification read-back is Testing at displayed revision
-`2026-12-06 08:49:51`.
+first candidate moved from Testing to Review. The user authorized repair at the
+existing candidate. The coordinator verified the same assignee, returned the
+issue to Implementation `162-18`, and read back Testing `162-19` during the
+repair checks at displayed revision `2026-12-06 11:48:56`.
 
 ## Knowledge Base publication
 
@@ -55,16 +56,15 @@ also omits audience fields. Publication remains pending both checks in the
 
 One implementation coordinator owns `impl/DKIT9`. Competing worktrees and
 compilers are outside this task. Use one bounded compiler at a time in this
-worktree. The existing planning checkout and ref stay available until
-implementation completes and successor records are verified. The standard
-checkout was clean at `d1b1b67bd1d5233a80607a893f23424feeb5c36f`, with
-separate local CI commits. The approved base remains pinned to the exact
-remote revision above.
+worktree. The planning checkout was released at the first review handoff,
+and its ref retains the approved commit. The standard checkout was clean
+at `83aa3911150a8ed782b1b0d0df12b5d41c80c4c8` when rework started.
+The approved base remains pinned to the exact remote revision above.
 
-All three phases are complete. Preserve `impl/DKIT9` for the duration of
-independent review. The reviewer starts from `rev/DKIT9` at the exact
-sealed implementation commit and compares it with the approved base.
-After confirming ancestry and readable records, release the idle plan
-checkout and retain its approval ref. Exact candidate, tracker and
-cleanup receipts are stored under Git-common
-`dkit-receipts/DKIT-9/20261206T142416Z/`.
+The new handoff follows the [initial pending review](../../../Reviews/DKIT-9.md).
+The first reviewed SHA is an ancestor of the repair candidate. The original
+receipt and first handoff are preserved in Git-common
+`dkit-receipts/DKIT-9/20261206T142416Z/`. The coordinator re-pins the idle
+`rev/DKIT9` workspace after validating the repair. Preserve `impl/DKIT9`
+for fresh independent review. That review compares the new exact SHA in
+the candidate-specific handoff with the same approved base.

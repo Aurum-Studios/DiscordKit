@@ -149,3 +149,41 @@ The publication runner accepted the committed approval inputs and stopped
 at the missing verified Project History receipt. The authenticated issue
 also omits its audience fields. Curated local Knowledge Base rendering
 and live task article publication have separate receipts.
+
+## Review rework
+
+The user authorized rework from
+`1f9f94dea6c930f9c5357f92551573c12d92e0be` on the same base
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`. The
+[first independent review](../../../Reviews/DKIT-9.md#december-6-2026-review-of-the-first-candidate)
+keeps its Pending verdict. The original receipt and first review handoff
+are preserved alongside the candidate-specific repair handoff in Git-common
+`dkit-receipts/DKIT-9/20261206T142416Z/`.
+
+| Finding | Rework and evidence |
+| --- | --- |
+| P2 · AC4 reconnect admission evidence | The new `mediaSinkWantsRejectsRetiringSocketWithNoWriteInFlight` fixture reports read-side loss while leaving the write path available, then pauses `closeForReconnect` before the session drops its connection. The test awaits the initial selection before triggering loss, checks that physical closure has yet to occur, and verifies `unavailable` and zero additional frames during retirement. It then checks that Resume produces no automatic selection. The prior test still covers a stale completion and rejection while awaiting Resumed. |
+| P3 · AC5 SSRC refresh | The supervised session guide and DocC guide describe how to track authenticated Speaking bindings with the factory's forwarding E2EE wrapper and clear departed, closed and replaced owners' metadata. The rendered guide resolves the backend, request and session method links. |
+| P3 · Cancellation recovery | Both guides and the method's API documentation explain that the shipped adapters may close the socket after an admitted cancellation or timeout. They explain the uncertain delivery boundary and when to reapply after Resumed or Ready on a fresh handshake or join. |
+
+The locked focused check used Apple Swift 6.4.2 and Xcode 27.2 (27B52)
+on arm64 macOS. `swift test --force-resolved-versions --jobs 4 --filter
+'VoiceGatewayTests|VoiceStateMachineTests|VoiceSessionTests|VoiceSessionDAVETests|VoiceManagerTests'`
+passed 81 cases across five suites, including the new retirement fixture.
+The implementation checkout used one compiler with four jobs. The measured
+shared SwiftPM and sibling checkout footprint was 2.4 GiB before the build,
+with 304 GiB free on the host. The checkout's build is owned by this run.
+
+Direct public extraction from the compiled SwiftBuild module supplied the
+`DiscordVoice` symbol graph. The scoped curator check passed and the
+repository's strict DocC conversion produced the affected archive. Its
+rendered guide and method reference contain the new recovery details and
+three verified navigational links. The guide listing type-checked against the
+same compiled module, and the 32 maintained example snapshots passed.
+
+The runtime Swift change consists of API documentation comments. The new
+test and guides exercise the existing API. The six historical release
+baseline comparisons, exact-base public API delta and earlier aggregate
+DocC results remain recorded against their original candidate. The new
+candidate's exact post-commit checks and review request are in its
+candidate-specific handoff.

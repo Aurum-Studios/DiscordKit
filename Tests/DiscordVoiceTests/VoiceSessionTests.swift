@@ -53,15 +53,20 @@ private actor SessionTestSocket: WebSocketSessionConnection {
     private var selectionWriteCompletion: (@Sendable () async throws -> Void)?
     private let acknowledge: Bool
     private let cancellationCloseCode: Int?
+    /// Optional barrier that holds reconnect teardown while sends can still reach this socket.
+    private let reconnectCloseGate: TestBarrier?
 
     /// Stores a finite server script without reading or creating background work.
     /// - Parameters:
     ///   - incoming: Initial complete messages in wire order.
     ///   - acknowledge: Whether to echo exact heartbeat nonces automatically.
     ///   - cancellationCloseCode: Optional native-style local cleanup status exposed on read cancellation.
-    init(_ incoming: [WebSocketMessage], acknowledge: Bool = true, cancellationCloseCode: Int? = nil) {
+    ///   - reconnectCloseGate: Optional gate keeping the retired socket physically open during cleanup.
+    init(_ incoming: [WebSocketMessage], acknowledge: Bool = true, cancellationCloseCode: Int? = nil,
+         reconnectCloseGate: TestBarrier? = nil) {
         self.incoming = incoming; self.acknowledge = acknowledge
         self.cancellationCloseCode = cancellationCloseCode
+        self.reconnectCloseGate = reconnectCloseGate
     }
 
     /// Records one bounded client frame and optionally queues a heartbeat ACK.
@@ -142,8 +147,13 @@ private actor SessionTestSocket: WebSocketSessionConnection {
         let waiter = waiter; self.waiter = nil; waiter?.resume(returning: nil)
     }
 
-    /// Records resumable cleanup separately from terminal closure.
-    func closeForReconnect() async { reconnectCloses += 1; await close() }
+    /// Records resumable cleanup and optionally pauses before closing the write path.
+    /// Cancelling a parked close still lets the physical cleanup finish.
+    func closeForReconnect() async {
+        reconnectCloses += 1
+        if let reconnectCloseGate { try? await reconnectCloseGate.wait() }
+        await close()
+    }
 
     /// Reports only the numeric simulated peer close code.
     /// - Returns: Last configured close code, or nil for no peer close evidence.
@@ -768,6 +778,45 @@ struct VoiceSessionTests {
         #expect(await socket.recorded().0.filter { $0.opcode == 15 }.count == 4)
     }
 
+    /// Rejects fresh selection during reconnect while the previous socket still accepts writes.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func mediaSinkWantsRejectsRetiringSocketWithNoWriteInFlight() async throws {
+        let closeEntered = TestBarrier()
+        let finishClose = TestBarrier(onWaitScheduled: { closeEntered.open() })
+        let pair = credentials(), frames = try initialFrames()
+        let first = SessionTestSocket(frames, reconnectCloseGate: finishClose)
+        let second = SessionTestSocket([frames[0], try sessionServerFrame(9, .null)])
+        let connector = SessionTestConnector([first, second]), clock = SessionTestClock()
+        let udp = SessionTestDatagram(discovery())
+        let owner = try VoiceSession(credentials: pair, webSocket: connector, makeDatagram: { _ in udp },
+            e2ee: SessionTestE2EE(pair.identity), clock: clock,
+            configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50)))
+        let run = Task { try await owner.run() }
+        defer { finishClose.open(); run.cancel() }
+        try await first.waitForRead(4)
+        let selection = try VoiceMediaSinkWants(fallback: 0)
+        try await owner.setMediaSinkWants(selection)
+
+        // The read path observes loss while the old send path stays open until the supervisor closes it.
+        await first.failReceive(.closed)
+        try await closeEntered.wait()
+        let (sentBefore, physicalCloses, reconnectCloses) = await first.recorded()
+        #expect(await owner.snapshot().phase == .reconnecting)
+        #expect(sentBefore.map(\.opcode) == [0, 1, 5, 15])
+        #expect(physicalCloses == 0 && reconnectCloses == 1)
+        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.setMediaSinkWants(selection) }
+        #expect(await first.recorded().0 == sentBefore)
+        #expect(await connector.recorded().count == 1)
+
+        finishClose.open()
+        try await clock.retry.wait()
+        try clock.base.advance(by: .milliseconds(50))
+        try await second.waitForRead(3)
+        #expect(await second.recorded().0.map(\.opcode) == [7, 5])
+        await owner.stop()
+        try await run.value
+    }
+
     /// Fences a late old-socket completion and permits only caller-driven reapplication after Resumed.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func mediaSinkWantsResumeUsesOnlyTheCurrentSocket() async throws {
@@ -800,7 +849,6 @@ struct VoiceSessionTests {
 
         await first.disconnect(code: 4015)
         try await clock.retry.wait()
-        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.setMediaSinkWants(selection) }
         try clock.base.advance(by: .milliseconds(50))
         try await second.waitForSend(7)
         releaseWrite.open()

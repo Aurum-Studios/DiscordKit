@@ -99,11 +99,10 @@ media. Use `snapshot().phase` to observe negotiation and handle an
 
 `VoiceMediaSinkWants(fallback:overrides:)` validates integer levels
 from 0 through 100. The fallback applies to every SSRC absent from the
-map. Identify streams by their current `UInt32` SSRCs and refresh those
-IDs when the authenticated stream mapping changes. For audio, use 0 to
-suppress and 100 to request delivery. Levels 1 through 99 express video
-quality preferences. Each call replaces the entire map on the current
-socket. With no request Discord sends every stream by default.
+map. For audio, use 0 to suppress and 100 to request delivery. Levels 1
+through 99 express video quality preferences. Each call replaces the
+entire map on the current socket. With no request Discord sends every
+stream by default.
 
 | Receive selection | Fallback | Overrides |
 | --- | --- | --- |
@@ -111,6 +110,18 @@ socket. With no request Discord sends every stream by default.
 | All streams except selected ones | 100 | Set each excluded SSRC to 0 |
 | No streams | 0 | Empty |
 | All streams | 100 | Empty |
+
+For per-user selection, keep a caller-owned `UserID` to `UInt32` SSRC
+table scoped to the current `VoiceConnectionIdentity`. Incoming Voice
+Gateway Speaking controls supply the remote user and SSRC. In the session
+factory, wrap the real `VoiceSessionE2EE` backend and forward every call.
+After a successful `bindSSRC(_:userID:)`, replace the remote user's entry.
+Exclude the local account's Ready binding. Drop departed users when
+forwarding `removeParticipant(_:)` and clear the table when closing the
+wrapper. Guard updates after suspension so late completions cannot restore
+a closed owner's entries. Give each replacement owner an empty table.
+Build the full selection from the current entries whenever you submit it.
+`snapshot().mappedSources` provides a count. [Discord Speaking payloads](https://docs.discord.com/developers/topics/voice-connections#speaking)
 
 The session permits one outstanding selection write and applies
 `operationTimeout` and the configured control frame limit. A call made
@@ -124,11 +135,15 @@ already applied the map. A successful return confirms local transport
 completion. Incoming Opcode 15 is opaque and conveys no typed
 acknowledgement.
 
-After accepted Resumed, reapply the desired full map using current SSRCs
-if selection still matters. Discord's documented Resume behavior leaves
-selection persistence unspecified. The library does not replay a map on
-Resume or fresh Identify. A new session uses the receive-all default until
-its caller sets a selection.
+Cancellation or deadline expiry during an admitted write can close the
+shared Voice Gateway socket when using the Foundation or NIO adapter. If
+the socket closes, wait for accepted Resumed on a resumed socket or Ready
+on a fresh handshake before reapplying the full map. If the session
+terminates, join again with fresh credentials and wait for Ready on the
+new owner. Rebuild the map from the current owner's SSRCs before sending.
+Discord's documented Resume behavior leaves selection persistence
+unspecified. Reapplication is caller-driven, and a new session uses the
+receive-all default until its caller sets a selection.
 
 ## Sending, receiving and recording
 

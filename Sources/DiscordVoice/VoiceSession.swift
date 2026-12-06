@@ -349,6 +349,8 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     ///   `VoiceControlFailure.staleGeneration` if the socket attempt ended during the write.
     ///   Frame bounds, cancellation and finite-deadline transport errors can also fail the call.
     ///   Once dispatched, failure can leave delivery uncertain. The session never retries the write.
+    ///   An adapter may close the shared socket when an admitted write is cancelled or times out.
+    ///   After socket loss, reapply following accepted Resumed or on a fresh session after Ready.
     public func setMediaSinkWants(_ selection: VoiceMediaSinkWants) async throws {
         try Task.checkCancellation()
         guard !stopped, mediaSinkWantsAdmission != .closed else { throw VoiceControlFailure.closed }
