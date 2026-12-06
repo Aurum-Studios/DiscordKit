@@ -63,3 +63,47 @@ Commands used Apple Swift 6.4.2 on macOS arm64 with pinned dependencies,
 native SwiftPM, disabled prebuilts and sandbox, and two compiler jobs. The
 focused tests ran with the suites in the plan and `--no-parallel`. Raw logs
 and the exact staged tree receipt are preserved in Git-common task storage.
+
+## Candidate validation and review coverage
+
+The approved base is `9abd9d2ee0aba8458e93eba67465ac93e869c185`. The
+full Swift run reused test binaries compiled from the Phase 1 inputs at
+`14257c7968d732298046fe5b8572306802d5e188`. The source-and-guide revision
+`a3525d8bd711ed4dad975a165571dc7758ab1eb1` retained identical Swift sources,
+tests, package manifests and pins. It passed a fresh root build and the
+focused selection again. The review checkpoint adds evidence and verification
+Markdown. The Git-common handoff identifies its exact SHA and verifies
+the complete intervening diff.
+
+| Acceptance | Checked behavior |
+| --- | --- |
+| AC-01 | Legacy form calls and explicit Basic/post variants passed the matrix. Fresh affected-module comparison against the approved base found nine added OAuth declarations and zero changed or removed declarations. The full base comparison agreed. |
+| AC-02 | Exact header and body multiplicity, the RFC encoding fixture, 24 KiB encoded-header cap, fixed origin, absence of ambient bot/bearer authentication and rejected conflicts passed. |
+| AC-03 | The redirect-bound code and verifier, no-secret refresh shape and forbidden no-secret client credentials passed. Adoption docs specify the portal requirement for refresh. |
+| AC-04 | Both revocation hints passed Basic, legacy and explicit form, and client-ID-only requests. Fixtures retained the empty, empty-object and 204 acknowledgement variants. Public HTTP eligibility remains a live-provider question. |
+| AC-05 | Redaction, known rejection, finite 429 retry with the same method, pre-send cancellation, deadline and submitted uncertainty passed through the normal REST pipeline. |
+| AC-06 | Updated API, adoption and parity documentation passed inventory, generation, callable audit, example compilation, curated guide links and strict DocC conversion. The rendered guide and OAuth API topic links were inspected. |
+
+| Validation | Result on macOS 27.2.1 arm64, Apple Swift 6.4.2, Xcode 27.2 (27B52) |
+| --- | --- |
+| Pinned root Swift build and focused tests | Passed with the native SwiftPM build system, disabled prebuilts and sandbox, and two compiler jobs. The focused filter reported 89 tests, nine suites and 77 logged parameterized cases. |
+| Pinned full Swift Testing execution | Reported 2,745 tests across 342 suites. One opt-in MLS++ interoperability case skipped because its external executable was unavailable. |
+| Adoption example and snippet | Pinned OAuthApp build passed. Both Basic examples and the typed legacy factory reference type-checked. |
+| API and isolation | All six maintained root API comparisons passed at candidate version 0.20.0. Both authoring packages matched their 0.15.0 API baselines. Fresh DiscordHTTP and DiscordOAuth base graphs matched the full, exact-base snapshot retained from DKIT-3, with identical platform and Swift version. The package graph and isolation audit passed. |
+| Generated parity and callable checks | Inventory validated 18,269 entries and 297 sources with zero unclassified discovery IDs. Generation verified five exact artifacts, parity verified 956 reviewed definitions and the callable audit found zero missing comments in 10,774 declarations. Maintenance verification accepted December 6 with a December 13 UTC next-review date. |
+| Documentation | 32 copied example listings and 36 curated guide pages verified. Strict DocC merged all 36 product modules from validated current-candidate graphs. Inspected two client initializers, five descriptor overloads, two method choices, the authentication reference, the token guide and the umbrella guide. |
+| Repository | Python CI retry passed all 705 reported tests with eight skips. The preceding attempt intermittently reported macOS `PermissionError` from `os.killpg` in the unchanged Linux runtime helper test. The earlier full attempt passed and the isolated test passed 12 attempts on the pinned base. Browser bridge passed all 38 tests. Scoped link checks verified 149 repository links and 14 heading fragments before the evidence checkpoint. |
+
+The first complete DocC command waited on the root SwiftPM test lock and timed
+out while obtaining the binary path. Direct extraction from the successful
+root build produced all 33 root product graphs. Each authoring package emitted
+all its product graphs before SwiftPM failed to load its synthesized test
+wrapper. With the complete 36 product modules validated, the standard
+`build_documentation_site.py --archive-only --skip-symbol-graphs --jobs 1`
+path passed with strict diagnostics. The Git-common checks directory retains
+compiler, graph, archive, navigation, API and retry receipts.
+
+The local curated guide verifier reported no link warnings at the committed
+source-and-guide revision. Task publishing is pending a verified managed
+Project History receipt. Hosted platform certification and live Discord
+eligibility remain outside this local review handoff.

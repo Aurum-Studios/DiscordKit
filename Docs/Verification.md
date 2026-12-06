@@ -13,7 +13,12 @@ The Swift 6.4.2 macOS arm64 run reported 89 focused tests across nine suites
 at the DKIT-6 implementation checkpoint. The offline fixtures check form,
 Basic and no-secret request shapes, exact wire placement, S256 and revocation
 binding, redaction and bounded retry behavior. The Basic adoption snippet
-type-checked against the emitted modules. [OAuth parity and provenance](Parity/changes/2026-12-06-oauth-client-authentication.md) ·
+type-checked against the emitted modules. The full macOS run reported 2,745
+tests across 342 suites with one opt-in MLS++ interoperability skip.
+The fresh affected-module graphs show nine additive declarations and no
+changed or removed declarations against the approved base. Strict DocC merged
+36 product modules and verified the rendered OAuth pages.
+[OAuth parity and provenance](Parity/changes/2026-12-06-oauth-client-authentication.md) ·
 [DKIT-6 evidence](Tasks/DKIT-6/20261206T142235Z/EVIDENCE.md)
 
 ## December 6 UTC upstream maintenance and compatibility

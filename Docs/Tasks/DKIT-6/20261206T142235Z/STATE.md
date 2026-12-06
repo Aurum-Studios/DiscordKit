@@ -44,3 +44,24 @@ Implementation `162-18`, then Testing `162-19` with read-back on
 December 6, 2026. The approved-plan article publication runner requires a
 verified managed Project History receipt and left publication pending.
 Proceed with Phase 2 adoption, parity and exact-candidate validation.
+
+## Independent review handoff
+
+Both approved phases are complete. The scoped feature checkpoint is
+`14257c7968d732298046fe5b8572306802d5e188`; the checked source-and-guide commit is
+`a3525d8bd711ed4dad975a165571dc7758ab1eb1`. The Git-common handoff records the
+exact evidence checkpoint and test coverage as the review candidate.
+Its verified base stays `9abd9d2ee0aba8458e93eba67465ac93e869c185`.
+
+The receiving ref is `refs/heads/rev/DKIT6`, relative checkout
+`rev/DKIT6`, pinned to the verified evidence checkpoint. The implementation
+checkout and ref remain available through independent review. Close the
+eligible planning workspace after the review candidate preserves the approved
+plan and run records. Record the verified workspace and tracker dispositions
+in the surviving local handoff.
+
+Run the independent review against this exact candidate and base. The review
+verdict, hosted qualification, integration and live provider acceptance remain
+pending their applicable gates. The Knowledge Base task article is pending a
+verified managed Project History receipt. The exact-plan approval line above
+remains the publication authority for this run.
