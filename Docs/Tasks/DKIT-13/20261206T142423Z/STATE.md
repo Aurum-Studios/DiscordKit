@@ -15,36 +15,53 @@ copyright:end -->
 | Repository | [Aurum-Studios/DiscordKit](https://github.com/Aurum-Studios/DiscordKit) |
 | Base | `origin/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
 | Workspace key | `DKIT13` |
-| Active branch and relative path | `plan/DKIT13` |
-| Current gate | Explicit approval of the committed [plan](../../../Plans/DKIT-13.md) |
-| Next phase | `impl/DKIT13`, created from the exact approved plan SHA after approval |
-| Plan SHA and actual HEAD | Git-common `dkit-receipts/DKIT-13/20261206T142423Z/plan-handoff.json` records the verified seal |
+| Active branch and relative path | `impl/DKIT13` |
+| Approved plan | `1252f0fc1c41760557aff972d0e3162efe61209e`, [plan](../../../Plans/DKIT-13.md) |
+| Active milestone | Phase 1, reference fixture and baseline |
+| Planning predecessor | `plan/DKIT13` at the exact approved SHA, retained through implementation |
+| Entry and handoff | Git-common `dkit-receipts/DKIT-13/20261206T142423Z/` |
 
 The coordinator inspected Git refs, registered worktrees, Air plan entries,
 task records, local receipt paths and the recent project chats. This is the first
 identified DKIT-13 run. The standard checkout was clean on `main` at the verified
 base, and separate issue worktrees have their own coordinators.
 
+The user approved the exact plan commit on December 6, 2026. The verified
+remote default `main` still points to the approved base. The standard `main`
+checkout started clean at `d1b1b67bd1d5233a80607a893f23424feeb5c36f`, three
+local commits ahead. Those commits change CI tooling and documentation. The
+implementation worktree starts at the approved SHA. DKIT-10 uses a separate
+implementation lineage and retains ownership of proposal-batch transactions.
+
 ## Tracker synchronization
 
-The configured YouTrack project is `DKIT`, with State field `186-37`. The issue
-and live field schema were read via the authenticated connector. The issue was
-unresolved in Backlog (`162-15`) at `2026-12-06 02:04:07`, then read back in
-Planning (`162-16`) at `2026-12-06 08:24:40`. Tracker timestamps here use the
-connector's display. Synchronize Awaiting Approval (`162-17`) after sealing the
-plan and record the read-back and exact commit in the Git-common handoff.
-Implementation ownership and assignment are deferred to the implementation gate.
+YouTrack verified the planning handoff in Awaiting Approval (`162-17`) on
+State field `186-37` before opening the implementation workspace. The
+Git-common handoff files preserve exact transitions and assignment read-back.
 
-## Ownership and handoff
+## Knowledge Base publication
 
-The planning coordinator owns the plan checkout and ref. Three delegated research
-workers inspected MLS behavior, Voice/DAVE callers and the shipped libdave
-reference read-only. The coordinator is the sole Git and tracker writer for this
-run. Planning allocated no build or private cache. Preserve the attached planning
-checkout and exact ref for approval and successor handoff. After successor
-completion, verify inclusion and record/readability before retiring eligible
-predecessor resources.
+Knowledge Base plan approval: 1252f0fc1c41760557aff972d0e3162efe61209e Docs/Plans/DKIT-13.md
 
-The plan is awaiting approval. The Knowledge Base approval receipt, task article,
-implementation candidate, independent review, integration, delivery and
-qualification are pending their applicable gates. See [planning evidence](EVIDENCE.md).
+The first publication is pending connector and Project History verification.
+Completion requires verified issue visibility, a managed parent and an issue
+backlink read-back.
+
+## Ownership and resources
+
+The implementation coordinator owns Git, the tracker, the Swift workspace and
+Swift validation. The native harness and Swift fixture workers own separate
+paths and disjoint build responsibilities. They return receipts before handoff.
+
+The host reported about 306 GiB available, 14 logical CPUs and 36 GiB RAM.
+Known active DiscordKit build roots were approximately 6 GiB plus 215 MiB of
+shared SwiftPM cache, with other writers active. Allocate at most two jobs to
+this run's Swift builds and serialize Swift, DocC and nested package builds.
+Track native output separately in owned scratch with a 2.5 GiB initial budget.
+Reuse only compatible locked inputs and verify actual footprint before growth.
+
+## Handoff
+
+Complete the pinned reference and baseline phase, then implement MLS retention
+and validate DAVE delivery. Independent review waits for the tested implementation
+candidate. See [evidence](EVIDENCE.md).
