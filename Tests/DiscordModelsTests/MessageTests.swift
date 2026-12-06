@@ -123,11 +123,19 @@ import Testing
         complete["actor"] = actor
         let sparse: JSONValue = .object(["id": .string("1"), "channel_id": .string("2"), "actor": actor])
 
-        #expect(throws: DiscordError.transport(.invalidResponse)) {
-            try Message(data: JSONValue.object(complete).serialized())
-        }
-        #expect(throws: DiscordError.transport(.invalidResponse)) {
-            try GatewayDispatch(name: "MESSAGE_UPDATE", value: sparse)
+        let projections: [() throws -> Void] = [
+            { _ = try Message(data: JSONValue.object(complete).serialized()) },
+            { _ = try GatewayDispatch(name: "MESSAGE_UPDATE", value: sparse) },
+        ]
+        for project in projections {
+            do {
+                try project()
+                Issue.record("Expected malformed actor to fail")
+            } catch {
+                #expect(error as? DiscordError == .transport(.invalidResponse))
+                #expect(!String(describing: error).contains("private-marker"))
+                #expect(!String(reflecting: error).contains("private-marker"))
+            }
         }
     }
 
