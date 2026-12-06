@@ -54,6 +54,51 @@ Resumable socket replacement preserves the exact transport nonce authority and r
 
 DiscordDAVE's adapter implements ``VoiceSessionE2EE`` from a separate product. Share its monotonic-seconds closure with the supervisor and supply the trusted external sender, authenticated group ID and shared signing identity. See the [secure session composition guide](https://github.com/CarsonAurum/DiscordKit/blob/main/Docs/VoiceSessions.md) for the complete boundary.
 
+### Select which streams to receive
+
+Pass the value returned by `VoiceManager.join` or `move` when your factory
+returns a `VoiceSession<ContinuousClock>`. Wait for Voice Gateway Ready
+before calling ``VoiceSession/setMediaSinkWants(_:)``. Voice Gateway Ready
+admits the control while UDP discovery or DAVE media authorization is
+still in progress.
+
+This example receives only the first stream, then replaces that selection
+with the second. Both SSRCs come from the application's current stream
+metadata for this session. Refresh those identifiers when the authenticated
+stream mapping changes. The manager owns the run task throughout.
+
+```swift
+import DiscordVoice
+
+/// Requests one remote stream and replaces it with another on the same managed session.
+func replaceReceivedStream(
+    in managed: any VoiceManagedSession,
+    firstSSRC: UInt32,
+    secondSSRC: UInt32
+) async throws {
+    guard let session = managed as? VoiceSession<ContinuousClock> else {
+        throw VoiceSessionFailure.unavailable
+    }
+
+    let initial = try VoiceMediaSinkWants(fallback: 0, overrides: [firstSSRC: 100])
+    try await session.setMediaSinkWants(initial)
+
+    let replacement = try VoiceMediaSinkWants(fallback: 0, overrides: [secondSSRC: 100])
+    try await session.setMediaSinkWants(replacement)
+}
+```
+
+``VoiceMediaSinkWants`` uses 0 to suppress delivery and 100 to request
+delivery. The fallback applies to omitted streams. An empty override map with
+fallback 0 requests no streams. An empty map with fallback 100 requests all
+streams. Discord sends every stream by default until a call changes the
+selection. Each successful call completes one local control write.
+
+If the connection drops, wait for accepted Resumed and reapply the full
+selection from current SSRCs. The library sends no automatic selection on
+Resume or a fresh connection. If a dispatched write fails or is cancelled,
+the server may have applied it. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
+
 ### Verify supervision without credentials
 
 Use injected transports and clocks to test both event orders, null endpoint, replacement, stale generation, deadlines, ACK debt, resume, canceled factory, early E2EE controls and repeated cleanup. Local synthetic UDP peers do not qualify a real Discord join, physical route changes, independent crypto review or every platform/device.

@@ -9,6 +9,10 @@ copyright:end -->
 
 ## Unreleased
 
+- Select incoming Discord voice streams through `VoiceSession.setMediaSinkWants(_:)`.
+  Send a complete SSRC map after Voice Gateway Ready and reapply it after
+  Resumed when needed. Fresh sessions receive all streams by default.
+  [Supervised voice selection](VoiceSessions.md#selecting-received-streams)
 - Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
   before opening a connection.
 - Expose the optional message actor in REST messages, Gateway message creation

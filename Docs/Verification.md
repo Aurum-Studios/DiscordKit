@@ -7,6 +7,23 @@ copyright:end -->
 
 # Verification record
 
+## Voice Gateway receive selection
+
+DKIT-9 adds an opt-in whole-map media selection after Voice Gateway Ready.
+The focused checks passed 80 tests, including stale writes, manual
+reapplication after Resumed and the receive-all default on a fresh session.
+Apple Swift 6.4.2 built and tested product commit
+`b48eba66ba853874f761358ed3a5bbe63eba5280` on arm64 macOS. The Swift
+package run reported 2,749 tests across 342 suites, with the opt-in MLS++
+interoperability fixture skipped. The supervised DocC example type-checked
+against the same DiscordVoice module. The API snapshot against the approved
+base showed seven additions, with existing DiscordVoice signatures and
+relationships preserved. All six reviewed release baseline comparisons
+accepted the 0.20.0 candidate. Strict DocC conversion merged all 36 public
+module archives and verified eight links in the rendered selection guide
+and API navigation. Scripted peers establish the client contract. Live
+Discord delivery and server retention across Resume remain unverified. [DKIT-9 evidence](Tasks/DKIT-9/20261206T142416Z/EVIDENCE.md)
+
 ## December 6 UTC upstream maintenance and compatibility
 
 DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local

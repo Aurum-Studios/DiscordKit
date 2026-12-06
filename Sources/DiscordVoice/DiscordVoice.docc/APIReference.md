@@ -48,6 +48,10 @@ Browse the public types and operations provided by DiscordVoice.
 - ``DiscordVoice/VoiceMediaPipelineSnapshot``
 - ``DiscordVoice/VoicePCMPlayout``
 
+### Voice Media Sink Wants
+
+- ``DiscordVoice/VoiceMediaSinkWants``
+
 ### Voice Rendezvous
 
 - ``DiscordVoice/VoiceConnectionCredentials``

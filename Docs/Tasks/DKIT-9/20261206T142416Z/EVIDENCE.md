@@ -9,13 +9,13 @@ copyright:end -->
 
 ## Acceptance coverage
 
-| ID | Baseline observation | Candidate evidence pending approval |
+| ID | Baseline observation | Implementation evidence |
 | --- | --- | --- |
-| DKIT-9-AC1 | Opcode 15 is currently opaque. The raw frame retains `d`, unknown siblings and sequence, and the reducer returns an event. | Typed map and bounds fixtures, raw inbound preservation and sequence assertion. |
-| DKIT-9-AC2 | Ready starts UDP discovery. The supervised owner sends Identify, Select Protocol and Speaking as part of the normal scripted handshake. It has no selection call. | Exact same-socket full-map replacements after Ready, including before media authorization. |
-| DKIT-9-AC3 | `setSpeaking` is the closest caller-owned control. The existing send helper uses a finite deadline and checks closure. | Deterministic selection admission, cancellation, back-to-back writes, transport failure and stale-attempt checks. |
-| DKIT-9-AC4 | Buffered Resume retains the matching media owner and sequence with no repeat Select Protocol. Fresh Identifies and new owners follow the existing rendezvous rules. | Reapplication before/after Resume, no automatic replay, and fresh-session default. |
-| DKIT-9-AC5 | `VoiceManager.join` and `move` expose a factory-created session. The load harness accesses its owned concrete instance. | A checked supervised example, DocC/API comparison, updated guides and capability inventory. |
+| DKIT-9-AC1 | Opcode 15 is currently opaque. The raw frame retains `d`, unknown siblings and sequence, and the reducer returns an event. | Passed. Framing and reducer tests cover map boundaries, explicit fallback, frame caps and opaque inbound sequence. |
+| DKIT-9-AC2 | Ready starts UDP discovery. The supervised owner sends Identify, Select Protocol and Speaking as part of the normal scripted handshake. It has no selection call. | Passed. The scripted peer received every complete replacement on the same socket during gated discovery. |
+| DKIT-9-AC3 | `setSpeaking` is the closest caller-owned control. The existing send helper uses a finite deadline and checks closure. | Passed. Scripted admission, overlap, size failure, cancellation, transport failure and stale completion tests. |
+| DKIT-9-AC4 | Buffered Resume retains the matching media owner and sequence with no repeat Select Protocol. Fresh Identifies and new owners follow the existing rendezvous rules. | Passed. Scripted Resume rejected premature writes and sent only an explicit reapplication. Fresh Identify and manager replacement used the default. |
+| DKIT-9-AC5 | `VoiceManager.join` and `move` expose a factory-created session. The load harness accesses its owned concrete instance. | The manager-owned join/move fixture and compiled guide example exercised the public route. Phase 3 records the API and rendered DocC checks. |
 
 ## Baseline and inputs
 
@@ -116,3 +116,36 @@ in unchanged CI code during concurrent compilation. The same targeted
 supervisor fixture and the complete 705-case Python suite both passed
 from the approved planning checkout, whose tooling matches the base.
 The exact-candidate tooling check is part of Phase 3.
+
+## Phase 3 qualification for review
+
+The full product checks executed on
+`b48eba66ba853874f761358ed3a5bbe63eba5280` using arm64 macOS, Apple Swift
+6.4.2 and Xcode 27.2 (27B52). The following documentation commit carries
+the same Swift source, tests, dependency pins and runtime configuration.
+The exact sealed review candidate and its post-commit checks are recorded
+in the Git-common review handoff.
+
+| Check | Result |
+| --- | --- |
+| Locked Swift build and full tests | `swift build --force-resolved-versions --jobs 2` and `swift test --force-resolved-versions --jobs 2` exited 0. Swift Testing reported 2,749 tests across 342 suites. The opt-in MLS++ interoperability fixture was skipped. |
+| Python CI helpers | `python3 -m unittest discover -s Tools/ci` ran 705 cases on the serial retry with eight skips and zero failures. Earlier candidate attempts hit macOS process-group permission errors in the inherited CI supervisor and Linux ABI fixtures. The approved planning checkout passed the same full suite. The candidate changed neither fixture nor its implementation. |
+| Browser bridge | `node --test Browser/DiscordActivityBridge/*.test.mjs` passed 38 tests. |
+| Parity and documentation source audit | `DiscordKitTools parity check --repository .` passed against the current review ledger. `DiscordKitTools documentation audit --repository .` found no missing comments across 10,765 explicit callables in 998 Swift files. |
+| Public API | The runtime snapshot at 0.20.0 passed all six checked-in comparisons for versions 0.14.0 through 0.19.0. Those historical comparisons include earlier breaking changes accepted by the pre-1.0 version policy. A same-toolchain `DiscordVoice` snapshot from the approved base showed seven additions and nine new relationships for DKIT-9, with zero removed or changed symbols or removed relationships. |
+| Guide and examples | `python3 Tools/ci/documentation_examples.py` verified 32 maintained listings. The new supervised selection listing type-checked against the compiled candidate module with `swiftc -typecheck`. The VoiceBot example remains applicable as an offline composition example. |
+| Native DocC | SwiftPM's default graph sweep returned an error for the generated package test target in each package. The public-product inventory selected complete graphs for 33 root, one macro and two extension modules. Direct Swift extraction reproduced all root public graphs. `curate_docc.py --check` passed, and strict archive-only conversion with validated graphs merged all 36 public DocC modules. Eight rendered navigation links resolved, including the new type, both initializers, both properties and the supervised method. The receive-selection heading and listing rendered in the guide. |
+
+Validation used one Swift build at a time in this run, with two jobs for
+build and test, four for the root library graphs and three per authoring
+package. The implementation checkout reused its owned SwiftPM build.
+The plan checkout's temporary native build was used only to generate the
+exact-base `DiscordVoice` graph and is eligible for release with planning
+resources. Local evidence establishes the five acceptance criteria against
+scripted peers. Hosted, platform and live Discord qualification remain
+separate from this review handoff.
+
+The publication runner accepted the committed approval inputs and stopped
+at the missing verified Project History receipt. The authenticated issue
+also omits its audience fields. Curated local Knowledge Base rendering
+and live task article publication have separate receipts.

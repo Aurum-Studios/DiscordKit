@@ -21,6 +21,7 @@
 - ``DiscordVoice/VoiceSession/mediaPipeline()``
 - ``DiscordVoice/VoiceSession/play(_:)``
 - ``DiscordVoice/VoiceSession/run()``
+- ``DiscordVoice/VoiceSession/setMediaSinkWants(_:)``
 - ``DiscordVoice/VoiceSession/setSpeaking(_:)``
 - ``DiscordVoice/VoiceSession/snapshot()``
 - ``DiscordVoice/VoiceSession/stop()``
