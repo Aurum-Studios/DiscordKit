@@ -67,3 +67,19 @@ AC-01, AC-02 and AC-04 have focused coverage. The tests assert the inclusive
 boundary, nested traversal, exact JSON and Unicode text, independence from
 Text Input limits, fresh budgets, edit field presence, permissive inbound
 projections and the existing Component Embed cap.
+
+## Phase 2 · Typed requests and builder coverage
+
+The pinned root package built successfully. The focused Swift run passed all
+12 route cases in `TextDisplayEndpointTests` and all 10 tests in `BuilderTests`.
+The initial focused run selected only the builder suite because SwiftPM took
+its test inventory before the HTTP suite was added. A fresh test invocation
+selected and passed both suites.
+
+AC-03 is covered by the channel create/edit, forum starter, webhook
+execute/edit, interaction original/follow-up, and typed callback cases, with
+HTTP 204 and returned callback results. Every route rejected 4,001 before
+the scripted transport ran, then sent the exact 4,000-scalar payload through
+its ordinary serializer. The immediate and deferred DSL tests compare
+model JSON after escaping in a typed display and combining a raw display from a
+separate declaration. No new caller-side validation was needed.
