@@ -2165,6 +2165,39 @@
       ],
       "details": "changes/2026-12-06-voice-hello-version.md",
       "remainingGates": "coverage.md"
+    },
+    {
+      "id": "2026-12-06-oauth-client-authentication",
+      "recordedOn": "2026-12-06",
+      "upstreamVersions": {
+        "rest": "10"
+      },
+      "upstreamAnnouncementDate": "unknown",
+      "upstreamEffectiveDate": "unknown",
+      "verifiedOn": "2026-12-06",
+      "localSupportDate": "2026-12-06",
+      "localRelease": "unknown",
+      "localCommit": "unknown",
+      "changeType": "upstream_api_update",
+      "previousBehavior": "Standard OAuth token and revocation requests used confidential form credentials or a client ID alone. Guidance attributed no-secret redirect exchanges to the Public Client portal toggle.",
+      "currentBehavior": "Named OAuth client and descriptor factories select Basic or form credentials explicitly. Existing factories and the initializer retain their signatures and function type inference. Confidential form remains the default. S256 code exchange, configured-public-client refresh and revocation have distinct eligibility evidence.",
+      "affectedSymbols": [
+        "OAuthClient",
+        "OAuthClientAuthentication",
+        "OAuthConfidentialClientMethod",
+        "OAuthEndpoints"
+      ],
+      "affectedPayloads": "OAuth POST token grant and token revocation headers and form bodies at the versioned Discord REST origin.",
+      "breakingChanges": [],
+      "migration": "Existing calls require no migration. To select Basic, use OAuthClient.confidential or the named WithConfidentialMethod descriptor factory.",
+      "sources": [
+        "https://docs.discord.com/developers/topics/oauth2#shared-resources",
+        "https://discord.com/.well-known/openid-configuration",
+        "https://discord.com/.well-known/oauth-authorization-server",
+        "https://github.com/discord/discord-api-docs/commit/4e63fb63bd49c9a309f532a2f4958d898629060f"
+      ],
+      "details": "changes/2026-12-06-oauth-client-authentication.md",
+      "remainingGates": "coverage.md"
     }
   ]
 }

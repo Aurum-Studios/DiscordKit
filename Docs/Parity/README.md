@@ -43,6 +43,8 @@ operation counts.
   the shared request limit and its offline verification.
   The [Desktop RPC AUTHORIZE follow-up](changes/2026-12-06-desktop-rpc-authorize.md)
   records the expanded argument contract and offline frame checks.
+  The [OAuth client authentication review](changes/2026-12-06-oauth-client-authentication.md)
+  records the separate token and revocation metadata and tested grant matrix.
 - [Ambiguities](ambiguities.json) names contradictions, adopted precedence and missing
   contracts. Unresolved schemas or access requirements remain explicit blockers.
 - [History](history.json) and the [change records](changes/) preserve dated support

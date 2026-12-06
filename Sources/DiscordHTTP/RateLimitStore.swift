@@ -24,8 +24,10 @@ public struct RateLimitRequest: Sendable, Hashable, CustomStringConvertible, Cus
     public let majorResource: String
     public let egress: UUID?
     public let usesGlobalLimit: Bool
-    /// Uses the outbound-IP global budget for requests without Authorization instead of a credential budget.
-    /// A nonnil egress is required; `usesGlobalLimit == false` bypasses both global budgets.
+    /// Selects the outbound-IP global budget in place of the credential-global budget.
+    /// REST endpoints with a `.none` ambient credential policy select this budget when an egress
+    /// identity is configured. Such an endpoint can attach its own OAuth Basic Authorization header.
+    /// A nonnil egress is required. Setting `usesGlobalLimit` to false bypasses both global budgets.
     public let usesEgressGlobalLimit: Bool
     public let queuedBytes: Int
     public let schedulingClass: SchedulingClass
@@ -44,11 +46,11 @@ public struct RateLimitRequest: Sendable, Hashable, CustomStringConvertible, Cus
     ///   - majorResource: Stable non-secret major resource identifier; empty for no major resource.
     ///   - egress: Shared outbound-IP partition, or nil when the caller cannot identify it.
     ///     Fleet clients sharing an egress must supply the same value to coordinate invalid responses
-    ///     and the unauthenticated IP-global window when `usesEgressGlobalLimit` is true.
+    ///     and the outbound-IP global window when `usesEgressGlobalLimit` is true.
     ///   - usesGlobalLimit: False for documented globally exempt interaction operations only.
-    ///   - usesEgressGlobalLimit: True for unauthenticated webhook-token operations sharing an outbound-IP
-    ///     global limit; defaults to false. Requires a nonnil egress and replaces credential-global admission.
-    ///     The `usesGlobalLimit == false` interaction exemption skips both global budgets entirely.
+    ///   - usesEgressGlobalLimit: Selects outbound-IP global admission instead of credential-global
+    ///     admission. Defaults to false and requires a nonnil egress when true.
+    ///     Setting `usesGlobalLimit` to false skips both global budgets.
     ///   - queuedBytes: Nonnegative retained request byte estimate, default zero.
     ///   - schedulingClass: FIFO scheduling class, ordinary by default.
     public init(identity: RateLimitIdentity, route: String, majorResource: String = "",
@@ -514,9 +516,9 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         return nil
     }
 
-    /// Reserves the unauthenticated outbound-IP startup window before an independently partitioned route.
+    /// Reserves the outbound-IP global startup window before an independently partitioned route.
     /// - Parameters:
-    ///   - egress: Shared non-secret IP identity, independent of rotating webhook-token credentials.
+    ///   - egress: Shared non-secret IP identity, independent of credential rotation.
     ///   - now: Common monotonic admission instant.
     /// - Returns: Required retry instant or nil after debiting one allowance and retaining one concurrency slot.
     /// - Throws: Bounded metadata exhaustion before permission is issued; callers never bypass this failure.

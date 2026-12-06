@@ -39,7 +39,7 @@ guidance, including use in paid products.
 Each successful native platform in push CI provides a tested SwiftPM source bundle with
 dependency pins, licenses, revision metadata and a checksum. Download it from
 the workflow run's **Artifacts** section; see the
-[CI packaging instructions](../CONTRIBUTING.md#push-ci-and-platform-source-packages).
+[CI packaging instructions](../CONTRIBUTING.md#teamcity-ci-and-platform-source-packages).
 
 ## Choose an independent consumer
 
@@ -124,9 +124,12 @@ reconciliation before applying changes. Neither a constructor nor an example bui
 performs registration.
 
 For OAuth, register the exact redirect, bind state/issuer/PKCE to the application
-session, and inject browser and transactional token storage. Public clients keep
-secrets on the backend and use an explicitly enabled public-client flow. Activity
-URL mappings and real host embedding are distinct from standalone browser hosting.
+session, and inject browser and transactional token storage. Keep confidential
+secrets on the backend. Any application can exchange its validated S256 code
+without a secret. Enable Public Client in the Developer Portal for no-secret
+refresh. [OAuth authentication and grant matrix](OAuth.md#token-operations-and-request-policy)
+
+Activity URL mappings and real host embedding are distinct from standalone browser hosting.
 SDK-only Social and unpublished Commerce operations remain named gaps in the
 [Social catalog](Parity/social-catalog.json).
 

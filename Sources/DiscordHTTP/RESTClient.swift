@@ -56,9 +56,11 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     ///   - maximumResponseBytes: Positive total response/error byte bound, default 8 MiB.
     ///   - maximumExchangeDuration: Positive shared-flight lifetime, default 30 seconds.
     ///     One subscriber's deadline cannot shorten another subscriber's exchange.
-    ///   - egress: Shared opaque outbound-IP identity for aggregate invalid-response protection
-    ///     and header-free IP-global admission. Required for globally limited webhook-token operations;
-    ///     every client sharing the outbound IP must supply the same value, independently of token identity.
+    ///   - egress: Shared opaque outbound-IP identity for aggregate invalid-response protection.
+    ///     With global limits enabled, a nonnil identity selects the outbound-IP budget for a `.none`
+    ///     ambient credential policy, including OAuth endpoints that attach their own Basic header.
+    ///     Globally limited webhook-token operations require an egress identity. Every client sharing
+    ///     the outbound IP must supply the same value, independently of token identity.
     ///   - userAgent: DiscordBot library identification; validated before transmission.
     ///   - timing: Optional prompt synchronous observer. Actual exchanges and coalesced subscriber waits
     ///     are separate fixed phases; cache hits emit no exchange phases. Nil performs no timing work.

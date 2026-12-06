@@ -84,10 +84,27 @@ public struct RequestBody: Sendable, CustomStringConvertible, CustomDebugStringC
     /// - Throws: Safe size or configuration validation failures.
     public static func form(_ fields: [QueryItem], maximumBytes: Int = 8_388_608) throws -> Self {
         let text = fields.map { field in
-            let name = percentEncode(field.name).replacingOccurrences(of: "%20", with: "+")
-            return field.value.map { name + "=" + percentEncode($0).replacingOccurrences(of: "%20", with: "+") } ?? name
+            let name = formComponent(field.name)
+            return field.value.map { name + "=" + formComponent($0) } ?? name
         }.joined(separator: "&")
         return try Self(bytes: Data(text.utf8), contentType: "application/x-www-form-urlencoded", maximumBytes: maximumBytes)
+    }
+
+    /// Escapes one UTF-8 component for the existing request-body form representation.
+    /// - Parameter value: Raw field name or value before introducing separators.
+    /// - Returns: Encoded component, with spaces represented as `+` and literal plus signs as `%2B`.
+    private static func formComponent(_ value: String) -> String {
+        percentEncode(value).replacingOccurrences(of: "%20", with: "+")
+    }
+
+    /// Applies the form percent-encode set to a single OAuth Basic credential component.
+    /// - Parameter value: Raw client identifier or secret before joining the components.
+    /// - Returns: ASCII form data for the Basic value before Base64. Spaces become `+`,
+    ///   literal tildes become `%7E` and asterisks remain literal.
+    package static func oauthBasicCredentialComponent(_ value: String) -> String {
+        formComponent(value)
+            .replacingOccurrences(of: "~", with: "%7E")
+            .replacingOccurrences(of: "%2A", with: "*")
     }
 
     /// Builds multipart form data with caller-selected, reproducible boundary bytes.

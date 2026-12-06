@@ -14,6 +14,10 @@
 - ``DiscordOAuth/OAuthClient/debugDescription``
 - ``DiscordOAuth/OAuthClient/description``
 
+### Type methods
+
+- ``DiscordOAuth/OAuthClient/confidential(rest:authentication:method:)``
+
 ### Instance methods
 
 - ``DiscordOAuth/OAuthClient/clientCredentials(scopes:)``

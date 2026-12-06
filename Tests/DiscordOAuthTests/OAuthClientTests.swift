@@ -188,6 +188,220 @@ import Testing
         await rate.close()
     }
 
+    /// Checks exactly one client-authentication method for each supported grant and revocation,
+    /// including the exact redirect-bound verifier and encoded form field counts.
+    /// - Parameters:
+    ///   - mode: Confidential default, explicit post, explicit Basic or no secret.
+    ///   - ambientBearer: Supplies a REST bearer instead of a REST bot token.
+    /// - Throws: Unexpected fixture setup, validation or execution failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["default-post", "explicit-post", "basic", "none"], [false, true])
+    func facadeAuthenticationMatrix(mode: String, ambientBearer: Bool) async throws {
+        let authorization = try await codeResult()
+        let verifier = authorization.pkce.verifier.withUnsafeValue { $0 }
+        let clientFields: [String]
+        switch mode {
+        case "basic": clientFields = []
+        case "none": clientFields = ["client_id=1"]
+        default: clientFields = ["client_id=1", "client_secret=\(encodedClientSecret)"]
+        }
+        let header = mode == "basic" ? basicAuthorization : nil
+        var steps: [ScriptedHTTPTransport.Step] = [
+            { request in
+                try await expectOAuthWire(request, fields: [
+                    "grant_type=authorization_code", "code=synthetic%2Bcode",
+                    "redirect_uri=https%3A%2F%2Fexample.com%2Fcallback", "code_verifier=\(verifier)",
+                    "external_auth_type=STEAM", "external_auth_token=merge%2Bfixture"
+                ] + clientFields, authorization: header)
+                return try oauthResponse(tokenJSON)
+            },
+            { request in
+                try await expectOAuthWire(request, fields: [
+                    "grant_type=refresh_token", "refresh_token=refresh%2Bfixture"
+                ] + clientFields, authorization: header)
+                return try oauthResponse(tokenJSON)
+            }
+        ]
+        if mode != "none" {
+            steps.append { request in
+                try await expectOAuthWire(request, fields: [
+                    "grant_type=client_credentials", "scope=applications.commands.update+identify"
+                ] + clientFields, authorization: header)
+                return try oauthResponse(tokenJSON)
+            }
+        }
+        steps += [
+            { request in
+                try await expectOAuthWire(request, path: "/api/v10/oauth2/token/revoke", fields: [
+                    "token=access%2Bfixture", "token_type_hint=access_token"
+                ] + clientFields, authorization: header)
+                return HTTPResponse(status: 200)
+            },
+            { request in
+                try await expectOAuthWire(request, path: "/api/v10/oauth2/token/revoke", fields: [
+                    "token=refresh%2Bfixture", "token_type_hint=refresh_token"
+                ] + clientFields, authorization: header)
+                if ambientBearer { return HTTPResponse(status: 204) }
+                return try oauthResponse("{}")
+            }
+        ]
+        let transport = try ScriptedHTTPTransport(steps: steps)
+        let clock = ManualClock()
+        let rate = RateLimitCoordinator(clock: clock)
+        let credential: Credential = ambientBearer ? .bearer(try BearerToken("unused_rest_bearer")) : .bot(try BotToken("unused_rest_bot"))
+        let rest = RESTClient(credential: credential, identity: RateLimitIdentity(), transport: transport,
+            coordinator: rate, clock: clock, egress: UUID())
+        let confidential = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawClientSecret))
+        let client: OAuthClient<ManualClock>
+        switch mode {
+        case "basic": client = try OAuthClient.confidential(rest: rest, authentication: confidential, method: .clientSecretBasic)
+        case "explicit-post": client = try OAuthClient.confidential(rest: rest, authentication: confidential, method: .clientSecretPost)
+        case "none": client = OAuthClient(rest: rest, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
+        default: client = OAuthClient(rest: rest, authentication: confidential)
+        }
+        let exchanged = try await client.exchange(authorization, externalAuthType: "STEAM", externalAuthToken: BearerToken("merge+fixture"))
+        #expect(exchanged.scopes == ["identify", "future.scope"])
+        try clock.advance(by: .seconds(1))
+        let refresh = try OAuthRefreshToken("refresh+fixture")
+        #expect(try await client.refresh(refreshToken: refresh).scopes == exchanged.scopes)
+        try clock.advance(by: .seconds(1))
+        let scopes: Set<String> = ["identify", "applications.commands.update"]
+        if mode == "none" {
+            await #expect(throws: OAuthError.unsupportedClient) { try await client.clientCredentials(scopes: scopes) }
+            #expect(await transport.executionCount == 2)
+        } else {
+            #expect(try await client.clientCredentials(scopes: scopes).expiresIn == 60)
+        }
+        try await client.revoke(accessToken: BearerToken("access+fixture"))
+        try clock.advance(by: .seconds(1))
+        try await client.revoke(refreshToken: refresh)
+        #expect(await transport.executionCount == steps.count)
+        #expect(await rate.snapshot().activeCount == 0)
+        await rate.close()
+    }
+
+    /// Verifies each named Basic factory preserves its operation fields and binds the exact header.
+    /// - Throws: Unexpected descriptor construction or synthetic body collection failures.
+    @Test func namedBasicFactoriesUseSingleAuthenticationMethod() async throws {
+        let authorization = try await codeResult()
+        let verifier = authorization.pkce.verifier.withUnsafeValue { $0 }
+        let auth = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawClientSecret))
+        let access = try BearerToken("access+fixture")
+        let refresh = try OAuthRefreshToken("refresh+fixture")
+        let grants = [
+            (try OAuthEndpoints.authorizationCodeWithConfidentialMethod(authorization, authentication: auth,
+                method: .clientSecretBasic), [
+                    "grant_type=authorization_code", "code=synthetic%2Bcode",
+                    "redirect_uri=https%3A%2F%2Fexample.com%2Fcallback", "code_verifier=\(verifier)"
+                ]),
+            (try OAuthEndpoints.refreshWithConfidentialMethod(refresh, authentication: auth, method: .clientSecretBasic),
+                ["grant_type=refresh_token", "refresh_token=refresh%2Bfixture"]),
+            (try OAuthEndpoints.clientCredentialsWithConfidentialMethod(scopes: ["identify"],
+                authentication: auth, method: .clientSecretBasic), ["grant_type=client_credentials", "scope=identify"])
+        ]
+        for (endpoint, fields) in grants {
+            try await expectOAuthWire(endpoint.makeRequest(credential: .none, userAgent: "test"),
+                fields: fields, authorization: basicAuthorization)
+        }
+
+        let revocations = [
+            (try OAuthEndpoints.revokeWithConfidentialMethod(accessToken: access, authentication: auth,
+                method: .clientSecretBasic), ["token=access%2Bfixture", "token_type_hint=access_token"]),
+            (try OAuthEndpoints.revokeWithConfidentialMethod(refreshToken: refresh, authentication: auth,
+                method: .clientSecretBasic), ["token=refresh%2Bfixture", "token_type_hint=refresh_token"])
+        ]
+        for (endpoint, fields) in revocations {
+            try await expectOAuthWire(endpoint.makeRequest(credential: .none, userAgent: "test"),
+                path: "/api/v10/oauth2/token/revoke", fields: fields, authorization: basicAuthorization)
+        }
+    }
+
+    /// Rejects incompatible client modes, unbound codes and invalid grant fields before transport admission.
+    /// - Throws: Unexpected synthetic fixture construction failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func basicRejectsInvalidSelectionsBeforeSending() async throws {
+        let authorization = try await codeResult()
+        let transport = try ScriptedHTTPTransport(steps: [])
+        let clock = ManualClock()
+        let rate = RateLimitCoordinator(clock: clock)
+        let rest = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: transport, coordinator: rate, clock: clock)
+        let noSecret = OAuthClientAuthentication.publicPKCE(clientID: .init(rawValue: 1))
+        let refresh = try OAuthRefreshToken("refresh+fixture")
+        let confidentialMethods: [OAuthConfidentialClientMethod] = [.clientSecretBasic, .clientSecretPost]
+        for method in confidentialMethods {
+            #expect(throws: OAuthError.unsupportedClient) { try OAuthClient.confidential(rest: rest, authentication: noSecret, method: method) }
+            #expect(throws: OAuthError.unsupportedClient) { try OAuthEndpoints.refreshWithConfidentialMethod(refresh, authentication: noSecret, method: method) }
+        }
+
+        let secret = try ClientSecret(rawClientSecret)
+        let auth = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: secret)
+        let client = try OAuthClient.confidential(rest: rest, authentication: auth, method: .clientSecretBasic)
+        await #expect(throws: OAuthError.invalidRequest) {
+            try await client.exchange(authorization, externalAuthType: "STEAM")
+        }
+        await #expect(throws: OAuthError.invalidRequest) {
+            try await client.exchange(authorization, externalAuthToken: BearerToken("unpaired"))
+        }
+        await #expect(throws: OAuthError.invalidRequest) {
+            try await client.refresh(refreshToken: OAuthRefreshToken(String(repeating: "x", count: 8_193)))
+        }
+        await #expect(throws: OAuthError.invalidRequest) {
+            let other = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 2), secret: secret)
+            let mismatched = try OAuthClient.confidential(rest: rest, authentication: other, method: .clientSecretBasic)
+            return try await mismatched.exchange(authorization)
+        }
+        await #expect(throws: OAuthError.invalidRequest) {
+            let zero = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 0), secret: secret)
+            let invalid = try OAuthClient.confidential(rest: rest, authentication: zero, method: .clientSecretBasic)
+            return try await invalid.refresh(refreshToken: refresh)
+        }
+        await #expect(throws: OAuthError.invalidRequest) {
+            let oversized = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1),
+                secret: try ClientSecret(String(repeating: "x", count: 8_193)))
+            let invalid = try OAuthClient.confidential(rest: rest, authentication: oversized, method: .clientSecretBasic)
+            return try await invalid.refresh(refreshToken: refresh)
+        }
+        #expect(await transport.executionCount == 0)
+        #expect(await rate.snapshot().activeCount == 0)
+        await rate.close()
+    }
+
+    /// Exercises the largest attainable Basic header below the name/value cap and the first over it.
+    /// - Throws: Unexpected finite request setup, header validation or scripted execution errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func basicEncodedHeaderBoundary() async throws {
+        // Escaping 6,138 percent signs uses 18,414 bytes. Application "1", colon and
+        // suffix "x" make 18,417 Base64 input bytes. One more ASCII byte adds four Base64 bytes.
+        let rawPrefix = String(repeating: "%", count: 6_138)
+        let encodedPrefix = String(repeating: "%25", count: 6_138)
+        let transport = try ScriptedHTTPTransport(steps: [{ request in
+            let header = try #require(request.headers.first { $0.name.lowercased() == "authorization" })
+            #expect(header.name.utf8.count + header.value.utf8.count == 24_575)
+            let payload = try #require(Data(base64Encoded: String(header.value.dropFirst("Basic ".count))))
+            #expect(String(decoding: payload, as: UTF8.self) == "1:\(encodedPrefix)x")
+            try await expectOAuthWire(request, fields: [
+                "grant_type=refresh_token", "refresh_token=limit"
+            ], authorization: "Basic " + payload.base64EncodedString())
+            return try oauthResponse(tokenJSON)
+        }])
+        let clock = ManualClock()
+        let rate = RateLimitCoordinator(clock: clock)
+        let rest = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: transport, coordinator: rate, clock: clock)
+        let refresh = try OAuthRefreshToken("limit")
+        await #expect(throws: DiscordError.validation(.limitExceeded)) {
+            let oversized = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawPrefix + "xy"))
+            let invalid = try OAuthClient.confidential(rest: rest, authentication: oversized, method: .clientSecretBasic)
+            return try await invalid.refresh(refreshToken: refresh)
+        }
+        #expect(await transport.executionCount == 0)
+        let fits = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawPrefix + "x"))
+        let client = try OAuthClient.confidential(rest: rest, authentication: fits, method: .clientSecretBasic)
+        #expect(try await client.refresh(refreshToken: refresh).expiresIn == 60)
+        #expect(await transport.executionCount == 1)
+        #expect(await rate.snapshot().activeCount == 0)
+        await rate.close()
+    }
+
     /// Maps exact invalid_grant distinctly; arbitrary descriptions/codes never become recoverable refresh signals.
     /// - Parameters:
     ///   - code: Machine error field supplied by the test server.
@@ -211,32 +425,41 @@ import Testing
     }
 
     /// Authentication/rate errors cannot masquerade as a revoked grant solely through a copied machine field.
-    /// - Parameter status: Rejected non-400 status with an invalid_grant body; one finite attempt must fail generically.
+    /// - Parameters:
+    ///   - status: Non-400 status carrying invalid_grant. One finite attempt must fail generically.
+    ///   - useBasic: Selects Basic instead of the no-secret reference path.
     /// - Throws: Unexpected scripted fixture failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test(arguments: [401, 403, 429]) func invalidGrantRequiresOAuthBadRequest(status: Int) async throws {
-        let transport = try ScriptedHTTPTransport(steps: [{ _ in
-            try oauthResponse("{\"error\":\"invalid_grant\",\"retry_after\":0,\"error_description\":\"synthetic_secret\"}", status: status)
+    @Test(arguments: [401, 403, 429], [false, true])
+    func invalidGrantRequiresOAuthBadRequest(status: Int, useBasic: Bool) async throws {
+        let transport = try ScriptedHTTPTransport(steps: [{ request in
+            try await expectRefreshAuthentication(request, useBasic: useBasic)
+            return try oauthResponse("{\"error\":\"invalid_grant\",\"retry_after\":0,\"error_description\":\"synthetic_secret\"}", status: status)
         }])
         let clock = ManualClock()
         let rate = RateLimitCoordinator(clock: clock)
         let rest = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: transport,
             coordinator: rate, clock: clock, retryPolicy: .init(maximumAttempts: 1))
-        let client = OAuthClient(rest: rest, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
+        let client = try testOAuthClient(rest: rest, useBasic: useBasic)
         await #expect(throws: OAuthError.authorizationFailed) { try await client.refresh(refreshToken: OAuthRefreshToken("refresh")) }
         #expect(await transport.executionCount == 1)
         #expect(await rate.snapshot().activeCount == 0)
         await rate.close()
     }
 
-    /// A lost grant reply is indeterminate and never blindly replayed; already-cancelled callers perform no send.
+    /// A lost grant reply stays indeterminate and already-cancelled callers perform no send.
+    /// - Parameter useBasic: Selects Basic instead of the no-secret reference path.
+    /// - Throws: Unexpected synthetic client or transport setup failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func transportUncertaintyAndCancellation() async throws {
-        let transport = try ScriptedHTTPTransport(steps: [{ _ in throw TestSupportFailure.scripted("synthetic_secret") }])
+    @Test(arguments: [false, true]) func transportUncertaintyAndCancellation(useBasic: Bool) async throws {
+        let transport = try ScriptedHTTPTransport(steps: [{ request in
+            try await expectRefreshAuthentication(request, useBasic: useBasic)
+            throw TestSupportFailure.scripted("synthetic_secret")
+        }])
         let clock = ManualClock()
         let rate = RateLimitCoordinator(clock: clock)
         let rest = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: transport, coordinator: rate, clock: clock)
-        let client = OAuthClient(rest: rest, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
+        let client = try testOAuthClient(rest: rest, useBasic: useBasic)
         await #expect(throws: DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)) { try await client.refresh(refreshToken: OAuthRefreshToken("refresh")) }
         #expect(await transport.executionCount == 1)
         let cancelled = Task {
@@ -249,19 +472,26 @@ import Testing
         await rate.close()
     }
 
-    /// A complete 429 permits bounded replay; a suspended submitted grant reports cancellation/deadline uncertainty.
+    /// A complete 429 permits bounded replay with the same authentication. Submitted cancellation
+    /// and deadlines stay indeterminate.
+    /// - Parameter useBasic: Selects Basic instead of the no-secret reference path.
     /// - Throws: Unexpected fixture setup or virtual-clock failures. Gates prevent timing-dependent sleeps.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func rateRejectionCancellationAndDeadline() async throws {
+    @Test(arguments: [false, true]) func rateRejectionCancellationAndDeadline(useBasic: Bool) async throws {
         let clock = ManualClock()
         let rate = RateLimitCoordinator(clock: clock)
         let rejected = TestBarrier()
-        let transport = try ScriptedHTTPTransport(steps: [{ _ in
+        let transport = try ScriptedHTTPTransport(steps: [{ request in
+            try await expectRefreshAuthentication(request, useBasic: useBasic)
             rejected.open()
             return try oauthResponse("{\"retry_after\":0.25,\"global\":true}", status: 429)
-        }, { _ in try oauthResponse(tokenJSON) }])
-        let rest = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: transport, coordinator: rate, clock: clock)
-        let client = OAuthClient(rest: rest, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
+        }, { request in
+            try await expectRefreshAuthentication(request, useBasic: useBasic)
+            return try oauthResponse(tokenJSON)
+        }])
+        let rest = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: transport, coordinator: rate, clock: clock,
+            retryPolicy: .init(maximumAttempts: 2), egress: UUID())
+        let client = try testOAuthClient(rest: rest, useBasic: useBasic)
         let task = Task { try await client.refresh(refreshToken: OAuthRefreshToken("refresh")) }
         try await rejected.wait()
         while await rate.snapshot().activeCount > 0 { try Task.checkCancellation(); await Task.yield() }
@@ -275,14 +505,17 @@ import Testing
         for timeout in [false, true] {
             let pending = TestBarrier()
             let entered = TestBarrier()
-            let suspended = try ScriptedHTTPTransport(steps: [{ _ in
-                entered.open(); try await pending.wait(); return try oauthResponse(tokenJSON)
+            let suspended = try ScriptedHTTPTransport(steps: [{ request in
+                try await expectRefreshAuthentication(request, useBasic: useBasic)
+                entered.open()
+                try await pending.wait()
+                return try oauthResponse(tokenJSON)
             }])
             let suspendedClock = ManualClock()
             let suspendedRate = RateLimitCoordinator(clock: suspendedClock)
             let suspendedREST = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: suspended,
                 coordinator: suspendedRate, clock: suspendedClock, maximumExchangeDuration: .seconds(1))
-            let suspendedClient = OAuthClient(rest: suspendedREST, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
+            let suspendedClient = try testOAuthClient(rest: suspendedREST, useBasic: useBasic)
             let operation = Task { try await suspendedClient.refresh(refreshToken: OAuthRefreshToken("refresh")) }
             try await entered.wait()
             if timeout {
@@ -328,6 +561,85 @@ import Testing
     }
 }
 
+/// Synthetic client secret with separators, multibyte input, tilde and asterisk.
+private let rawClientSecret = "dk6:client+&=%é~*"
+
+/// Pinned legacy form bytes keep the tilde literal and escape the asterisk.
+private let encodedClientSecret = "dk6%3Aclient%2B%26%3D%25%C3%A9~%2A"
+
+/// Canonical UTF-8 form escaping for Basic encodes the tilde and keeps the asterisk.
+private let basicEncodedClientSecret = "dk6%3Aclient%2B%26%3D%25%C3%A9%7E*"
+
+/// Exact Basic header for the synthetic application ID and the canonical escaped secret.
+private let basicAuthorization = "Basic MTpkazYlM0FjbGllbnQlMkIlMjYlM0QlMjUlQzMlQTklN0Uq"
+
+/// Checks the request boundary, preserves multiplicity and compares exact form encoding.
+/// - Parameters:
+///   - request: Request owned by the scripted transport for this attempt.
+///   - path: Expected absolute path on the versioned Discord API.
+///   - fields: Complete encoded form pairs, including any authentication fields.
+///   - authorization: Exact Basic field value, or nil when no Authorization field is expected.
+/// - Throws: Missing body or an unexpected synthetic pull failure.
+private func expectOAuthWire(_ request: HTTPRequest, path: String = "/api/v10/oauth2/token",
+                             fields: [String], authorization: String?) async throws {
+    #expect(request.url.absoluteString == "https://discord.com" + path)
+    #expect(request.method == "POST")
+    #expect(request.headers.filter { $0.name.lowercased() == "authorization" }.map(\.value) == (authorization.map { [$0] } ?? []))
+    #expect(request.headers.filter { $0.name.lowercased() == "content-type" }.map(\.value) == ["application/x-www-form-urlencoded"])
+    let body = try #require(request.body)
+    var bytes = Data()
+    for try await chunk in body { bytes.append(chunk) }
+    let actualFields = String(decoding: bytes, as: UTF8.self).split(separator: "&", omittingEmptySubsequences: false).map(String.init)
+    #expect(actualFields.sorted() == fields.sorted())
+}
+
+/// Checks the refresh request used by the retry and submission-uncertainty fixtures.
+/// - Parameters:
+///   - request: Submitted attempt owned by the scripted transport.
+///   - useBasic: Whether the attempt should include the synthetic Basic header.
+/// - Throws: Missing form data or an unexpected synthetic pull failure.
+private func expectRefreshAuthentication(_ request: HTTPRequest, useBasic: Bool) async throws {
+    var fields = ["grant_type=refresh_token", "refresh_token=refresh"]
+    if !useBasic { fields.append("client_id=1") }
+    try await expectOAuthWire(request, fields: fields, authorization: useBasic ? basicAuthorization : nil)
+}
+
+/// Checks that submitted request and header diagnostics conceal all forms of the credential.
+/// - Parameters:
+///   - request: Submitted attempt owned by the scripted transport.
+///   - useBasic: Whether the attempt should include the synthetic Basic header.
+///   - credentialMaterial: Raw, percent-encoded and Base64 forms of the synthetic secret.
+/// - Throws: Missing form data or an unexpected synthetic pull failure.
+private func expectRefreshDiagnostics(_ request: HTTPRequest, useBasic: Bool, credentialMaterial: [String]) async throws {
+    var fields = ["grant_type=refresh_token", "refresh_token=private-refresh-secret"]
+    if !useBasic { fields.append("client_id=1") }
+    try await expectOAuthWire(request, fields: fields, authorization: useBasic ? basicAuthorization : nil)
+    let diagnostics = [
+        String(describing: request), String(reflecting: request),
+        String(describing: Array(Mirror(reflecting: request).children)),
+        String(reflecting: request.headers),
+        String(describing: request.headers.flatMap { Array(Mirror(reflecting: $0).children) })
+    ].joined(separator: " ")
+    for secret in credentialMaterial + ["private-refresh-secret"] {
+        #expect(!diagnostics.contains(secret))
+    }
+}
+
+/// Supplies the two modes compared by existing failure and logging fixtures.
+/// - Parameters:
+///   - rest: REST pipeline owned by the test.
+///   - useBasic: Enables Basic using the synthetic client secret.
+/// - Returns: The selected client without auto-starting transport.
+/// - Throws: Invalid synthetic confidential authentication configuration.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private func testOAuthClient(rest: RESTClient<ManualClock>, useBasic: Bool) throws -> OAuthClient<ManualClock> {
+    if useBasic {
+        let auth = OAuthClientAuthentication.confidential(clientID: .init(rawValue: 1), secret: try ClientSecret(rawClientSecret))
+        return try OAuthClient.confidential(rest: rest, authentication: auth, method: .clientSecretBasic)
+    }
+    return OAuthClient(rest: rest, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
+}
+
 /// Fixed redacted token payload shared by scripted successful grant responses.
 private let tokenJSON = "{\"access_token\":\"access_secret\",\"refresh_token\":\"refresh_secret\",\"token_type\":\"Bearer\",\"expires_in\":60,\"scope\":\"identify future.scope\"}"
 
@@ -363,22 +675,34 @@ private func oauthResponse(_ text: String, status: Int = 200) throws -> HTTPResp
 extension OAuthClientTests {
     /// Captures successful/rejected/failed grants through native SwiftLog without exposing credentials,
     /// scopes, response fields or arbitrary transport error text; construction remains silent.
+    /// - Parameter useBasic: Selects Basic instead of the no-secret reference path.
     /// - Throws: Unexpected fixture or successful grant failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func structuredLoggingRedactsGrantMaterial() async throws {
+    @Test(arguments: [false, true]) func structuredLoggingRedactsGrantMaterial(useBasic: Bool) async throws {
         let recorder = LogRecorder()
+        let credentialMaterial = [rawClientSecret, encodedClientSecret, basicEncodedClientSecret,
+                                  String(basicAuthorization.dropFirst("Basic ".count))]
+        let responseDetail = (["private-response-secret"] + credentialMaterial).joined(separator: " ")
         try await DiscordLog.$loggerFactory.withValue({ recorder.makeLogger($0) }) {
             let transport = try ScriptedHTTPTransport(steps: [
-                { _ in try oauthResponse(tokenJSON) },
-                { _ in try oauthResponse("{\"error\":\"invalid_grant\",\"error_description\":\"private-response-secret\"}", status: 400) },
-                { _ in throw TestSupportFailure.scripted("private-transport-secret") }
+                { request in
+                    try await expectRefreshDiagnostics(request, useBasic: useBasic, credentialMaterial: credentialMaterial)
+                    return try oauthResponse(tokenJSON)
+                },
+                { _ in try oauthResponse("{\"error\":\"invalid_grant\",\"error_description\":\"\(responseDetail)\"}", status: 400) },
+                { _ in throw TestSupportFailure.scripted("private-transport-secret " + responseDetail) }
             ])
             let clock = ManualClock()
             let rate = RateLimitCoordinator(clock: clock)
             let rest = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: transport,
                 coordinator: rate, clock: clock, retryPolicy: .init(maximumAttempts: 1))
-            let client = OAuthClient(rest: rest, authentication: .publicPKCE(clientID: .init(rawValue: 1)))
+            let client = try testOAuthClient(rest: rest, useBasic: useBasic)
             #expect(recorder.entries.isEmpty)
+            for secret in credentialMaterial {
+                #expect(!String(describing: client).contains(secret))
+                #expect(!String(reflecting: client).contains(secret))
+                #expect(!String(describing: Array(Mirror(reflecting: client).children)).contains(secret))
+            }
             _ = try await client.refresh(refreshToken: OAuthRefreshToken("private-refresh-secret"))
             // Headerless responses retain the route's conservative one-second pacing.
             // Advance virtual time between completed calls so the fixture needs no sleeper.
@@ -401,7 +725,9 @@ extension OAuthClientTests {
         #expect(entries.contains { $0.level == .debug && $0.metadata["dk.event"] == "oauth.request.rejected" })
         #expect(entries.contains { $0.level == .debug && $0.metadata["dk.event"] == "oauth.request.failed" })
         let rendered = recorder.entries.map { $0.message + String(describing: $0.metadata) }.joined()
-        for secret in ["private-refresh-secret", "private-response-secret", "private-transport-secret", "access_secret", "refresh_secret", "future.scope"] {
+        let sensitiveValues = ["private-refresh-secret", "private-response-secret", "private-transport-secret",
+                               "access_secret", "refresh_secret", "future.scope"] + credentialMaterial
+        for secret in sensitiveValues {
             #expect(!rendered.contains(secret))
         }
         let events = entries.compactMap { $0.metadata["dk.event"]?.description }

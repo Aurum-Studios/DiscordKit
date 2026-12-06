@@ -96,6 +96,59 @@ import Testing
         }
     }
 
+    /// Binds one redacted Basic field to each OAuth route and reserves its bytes without forwarding ambient credentials.
+    /// - Parameter path: Fixed token or revocation route segments.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [["oauth2", "token"], ["oauth2", "token", "revoke"]])
+    func oauthBasicDescriptor(path: [String]) throws {
+        let value = "Basic " + Data("1:synthetic".utf8).base64EncodedString()
+        let expectedHeader = HTTPHeader(name: "Authorization", value: value)
+        let fields = [QueryItem(name: "field", value: "a+b &")]
+        let unbound = try Endpoint<Data>(method: "POST", path: path, authentication: .none,
+                                         body: RequestBody.form(fields), decode: { $0 })
+        let endpoint = try Endpoint<Data>(oauthBasicAuthorization: value, path: path,
+                                          formFields: fields, decode: { $0 })
+
+        #expect(endpoint.accountedMetadataBytes == unbound.accountedMetadataBytes + expectedHeader.name.utf8.count + value.utf8.count)
+        #expect(endpoint.authentication == .none)
+        #expect(endpoint.usesGlobalLimit)
+        #expect(endpoint.retrySafety == .unsafe)
+        #expect(endpoint.readPolicy == nil)
+        #expect(endpoint.cacheIdentity == unbound.cacheIdentity)
+        #expect(endpoint.headers.isEmpty)
+        #expect(String(reflecting: endpoint) == "Endpoint(redacted)")
+        #expect(Mirror(reflecting: endpoint).children.map(\.label) == ["redacted"])
+        #expect(endpoint.body?.bytes == Data("field=a%2Bb+%26".utf8))
+
+        for credential in [Credential.bot(try BotToken("ambient-bot")), .bearer(try BearerToken("ambient-bearer")), .none] {
+            let request = try endpoint.makeRequest(credential: credential, userAgent: "test")
+            #expect(request.method == "POST")
+            #expect(request.url.absoluteString == "https://discord.com/api/v10/" + path.joined(separator: "/"))
+            #expect(request.headers.filter { $0.name.lowercased() == "authorization" } == [expectedHeader])
+        }
+    }
+
+    /// Refuses reserved Basic auth on other routes and refuses form-based client credentials on a Basic request.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func rejectsInvalidOAuthBasicBinding() {
+        let path = ["oauth2", "token"]
+        let authorization = "Basic " + Data("1:synthetic".utf8).base64EncodedString()
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try Endpoint<Data>(oauthBasicAuthorization: authorization, path: ["users", "@me"],
+                               formFields: [], decode: { $0 })
+        }
+        for field in [QueryItem(name: "client_id", value: "1"), QueryItem(name: "CLIENT_SECRET", value: nil)] {
+            #expect(throws: DiscordError.validation(.invalidValue)) {
+                try Endpoint<Data>(oauthBasicAuthorization: authorization, path: path, formFields: [field], decode: { $0 })
+            }
+        }
+        for malformed in ["Bearer synthetic", "Basic !", "Basic " + Data("missing-separator".utf8).base64EncodedString()] {
+            #expect(throws: DiscordError.validation(.invalidValue)) {
+                try Endpoint<Data>(oauthBasicAuthorization: malformed, path: path, formFields: [], decode: { $0 })
+            }
+        }
+    }
+
     /// Validates finite descriptor metadata, explicit read eligibility and documented bulk constraints.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func descriptorLimitsAndMetadata() throws {

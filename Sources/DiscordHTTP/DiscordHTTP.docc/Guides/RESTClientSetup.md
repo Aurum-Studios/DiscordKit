@@ -42,7 +42,13 @@ Replace the placeholder credential before running this network example. Supply a
 
 Every client using the same credential must reuse the same opaque ``RateLimitIdentity`` and ``RateLimitCoordinator``. Reuse them across reconnects and client replacement. Independent client instances do not create new Discord quota. Across processes, inject a common atomic ``RateLimitStore`` and one application mutation-order authority where writes span workers.
 
-A shared egress identifier coordinates outbound-IP invalid-response pressure across identities. Header-free globally limited webhook operations require the applicable egress identity. Keep that label opaque; credentials and user identifiers must not become metrics labels.
+A shared egress identifier coordinates outbound-IP invalid-response pressure
+across identities. Globally limited webhook operations require the applicable
+egress identity. A globally limited descriptor with the `.none` REST
+authentication policy uses the outbound-IP global budget when the client
+supplies an egress identity. That includes OAuth descriptors with their own
+Basic header.
+Keep the egress label opaque and free of credentials and user identifiers.
 
 ### Keep dependencies owned by the host
 

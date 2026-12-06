@@ -924,14 +924,14 @@ Verified 2026-12-06. These 956 reviewed records are a selected subset of discove
 | manual.8.WebhookEvents | manual | partial | 46 | 3 | 3 |
 | manual.9.AccountMerge | manual | partial | 3 | 1 | 3 |
 | manual.9.AccountUnmerge | manual | partial | 2 | 1 | 3 |
-| manual.9.AuthorizationFlow | manual | partial | 5 | 2 | 4 |
+| manual.9.AuthorizationFlow | manual | partial | 5 | 2 | 5 |
 | manual.9.AuthorizationInformation | manual | partial | 1 | 1 | 1 |
 | manual.9.BotApplicationInformation | manual | supported | 1 | 1 | 1 |
 | manual.9.ProvisionalBot | manual | supported | 1 | 1 | 4 |
 | manual.9.ProvisionalExternal | manual | supported | 1 | 1 | 4 |
 | manual.9.PublisherChild | manual | supported | 1 | 1 | 4 |
-| manual.9.TokenGrants | manual | partial | 1 | 1 | 3 |
-| manual.9.TokenRevocation | manual | supported | 1 | 1 | 2 |
+| manual.9.TokenGrants | manual | partial | 1 | 1 | 9 |
+| manual.9.TokenRevocation | manual | supported | 1 | 1 | 3 |
 | manual.api20261105.ApplicationRoleConnection.writtenContract | manual | partial | 5 | 1 | 2 |
 | manual.api20261105.AuditLogEvent.positionUpdates | manual | supported | 3 | 2 | 3 |
 | manual.api20261105.ChannelEndpoints.memberPermissions | manual | supported | 6 | 1 | 6 |

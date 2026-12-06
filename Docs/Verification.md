@@ -31,6 +31,25 @@ bot and user consent for both lookup routes and uses the exact wire names for
 the two provider identifiers. [DKIT-7 evidence](Tasks/DKIT-7/20261206T142252Z/EVIDENCE.md#phase-2--candidate-validation) ·
 [Independent review](Reviews/DKIT-7.md)
 
+## OAuth client authentication
+
+Independent review accepted `8171ebfe7ff87e9f274c0910ea948b56e8f12ab4`.
+The exact candidate passed 102 focused Swift tests in 12 suites. They covered
+legacy factory inference, all five named descriptor factories, authentication
+placement, S256 binding, revocation, redaction and bounded retry behavior.
+The full serial macOS arm64 run on Swift 6.4.2 reported 2,747 tests in
+343 suites with one opt-in MLS++ interoperability skip. A separate concurrent
+attempt reported 62 issues, including deadline failures. The OAuthApp build,
+approved-base API comparison and strict 33-module root DocC conversion passed.
+
+The 89 focused tests and the full run reporting 2,745 tests in 342 suites
+belong to the earlier blocked checkpoint
+`5487ecc6d8f56e801355dbfe16951812f32f6521`. Hosted and authenticated Discord
+qualification remain pending.
+[OAuth parity and provenance](Parity/changes/2026-12-06-oauth-client-authentication.md) ·
+[Independent review](Reviews/DKIT-6.md) ·
+[DKIT-6 evidence](Tasks/DKIT-6/20261206T142235Z/EVIDENCE.md)
+
 ## December 6 UTC upstream maintenance and compatibility
 
 DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local

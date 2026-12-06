@@ -37,6 +37,13 @@ copyright:end -->
 - Document the owning bot and user consent requirements for both Application
   Identity lookups. Typed fixtures cover Discord `user_id` values and older
   results that decode an omitted ID as `.absent`. [Application Identity lookup contract](Parity/changes/2026-12-06-application-identity-user-id.md)
+- Offer HTTP Basic client authentication for OAuth code exchange, refresh,
+  client credentials, and access or refresh token revocation through
+  `OAuthClient.confidential` and the named descriptor factories. Existing
+  confidential calls keep form credentials and existing factory references
+  keep their inferred types. No-secret S256 code exchange is available
+  independently of the Developer Portal setting required for no-secret refresh.
+  [OAuth client authentication](Parity/changes/2026-12-06-oauth-client-authentication.md)
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.
 - Define TeamCity certification for Linux x64 and macOS ARM64, with independent
   build and test jobs, a manual GitHub Release deployment and a retained DocC

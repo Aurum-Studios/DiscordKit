@@ -10,7 +10,7 @@ https://aurum-studios.com
 Build from the repository root:
 
 ```sh
-swift build --package-path Examples/OAuthApp
+swift build --package-path Examples/OAuthApp --force-resolved-versions
 ```
 
 The example creates an idle state/issuer-bound user-install code flow with fresh
@@ -22,10 +22,15 @@ Interactions, GameServices, Commerce and concrete network adapters.
 A real host supplies `OAuthBrowserAdapter` with its main-actor OS browser session,
 binds the flow to the authenticated user session, and passes the validated code
 to `OAuthClient.exchange`. Confidential server applications keep their client
-secret on the backend. Explicit Public Client-enabled applications use
-`OAuthClientAuthentication.publicPKCE` and keep secrets out of distributed apps.
-Inject and share a REST rate authority/application identity and bounded transactional
-secure token storage; construction starts no tasks or network work.
+secret on the backend and may pass `.clientSecretBasic` to
+`OAuthClient.confidential(rest:authentication:method:)`. The existing
+`OAuthClient(rest:authentication:)` initializer sends confidential credentials
+in the form. Use
+`OAuthClientAuthentication.publicPKCE` to exchange an S256 code without a
+secret. No-secret refresh requires Public Client configuration in the
+Developer Portal. Share the REST rate authority and application identity
+across workers, and supply bounded, transactional secure token storage.
+Constructing the OAuth client starts no tasks or network work.
 
 See [OAuth contracts](../../Docs/OAuth.md) for callback, expiry, cancellation,
 refresh, publisher lineage and storage ownership. Building is local compilation

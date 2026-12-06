@@ -47,6 +47,9 @@ actions for channel-category moves, and granted OAuth token scopes. Scope is
 limited to request encoding and supplied response or event decoding. The
 review lists open cases for inline audio, shared component limits, RPC, OAuth
 discovery, Application Identity, Voice, DAVE and Social deauthorization.
+DKIT-6 adds [OAuth authentication and revocation fixtures](changes/2026-12-06-oauth-client-authentication.md).
+Live Discord app eligibility, including no-secret HTTP revocation, remains
+separate from that offline coverage.
 
 ## Probe evidence
 

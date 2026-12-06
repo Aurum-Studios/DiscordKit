@@ -10,6 +10,10 @@ copyright:end -->
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,
   YouTrack and GitHub delivery against the actual projects and agents.
+- The [OAuth client](OAuth.md#token-operations-and-request-policy) implements
+  Basic opt-in, confidential form credentials and no-secret S256 exchange.
+  The [OAuth parity record](Parity/changes/2026-12-06-oauth-client-authentication.md)
+  records platform and live-service evidence limits.
 - Review the [parity ledger](Parity/README.md) and [task records](Tasks/README.md)
   when selecting the next product milestone. Use `discordkit-plan` to record its
   acceptance criteria and verification commands.
