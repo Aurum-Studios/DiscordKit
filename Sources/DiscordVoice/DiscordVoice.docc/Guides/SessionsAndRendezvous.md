@@ -134,6 +134,13 @@ If the owner terminates, join again with fresh credentials and wait for
 Ready on the new owner. Rebuild and reapply the full map from the current
 SSRC table. Reapplication is caller-driven. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
 
+When injected directly, the built-in DAVE adapter checks the full outbound
+Commit/Welcome against the smaller of ``VoiceSessionConfiguration/maximumFrameBytes``
+and one MiB before it publishes a proposal batch. If the output exceeds that
+limit, the adapter emits no command and preserves the live epoch and tentative
+commit. The supervisor can restore readiness from the retained epoch. Custom
+backends continue to process controls through ``VoiceSessionE2EE``.
+
 ### Verify supervision without credentials
 
 Use injected transports and clocks to test both event orders, null endpoint, replacement, stale generation, deadlines, ACK debt, resume, canceled factory, early E2EE controls and repeated cleanup. Scripted sockets cover explicit and omitted Hello versions, rejection before handshake traffic, redacted diagnostics and cleanup on both generations. Live Discord, physical route changes, independent crypto review and platform or device qualification require their own evidence.

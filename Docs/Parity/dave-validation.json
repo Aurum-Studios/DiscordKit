@@ -6,6 +6,9 @@
   "implementationComplete": true,
   "independentlyReviewed": false,
   "productionQualified": false,
+  "subsequentValidation": [
+    "changes/2026-12-06-dave-proposal-batches.md"
+  ],
   "environment": {
     "os": "macOS 27.0.1 (26A434)",
     "architecture": "arm64",

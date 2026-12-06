@@ -34,6 +34,11 @@ H265 normalization is checked across synthetic frame splitting/reassembly. Tampe
 and replayed media are rejected, and every MLS/cipher owner is closed. This does
 not run RTP video packetizers or compare against an independent complete client.
 
+The demonstration calls `DAVEProtocolSession` directly, using its default
+one-MiB proposal output limit. The supervised adapter can apply a smaller
+configured Voice cap before publishing a proposal batch.
+[Supervised Voice sessions](../../Docs/VoiceSessions.md#session-supervision-and-secure-composition)
+
 It also drains synthetic PCM through the bounded
 AsyncSequence/windowed-sinc resampler and checks exactly 1,920 output frames with a
 sample clock, then checks silence rejection by statistical VAD. It separately

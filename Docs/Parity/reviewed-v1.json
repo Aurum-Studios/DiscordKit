@@ -70609,7 +70609,11 @@
         "evidence.dave.DAVEProtocolSessionTests.authenticatedWelcomeGroupAndSenderMismatchRecover",
         "evidence.dave.DAVEProtocolSessionTests.missingAndWrongExternalSenderFailClosed",
         "evidence.dave.DAVEProtocolSessionTests.staleTransitionsDowngradesAndUnsupportedVersionsClose",
-        "evidence.dave.DAVEProtocolSessionTests.membershipBoundsAndUnauthorizedProposalsClose",
+        "evidence.dave.DAVEProtocolSessionTests.membershipControlCapacityClosesSession",
+        "evidence.dave.DAVEProtocolSessionTests.unauthorizedProposalBatchIsRefusedAndCanRetry",
+        "evidence.dave.DAVEProposalBatchTests.rejectedBatchPreservesEpochQueueAndExactCandidate",
+        "evidence.dave.DAVEProposalBatchTests.staleQueuedProposalRecheckPreservesQueue",
+        "evidence.dave.DAVEProposalBatchTests.validRetryAndRevokeToEmptyPublishWholeBatch",
         "evidence.dave.DAVEProtocolSessionTests.pendingReplayAndBudgetDoNotBlockIndependentActiveEpoch",
         "evidence.dave.DAVEProtocolSessionTests.concurrentAdmissionsCancellationAndCleanup",
         "evidence.dave.DAVEProtocolSessionTests.epochResetSelfDisconnectAndClockFailure",
@@ -98165,9 +98169,29 @@
       "anchor": "staleTransitionsDowngradesAndUnsupportedVersionsClose"
     },
     {
-      "id": "evidence.dave.DAVEProtocolSessionTests.membershipBoundsAndUnauthorizedProposalsClose",
+      "id": "evidence.dave.DAVEProtocolSessionTests.membershipControlCapacityClosesSession",
       "path": "Tests/DiscordDAVETests/DAVEProtocolSessionTests.swift",
-      "anchor": "membershipBoundsAndUnauthorizedProposalsClose"
+      "anchor": "membershipControlCapacityClosesSession"
+    },
+    {
+      "id": "evidence.dave.DAVEProtocolSessionTests.unauthorizedProposalBatchIsRefusedAndCanRetry",
+      "path": "Tests/DiscordDAVETests/DAVEProtocolSessionTests.swift",
+      "anchor": "unauthorizedProposalBatchIsRefusedAndCanRetry"
+    },
+    {
+      "id": "evidence.dave.DAVEProposalBatchTests.rejectedBatchPreservesEpochQueueAndExactCandidate",
+      "path": "Tests/DiscordDAVETests/DAVEProposalBatchTests.swift",
+      "anchor": "rejectedBatchPreservesEpochQueueAndExactCandidate"
+    },
+    {
+      "id": "evidence.dave.DAVEProposalBatchTests.staleQueuedProposalRecheckPreservesQueue",
+      "path": "Tests/DiscordDAVETests/DAVEProposalBatchTests.swift",
+      "anchor": "staleQueuedProposalRecheckPreservesQueue"
+    },
+    {
+      "id": "evidence.dave.DAVEProposalBatchTests.validRetryAndRevokeToEmptyPublishWholeBatch",
+      "path": "Tests/DiscordDAVETests/DAVEProposalBatchTests.swift",
+      "anchor": "validRetryAndRevokeToEmptyPublishWholeBatch"
     },
     {
       "id": "evidence.dave.DAVEProtocolSessionTests.pendingReplayAndBudgetDoNotBlockIndependentActiveEpoch",

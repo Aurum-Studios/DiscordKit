@@ -953,7 +953,7 @@ Verified 2026-12-06. These 956 reviewed records are a selected subset of discove
 | manual.codecs.OpusMediaFraming | manual | partial | 2 | 99 | 144 |
 | manual.codecs.VoiceGatewayControlPlane | manual | partial | 11 | 3 | 4 |
 | manual.codecs.VoiceTransportPrimitives | manual | partial | 17 | 3 | 6 |
-| manual.dave.DAVEIntegration | manual | partial | 4 | 17 | 54 |
+| manual.dave.DAVEIntegration | manual | partial | 4 | 17 | 58 |
 | manual.dkit12.botInstallTokenScopes | manual | partial | 3 | 1 | 2 |
 | manual.dkit12.guildCategoryMove | manual | partial | 3 | 1 | 2 |
 | manual.dkit12.threadStarterReference | manual | supported | 2 | 2 | 2 |

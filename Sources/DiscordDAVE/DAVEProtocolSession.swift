@@ -5,6 +5,7 @@
 
 import DiscordLogging
 import Crypto
+import DiscordCore
 import DiscordMLS
 import DiscordVoice
 import Foundation
@@ -125,11 +126,29 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
     ///   - now: Finite monotonically nondecreasing seconds, injected by the connection owner.
     /// - Returns: Zero or more client commands in order, at most an invalid notification
     ///   followed by a fresh package, or one commit/acknowledgement. No socket writes occur.
-    /// - Throws: Cancellation before admission, overlap, clock/version/transition or wire
-    ///   failures. Invalid Commit/Welcome instead resets secrets and returns recovery commands.
-    ///   Other admitted failures close all secrets. A caller must serialize and process
-    ///   complete results before sending another control. Lost results require a rejoin.
+    ///   Rejected opcode-27 bodies or proposal transactions return no commands and
+    ///   preserve the admitted queue, candidate and live epoch. An accepted transaction
+    ///   can also return no command when the queue is empty or the local member must
+    ///   wait for a peer's commit of its own removal. Direct calls use the
+    ///   default one-MiB proposal output limit.
+    /// - Throws: Cancellation, overlap, clock/version/transition, other malformed
+    ///   controls or unexpected internal failures. Invalid Commit/Welcome instead
+    ///   resets secrets and returns recovery commands. Other admitted failures close
+    ///   all secrets. Serialize calls and process each complete result before sending
+    ///   another control. Lost results require a rejoin.
     public func receive(_ frame: VoiceGatewayFrame, now: TimeInterval) async throws -> [VoiceGatewayFrame] {
+        try await receive(frame, now: now, proposalOutputLimits: .default)
+    }
+
+    /// Processes one control under this owner's exclusive admission.
+    /// - Parameters:
+    ///   - frame: Authenticated control from the exact Voice socket.
+    ///   - now: Finite nondecreasing seconds in the connection's clock domain.
+    ///   - proposalOutputLimits: Effective outbound cap for a complete proposal command.
+    /// - Returns: Ordered commands. A refused batch consumes no proposal or candidate state.
+    /// - Throws: Closure, cancellation, phase, clock, or unexpected protocol failures.
+    func receive(_ frame: VoiceGatewayFrame, now: TimeInterval,
+                 proposalOutputLimits: JSONLimits) async throws -> [VoiceGatewayFrame] {
         try begin(); defer { busy = false }
         let logger = DiscordLog.makeLogger("dave.protocol")
         logger.trace("DAVE control admitted", metadata: ["dk.event": "dave.control.admitted"])
@@ -138,8 +157,17 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
             guard version != nil else { throw DAVESessionError.invalidTransition }
             logger.trace("DAVE control envelope decoding", metadata: ["dk.event": "dave.control.decoding",
                 "dk.opcode": .stringConvertible(frame.opcode), "dk.participants": .stringConvertible(expectedParticipants.count)])
-            let message = try DAVESignaling.decode(frame, maximumMembers: maximumMembers)
-            let commands = try await consume(message, now: now)
+            let isProposalBatch = frame.opcode == VoiceGatewayOpcode.daveMLSProposals.rawValue
+            if isProposalBatch, transition != nil { throw DAVESessionError.invalidTransition }
+            let message: DAVESignaling
+            do {
+                message = try DAVESignaling.decode(frame, maximumMembers: maximumMembers)
+            } catch let error where isProposalBatch && Self.isProposalBodyRefusal(error) {
+                try Task.checkCancellation()
+                logger.debug("DAVE proposal body refused", metadata: ["dk.event": "dave.proposals.body_refused"])
+                return []
+            }
+            let commands = try await consume(message, now: now, proposalOutputLimits: proposalOutputLimits)
             logger.trace("DAVE control ownership effects completed", metadata: ["dk.event": "dave.control.completed",
                 "dk.commands": .stringConvertible(commands.count), "dk.active_epoch": .stringConvertible(active != nil),
                 "dk.pending_epoch": .stringConvertible(pending != nil)])
@@ -292,9 +320,11 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
     /// - Parameters:
     ///   - message: Parsed control from this authenticated Voice connection.
     ///   - now: Already checked monotonic seconds used for epoch expiry.
+    ///   - proposalOutputLimits: Complete outbound proposal-command limits.
     /// - Returns: Ordered client commands; invalid MLS selection produces fresh-package recovery.
     /// - Throws: Invalid transition, membership, version, signature or capacity errors.
-    private func consume(_ message: DAVESignaling, now: TimeInterval) async throws -> [VoiceGatewayFrame] {
+    private func consume(_ message: DAVESignaling, now: TimeInterval,
+                         proposalOutputLimits: JSONLimits) async throws -> [VoiceGatewayFrame] {
         switch message {
         case .connected(let ids):
             let next = expectedParticipants.union(ids)
@@ -336,15 +366,9 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
             guard transition == id else { throw DAVESessionError.invalidTransition }
             try await activate(now: now); return []
         case .appendProposals(let messages):
-            guard transition == nil else { throw DAVESessionError.invalidTransition }
-            guard let group else { return [] }
-            for bytes in messages { _ = try await group.cacheProposal(bytes) }
-            return try await prepareCommit(group)
+            return try await applyProposalBatch(.append(messages), outputLimits: proposalOutputLimits)
         case .revokeProposals(let references):
-            guard transition == nil else { throw DAVESessionError.invalidTransition }
-            guard let group else { return [] }
-            for reference in references { try await group.revokeProposal(reference) }
-            return try await prepareCommit(group)
+            return try await applyProposalBatch(.revoke(references), outputLimits: proposalOutputLimits)
         case .commit(let id, let bytes):
             do {
                 guard transition == nil, let group else { throw DAVESessionError.invalidTransition }
@@ -365,19 +389,53 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
         }
     }
 
-    /// Emits the current complete candidate only when unrevoked proposals remain.
-    /// - Parameter group: Current local group; candidate bytes are idempotent until invalidated.
-    /// - Returns: Empty when no proposals remain, otherwise opcode 28 with a bare Welcome suffix.
-    /// - Throws: MLS proposal/commit or bounded framing errors; current state is not advanced.
-    private func prepareCommit(_ group: MLSGroup) async throws -> [VoiceGatewayFrame] {
-        guard await group.snapshot().pendingProposalCount > 0 else { return [] }
-        // A member proposed for removal cannot commit its own removal; another member must win.
-        let candidate: MLSTentativeCommit
-        do { candidate = try await group.prepareCommit() }
-        catch MLSError.invalidProposal { return [] }
-        var bytes = candidate.commit
-        if let welcome = candidate.welcome { bytes.append(welcome.dropFirst(4)) }
-        return [try DAVESignaling.binaryCommand(opcode: 28, body: bytes)]
+    /// Recognizes expected input errors from a bounded opcode-27 body.
+    /// - Parameter error: The decoder error after Voice framing and phase admission.
+    /// - Returns: Whether the owner can decline just this proposal body.
+    private static func isProposalBodyRefusal(_ error: any Error) -> Bool {
+        if let signaling = error as? DAVESessionError {
+            return signaling == .invalidMessage || signaling == .capacityExceeded
+        }
+        switch error as? MLSError {
+        case .malformedEncoding, .unsupportedVersion, .unsupportedCipherSuite,
+             .invalidSignature, .invalidCredential, .invalidKeyPackage, .invalidTree,
+             .invalidProposal, .invalidCommit, .capacityExceeded, .invalidConfiguration:
+            // MLS value constructors also use invalidConfiguration for malformed leaf capabilities.
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Applies one decoded proposal transaction and returns its preflighted command.
+    /// - Parameters:
+    ///   - batch: Bounded entries from the authenticated Voice frame.
+    ///   - outputLimits: Limits for the complete opcode-28 frame, including its prefix.
+    /// - Returns: Opcode 28 if produced, otherwise an empty array.
+    /// - Throws: Closure, cancellation, or unexpected failures from the group or encoder.
+    private func applyProposalBatch(_ batch: MLSProposalBatch,
+                                    outputLimits: JSONLimits) async throws -> [VoiceGatewayFrame] {
+        guard let group else { return [] }
+        let result = try await group.applyProposalBatch(batch) { candidate in
+            var bytes = candidate.commit
+            if let welcome = candidate.welcome { bytes.append(welcome.dropFirst(4)) }
+            do {
+                return try DAVESignaling.binaryCommand(opcode: 28, body: bytes, limits: outputLimits)
+            } catch JSONValueError.maximumBytesExceeded {
+                throw MLSError.capacityExceeded
+            }
+        }
+        switch result {
+        case .applied(let command):
+            if let command { return [command] }
+            return []
+        case .awaitingPeerCommit:
+            return []
+        case .rejected:
+            DiscordLog.makeLogger("dave.protocol").debug("DAVE proposal batch refused",
+                metadata: ["dk.event": "dave.proposals.batch_refused"])
+            return []
+        }
     }
 
     /// Creates bounded sender-domain owners from an authenticated MLS exporter.

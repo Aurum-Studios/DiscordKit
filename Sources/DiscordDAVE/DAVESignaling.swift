@@ -93,8 +93,19 @@ public enum DAVESignaling: Sendable, Equatable {
     /// - Returns: Client-direction Voice frame, ready for an injected WebSocket owner.
     /// - Throws: Voice framing or byte-budget errors. No network retry is performed.
     public static func binaryCommand(opcode: UInt8, body: Data) throws -> VoiceGatewayFrame {
+        try binaryCommand(opcode: opcode, body: body, limits: .default)
+    }
+
+    /// Validates a complete client binary command against an already selected output cap.
+    /// - Parameters:
+    ///   - opcode: KeyPackage 26 or Commit/Welcome 28.
+    ///   - body: Complete MLS payload without the Voice opcode.
+    ///   - limits: Whole-frame limits used before returning the command to its owner.
+    /// - Returns: A client-direction frame satisfying the given limits.
+    /// - Throws: Voice framing or byte-budget errors without I/O.
+    static func binaryCommand(opcode: UInt8, body: Data, limits: JSONLimits) throws -> VoiceGatewayFrame {
         guard opcode == 26 || opcode == 28 else { throw DAVESessionError.invalidMessage }
-        return try VoiceGatewayFrame(.binary(Data([opcode]) + body), direction: .clientToServer)
+        return try VoiceGatewayFrame(.binary(Data([opcode]) + body), direction: .clientToServer, limits: limits)
     }
 
     /// Constructs a JSON transition acknowledgement or invalid-commit notification.

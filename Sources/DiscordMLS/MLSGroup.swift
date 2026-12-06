@@ -244,6 +244,24 @@ public actor MLSKeyPackageOwner: CustomStringConvertible, CustomDebugStringConve
     public nonisolated var customMirror: Mirror { Mirror(self, children: ["state": "[REDACTED]"]) }
 }
 
+/// One authenticated delivery-service proposal operation in wire order.
+package enum MLSProposalBatch: Sendable {
+    /// Complete external proposal messages to append.
+    case append([Data])
+    /// Exact proposal references to revoke.
+    case revoke([Data])
+}
+
+/// Observable result of one all-or-nothing proposal operation.
+package enum MLSProposalBatchResult<Output: Sendable>: Sendable {
+    /// The queue is installed. Nil means the accepted batch emptied the queue or left it empty.
+    case applied(Output?)
+    /// The installed batch removes this actor's leaf. A surviving member must author the commit.
+    case awaitingPeerCommit
+    /// The proposal or its bounded output was refused. Previously admitted state survives.
+    case rejected
+}
+
 /// Actor-owned MLS 1.0 group implementing DAVE v1's external Add/Remove profile.
 ///
 /// Constructors start no work. Calls serialize without internal suspension points;
@@ -258,10 +276,53 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
     private let userID: UInt64
     private let policy: MLSGroupPolicy
     private var expectedParticipants: Set<UInt64>
-    private var proposals: [Data: (proposal: MLSProposal, bytes: Int)] = [:]
-    private var proposalOrder: [Data] = []
-    private var proposalBytes = 0
-    private var pending: (result: MLSTentativeCommit, state: MLSEpochState)?
+    /// Published proposals for this epoch, ordered by delivery.
+    private var proposalQueue = ProposalQueue()
+    /// The one local candidate eligible for an exact echo.
+    private var pending: LocalCandidate?
+
+    /// The candidate wire messages and private next-epoch state published together.
+    private typealias LocalCandidate = (result: MLSTentativeCommit, state: MLSEpochState)
+
+    /// Proposal application before a candidate author updates its path.
+    private typealias ProposalApplication =
+        (tree: MLSRatchetTree, added: [(package: MLSKeyPackage, index: UInt32)], removed: Set<UInt32>)
+
+    /// Value storage for proposals, with unique references and exact byte accounting.
+    private struct ProposalQueue {
+        /// Authenticated proposal and original wire charge by reference.
+        private(set) var entries: [Data: (proposal: MLSProposal, bytes: Int)] = [:]
+        /// Every entry's reference in the order it was delivered.
+        private(set) var order: [Data] = []
+        /// Sum of the stored entries' original wire charges.
+        private(set) var bytes = 0
+
+        /// Charges and appends one authenticated proposal with a previously absent reference.
+        /// - Parameters:
+        ///   - proposal: Authenticated Add or Remove.
+        ///   - reference: Unique reference in this queue.
+        ///   - byteCount: Admitted size of its complete MLS message.
+        ///   - policy: Count and aggregate byte budgets.
+        /// - Throws: `capacityExceeded` before changing the queue.
+        mutating func append(_ proposal: MLSProposal, reference: Data, byteCount: Int,
+                             policy: MLSGroupPolicy) throws {
+            guard entries.count < policy.maximumProposals,
+                  byteCount <= policy.maximumProposalBytes - bytes else { throw MLSError.capacityExceeded }
+            entries[reference] = (proposal, byteCount)
+            order.append(reference)
+            bytes += byteCount
+        }
+
+        /// Removes an existing reference and releases its byte charge.
+        /// - Parameter reference: Exact proposal reference to find.
+        /// - Returns: Whether this operation changed the queue.
+        mutating func remove(_ reference: Data) -> Bool {
+            guard let removed = entries.removeValue(forKey: reference) else { return false }
+            bytes -= removed.bytes
+            order.removeAll { $0 == reference }
+            return true
+        }
+    }
 
     /// Transfers fully validated private state from its single-use package owner.
     /// - Parameters:
@@ -278,7 +339,7 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
     /// - Returns: Current epoch/counts; a closed/removed owner reports no epoch or members.
     public func snapshot() -> MLSGroupSnapshot {
         MLSGroupSnapshot(epoch: state?.context.epoch, memberCount: state?.tree.memberCount ?? 0,
-            pendingProposalCount: proposals.count, pendingProposalBytes: proposalBytes,
+            pendingProposalCount: proposalQueue.entries.count, pendingProposalBytes: proposalQueue.bytes,
             hasTentativeCommit: pending != nil, isClosed: state == nil)
     }
 
@@ -319,18 +380,10 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
     ///   wrong epoch, or capacity errors. No asynchronous callbacks or network effects occur.
     public func cacheProposal(_ bytes: Data) throws -> Data {
         try Task.checkCancellation(); guard let state else { throw MLSError.closed }
-        guard bytes.count <= policy.maximumMessageBytes else { throw MLSError.capacityExceeded }
-        DiscordLog.makeLogger("mls.group").trace("MLS proposal envelope decoding", metadata: ["dk.event": "mls.proposal.decoding"])
-        let message = try MLSPublicMessage.decode(bytes)
-        guard message.groupID == state.context.groupID, message.epoch == state.context.epoch else { throw MLSError.wrongEpoch }
-        guard message.sender == .external(0), case .proposal(let proposal) = message.body else { throw MLSError.invalidProposal }
-        guard try MLSCipherSuite2.verifyWithLabel(publicKey: policy.externalSender.signatureKey, label: "FramedContentTBS",
-            content: message.signatureInput(context: nil), signature: message.signature) else { throw MLSError.invalidSignature }
-        try validateProposal(proposal, state: state)
-        let reference = try MLSCipherSuite2.refHash(label: "MLS 1.0 Proposal Reference", value: message.authenticatedContent())
-        if proposals[reference] != nil { return reference }
-        guard proposals.count < policy.maximumProposals, bytes.count <= policy.maximumProposalBytes - proposalBytes else { throw MLSError.capacityExceeded }
-        proposals[reference] = (proposal, bytes.count); proposalOrder.append(reference); proposalBytes += bytes.count; pending = nil
+        let (proposal, reference) = try authenticatedProposal(bytes, state: state)
+        if proposalQueue.entries[reference] != nil { return reference }
+        try proposalQueue.append(proposal, reference: reference, byteCount: bytes.count, policy: policy)
+        pending = nil
         return reference
     }
 
@@ -341,8 +394,89 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
     public func revokeProposal(_ reference: Data) throws {
         try Task.checkCancellation(); guard state != nil else { throw MLSError.closed }
         guard reference.count == 32 else { throw MLSError.invalidProposal }
-        if let removed = proposals.removeValue(forKey: reference) {
-            proposalBytes -= removed.bytes; proposalOrder.removeAll { $0 == reference }; pending = nil
+        if proposalQueue.remove(reference) { pending = nil }
+    }
+
+    /// Applies one DAVE batch and encodes its outbound command in one actor turn.
+    /// A batch with a valid local removal waits for a peer's selected commit.
+    /// - Parameters:
+    ///   - batch: Ordered entries from the authenticated delivery service.
+    ///   - encode: Synchronous, side-effect-free encoder. Use `MLSError.capacityExceeded`
+    ///     to refuse a candidate exceeding the output budget.
+    /// - Returns: Encoded output, an accepted empty queue, accepted self-removal awaiting a peer, or a refusal.
+    /// - Throws: Cancellation, closure, or an unexpected internal failure. No failed
+    ///   batch publishes its queue or candidate or advances the active epoch.
+    package func applyProposalBatch<Output: Sendable>(_ batch: MLSProposalBatch,
+        encode: @Sendable (MLSTentativeCommit) throws -> Output) throws -> MLSProposalBatchResult<Output> {
+        try Task.checkCancellation()
+        guard let current = state, let signingKey else { throw MLSError.closed }
+        var staged = proposalQueue
+        do {
+            switch batch {
+            case .append(let messages):
+                guard messages.count <= policy.maximumProposals else { throw MLSError.capacityExceeded }
+                for bytes in messages {
+                    try Task.checkCancellation()
+                    let proposal: MLSProposal
+                    let reference: Data
+                    do {
+                        (proposal, reference) = try authenticatedProposal(bytes, state: current)
+                    } catch MLSError.invalidConfiguration {
+                        // Malformed proposal values can fail construction before signature checks.
+                        throw MLSError.invalidProposal
+                    }
+                    guard staged.entries[reference] == nil else { throw MLSError.invalidProposal }
+                    try staged.append(proposal, reference: reference, byteCount: bytes.count, policy: policy)
+                }
+            case .revoke(let references):
+                guard references.count <= policy.maximumProposals else { throw MLSError.capacityExceeded }
+                for reference in references {
+                    try Task.checkCancellation()
+                    guard reference.count == 32, staged.remove(reference) else { throw MLSError.invalidProposal }
+                }
+            }
+            let candidate: LocalCandidate?
+            let awaitsPeerCommit: Bool
+            if staged.order.isEmpty {
+                candidate = nil
+                awaitsPeerCommit = false
+            } else {
+                guard current.context.epoch < .max else { throw MLSError.invalidCommit }
+                let applied = try applyProposals(staged.order, queue: staged, to: current, committer: nil)
+                awaitsPeerCommit = applied.removed.contains(current.ownLeaf)
+                if awaitsPeerCommit {
+                    // Only a surviving current member can author the selected peer commit.
+                    guard current.tree.memberCount > applied.removed.count else { throw MLSError.invalidProposal }
+                    candidate = nil
+                } else if staged.order == proposalQueue.order, let pending {
+                    candidate = pending
+                } else {
+                    candidate = try makeCandidate(current: current, signingKey: signingKey,
+                        references: staged.order, applied: applied)
+                }
+            }
+            let output = try candidate.map { try encode($0.result) }
+            try Task.checkCancellation()
+            proposalQueue = staged
+            pending = candidate
+            return awaitsPeerCommit ? .awaitingPeerCommit : .applied(output)
+        } catch let failure as MLSError where Self.isBatchRefusal(failure) {
+            try Task.checkCancellation()
+            return .rejected
+        }
+    }
+
+    /// Classifies expected proposal, candidate-validation and wire-budget errors.
+    /// - Parameter error: The MLS failure from staged work.
+    /// - Returns: Whether the authenticated control can be refused with the owner intact.
+    private static func isBatchRefusal(_ error: MLSError) -> Bool {
+        switch error {
+        case .malformedEncoding, .unsupportedVersion, .unsupportedCipherSuite,
+             .invalidSignature, .authenticationFailed, .invalidCredential, .invalidKeyPackage,
+             .invalidTree, .invalidProposal, .invalidCommit, .wrongEpoch, .capacityExceeded:
+            return true
+        case .invalidConfiguration, .replayedMessage, .closed, .removed, .staleGeneration, .confirmationFailed:
+            return false
         }
     }
 
@@ -356,8 +490,24 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
     public func prepareCommit() throws -> MLSTentativeCommit {
         try Task.checkCancellation(); guard let current = state, let signingKey else { throw MLSError.closed }
         if let pending { return pending.result }
-        guard current.context.epoch < .max, !proposalOrder.isEmpty else { throw MLSError.invalidCommit }
-        let applied = try applyProposals(proposalOrder, to: current, committer: current.ownLeaf)
+        let references = proposalQueue.order
+        guard current.context.epoch < .max, !references.isEmpty else { throw MLSError.invalidCommit }
+        let applied = try applyProposals(references, queue: proposalQueue, to: current, committer: current.ownLeaf)
+        let candidate = try makeCandidate(current: current, signingKey: signingKey, references: references, applied: applied)
+        pending = candidate
+        return candidate.result
+    }
+
+    /// Builds a local candidate from validated proposals without changing actor state.
+    /// - Parameters:
+    ///   - current: The authenticated epoch whose members authenticate the commit.
+    ///   - signingKey: This member's matching private signer.
+    ///   - references: The ordered proposal references for the candidate.
+    ///   - applied: Validated public tree and the additions that need Welcome secrets.
+    /// - Returns: Complete bounded Commit/Welcome output and private next-epoch state.
+    /// - Throws: Cryptographic, encoding, membership or capacity failures.
+    private func makeCandidate(current: MLSEpochState, signingKey: Data, references: [Data],
+                               applied: ProposalApplication) throws -> LocalCandidate {
         var tree = applied.tree
         let leafKey = P256.KeyAgreement.PrivateKey(compactRepresentable: false)
         let generated = try tree.prepareUpdate(leafIndex: current.ownLeaf, leafEncryptionKey: leafKey.publicKey.x963Representation,
@@ -366,7 +516,7 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
         let provisional = try nextContext(current: current, tree: tree, confirmed: current.context.confirmedTranscriptHash)
         let path = try tree.encryptUpdatePath(generated, sender: current.ownLeaf, groupContext: provisional.encoded(), excluding: Set(applied.added.map(\.index)))
         var message = MLSPublicMessage(groupID: current.context.groupID, epoch: current.context.epoch,
-            sender: .member(current.ownLeaf), body: .commit(MLSCommit(references: proposalOrder, path: path)))
+            sender: .member(current.ownLeaf), body: .commit(MLSCommit(references: references, path: path)))
         message.signature = try MLSCipherSuite2.signWithLabel(privateKey: signingKey, label: "FramedContentTBS",
             content: message.signatureInput(context: current.context))
         let confirmed = try MLSCipherSuite2.hash(current.interimTranscript + message.transcriptInput())
@@ -382,7 +532,7 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
             keys: MLSEpochKeys(schedule), interimTranscript: mlsInterimTranscript(confirmed: confirmed, confirmation: message.confirmationTag))
         let welcome = try makeWelcome(added: applied.added, generated: generated, state: candidate, schedule: schedule, confirmation: message.confirmationTag, signingKey: signingKey)
         let result = MLSTentativeCommit(commit: commit, welcome: welcome, epoch: context.epoch)
-        pending = (result, candidate); return result
+        return (result, candidate)
     }
 
     /// Processes the delivery-service-selected public commit for this exact epoch.
@@ -419,7 +569,7 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
         guard try MLSCipherSuite2.verifyWithLabel(publicKey: senderLeaf.signatureKey, label: "FramedContentTBS",
             content: message.signatureInput(context: current.context), signature: message.signature) else { throw MLSError.invalidSignature }
         logger.trace("MLS commit sender authenticated", metadata: ["dk.event": "mls.commit.sender.authenticated"])
-        let applied = try applyProposals(commit.references, to: current, committer: sender)
+        let applied = try applyProposals(commit.references, queue: proposalQueue, to: current, committer: sender)
         logger.trace("MLS commit proposals validated", metadata: ["dk.event": "mls.commit.proposals.validated",
             "dk.added": .stringConvertible(applied.added.count), "dk.removed": .stringConvertible(applied.removed.count)])
         guard let path = commit.path else {
@@ -542,6 +692,25 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
         guard value != 0 else { throw MLSError.invalidCredential }; return value
     }
 
+    /// Authenticates one exact external proposal against the current group and session.
+    /// - Parameters:
+    ///   - bytes: Complete bounded MLS public message.
+    ///   - state: Current epoch and group against which the message is checked.
+    /// - Returns: Validated Add/Remove and its RFC proposal reference.
+    /// - Throws: Wire, size, signature, epoch, credential or proposal validation errors.
+    private func authenticatedProposal(_ bytes: Data, state: MLSEpochState) throws -> (MLSProposal, Data) {
+        guard bytes.count <= policy.maximumMessageBytes else { throw MLSError.capacityExceeded }
+        DiscordLog.makeLogger("mls.group").trace("MLS proposal envelope decoding", metadata: ["dk.event": "mls.proposal.decoding"])
+        let message = try MLSPublicMessage.decode(bytes)
+        guard message.groupID == state.context.groupID, message.epoch == state.context.epoch else { throw MLSError.wrongEpoch }
+        guard message.sender == .external(0), case .proposal(let proposal) = message.body else { throw MLSError.invalidProposal }
+        guard try MLSCipherSuite2.verifyWithLabel(publicKey: policy.externalSender.signatureKey, label: "FramedContentTBS",
+            content: message.signatureInput(context: nil), signature: message.signature) else { throw MLSError.invalidSignature }
+        try validateProposal(proposal, state: state)
+        let reference = try MLSCipherSuite2.refHash(label: "MLS 1.0 Proposal Reference", value: message.authenticatedContent())
+        return (proposal, reference)
+    }
+
     /// Checks a separately authenticated proposal's intrinsic validity and session authority.
     /// - Parameters:
     ///   - proposal: Verified external Add or Remove.
@@ -559,17 +728,20 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
 
     /// Applies complete reference-only membership changes in RFC Update/Remove/Add order.
     /// - Parameters:
-    ///   - references: Every currently cached unrevoked reference, unique and nonempty.
+    ///   - references: Every unrevoked reference in the selected order, unique and nonempty.
+    ///   - queue: The staged or published proposals that must be covered exactly.
     ///   - state: Current authenticated epoch, copied for failure atomicity.
-    ///   - committer: Current member author, who cannot remove themselves.
+    ///   - committer: Member author, who cannot remove themselves. Nil validates a batch
+    ///     before deciding whether a local candidate is possible.
     /// - Returns: Candidate tree, additions in commit order and explicit removed leaf indices.
     /// - Throws: Invalid references, duplicate removals/identities, self-removal, or capacity errors.
-    private func applyProposals(_ references: [Data], to state: MLSEpochState, committer: UInt32) throws -> (tree: MLSRatchetTree, added: [(package: MLSKeyPackage, index: UInt32)], removed: Set<UInt32>) {
+    private func applyProposals(_ references: [Data], queue: ProposalQueue,
+                                to state: MLSEpochState, committer: UInt32?) throws -> ProposalApplication {
         guard !references.isEmpty, Set(references).count == references.count,
-              Set(references) == Set(proposalOrder) else { throw MLSError.invalidCommit }
+              Set(references) == Set(queue.order) else { throw MLSError.invalidCommit }
         var tree = state.tree; var removes: Set<UInt32> = []; var additions: [MLSKeyPackage] = []
         for reference in references {
-            guard let entry = proposals[reference] else { throw MLSError.invalidProposal }
+            guard let entry = queue.entries[reference] else { throw MLSError.invalidConfiguration }
             try validateProposal(entry.proposal, state: state)
             switch entry.proposal {
             case .remove(let index): guard index != committer, removes.insert(index).inserted else { throw MLSError.invalidProposal }
@@ -676,5 +848,5 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
 
     /// Releases all tentative/proposal metadata after an accepted epoch or closure.
     /// No resources remain awaiting callbacks; repeated calls are harmless.
-    private func clearPending() { pending = nil; proposals.removeAll(); proposalOrder.removeAll(); proposalBytes = 0 }
+    private func clearPending() { pending = nil; proposalQueue = ProposalQueue() }
 }

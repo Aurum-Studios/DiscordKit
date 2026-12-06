@@ -89,6 +89,15 @@ come from authenticated Ready/Speaking controls; RTP cannot create membership.
 The adapter serializes bounded concurrent media and prioritizes queued controls,
 reserving control admission capacity. No crypto overlap flag is bypassed.
 
+When you inject `DAVEVoiceSession` directly, it checks the complete outbound
+Commit/Welcome against the smaller of `VoiceSessionConfiguration.maximumFrameBytes`
+and one MiB before publishing the proposal queue or tentative commit. If a
+valid incoming batch would produce an oversized result, the adapter returns
+no command. The earlier queue, candidate and live epoch remain available, so
+the supervisor can restore media readiness. Custom backends still receive
+controls through `VoiceSessionE2EE` and own their own state and output bounds.
+[DAVE proposal behavior](DAVE.md#session-admission-and-signaling)
+
 Early authenticated DAVE controls are retained in order under both count and
 aggregate byte bounds until Session Description starts DAVE. Membership changes
 revoke media until actual epoch/membership state reauthorizes it. Readiness merges

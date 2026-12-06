@@ -18,7 +18,7 @@ The constructor starts no transport or timers. `start(protocolVersion:)` accepts
 
 The owner decodes authenticated DAVE controls, updates expected membership and exchanges bounded MLS proposals/candidates/Welcome. Several members may prepare a commit. A local candidate does not automatically win, and preparing receive keys does not immediately authorize sending.
 
-The authenticated delivery choice and Ready/Execute transition control decide which epoch becomes active. ``DAVEProtocolSession`` retains that ordering and can prepare a selected remote candidate before execution. Membership changes revoke media until the current epoch actually authorizes it. Invalid messages and downgrade fail closed rather than keeping stale optimistic readiness.
+The authenticated delivery choice and Ready/Execute transition control decide which epoch becomes active. ``DAVEProtocolSession`` retains that ordering and can prepare a selected remote candidate before execution. Membership changes revoke media until the current epoch actually authorizes it. Fatal signaling failures and downgrade fail closed.
 
 ```swift
 import DiscordDAVE
@@ -37,9 +37,33 @@ func processDAVEControl(
 
 The application sends returned commands once, in order, on the same authenticated Voice socket. The helper does not validate a socket source or retry writes. Time must be finite, nonnegative and nondecreasing in the one monotonic domain shared with frame expiry; wall-clock changes are not a suitable source.
 
+### Process complete proposal batches
+
+``DiscordDAVE/DAVEProtocolSession/receive(_:now:)`` applies each authenticated
+opcode 27 append or revoke as one batch. An admitted batch refusal returns zero
+commands and preserves the proposal queue and tentative commit. Readiness can
+continue through the active epoch, and the next valid control can proceed. The
+owner checks the trusted external sender's proposal signatures, group, epoch
+and authorized membership. Both operations enforce reference uniqueness and
+configured count and byte limits.
+
+A successful revocation can empty the queue and return zero commands. An empty
+batch with queued proposals reuses the current exact candidate when available.
+When a valid batch removes the local member and another current member remains,
+the transaction reports a distinct outcome while it awaits a peer commit. DAVE
+returns zero commands. The authenticated delivery service must still select a
+peer commit that passes the existing coverage and acceptance checks.
+
 ### Prefer the supervised Voice adapter
 
 ``DAVEVoiceSession`` implements the injected Voice E2EE contract while preserving the dependency direction from DAVE to Voice. Supply the same monotonic-seconds closure to the adapter and Voice supervisor. The adapter registers SSRC bindings only from authenticated Ready/Speaking controls. RTP cannot create membership or reassign another participant's source.
+
+The supervised adapter checks the size of the complete outbound Commit/Welcome
+frame before publishing the queue or tentative commit. It uses the smaller of
+the supervisor's configured `maximumFrameBytes` and DAVE's one-MiB limit. An
+oversized Commit/Welcome returns zero commands and preserves the active epoch
+and tentative state. Direct DAVE calls use the one-MiB limit. Custom Voice
+backends continue to use the public Voice E2EE interface.
 
 The protocol owner rejects overlapping operations. The adapter adds bounded serialization, prioritizes queued controls over media and reserves one queue position for control admission. Do not bypass its overlap gate or create a parallel protocol writer to work around overload. Stop/close must revoke admission and await cleanup.
 

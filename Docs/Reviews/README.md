@@ -22,6 +22,7 @@ Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance
 
 - [DKIT-6 · OAuth token client authentication](DKIT-6.md)
 - [DKIT-12 · Upstream review ledger and compatibility fixtures](DKIT-12.md)
+- [DKIT-10 · Transactional DAVE proposal batches](DKIT-10.md)
 - [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md)
 - [DKIT-3 · Typed message audio previews](DKIT-3.md)
 - [DKIT-4 · Shared Text Display limit](DKIT-4.md)
