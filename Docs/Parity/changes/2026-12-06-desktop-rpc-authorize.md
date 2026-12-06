@@ -25,9 +25,11 @@ The canonical factory adds `scope` string and array encodings with omission
 and explicit null. The raw initializer supports the legacy alias and preserves
 both keys when supplied. Nonnull `scopes` takes precedence for validation of
 effective scopes. A null legacy alias falls back to `scope`. Explicitly empty
-scope forms remain invalid. The previous factory continues to send its
-`scopes` array. Nullable OAuth options preserve their requested wire form.
-The library requires an explicit S256 challenge and method when using PKCE.
+scope forms remain invalid. Scope strings use ASCII-space separators and
+reject Unicode whitespace scalars inside tokens. The previous factory
+continues to send its `scopes` array. Nullable OAuth options preserve their
+requested wire form. PKCE requires a canonical unpadded base64url SHA-256
+challenge and the explicit `S256` method.
 The registered application ID remains required.
 [Desktop Sessions](../../../Sources/DiscordRPC/DiscordRPC.docc/Guides/DesktopSessions.md#request-an-authorization-code)
 

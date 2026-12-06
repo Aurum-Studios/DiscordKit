@@ -85,14 +85,17 @@ Use `RPCRequest.authorizeWithScope(clientID:scope:options:)` to write canonical
 the legacy `scopes` array. The raw initializer accepts either form under
 either name and preserves the supplied keys. A nonnull `scopes` value takes
 precedence. A null `scopes` falls back to `scope`. Omission or null under both
-names requests no scopes. Empty scope values and malformed list elements fail
-validation. The effective scopes cannot include `bot`. A one-time
-`rpc_token` is incompatible with the effective `messages.read` scope.
+names requests no scopes. Scope strings use one ASCII space between tokens and
+reject Unicode whitespace scalars within a token. Empty scope values and
+malformed list elements fail validation. The effective scopes cannot include
+`bot`. A one-time `rpc_token` is incompatible with the effective
+`messages.read` scope.
 
 `RPCAuthorizeOptions` preserves omission, null, and supplied values for OAuth
 options. Use `code` for the response type, `consent` or `none` for the prompt,
-and an S256 challenge and method together for PKCE. Keep caller state and any
-OAuth nonce in the request arguments. The client owns the separate frame nonce
+and a canonical 43-character unpadded base64url SHA-256 challenge paired
+with the `S256` method for PKCE. Keep caller state and any OAuth nonce in the
+request arguments. The client owns the separate frame nonce
 used for reply correlation. Callers using the raw initializer should review
 previously unchecked OAuth fields, which now reject invalid types, response
 modes, prompts and PKCE pairs. See the canonical example in the

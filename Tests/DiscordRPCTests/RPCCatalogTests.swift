@@ -152,9 +152,11 @@ import Testing
 
     /// Rejects invalid application identities, empty explicit scope selections and malformed tokens.
     @Test func authorizationRejectsMalformedScopeAndIdentityValues() throws {
+        let hiddenWhitespace = "identify\u{0600}\u{00A0}rpc"
         let invalidScopes: [JSONValue] = [
             .string(""), .string(" identify"), .string("identify "), .string("identify  rpc"),
             .string("identify\trpc"), .string("identify\nrpc"), .string("identify\u{00A0}rpc"),
+            .string(hiddenWhitespace),
             .array([]), .array([.string("")]), .array([.string("rpc voice")]),
             .array([.null]), .array([.bool(false)]), .bool(true)
         ]
@@ -179,12 +181,20 @@ import Testing
         #expect(throws: RPCCatalogError.invalidArguments) {
             try RPCRequest.authorizeWithScope(clientID: .init(rawValue: 1), scope: .value(.array([])))
         }
+        #expect(throws: RPCCatalogError.invalidArguments) {
+            try RPCRequest.authorizeWithScope(clientID: .init(rawValue: 1), scope: .value(.string(hiddenWhitespace)))
+        }
+        // The legacy array retains the existing character-based token check.
+        let legacy = try RPCRequest.authorize(clientID: .init(rawValue: 1), scopes: [hiddenWhitespace])
+        #expect(legacy.arguments["scopes"] == .array([.string(hiddenWhitespace)]))
     }
 
     /// Validates documented OAuth options, including presence, opaque values and explicit S256 pairs.
     @Test func authorizationValidatesOAuthOptionsAndPreservesPresence() throws {
         let applicationID = ApplicationID(rawValue: 1)
         let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        // Changing the final M to N changes only unused bits in the encoded SHA-256 digest.
+        let noncanonicalChallenge = String(challenge.dropLast()) + "N"
         let state = "caller state Ω"
         let nonce = "caller-oauth-nonce"
         let options = RPCAuthorizeOptions(
@@ -226,6 +236,7 @@ import Testing
             ["code_challenge": .string(challenge), "code_challenge_method": .string("s256")],
             ["code_challenge": .string(String(challenge.dropLast())), "code_challenge_method": .string("S256")],
             ["code_challenge": .string(challenge + "A"), "code_challenge_method": .string("S256")],
+            ["code_challenge": .string(noncanonicalChallenge), "code_challenge_method": .string("S256")],
             ["code_challenge": .string(String(challenge.dropLast()) + "="), "code_challenge_method": .string("S256")],
             ["code_challenge": .string(String(challenge.dropLast()) + "/"), "code_challenge_method": .string("S256")],
             ["rpc_token": .null], ["rpc_token": .string("")], ["username": .null], ["username": .string("")]
@@ -238,6 +249,11 @@ import Testing
         }
         #expect(throws: RPCCatalogError.invalidArguments) {
             try RPCRequest.authorizeWithScope(clientID: applicationID, options: .init(responseType: .value("token")))
+        }
+        #expect(throws: RPCCatalogError.invalidArguments) {
+            try RPCRequest.authorizeWithScope(clientID: applicationID, options: .init(
+                codeChallenge: .value(noncanonicalChallenge), codeChallengeMethod: .value("S256")
+            ))
         }
         #expect(throws: RPCCatalogError.invalidArguments) {
             try RPCRequest.authorizeWithScope(clientID: applicationID, scope: .value(.string("messages.read")), options: options)

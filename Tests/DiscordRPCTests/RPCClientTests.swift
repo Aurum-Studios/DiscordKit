@@ -17,6 +17,7 @@ actor RPCPeer: RPCConnection {
     private var receiveWaiter: CheckedContinuation<RPCFrame?, Never>?
     private var sent: [RPCFrame] = []
     private var sentWaiter: CheckedContinuation<RPCFrame, Never>?
+    private var boundedSentWaiter: (id: UUID, continuation: CheckedContinuation<RPCFrame, any Error>)?
     private var closed = false
     private var holdingWrites = false
     private var heldWrite: CheckedContinuation<Void, Never>?
@@ -48,8 +49,15 @@ actor RPCPeer: RPCConnection {
     func send<C: Clock>(_ frame: RPCFrame, context: TransportContext<C>) async throws where C.Duration == Duration {
         try context.check(); guard !closed else { throw RPCFailure.closed }
         DiscordLog.makeLogger("rpc.test_transport").trace("Synthetic transport send entered", metadata: ["dk.event": "test.rpc.transport.send"])
-        if let waiter = sentWaiter { sentWaiter = nil; waiter.resume(returning: frame) }
-        else { sent.append(frame) }
+        if let waiter = boundedSentWaiter {
+            boundedSentWaiter = nil
+            waiter.continuation.resume(returning: frame)
+        } else if let waiter = sentWaiter {
+            sentWaiter = nil
+            waiter.resume(returning: frame)
+        } else {
+            sent.append(frame)
+        }
         if holdingWrites { await withCheckedContinuation { heldWrite = $0 } }
     }
 
@@ -93,6 +101,47 @@ actor RPCPeer: RPCConnection {
         return await withCheckedContinuation { sentWaiter = $0 }
     }
 
+    /// Observes one write under a deadline, preserving explicit wire-order barriers.
+    /// - Parameters:
+    ///   - context: Clock and deadline for this observation.
+    ///   - onWaitScheduled: Test hook called when a suspended observer is registered.
+    /// - Returns: The next written frame in wire order.
+    /// - Throws: Cancellation, deadline, peer close, or a concurrent observation.
+    func nextSent<C: Clock>(
+        context: TransportContext<C>,
+        onWaitScheduled: @escaping @Sendable () -> Void = {}
+    ) async throws -> RPCFrame where C.Duration == Duration {
+        try await context.run { try await self.observeSent(onWaitScheduled: onWaitScheduled) }
+    }
+
+    /// Installs a single cancellation-aware observer for the next transport write.
+    /// - Parameter onWaitScheduled: Hook called after the continuation is stored.
+    /// - Returns: The queued or newly written frame.
+    /// - Throws: Cancellation, peer close, or a concurrent observation.
+    private func observeSent(onWaitScheduled: @Sendable () -> Void) async throws -> RPCFrame {
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            if !sent.isEmpty { return sent.removeFirst() }
+            guard !closed else { throw RPCFailure.closed }
+            guard boundedSentWaiter == nil, sentWaiter == nil else { throw RPCFailure.concurrentRead }
+            return try await withCheckedThrowingContinuation { continuation in
+                boundedSentWaiter = (id, continuation)
+                onWaitScheduled()
+            }
+        } onCancel: {
+            Task { await self.cancelSentObservation(id: id) }
+        }
+    }
+
+    /// Removes and resumes only the observer owned by the cancelled call.
+    /// - Parameter id: Identifier assigned at observation entry.
+    private func cancelSentObservation(id: UUID) {
+        guard let waiter = boundedSentWaiter, waiter.id == id else { return }
+        boundedSentWaiter = nil
+        waiter.continuation.resume(throwing: CancellationError())
+    }
+
     /// Waits until the session reader is suspended after consuming all input.
     func waitForRead() async {
         if isReading { return }
@@ -107,16 +156,22 @@ actor RPCPeer: RPCConnection {
     ///   - command: Optional malicious command override to test correlation rejection.
     /// - Throws: Malformed local fixture or serialization failure.
     func reply(to request: RPCFrame, data: JSONValue = .null, event: String? = nil, command: String? = nil) throws {
-        guard case .object(let object) = try JSONValue.parse(request.payload) else { throw RPCFailure.invalidPayload }
-        var response: [String: JSONValue] = ["cmd": command.map(JSONValue.string) ?? object["cmd"]!, "nonce": object["nonce"]!, "data": data]
+        guard request.opcode == .frame,
+              case .object(let object) = try JSONValue.parse(request.payload),
+              case .string(let requestCommand)? = object["cmd"], !requestCommand.isEmpty,
+              case .string(let nonce)? = object["nonce"], !nonce.isEmpty else { throw RPCFailure.invalidPayload }
+        var response: [String: JSONValue] = ["cmd": .string(command ?? requestCommand), "nonce": .string(nonce), "data": data]
         if let event { response["evt"] = .string(event) }
         push(.init(opcode: .frame, payload: try JSONValue.object(response).serialized()))
     }
 
-    /// Releases the read continuation exactly once; repeated cleanup has no additional effect.
+    /// Releases the reader and bounded write observer exactly once.
     func close() async {
         guard !closed else { return }; closed = true; closeCount += 1
         receiveWaiter?.resume(returning: nil); receiveWaiter = nil; isReading = false
+        let observer = boundedSentWaiter
+        boundedSentWaiter = nil
+        observer?.continuation.resume(throwing: RPCFailure.closed)
     }
 }
 
@@ -207,11 +262,13 @@ actor RPCPeerConnector: RPCConnector {
         ]
         let alias = try RPCRequest(command: .authorize, arguments: aliasArguments)
 
+        let clock = ContinuousClock()
+        let deadline = TransportContext(clock: clock, deadline: clock.now.advanced(by: .seconds(20)))
         try await DiscordLog.$loggerFactory.withValue({ recorder.makeLogger($0) }) {
             let peer = RPCPeer()
             let rpc = try client([peer])
-            try await rpc.connect(context: context())
             do {
+                try await rpc.connect(context: deadline)
                 var invalidArguments = aliasArguments
                 invalidArguments["response_type"] = .string(invalidResponseType)
                 #expect(throws: RPCCatalogError.invalidArguments) {
@@ -221,30 +278,20 @@ actor RPCPeerConnector: RPCConnector {
                 #expect(!recorder.entries.contains { $0.metadata["dk.event"] == "rpc.request.admitted" ||
                     $0.metadata["dk.event"] == "test.rpc.transport.send" })
 
-                async let legacyResponse = rpc.request(legacy, context: context())
-                let legacyFrame = await peer.nextSent()
-                try await peer.reply(to: legacyFrame, data: .object(["code": .string(legacyCode)]))
-                let legacyData = try await legacyResponse
-                #expect(try authorizationCode(from: legacyData) == legacyCode)
-
-                async let canonicalResponse = rpc.request(canonical, context: context())
-                let canonicalFrame = await peer.nextSent()
-                async let aliasResponse = rpc.request(alias, context: context())
-                let aliasFrame = await peer.nextSent()
-                #expect(await rpc.resourceCounts().pending == 2)
-                try await peer.reply(to: aliasFrame, data: .object(["code": .string(aliasCode)]))
-                try await peer.reply(to: canonicalFrame, data: .object(["code": .string(canonicalCode)]))
-                let (canonicalData, aliasData) = try await (canonicalResponse, aliasResponse)
-                #expect(try authorizationCode(from: canonicalData) == canonicalCode)
-                #expect(try authorizationCode(from: aliasData) == aliasCode)
-                #expect(await rpc.resourceCounts().pending == 0)
-
+                async let legacyResponse = rpc.request(legacy, context: deadline)
+                let legacyFrame = try await peer.nextSent(context: deadline)
                 let legacyNonce = try authorizationCorrelationNonce(in: legacyFrame, arguments: [
                     "client_id": .string(clientID.description),
                     "scopes": .array([.string("rpc"), .string("identify")]),
                     "rpc_token": .string(token),
                     "username": .string(username)
                 ])
+                try await peer.reply(to: legacyFrame, data: .object(["code": .string(legacyCode)]))
+                let legacyData = try await legacyResponse
+                #expect(try authorizationCode(from: legacyData) == legacyCode)
+
+                async let canonicalResponse = rpc.request(canonical, context: deadline)
+                let canonicalFrame = try await peer.nextSent(context: deadline)
                 let canonicalNonce = try authorizationCorrelationNonce(in: canonicalFrame, arguments: [
                     "client_id": .string(clientID.description),
                     "scope": .array([.string("identify"), .string("rpc")]),
@@ -255,8 +302,17 @@ actor RPCPeerConnector: RPCConnector {
                     "prompt": .string("none"),
                     "nonce": .string(oauthNonce)
                 ])
+                async let aliasResponse = rpc.request(alias, context: deadline)
+                let aliasFrame = try await peer.nextSent(context: deadline)
                 let aliasNonce = try authorizationCorrelationNonce(in: aliasFrame, arguments: aliasArguments)
-                #expect(Set([legacyNonce, canonicalNonce, aliasNonce, oauthNonce]).count == 4)
+                try #require(Set([legacyNonce, canonicalNonce, aliasNonce, oauthNonce]).count == 4)
+                #expect(await rpc.resourceCounts().pending == 2)
+                try await peer.reply(to: aliasFrame, data: .object(["code": .string(aliasCode)]))
+                try await peer.reply(to: canonicalFrame, data: .object(["code": .string(canonicalCode)]))
+                let (canonicalData, aliasData) = try await (canonicalResponse, aliasResponse)
+                #expect(try authorizationCode(from: canonicalData) == canonicalCode)
+                #expect(try authorizationCode(from: aliasData) == aliasCode)
+                #expect(await rpc.resourceCounts().pending == 0)
             } catch {
                 await rpc.close()
                 throw error
@@ -280,13 +336,13 @@ actor RPCPeerConnector: RPCConnector {
     ///   - frame: Recorded synthetic transport write.
     ///   - arguments: Independently specified exact wire arguments.
     /// - Returns: The UUID string carried by the outer envelope.
-    /// - Throws: A payload error when the recorded frame has no string nonce.
+    /// - Throws: Malformed payload or an envelope mismatch before the peer can reply.
     private func authorizationCorrelationNonce(in frame: RPCFrame, arguments: [String: JSONValue]) throws -> String {
-        #expect(frame.opcode == .frame)
+        try #require(frame.opcode == .frame)
         guard case .object(let envelope) = try JSONValue.parse(frame.payload),
               case .string(let nonce)? = envelope["nonce"] else { throw RPCFailure.invalidPayload }
-        #expect(envelope == ["cmd": .string("AUTHORIZE"), "args": .object(arguments), "nonce": .string(nonce)])
-        #expect(UUID(uuidString: nonce) != nil)
+        try #require(envelope == ["cmd": .string("AUTHORIZE"), "args": .object(arguments), "nonce": .string(nonce)])
+        try #require(UUID(uuidString: nonce) != nil)
         return nonce
     }
 
@@ -298,6 +354,82 @@ actor RPCPeerConnector: RPCConnector {
         guard case .authorized(let authorization) = try RPCResponsePayload.decode(command: .authorize, data: data)
         else { throw RPCCatalogError.invalidPayload }
         return authorization.code
+    }
+
+    /// Control actions that must end a pending frame observation without a transport write.
+    enum SentObservationStop: Equatable, Sendable {
+        /// Discards the waiting test's observation.
+        case cancellation
+        /// Closes the scripted peer.
+        case close
+        /// Expires the observation's virtual deadline.
+        case deadline
+    }
+
+    /// Releases registered observers on all terminal paths without consuming later frames.
+    /// - Parameter stop: Action taken after observing registration.
+    /// - Throws: Unexpected barrier, clock or transport failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [SentObservationStop.cancellation, .close, .deadline])
+    func boundedSendObservationStopsWithoutAFrame(_ stop: SentObservationStop) async throws {
+        let peer = RPCPeer()
+        let clock = ManualClock()
+        let deadline = TransportContext(clock: clock, deadline: clock.now.advanced(by: .seconds(1)))
+        let wallClock = ContinuousClock()
+        let harness = TransportContext(clock: wallClock, deadline: wallClock.now.advanced(by: .seconds(20)))
+        let registered = TestBarrier()
+        let finished = TestBarrier()
+        let waiting = Task {
+            defer { finished.open() }
+            return try await peer.nextSent(context: deadline, onWaitScheduled: { registered.open() })
+        }
+        defer { waiting.cancel() }
+        do {
+            try await harness.run { try await registered.wait() }
+            switch stop {
+            case .cancellation:
+                waiting.cancel()
+            case .close:
+                await peer.close()
+            case .deadline:
+                try clock.advance(by: .seconds(1))
+            }
+            // Give the test its own deadline so an observer regression can be reported.
+            try await harness.run { try await finished.wait() }
+        } catch {
+            await peer.close()
+            throw error
+        }
+
+        switch stop {
+        case .cancellation:
+            await #expect(throws: CancellationError.self) { try await waiting.value }
+        case .close:
+            await #expect(throws: RPCFailure.closed) { try await waiting.value }
+        case .deadline:
+            await #expect(throws: TransportFailure.deadlineExceeded) { try await waiting.value }
+        }
+        if stop != .close {
+            let frame = RPCFrame(opcode: .pong, payload: Data())
+            try await peer.send(frame, context: harness)
+            #expect(try await peer.nextSent(context: harness) == frame)
+        }
+        await peer.close()
+    }
+
+    /// Rejects malformed captured commands even when a reply command override is present.
+    /// - Parameter payload: Object missing a required field or carrying a nonstring field.
+    @Test(arguments: [
+        #"{"cmd":"AUTHORIZE"}"#,
+        #"{"nonce":"test-nonce"}"#,
+        #"{"cmd":null,"nonce":"test-nonce"}"#,
+        #"{"cmd":"AUTHORIZE","nonce":null}"#
+    ])
+    func scriptedReplyRejectsMalformedEnvelope(_ payload: String) async {
+        let peer = RPCPeer()
+        let frame = RPCFrame(opcode: .frame, payload: Data(payload.utf8))
+        await #expect(throws: RPCFailure.invalidPayload) { try await peer.reply(to: frame, command: "AUTHORIZE") }
+        await peer.close()
     }
 
     /// Admission overload and cancellation release only the owned waiter; late replies cannot cross callers.

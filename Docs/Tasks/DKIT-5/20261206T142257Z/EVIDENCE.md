@@ -133,3 +133,38 @@ directory holds the commands, exit statuses, API comparison, hashes of
 the inspected render nodes, and cleanup measurements. The review handoff
 records the exact successor and tracker read-back. Independent review of
 that candidate remains pending.
+
+## Rework after the blocked review
+
+The rejected candidate is `09f30e57d8b7594d2121404e3335ba3c287e4c82` against
+base `9abd9d2ee0aba8458e93eba67465ac93e869c185`. The rework is its direct
+descendant. The independent rejection receipt and SHA remain available in
+the same run's Git-common storage. The original receipt checksum was
+verified at rework entry and handoff.
+
+| Finding | Repair and affected evidence |
+| --- | --- |
+| P2 · Noncanonical S256 challenge | The validator rejects a final base64url sextet with nonzero unused bits. Both factories reject the RFC-vector last-character mutation and preserve the original canonical vector. AC-02. |
+| P2 · Scripted test can hang or trap | The AUTHORIZE fixture bounds frame observation and replies with a shared deadline. The observer releases its own continuation on cancellation, expiry or peer close. The fixture validates the envelope before replying and the peer rejects missing or mistyped correlation fields as a fixture error. Regression cases cover the three observation endings, a subsequent frame after cancellation or expiry, and four malformed envelopes. AC-03 and AC-04. |
+| P3 · Whitespace inside one scope grapheme | Both scope-string aliases and the typed string form reject a nonbreaking space paired with a grapheme prefix. The legacy array regression preserves the previous character-based check. AC-01. |
+
+### Checks on the rework
+
+- The exact rejected Swift guard accepted both malformed inputs in an isolated
+  reproduction. The repaired root SwiftPM `DiscordRPC` target built on arm64
+  macOS using Apple Swift 6.4.2 and Xcode 27.2. The final
+  `swift test --build-system swiftbuild --force-resolved-versions --jobs 2 --test-product DiscordRPCTests`
+  run passed 48 tests across five suites, including the new fixture failure
+  paths and the exact legacy/canonical frame exchange.
+- Fresh DiscordRPC public symbol fingerprints and relationships match the
+  pre-rework snapshot. The affected strict DiscordRPC DocC conversion,
+  rendered guide and symbol links, public example type-check, and 32-listing
+  repository documentation-example check passed. AC-05.
+- Parity inventory, generated-artifact comparison, and parity checks passed.
+  Copyright verification and Git whitespace checks passed. The full-package
+  Swift and 36-module DocC receipts above identify the earlier product
+  revision. The rework checks are scoped to the affected RPC product,
+  documentation and repository parity inputs.
+- The Git-common `rework-09f30e57d8b7/` receipt directory holds the commands,
+  tested input tree, outcomes, rendered checksums, and exact review SHA.
+  Hosted and live-provider qualification await their own gates.

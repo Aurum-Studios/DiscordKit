@@ -68,7 +68,7 @@ import DiscordRPC
 /// Builds a Desktop RPC authorization request from caller-owned OAuth inputs.
 /// - Parameters:
 ///   - applicationID: The registered application ID used for the desktop session.
-///   - challenge: The unpadded base64url S256 challenge for the retained verifier.
+///   - challenge: The canonical 43-character unpadded base64url S256 challenge for the retained verifier.
 ///   - state: The caller-generated OAuth state for this authorization attempt.
 ///   - nonce: The caller’s OAuth authorization nonce.
 /// - Returns: A bounded, validated AUTHORIZE request.
@@ -103,8 +103,9 @@ containing both names, use the raw ``RPCRequest`` initializer. Both names
 accept a string or array, and a nonnull `scopes` value takes precedence.
 A null `scopes` falls back to `scope`. With both fields omitted or null,
 no scopes are requested. A supplied string uses one ASCII space between
-scope names. Empty strings, empty arrays and malformed elements are rejected,
-including in an alias shadowed by precedence.
+scope names and rejects Unicode whitespace scalars within a name, including
+whitespace inside a grapheme cluster. Empty strings, empty arrays and
+malformed elements are rejected, including in an alias shadowed by precedence.
 
 The effective scopes cannot include `bot`. A one-time `rpc_token` cannot be
 used when the effective scopes include `messages.read`. Supply a nonempty
@@ -113,8 +114,10 @@ Discord controls testing access, consent and the scopes it grants.
 
 In ``RPCAuthorizeOptions``, response type, PKCE, state, prompt and nonce
 support omission and explicit null. Discord defaults the response type to `code`.
-The allowed prompts are `consent` and `none`. For PKCE, provide the challenge
-and the `S256` method together and retain the verifier for code exchange.
+The allowed prompts are `consent` and `none`. For PKCE, supply the canonical
+43-character unpadded base64url encoding of the SHA-256 digest with the
+`S256` method. The final character must have zero unused bits. Retain the
+verifier for code exchange.
 State and the OAuth nonce remain caller-owned. The OAuth `args.nonce` does
 not affect the independent frame nonce used to match replies.
 
@@ -126,7 +129,7 @@ user token for AUTHENTICATE.
 If you previously supplied OAuth options through the raw initializer, check
 your arguments before upgrading. Known keys now reject invalid types and
 values, including `response_type: "token"`, unsupported prompts, and incomplete
-or non-S256 PKCE pairs.
+or invalid PKCE pairs.
 
 ### Own reconnect and shutdown
 
