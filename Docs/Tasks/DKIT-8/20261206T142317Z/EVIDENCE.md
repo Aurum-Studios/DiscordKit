@@ -86,3 +86,36 @@ and excluded fixture payloads, endpoint and credentials. Both capability JSON
 files parsed and the `voice-control` change retained the partial coverage and
 qualification gates. The compiled public DiscordVoice comparison across
 376 symbols found no declaration or relationship changes.
+
+## Phase 3 · Candidate validation
+
+The full validation checkpoint was `a2ebbd8b53c55a6c6509f7748066fbd644f204f2` on December 6 UTC.
+Apple Swift 6.4.2 and Xcode 27.2 on arm64 macOS used the checked-in SwiftPM
+pins, two build jobs and serial test execution. Command and exit receipts
+are under `validation/` in this run's Git-common receipt directory.
+
+| Check | Result |
+| --- | --- |
+| Pinned SwiftPM build and full test suite | Pass. Swift Testing reported 2,743 tests in 342 suites with the opt-in native MLS++ interoperability case skipped. |
+| Curated Python and browser checks | Pass. 705 Python tests with eight skips and 38 browser tests. |
+| Examples and offline Knowledge Base | Pass. 32 DocC listings, 30 curated sources and 36 planned Knowledge Base pages with zero link warnings. |
+| Inventory, generation and parity | Pass at the current UTC audit date. The generator verified five byte-identical artifacts. The Voice capability and history JSON also parsed independently. |
+| Public DiscordVoice API | Pass. The compiled comparison covered 376 public symbols and their relationships and matched the baseline. |
+| Strict archive and navigation | Pass. Reused exact-candidate root library modules for graph extraction. SwiftPM's two authoring packages emitted all public library graphs and reported only the known synthetic test-module graph errors. Normalized the verified library graph set and converted and merged 36 modules with strict warnings and analysis. Inspected rendered Voice guide, session, reducer and failure navigation. |
+| Supplemental Markdown and repository hygiene | Pass. Checked 34 added local links including 10 fragments, notices and the committed diff. |
+
+### Acceptance coverage
+
+| ID | Verified outcome |
+| --- | --- |
+| DKIT-8-AC1 | The URL and Hello check share the v8 constant. Mixed explicit and omitted reports work on both socket generations. |
+| DKIT-8-AC2 | All reducer and scripted malformed/incompatible cases fail before state or handshake effects, with the public error and a redacted reason. |
+| DKIT-8-AC3 | Identify, nonce ACK, sequence sentinel and wrap, and buffered Resume use the v8 wire shapes. Resume retains the pipeline and counters and revalidates E2EE readiness. |
+| DKIT-8-AC4 | The rejected socket sends no control frames, extra retries stay unused, and terminal ownership cleanup joins and releases socket, media, UDP and DAVE resources as applicable. Manager and DAVE lifecycle suites pass. |
+| DKIT-8-AC5 | Updated Voice guides, declaration contracts, changelog and dated capability evidence. Strict archive and rendered links confirm the documented boundary. |
+
+The final record checkpoint contains stage and evidence updates. Its exact
+review SHA, narrow diff verification, resource disposition and tracker receipt
+are in the Git-common review handoff. Independent source review, hosted
+certification, live Discord, and native MLS++ interoperability remain separate
+qualification steps.
