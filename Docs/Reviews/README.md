@@ -31,3 +31,4 @@ Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance
 - [DKIT-8 · Voice Gateway Hello version validation](DKIT-8.md)
 - [DKIT-9 · Voice Gateway receive selection](DKIT-9.md)
 - [DKIT-11 · Game deauthorization and relationships](DKIT-11.md)
+- [DKIT-13 · Same-epoch DAVE commit selection](DKIT-13.md)

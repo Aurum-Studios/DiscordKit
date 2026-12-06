@@ -22,10 +22,15 @@ copyright:end -->
   [Supervised voice selection](VoiceSessions.md#selecting-received-streams)
 
 - Apply each DAVE proposal append or revoke batch atomically. A refused batch
-  preserves the live epoch, queued proposals and tentative commit, so the
+  preserves the live epoch, queued proposals and retained commits, so the
   session can process the next valid control. The built-in DAVE Voice adapter
   checks its configured outbound cap before publishing a Commit/Welcome.
   [DAVE batch behavior and parity](Parity/changes/2026-12-06-dave-proposal-batches.md)
+
+- Accept an earlier DAVE Commit when its exact candidate is retained and still
+  covers every current proposal. Deliver the Welcome paired with the selected
+  Commit to join that epoch. [Offline libdave evidence](Parity/changes/2026-12-06-dave-candidate-selection.md)
+
 - Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
   before opening a connection.
 - Validate the Voice Gateway version advertised in Hello on initial connection

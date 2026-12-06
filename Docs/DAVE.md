@@ -108,10 +108,10 @@ over the authenticated Voice connection and identify cached references. Both
 operations enforce unique references and the configured count and byte limits.
 A malformed batch body, duplicate append, unknown or repeated revocation, or
 other rejected batch leaves the existing proposal order, byte accounting and
-exact tentative candidate intact. After session and transition admission,
-refusal returns zero commands. The active epoch remains available for
-readiness and a later valid batch can proceed. Ordinary epoch expiry still
-follows the supplied clock.
+retained candidates intact. After session and transition admission, refusal
+returns zero commands. The active epoch remains available for readiness and a
+later valid batch can proceed. Ordinary epoch expiry still follows the supplied
+clock.
 
 An accepted batch emits a bounded opcode 28 Commit/Welcome when it leaves a
 queue that the local member can commit. DAVE checks the complete outbound frame
@@ -122,22 +122,28 @@ Direct DAVE calls use the one-MiB limit. Custom Voice backends keep the public
 `VoiceSessionE2EE` contract.
 
 Revoking the entire queue succeeds without output. An empty operation with
-queued proposals reuses the exact tentative candidate when one is already
-available. An authenticated removal of the local member can be staged when
-another current member remains to commit it. The batch reports a distinct
-outcome while it awaits the peer's commit, and DAVE returns zero commands.
+queued proposals reuses the current exact candidate when available. An
+authenticated removal of the local member can be staged when another current
+member remains to commit it. The batch reports a distinct outcome while it
+awaits the peer's commit, and DAVE returns zero commands.
 Selection still requires exact proposal coverage and existing commit checks
 before fresh-package recovery. The public MLS single-proposal methods continue
 to treat a valid duplicate and a well-formed unknown revocation as harmless.
 [Proposal batch parity](Parity/changes/2026-12-06-dave-proposal-batches.md) ·
 [Public MLS handshake](MLS.md#actor-api-and-lifecycle)
 
-The MLS group advances only after delivery-service selection. A validated
-Commit or Welcome installs pending receiving ciphers and emits readiness
-(opcode 23). Sending stays on the active epoch until execute (opcode 22).
-Initialization transition zero activates immediately, including the
-sole-member epoch-zero case. Same-epoch protocol transitions retain existing
-cipher owners and counters.
+The MLS group advances only after delivery-service selection. It retains up to
+16 local Commit candidates for the current epoch in creation order. A successful
+new candidate at capacity evicts the oldest. An opcode 29 echo can select an
+earlier candidate when its authenticated bytes match the stored Commit and its
+references match the current unrevoked proposal set. Deliver the Welcome paired
+with the selected Commit. For a nonzero transition, a validated Commit or Welcome
+installs pending receiving ciphers and emits Ready (opcode 23). Sending stays on
+the active epoch until Execute (opcode 22). Transition zero activates immediately
+without Ready, including the sole-member initialization. A trusted membership
+change clears the retained candidates. Receive admission checks the updated
+membership immediately, including when trying an older epoch. Same-epoch
+protocol transitions retain existing cipher owners and counters.
 
 Invalid selected Commit/Welcome produces opcode 31 followed by a fresh opcode
 26 package. Recovery closes prior media, group and package owners and clears
@@ -287,6 +293,11 @@ algorithm bytes. The [codec oracle record](Parity/dave-codec-oracle.json) record
 eight exact comparisons between production Swift transforms and the unmodified
 pinned C++ codec/LEB128 algorithms with minimal collection adapters. That comparison
 does not build a complete libdave client or exercise an RTP packetizer.
+
+The [libdave selection fixture](Parity/changes/2026-12-06-dave-candidate-selection.md)
+exercises both earlier and later same-epoch winners against the pinned release.
+An established native peer accepts the selected Commit. A fresh invitee joins
+its paired Welcome, and both agree with Swift on the roster and epoch authenticator.
 
 After changes, run root `swift build`/`swift test`, build and run the offline
 VoiceBot, and run inventory/generation/parity checks when their records change.

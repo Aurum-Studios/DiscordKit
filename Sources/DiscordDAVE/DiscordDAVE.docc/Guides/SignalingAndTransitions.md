@@ -14,11 +14,13 @@ Related sessions share the signing identity when continuity is required. Recover
 
 The constructor starts no transport or timers. `start(protocolVersion:)` accepts version one and emits ordered key-package commands. Version zero or unsupported negotiation does not enable a plaintext fallback.
 
-### Follow selection and execution, not local optimism
+### Follow delivery selection and execution
 
-The owner decodes authenticated DAVE controls, updates expected membership and exchanges bounded MLS proposals/candidates/Welcome. Several members may prepare a commit. A local candidate does not automatically win, and preparing receive keys does not immediately authorize sending.
+The owner decodes authenticated DAVE controls, updates expected membership and exchanges bounded MLS proposals, Commit candidates and Welcome messages. The MLS group retains up to 16 local candidates for the current epoch and evicts the oldest when a successful prepare exceeds that limit. The delivery service may select an earlier Commit when its exact authenticated bytes are retained and its references match the current unrevoked proposal set. Deliver the Welcome paired with the selected Commit.
 
-The authenticated delivery choice and Ready/Execute transition control decide which epoch becomes active. ``DAVEProtocolSession`` retains that ordering and can prepare a selected remote candidate before execution. Membership changes revoke media until the current epoch actually authorizes it. Fatal signaling failures and downgrade fail closed.
+``DAVEProtocolSession`` validates the selected local or remote Commit, or joins its paired Welcome. For a nonzero transition, the session sends Ready (opcode 23) and switches sending epochs on Execute (opcode 22). An established sender continues using its active epoch while Execute is pending. Transition zero activates immediately without Ready.
+
+A change to trusted membership clears retained MLS candidates. Receive admission checks that updated membership immediately, including for an older epoch. An invalid Commit or Welcome produces an invalid-selection notification followed by a fresh KeyPackage. Fatal signaling failures and downgrade fail closed.
 
 ```swift
 import DiscordDAVE
@@ -41,7 +43,7 @@ The application sends returned commands once, in order, on the same authenticate
 
 ``DiscordDAVE/DAVEProtocolSession/receive(_:now:)`` applies each authenticated
 opcode 27 append or revoke as one batch. An admitted batch refusal returns zero
-commands and preserves the proposal queue and tentative commit. Readiness can
+commands and preserves the proposal queue and retained candidates. Readiness can
 continue through the active epoch, and the next valid control can proceed. The
 owner checks the trusted external sender's proposal signatures, group, epoch
 and authorized membership. Both operations enforce reference uniqueness and
@@ -59,7 +61,7 @@ peer commit that passes the existing coverage and acceptance checks.
 ``DAVEVoiceSession`` implements the injected Voice E2EE contract while preserving the dependency direction from DAVE to Voice. Supply the same monotonic-seconds closure to the adapter and Voice supervisor. The adapter registers SSRC bindings only from authenticated Ready/Speaking controls. RTP cannot create membership or reassign another participant's source.
 
 The supervised adapter checks the size of the complete outbound Commit/Welcome
-frame before publishing the queue or tentative commit. It uses the smaller of
+frame before publishing the queue or retaining a new candidate. It uses the smaller of
 the supervisor's configured `maximumFrameBytes` and DAVE's one-MiB limit. An
 oversized Commit/Welcome returns zero commands and preserves the active epoch
 and tentative state. Direct DAVE calls use the one-MiB limit. Custom Voice
@@ -71,6 +73,6 @@ A fresh Voice identity gets a fresh DAVE backend. Resuming the same authorized c
 
 ### Exercise recovery and failure
 
-Use scripted authenticated controls with an owned MLS peer to test external sender mismatch, unauthorized members, candidate loss, remote candidate selection, selected Welcome, Ready-before-Execute, unsupported version, early controls, replay and removal. Bound both count and bytes for retained control frames, attempts and pending operations.
+Use scripted authenticated controls with an owned MLS peer to test external sender mismatch, unauthorized members, earlier and later winners, revoked or evicted candidates, remote selection, selected Welcome, Ready-before-Execute, unsupported version, early controls, replay and removal. Bound both count and bytes for retained control frames, attempts and pending operations.
 
-The [offline DAVE example](https://github.com/CarsonAurum/DiscordKit/blob/main/Examples/VoiceBot/Sources/VoiceBot/DAVEExample.swift) models a trusted synthetic delivery service and has no network/device I/O. It does not establish independent cryptographic review, complete external-client interoperability or live Discord acceptance.
+The [offline DAVE example](https://github.com/Aurum-Studios/DiscordKit/blob/main/Examples/VoiceBot/Sources/VoiceBot/DAVEExample.swift) models a trusted synthetic delivery service and has no network/device I/O. It does not establish independent cryptographic review, complete external-client interoperability or live Discord acceptance.

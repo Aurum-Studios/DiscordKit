@@ -128,7 +128,7 @@ Successful use of one owner cannot accept the same Welcome twice.
 `MLSGroupPolicy` fixes the trusted external sender and resource budgets. A group
 keeps a separate current participant-authorization set. Use
 `setExpectedParticipants(_:)` only with authenticated session membership; a changed
-set invalidates its tentative commit, and cached Add proposals are rechecked
+set releases all retained candidates, and cached Add proposals are rechecked
 before application. Membership mutations still arrive as authorized proposals.
 
 The group actor's explicit handshake sequence is:
@@ -143,13 +143,19 @@ The group actor's explicit handshake sequence is:
 3. Call `prepareCommit()` to construct one `MLSTentativeCommit` containing the
    signed commit, optional addressed inline-tree Welcome and proposed epoch.
    The actor continues exporting from the current epoch. Repeated preparation
-   returns the same retained candidate until proposals or authorization change.
+   returns the same candidate until proposals or authorization change. The actor
+   retains up to 16 candidates for the epoch in creation order and evicts the
+   oldest after a successful new prepare at capacity.
 4. Deliver the wire outputs through the application's authenticated channel.
    Call `acceptCommit(_:)` only for the delivery-service-selected commit. The
-   actor selects an exact echo of its local candidate or verifies a remote
-   winning commit before atomically replacing the epoch. At epoch zero, DAVE
-   permits only the creator's own exact candidate. A valid remote winner discards
-   the local tentative state; a failed candidate preserves it.
+   actor accepts an exact echo of any retained local commit that covers the
+   current unrevoked proposal set and satisfies trusted membership. Removing a
+   reference makes its candidate inapplicable while that reference is absent.
+   An authenticated reappend of the same proposal can restore applicability
+   within the retention window. Deliver the Welcome paired with the selected
+   commit. At epoch zero, only an applicable local candidate can win. A fully
+   validated local or remote winner installs its epoch and releases the retained
+   candidates. Failed selection preserves the active epoch and retained state.
 5. Handle `.advanced` by installing the newly approved exporter output in the
    separate media/session owner. Handle `.removed` by tearing down that owner's
    media state; the MLS group immediately closes its keys on authenticated removal.
@@ -157,8 +163,8 @@ The group actor's explicit handshake sequence is:
 Use `export(label:context:length:)` for purpose- and context-bound current-epoch
 secrets. `epochAuthenticator()` returns a 32-byte secret for an explicit independent
 comparison. Both outputs require caller-controlled retention and redaction.
-`snapshot()` exposes only epoch/counts, queued bytes, pending/closed state and no
-participant identifiers or keys. `close()` releases current and tentative epochs,
+`snapshot()` reports epoch, counts, queued bytes, whether a retained candidate
+covers the current proposal set, and closure. `close()` releases current and tentative epochs,
 proposal storage and signing authority. Recovery after close/removal requires a
 fresh package owner, fresh external authorization and an authenticated new Welcome;
 an existing group replaces a previous member through Remove followed by Add.
@@ -184,6 +190,7 @@ and diagnostics.
 | Ratchet tree | Explicit maximum members, default 1024; finite power-of-two capacity |
 | Group policy | Default 256 members and pending proposals; each configurable in 1...1024 |
 | Proposal storage | Default one MiB aggregate; configurable from 1024 to 16777216 bytes |
+| Retained candidates | Up to 16 per epoch. A successful new prepare at capacity evicts the oldest |
 | Group operation message/export input | Default one MiB; configurable from 1024 to 1048576 bytes |
 | Commit/Welcome lists | At most 1024 references or recipients; duplicate references rejected |
 | Secret-tree skip policy | Explicit forward-distance/skipped-key budgets; defaults 1024/256 |
@@ -235,12 +242,12 @@ epoch authenticator. Its transient synthetic inputs are never committed or logge
 ordinary consumers/tests fetch no native dependency. The initial membership MAC
 and complete native/live session remain outside that comparison.
 
-Synthetic local peers and published vectors do not establish interoperability
-with a live Discord voice deployment, an independent complete MLS client, all
-supported platforms or all deployment minima. External crypto review, complete
-complete DAVE-client interoperability, approved Discord smoke tests, device qualification and
-ten-minute hardware duplex remain release gates. Protocol component support does
-not make those gates pass implicitly.
+The separate [libdave session fixture](Parity/changes/2026-12-06-dave-candidate-selection.md)
+compares established-epoch Commit acceptance and candidate-specific Welcome
+handling with the pinned libdave release. Its roster and authenticator agreement
+covers the exercised synthetic scenarios. Independent cryptographic review,
+complete DAVE-client interoperability, approved Discord smoke tests, device
+qualification and ten-minute hardware duplex remain release gates.
 
 Run root `swift build` and `swift test` after changes. Media/voice integration
 changes additionally build and run the offline VoiceBot example and preserve its

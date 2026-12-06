@@ -121,13 +121,15 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
     }
 
     /// Reduces one authenticated server control and returns bounded outbound commands.
+    /// Selection can authorize an earlier retained local Commit whose authenticated
+    /// references cover the current proposal set. Nonzero transitions gate media on Execute.
     /// - Parameters:
     ///   - frame: A DAVE or membership frame from this exact authenticated Voice socket.
     ///   - now: Finite monotonically nondecreasing seconds, injected by the connection owner.
     /// - Returns: Zero or more client commands in order, at most an invalid notification
     ///   followed by a fresh package, or one commit/acknowledgement. No socket writes occur.
     ///   Rejected opcode-27 bodies or proposal transactions return no commands and
-    ///   preserve the admitted queue, candidate and live epoch. An accepted transaction
+    ///   preserve the admitted queue, retained candidates and live epoch. An accepted transaction
     ///   can also return no command when the queue is empty or the local member must
     ///   wait for a peer's commit of its own removal. Direct calls use the
     ///   default one-MiB proposal output limit.

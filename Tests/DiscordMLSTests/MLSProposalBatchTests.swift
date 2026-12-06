@@ -147,6 +147,75 @@ import Testing
         await group.close()
     }
 
+    /// Fills the candidate FIFO with accepted batches, then exercises a refused
+    /// encode and empty replays while the oldest candidate is still applicable.
+    /// - Throws: Synthetic proposal, candidate, or selection failures.
+    @Test func refusalAndReplayPreserveOldestApplicableCandidateAtCapacity() async throws {
+        let baseline = try fixture()
+        let policy = try MLSGroupPolicy(externalSender: baseline.sender, expectedParticipants: [1, 2, 3, 4])
+        let owner = try MLSKeyPackageOwner(userID: 1)
+        let group = try await owner.createGroup(groupID: groupID, policy: policy)
+        let extra = baseline.proposals[1]
+        let refusedProposal = baseline.proposals[2]
+        let extraReference = try reference(for: extra)
+        let refusedReference = try reference(for: refusedProposal)
+
+        /// Publishes a valid fixture batch that leaves a locally committable queue.
+        /// - Parameter batch: An append or revoke from the trusted test sender.
+        /// - Returns: The successful candidate returned by the batch's encoder.
+        /// - Throws: A transaction failure or an unexpected result without a candidate.
+        func prepare(_ batch: MLSProposalBatch) async throws -> MLSTentativeCommit {
+            let result = try await group.applyProposalBatch(batch) { $0 }
+            guard case .applied(let candidate?) = result else { throw MLSError.invalidCommit }
+            return candidate
+        }
+
+        let earliest = try await prepare(.append([baseline.proposals[0]]))
+        _ = try await prepare(.append([extra, refusedProposal]))
+        _ = try await prepare(.revoke([refusedReference]))
+        var latest = try await prepare(.revoke([extraReference]))
+        // Four candidates above and twelve here fill the FIFO while restoring
+        // the oldest candidate's proposal set after the final revoke.
+        for _ in 0..<6 {
+            _ = try await prepare(.append([extra]))
+            latest = try await prepare(.revoke([extraReference]))
+        }
+        let before = await group.snapshot()
+        #expect(before.pendingProposalCount == 1)
+        #expect(before.hasTentativeCommit)
+        #expect(earliest.commit != latest.commit)
+
+        // A propagated encoder error confirms the staged queue can produce a
+        // candidate, so the bounded encoder refusal below exercises rollback.
+        await #expect(throws: UnexpectedEncodingFailure.self) {
+            let _: MLSProposalBatchResult<Data> = try await group.applyProposalBatch(.append([refusedProposal])) { _ in
+                throw UnexpectedEncodingFailure()
+            }
+        }
+        let refused: MLSProposalBatchResult<Data> = try await group.applyProposalBatch(.append([refusedProposal])) { _ in
+            throw MLSError.capacityExceeded
+        }
+        guard case .rejected = refused else { throw MLSError.invalidCommit }
+        try await expectPreserved(group, snapshot: before, candidate: latest)
+        for batch in [MLSProposalBatch.append([]), .revoke([])] {
+            let replay = try await prepare(batch)
+            #expect(replay.commit == latest.commit)
+            #expect(replay.welcome == latest.welcome)
+            #expect(replay.epoch == latest.epoch)
+        }
+        #expect(await group.snapshot() == before)
+
+        #expect(try await group.acceptCommit(earliest.commit) == .advanced)
+        let advanced = await group.snapshot()
+        #expect(advanced.epoch == 1)
+        #expect(advanced.memberCount == 2)
+        #expect(advanced.pendingProposalCount == 0)
+        #expect(!advanced.hasTentativeCommit)
+        await #expect(throws: MLSError.wrongEpoch) { try await group.acceptCommit(earliest.commit) }
+        #expect(await group.snapshot() == advanced)
+        await group.close()
+    }
+
     /// Rejects wrong group and epoch after a valid entry, then propagates
     /// cancellation raised at the encoder before either proposal or candidate publication.
     @Test func wrongContextAndCancellationPreserveState() async throws {

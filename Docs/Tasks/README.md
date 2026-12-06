@@ -33,6 +33,10 @@ worktree names. Finish active legacy runs on their recorded paths and follow the
 [adoption procedure](../Documentation.md#adopt-the-layout-in-an-existing-project)
 when moving completed records.
 
+## Task runs
+
+- [DKIT-13 · 20261206T142423Z](DKIT-13/20261206T142423Z/STATE.md)
+
 ## Review and qualification evidence
 
 Keep each independent review in the issue's [review record](../Reviews/README.md).

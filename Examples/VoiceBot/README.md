@@ -33,6 +33,9 @@ local members protect and recover complete Opus, H265 and VP8 encoded frames;
 H265 normalization is checked across synthetic frame splitting/reassembly. Tampered
 and replayed media are rejected, and every MLS/cipher owner is closed. This does
 not run RTP video packetizers or compare against an independent complete client.
+Deliver the exact Commit selected by the synthetic service and deliver its paired
+Welcome to the invited peer. The [offline libdave selection fixture](../../Docs/Parity/changes/2026-12-06-dave-candidate-selection.md)
+exercises selection of either applicable candidate from one sender.
 
 The demonstration calls `DAVEProtocolSession` directly, using its default
 one-MiB proposal output limit. The supervised adapter can apply a smaller

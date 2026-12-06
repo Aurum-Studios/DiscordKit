@@ -123,6 +123,14 @@ sealed source. Hosted certification and live Discord behavior have separate
 verification gates. [Independent review](Reviews/DKIT-11.md) ·
 [Run evidence](Tasks/DKIT-11/20261206T142421Z/EVIDENCE.md#documentation-checkpoint)
 
+## DAVE same-epoch selection
+
+The pinned native libdave reference passed its earlier, latest, revoked and
+bounded candidate tests. In the mixed Swift/libdave fixture, the baseline failed
+only the earlier local selection. Both choices passed with retention, with the
+independent established member and invited member agreeing on the selected epoch
+state. [Scope and provenance](Parity/changes/2026-12-06-dave-candidate-selection.md) · [Independent review](Reviews/DKIT-13.md)
+
 ## December 6 UTC upstream maintenance and compatibility
 
 DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local

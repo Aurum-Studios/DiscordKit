@@ -5,7 +5,9 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 -->
 
-# Offline initial DAVE candidate interoperability
+# Offline DAVE interoperability
+
+## Initial candidate with Cisco MLS++
 
 This explicit development tool uses unmodified
 [Cisco MLS++](https://github.com/cisco/mlspp/tree/fc724c3100ce3b5d8565dbd6d93648a440991a8c)
@@ -66,3 +68,85 @@ neither exports that secret nor claims that check. Full peer commit acceptance,
 all membership transitions, DAVE media, native libdave session behavior, live
 Discord acceptance and independent cryptographic review remain separate gates.
 See [the scoped follow-up](../../Docs/DAVE.md).
+
+## Offline libdave same-epoch selection
+
+`DAVELibdaveSessionOracle` runs actual libdave v1.3.0/cpp session logic in a
+local fixture process. Use the clean release commit
+[`b5463c443df74db75a713c775b09a847621e6d62`](https://github.com/discord/libdave/tree/b5463c443df74db75a713c775b09a847621e6d62)
+and the release's
+[MLS++ overlay](https://github.com/discord/libdave/blob/b5463c443df74db75a713c775b09a847621e6d62/cpp/vcpkg-alts/overlay-ports/mlspp/portfile.cmake)
+at `1cc50a124a3bc4e143a787ec934280dc70c1034d`. The build checks the release
+checkout and links it statically with persistence disabled. Use a different build
+directory from the Cisco MLS++ initial-candidate tool above. SwiftPM can run
+ordinary tests without either native executable.
+
+### Provision and build
+
+Set `libdave_dir` to the verified clean release checkout and `interop_out` to an
+owned absolute build root. Install the release's native dependencies under
+`deps_dir`, including GoogleTest to run libdave's upstream tests. Use
+`openssl_dir` for the installed OpenSSL prefix. The release
+[OpenSSL 3 manifest](https://github.com/discord/libdave/blob/b5463c443df74db75a713c775b09a847621e6d62/cpp/vcpkg-alts/openssl_3/vcpkg.json)
+pins OpenSSL 3.0.7. You can use the release vcpkg toolchain and manifest, or
+preinstall dependencies through their CMake build with `MLS_CXX_NAMESPACE=mlspp`
+and `DISABLE_GREASE=ON` for MLS++. With a manual install, apply the two source
+list exclusions in the release overlay to a disposable copy of MLS++ before
+building it. For the manual build, use nlohmann-json 3.12.0
+(`55f93686c01528224f448c19128836e7df245f72`) and GoogleTest 1.17.0
+(`52eb8108c5bdec04579160ae17225d66034bd723`). The OpenSSL 3.0.7 release
+archive SHA-256 is
+`83049d042a260e696f62406ac5c08bf706fd84383f945cf21bd61e9ed95c396e`.
+
+```sh
+cmake -S Tools/DAVEInterop -B "$interop_out/session" \
+  -DLIBDAVE_SOURCE="$libdave_dir" -DTESTING=ON \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$deps_dir" \
+  -DOPENSSL_ROOT_DIR="$openssl_dir" -DOPENSSL_USE_STATIC_LIBS=TRUE
+cmake --build "$interop_out/session" --parallel 2 \
+  --target DAVELibdaveSessionOracle libdave_test
+```
+
+For vcpkg, supply `CMAKE_TOOLCHAIN_FILE` from the pinned vcpkg checkout and
+`VCPKG_MANIFEST_DIR` from the release's `cpp/vcpkg-alts/openssl_3` path in place
+of the manually installed prefixes. Verify the vcpkg checkout matches the
+release's `cpp/vcpkg` gitlink. The fixture itself requires no package restore
+once the native dependencies have been provisioned. Set `TESTING=OFF` and build
+only `DAVELibdaveSessionOracle` when GoogleTest is unavailable.
+
+### Run the offline reference and Swift scenarios
+
+Run the upstream earliest/latest, revoked and capacity tests against the exact
+release. Pass the absolute path to the newly built adapter and require that
+both cases of `MLSLibDAVESelectionTests.selectsEitherApplicableCandidate(_:)`
+run in the Swift result. A run without the executable skips this opt-in case.
+The upstream test driver can emit verbose synthetic wire logs. Filter for its
+GoogleTest status lines and preserve the test exit status.
+
+```sh
+set -o pipefail
+"$interop_out/session/libdave/test/libdave_test" --gtest_filter='MlsSessionTests.SessionOwnEarlierPreparedCommitUsesItsCachedState:MlsSessionTests.SessionOwnLatestPreparedCommitUsesCachedState:MlsSessionTests.SessionOwnCommitReferencingRevokedProposalIsRejected:MlsSessionTests.SessionRetainsBoundedOutboundCommits' \
+  | awk '/^\[[ =-]+\]|^\[[[:space:]]*(RUN|OK|FAILED|PASSED)[[:space:]]+\]/ { print }
+         /^\[[[:space:]]*OK[[:space:]]+\]/ { passed++ }
+         END { if (passed != 4) exit 1 }'
+DISCORDKIT_LIBDAVE_SESSION_ORACLE="$interop_out/session/DAVELibdaveSessionOracle" \
+  swift test --force-resolved-versions --filter MLSLibDAVESelectionTests
+```
+
+The Swift fixture starts fresh native peers and exchanges commands over anonymous
+pipes. A session emits a bare KeyPackage, joins a bare Welcome and processes
+proposal vectors under the production append/revoke operation byte. An
+established peer processes the selected complete MLSMessage through libdave.
+Another native peer joins the exact paired Welcome. Both project their native
+roster and current epoch authenticator for comparison. The installed libdave
+interface exposes the authenticator, so the Swift fixture observes its own epoch
+number and checks agreement through the independent authenticator and roster.
+Native code limits commands and wire sizes, discards all libdave diagnostics and
+returns only bounded fixture responses. Run the Swift fixture with the verified
+adapter built above. Its watchdog requests SIGTERM after 15 seconds, and the
+Swift owner joins the child at exit. A different executable that ignores SIGTERM
+can leave the fixture waiting. Keep transcripts in memory and record build revisions,
+commands, adapter digest and test outcomes in the task evidence. This covers
+synthetic established-epoch selection and Welcome interoperability. Hosted
+qualification, live Voice signaling and independent cryptographic review have
+their own evidence.

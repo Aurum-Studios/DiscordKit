@@ -11,17 +11,25 @@ import Testing
 /// Known synthetic epoch state isolates remote commit authentication and failure atomicity.
 /// Private setup uses existing internal initializers; no production visibility is widened.
 @Suite struct MLSRemoteCommitTests {
-    /// Exercises a remote winner after a local tentative commit, including attacks that
-    /// recompute the old-epoch membership MAC so signature, confirmation and path checks
-    /// are reached independently. Every failed remote candidate preserves the local one.
+    /// Exercises a remote winner competing with two retained local commits. Corrupt
+    /// remote candidates reach independent signature, confirmation and path checks.
+    /// Failed selections preserve the active epoch and local preparation replay.
     @Test func remoteWinnerAndAuthenticatedFailures() async throws {
         let setup = try fixture(memberCount: 2)
         let a = setup.group(0); let b = setup.group(1)
         let proposal = try MLSProposal.add(setup.packages[2]).externalMessage(groupID: setup.context.groupID,
             epoch: 1, signaturePrivateKey: setup.externalPrivate)
-        _ = try await a.cacheProposal(proposal); _ = try await b.cacheProposal(proposal)
+        let reference = try await a.cacheProposal(proposal); _ = try await b.cacheProposal(proposal)
+        let earlierLocal = try await a.prepareCommit()
+        try await a.revokeProposal(reference)
+        #expect(try await a.cacheProposal(proposal) == reference)
         let local = try await a.prepareCommit(); let remote = try await b.prepareCommit()
+        #expect(earlierLocal.commit != local.commit)
         let before = await a.snapshot()
+        var badEcho = earlierLocal.commit
+        badEcho[badEcho.index(before: badEcho.endIndex)] ^= 1
+        await #expect(throws: MLSError.invalidCommit) { try await a.acceptCommit(badEcho) }
+        #expect(await a.snapshot() == before)
         let original = try MLSPublicMessage.decode(remote.commit)
         var badSignature = original; badSignature.signature[0] ^= 1
         let signatureBytes = try authenticated(badSignature, setup: setup)
@@ -47,7 +55,9 @@ import Testing
         #expect(await a.snapshot().epoch == 2); #expect(await a.snapshot().hasTentativeCommit == false)
         #expect(try await a.epochAuthenticator() == b.epochAuthenticator())
         #expect(try await a.export(label: "remote", context: Data([1]), length: 32) == b.export(label: "remote", context: Data([1]), length: 32))
-        await #expect(throws: MLSError.wrongEpoch) { try await a.acceptCommit(local.commit) }
+        for discarded in [earlierLocal, local] {
+            await #expect(throws: MLSError.wrongEpoch) { try await a.acceptCommit(discarded.commit) }
+        }
     }
 
     /// Builds a separately signed Add-only Commit without UpdatePath, using the RFC

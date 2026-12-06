@@ -176,6 +176,173 @@ import Testing
 }
 
 extension MLSGroupTests {
+    /// Reappending the exact authenticated proposal makes a retained candidate applicable
+    /// again. A failed preparation and a missing or surplus current reference leave the
+    /// active epoch and eligible candidates available for a subsequent valid selection.
+    @Test func retainedCandidateRequiresTheCurrentAuthenticatedReferenceSet() async throws {
+        let setup = try fixture([1, 2, 3])
+        let group = try await setup.owners[0].createGroup(groupID: setup.groupID, policy: setup.policy)
+        _ = try await add(setup.owners[1].keyPackage, epoch: 0, groups: [group],
+            external: setup.external, groupID: setup.groupID)
+        let original = try await group.prepareCommit()
+
+        let duplicate = try MLSKeyPackageOwner(userID: 2)
+        let duplicateReference = try await add(duplicate.keyPackage, epoch: 0, groups: [group],
+            external: setup.external, groupID: setup.groupID)
+        #expect(await group.snapshot().hasTentativeCommit == false)
+        let beforeFailure = await group.snapshot()
+        await #expect(throws: MLSError.invalidCredential) { try await group.prepareCommit() }
+        await #expect(throws: MLSError.invalidCommit) { try await group.acceptCommit(original.commit) }
+        #expect(await group.snapshot() == beforeFailure)
+        try await group.revokeProposal(duplicateReference)
+        #expect(await group.snapshot().hasTentativeCommit)
+
+        let extra = try MLSProposal.add(setup.owners[2].keyPackage).externalMessage(groupID: setup.groupID,
+            epoch: 0, signaturePrivateKey: setup.external)
+        let extraReference = try await group.cacheProposal(extra)
+        let expanded = try await group.prepareCommit()
+        try await group.revokeProposal(extraReference)
+        await #expect(throws: MLSError.invalidCommit) { try await group.acceptCommit(expanded.commit) }
+        #expect(await group.snapshot().epoch == 0)
+
+        #expect(try await group.cacheProposal(extra) == extraReference)
+        #expect(await group.snapshot().hasTentativeCommit)
+        let welcome = try #require(expanded.welcome)
+        let firstInvitee = try await setup.owners[1].join(welcome: welcome, expectedGroupID: setup.groupID, policy: setup.policy)
+        let secondInvitee = try await setup.owners[2].join(welcome: welcome, expectedGroupID: setup.groupID, policy: setup.policy)
+        try #require(try await group.acceptCommit(expanded.commit) == .advanced)
+        try await expectAgreement([group, firstInvitee, secondInvitee], epoch: 1)
+        for owner in [group, firstInvitee, secondInvitee] { await owner.close() }
+        await duplicate.close()
+    }
+
+    /// Forces one FIFO eviction through real authenticated proposal mutations.
+    /// Repeated preparation and no-op proposal/membership controls replay the same
+    /// bytes without displacing the oldest still-applicable retained candidate.
+    /// - Parameter restoreExpandedSet: Restore both Add references to select the second
+    ///   emitted candidate. Otherwise select the third candidate with the primary Add.
+    @Test(arguments: [false, true])
+    func localCandidateRetentionIsBoundedAndIdempotent(restoreExpandedSet: Bool) async throws {
+        let setup = try fixture([1, 2, 3])
+        let group = try await setup.owners[0].createGroup(groupID: setup.groupID, policy: setup.policy)
+        let primary = try MLSProposal.add(setup.owners[1].keyPackage).externalMessage(groupID: setup.groupID,
+            epoch: 0, signaturePrivateKey: setup.external)
+        let extra = try MLSProposal.add(setup.owners[2].keyPackage).externalMessage(groupID: setup.groupID,
+            epoch: 0, signaturePrivateKey: setup.external)
+        let primaryReference = try await group.cacheProposal(primary)
+        let first = try await group.prepareCommit()
+        var oldestSurvivors: (expanded: MLSTentativeCommit, primary: MLSTentativeCommit)?
+        for _ in 0..<8 {
+            let extraReference = try await group.cacheProposal(extra)
+            let withExtra = try await group.prepareCommit()
+            try await group.revokeProposal(extraReference)
+            let candidate = try await group.prepareCommit()
+            if oldestSurvivors == nil { oldestSurvivors = (withExtra, candidate) }
+        }
+        // The seventeenth prepare evicts the first entry. The second and third
+        // entries still win independently when their respective reference sets apply.
+        let retained = try #require(oldestSurvivors)
+        let selected = restoreExpandedSet ? retained.expanded : retained.primary
+        let latest = try await group.prepareCommit()
+        #expect(selected.commit != latest.commit)
+        #expect(try await group.cacheProposal(primary) == primaryReference)
+        try await group.revokeProposal(Data(repeating: 0xFF, count: 32))
+        try await group.setExpectedParticipants(setup.policy.expectedParticipants)
+        for _ in 0..<3 {
+            #expect(try await group.prepareCommit().commit == latest.commit)
+        }
+        let before = await group.snapshot()
+        await #expect(throws: MLSError.invalidCommit) { try await group.acceptCommit(first.commit) }
+        #expect(await group.snapshot() == before)
+        if restoreExpandedSet { _ = try await group.cacheProposal(extra) }
+        let welcome = try #require(selected.welcome)
+        let invitee = try await setup.owners[1].join(welcome: welcome, expectedGroupID: setup.groupID, policy: setup.policy)
+        var members = [group, invitee]
+        if restoreExpandedSet {
+            members.append(try await setup.owners[2].join(welcome: welcome, expectedGroupID: setup.groupID, policy: setup.policy))
+        }
+        try #require(try await group.acceptCommit(selected.commit) == .advanced)
+        try await expectAgreement(members, epoch: 1)
+        for member in members { await member.close() }
+        await setup.owners[2].close()
+    }
+
+    /// Discards all retained candidates on a trusted participant change, including
+    /// those whose references still match. Restoring the participant set cannot
+    /// resurrect them. Explicit closure releases the successfully prepared replacement.
+    @Test func trustedMembershipChangesAndCloseDiscardRetainedCandidates() async throws {
+        let setup = try fixture([1, 2, 3])
+        let group = try await setup.owners[0].createGroup(groupID: setup.groupID, policy: setup.policy)
+        _ = try await add(setup.owners[1].keyPackage, epoch: 0, groups: [group],
+            external: setup.external, groupID: setup.groupID)
+        let first = try await group.prepareCommit()
+        let transient = try await add(setup.owners[2].keyPackage, epoch: 0, groups: [group],
+            external: setup.external, groupID: setup.groupID)
+        _ = try await group.prepareCommit()
+        try await group.revokeProposal(transient)
+        let second = try await group.prepareCommit()
+
+        try await group.setExpectedParticipants([1, 2])
+        #expect(await group.snapshot().hasTentativeCommit == false)
+        try await group.setExpectedParticipants([1, 2, 3])
+        #expect(await group.snapshot().hasTentativeCommit == false)
+        for previous in [first, second] {
+            await #expect(throws: MLSError.invalidCommit) { try await group.acceptCommit(previous.commit) }
+        }
+        #expect(await group.snapshot().pendingProposalCount == 1)
+        let replacement = try await group.prepareCommit()
+        #expect(await group.snapshot().hasTentativeCommit)
+        await group.close()
+        let closed = await group.snapshot()
+        #expect(closed.isClosed && closed.pendingProposalCount == 0 && !closed.hasTentativeCommit)
+        await #expect(throws: MLSError.closed) { try await group.acceptCommit(replacement.commit) }
+        await setup.owners[1].close()
+        await setup.owners[2].close()
+    }
+
+    /// Delivers two applicable local echoes concurrently. Exactly one wins regardless
+    /// of executor order, and the winning candidate's invitee agrees with the active state.
+    @Test func competingLocalEchoesAdvanceOnlyOnce() async throws {
+        let setup = try fixture([1, 2, 3])
+        let group = try await setup.owners[0].createGroup(groupID: setup.groupID, policy: setup.policy)
+        _ = try await add(setup.owners[1].keyPackage, epoch: 0, groups: [group],
+            external: setup.external, groupID: setup.groupID)
+        let first = try await group.prepareCommit()
+        let transient = try await add(setup.owners[2].keyPackage, epoch: 0, groups: [group],
+            external: setup.external, groupID: setup.groupID)
+        try await group.revokeProposal(transient)
+        let second = try await group.prepareCommit()
+        try #require(first.commit != second.commit)
+
+        async let firstResult = advances(group, using: first)
+        async let secondResult = advances(group, using: second)
+        let (firstWon, secondWon) = try await (firstResult, secondResult)
+        try #require(firstWon != secondWon)
+        let selected = firstWon ? first : second
+        let invitee = try await setup.owners[1].join(welcome: #require(selected.welcome),
+            expectedGroupID: setup.groupID, policy: setup.policy)
+        try await expectAgreement([group, invitee], epoch: 1)
+        await group.close()
+        await invitee.close()
+        await setup.owners[2].close()
+    }
+
+    /// Distinguishes advancement from an already-advanced sibling's stale epoch.
+    /// - Parameters:
+    ///   - group: Shared MLS owner serializing the two candidate selections.
+    ///   - candidate: One exact locally prepared and applicable candidate.
+    /// - Returns: True for the winner, or false if the other selection already advanced.
+    /// - Throws: Any error other than the expected stale-epoch failure.
+    private func advances(_ group: MLSGroup, using candidate: MLSTentativeCommit) async throws -> Bool {
+        do {
+            return try await group.acceptCommit(candidate.commit) == .advanced
+        } catch MLSError.wrongEpoch {
+            return false
+        }
+    }
+}
+
+extension MLSGroupTests {
     /// Captures group creation, selected commit and closure without logging membership, group
     /// identity or exporter/authenticator operations; package/group construction remains silent.
     /// - Throws: Unexpected bounded key-policy/commit fixture errors.
