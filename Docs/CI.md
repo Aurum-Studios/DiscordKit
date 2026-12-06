@@ -75,6 +75,9 @@ separate compatible agents. [TeamCity dependencies](https://www.jetbrains.com/he
 
 Between test groups, the native driver clears the selected SwiftPM output
 before restoring its verified archive. Each phase keeps separate diagnostics.
+On macOS, a denied signal during an optional diagnostic probe is recorded in
+the diagnostic output. After a denied command-group signal, the supervisor
+requires a reaped parent and verifies that the group has no live processes.
 The default SwiftPM worker budget is two per job. The native helper also checks
 observed host resources before starting bounded commands. Linux root, release,
 and load-test compile commands have a 40-minute timeout. The load-test package
