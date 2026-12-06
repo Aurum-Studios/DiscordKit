@@ -80,27 +80,37 @@ copyright:end -->
   contract. The dated parity record and final candidate documentation
   checks belong to Phase 3.
 
-## Reference and documentation checks
+## Phase 3 candidate checks and acceptance
 
-Source and tests were reviewed at libdave `v1.3.0/cpp`
-`b5463c443df74db75a713c775b09a847621e6d62`, with MLS++ overlay
-`1cc50a124a3bc4e143a787ec934280dc70c1034d`. The existing repository
-native harness uses standalone MLS++ `fc724c3100ce3b5d8565dbd6d93648a440991a8c`
-and qualifies initial Commit/Welcome only. Runtime libdave fixtures, Swift
-batch regressions, live Discord, and other platform evidence await later
-checks. [Reference change](https://github.com/discord/libdave/commit/b5463c443df74db75a713c775b09a847621e6d62) ·
-[Existing harness](../../../../Tools/DAVEInterop/README.md)
+The implementation source and test inputs are sealed at
+`0d781f8ba885c29fe834e2f13746afee6bbd58cf`. The parity documentation
+checkpoint `cba0855128dee432c98e1a2fd35ffcaa191abeba` and this run-record
+checkpoint change documentation. Verify the intervening diff and the exact
+review tip against the Git-common handoff.
 
-The plan scopes the documentation edits and actual rendering/example checks
-to affected behavior. Planning checks cover file links, referenced anchors,
-copyright and whitespace. Exact outcomes and scope are in the plan handoff.
+| Check | Outcome |
+| --- | --- |
+| Root Swift build and full suite | Pinned `swift build` passed. Initial `swift test --force-resolved-versions --jobs 3 --no-parallel` ran 34 targets and reported one failure in the existing HTTP read-reuse fixture. The six-test `ReadReuseTests` retry passed. The complete `swift test --force-resolved-versions --skip-build --parallel --num-workers 3` retry passed all 34 targets, reporting 2,750 tests across 344 suites with one opt-in MLS++ skip. Commands ran with private scratch on Swift 6.4.2 and macOS 27.2.1 arm64. |
+| HTTP baseline diagnosis | `hundredReadersAndIndependentScopes` observed the exchange counter before its separately scheduled task ran. The final result and exchange-count assertions passed. The fixture and request coalescer match the approved base. |
+| Offline example | Pinned VoiceBot build and run passed. The example verified synthetic MLS membership, DAVE Ready/Execute, and authenticated media and cleanup. |
+| DocC and callable reference | Strict conversion and archive merge passed across 36 public modules. The rendered signaling guide and parent session reference resolve `receive(_:now:)`, whose rendered contract states the zero-command and retained-state outcomes. The callable audit found 10,784 documented declarations and zero missing comments. |
+| Public source API and product graph | Exact-base and candidate symbol graph fingerprints matched for 206 DAVE and 360 MLS public symbols and their relationships. The release product, manifest and import graph audit passed. |
+| Parity and repository checks | Inventory validation, parity check, and byte-identical generation check passed. Python CI tests reported 705 with eight skips. Browser bridge passed 38 tests. The 32 DocC examples, local Knowledge Base plan, changed local links and fragments, copyright, and Git whitespace passed. |
 
-## External receipts, review and resources
+The pinned reference and the tested Swift fixtures establish rollback, retry,
+bounded admission, media continuity and exact candidate selection
+(`DKIT-10-AC1` and `DKIT-10-AC2`). The updated [DocC contract](../../../../Sources/DiscordDAVE/DiscordDAVE.docc/Guides/SignalingAndTransitions.md),
+[DAVE guide](../../../DAVE.md), and [dated parity evidence](../../../Parity/changes/2026-12-06-dave-proposal-batches.md)
+cover `DKIT-10-AC3`. The archived October record retains its original scope.
+The standalone MLS++ initial-Welcome check, complete-client and live Discord
+qualification, hosted OS coverage, and independent cryptographic review
+remain separate checks.
 
-YouTrack confirmed Planning for the canonical issue. Approval-waiting
-read-back follows the plan-only commit. No implementation, independent
-candidate review, hosted build, delivery or service acceptance belongs to
-this checkpoint. See the [run state](STATE.md) for approval and workspace
-ownership. The Git-common handoff receipt records tracker synchronization,
-the verified plan tip, closure of owned scratch and the retained planning
-workspace.
+## Review handoff
+
+The case is ready for an independent review against the approved base
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`. The Git-common
+`dkit-receipts/DKIT-10/20261206T142329Z/implementation-handoff.json`
+records the exact tested candidate, review ref, results, YouTrack read-back,
+and retained or retired workspace dispositions. The independent reviewer
+uses [the review prompt](../../../Air-Workflow/prompts/discordkit-review.md).

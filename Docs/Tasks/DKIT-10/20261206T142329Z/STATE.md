@@ -13,18 +13,19 @@ copyright:end -->
 | --- | --- |
 | Canonical issue | [DKIT-10](https://issues.aurum-studios.com/issue/DKIT-10) in `Aurum-Studios/DiscordKit` |
 | Run and workspace key | `20261206T142329Z` · `DKIT10` |
-| Logical gate | Testing · Phase 2 complete, Phase 3 next |
+| Logical gate | Review handoff · all implementation phases complete |
 | Target and base | `main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
-| Active ref and relative checkout | `impl/DKIT10` |
+| Implementation ref and relative checkout | `impl/DKIT10` |
+| Review successor and relative checkout | `rev/DKIT10` at the sealed implementation checkpoint |
 | Planning predecessor | `plan/DKIT10` at `584454a5dc5f3703ab6c8b648af027cda5f132a1` |
 | Plan and evidence | [Plan](../../../Plans/DKIT-10.md) · [Evidence](EVIDENCE.md) |
 | Approval and implementation candidate | Carson Rau approved `584454a5dc5f3703ab6c8b648af027cda5f132a1` in the implementation request. The implementation worktree started at that SHA. |
 
 The verified plan SHA, ref, parent and tracker read-back are recorded after
 commit in Git-common `dkit-receipts/DKIT-10/20261206T142329Z/plan-handoff.json`.
-The implementation branch started at the verified plan SHA. Remote `main`
-remains at the approved base. Local `main` is clean and three commits ahead
-through CI-only work. Use the approved lineage for this implementation.
+The implementation branch started at the verified plan SHA. The approved
+base is the remote default branch revision. Local `main` had additional
+CI-only commits at entry. The review workspace uses the approved lineage.
 
 ## Tracker synchronization
 
@@ -46,20 +47,17 @@ History and issue audience.
 ## Ownership and resources
 
 The DKIT-10 implementation coordinator owns `impl/DKIT10`. Carson Rau is
-the human implementer. The clean planning predecessor stays available
-through implementation completion.
-Read-only workers investigated source callers, upstream behavior and
-validation. No other DKIT-10 writer, run or phase ref was found. The
-standard checkout was clean on `main` at the recorded base when planning
-started.
-
-The implementation workers use owned scratch and the ordinary locked SwiftPM
-cache. The checkout filesystem had 308 GiB available at entry with a 10 GiB
-repository reserve. Build outputs are separate from other task checkouts.
+the human implementer. Retain that predecessor through independent review
+so confirmed findings can return to the same lineage. The coordinator
+verifies the planning predecessor's inclusion and cleanup, and records
+resource disposal and retained refs in the handoff receipt.
 
 ## Handoff and delivery
 
-Complete Phase 1 native reference and red regressions before editing product
-source. Proceed through the approved investigation, implementation and final
-checks in [the plan](../../../Plans/DKIT-10.md). Independent review follows the
-verified implementation candidate. Delivery remains a later gate.
+All implementation phases and local candidate checks are accounted for in
+[run evidence](EVIDENCE.md). Open the review successor from the exact
+sealed implementation checkpoint and review it against the recorded base.
+The Git-common
+`dkit-receipts/DKIT-10/20261206T142329Z/implementation-handoff.json`
+holds the candidate SHA, review checkout, verified YouTrack state and
+cleanup details. Independent review and delivery remain later gates.
