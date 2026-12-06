@@ -12,3 +12,5 @@ copyright:end -->
 - [Durable task records](../Tasks/README.md) explains where to find and record
   an issue's scope, acceptance criteria, implementation phases and approval.
 - [Roadmap](../Roadmap.md) records planned work and completed capabilities.
+
+- [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md) records the guidance audit and adoption plan.
