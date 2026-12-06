@@ -67,6 +67,16 @@
       "title": "Documentation Publication"
     },
     {
+      "path": "Docs/Repository-Layout.md",
+      "section": "engineering-reference",
+      "title": "Repository Layout"
+    },
+    {
+      "path": "Docs/Resource-Naming.md",
+      "section": "engineering-reference",
+      "title": "Hosted Resource Naming"
+    },
+    {
       "path": "Docs/Architecture.md",
       "section": "engineering-reference",
       "title": "Architecture"

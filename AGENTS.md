@@ -8,6 +8,8 @@ copyright:end -->
 # Repository instructions
 
 These instructions apply throughout this repository. Read [the documentation index](Docs/README.md) and the relevant plan before changing behavior.
+Consult [the repository layout](Docs/Repository-Layout.md) when adding or moving
+a component, package, example or tool.
 
 Read [selected language guidance](Docs/Languages/README.md) for the affected
 components before designing, implementing, reviewing or documenting changes.
@@ -27,6 +29,9 @@ preserve explicit instructions and established project choices.
 - Confirm company allocation and final ecosystem limits before publishing names.
   Generation leaves allocation unverified. Use documented language-safe spellings
   where hyphens are illegal, and retain third-party/API-defined identifiers.
+- Follow [hosted resource naming](Docs/Resource-Naming.md) for new delivery,
+  repository and documentation resources. Record existing provider identifiers
+  and aliases before proposing changes to them.
 
 ## Workflow and ownership
 
@@ -43,7 +48,7 @@ preserve explicit instructions and established project choices.
 ## Design and documentation
 
 - Follow [the engineering conventions](Docs/Engineering.md) for focused components, explicit dependencies, state authority, joined lifecycle, bounded work and structured diagnostics. Apply relevant preferences to the affected behavior without speculative layers or unrelated rewrites.
-- Apply [the documentation standards](Docs/Documentation.md) throughout authored Markdown, source, configuration, tooling and examples. Documentation is part of each affected phase's completion, including private/internal symbols, tutorials, architecture and operations where implemented.
+- Apply [the documentation standards](Docs/Documentation.md) throughout authored Markdown, source, configuration, tooling and examples. Use the [Docs layout](Docs/Documentation.md#docs-layout) when adding guides and evidence. Documentation is part of each affected phase's completion, including private/internal symbols, tutorials, architecture and operations where implemented.
 - Keep reusable domain behavior separate from rendering, platform composition and external adapters. Make concurrency, cancellation, lifecycle and resource ownership explicit where relevant.
 - Document every callable, including private helpers, initializers and tests, using the language's documentation conventions. Explain purpose and observable behavior; include meaningful parameters, results, failures, preconditions and side effects. Do not widen access just to document or test a method.
 - Document types, properties and invariants sufficiently to make the API understandable. Comments must add information beyond the declaration's name.

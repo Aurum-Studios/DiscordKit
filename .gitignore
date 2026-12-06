@@ -6,17 +6,16 @@
 .DS_Store
 /.build
 **/.build/
-**/.swiftpm/
 __pycache__/
 *.pyc
-/Packages/*
-!/Packages/DiscordDSLMacros/
-!/Packages/DiscordDSLExtensions/
 xcuserdata/
 DerivedData/
-.swiftpm/configuration/registries.json
-.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+**/.swiftpm/configuration/registries.json
+**/.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
 .netrc
+
+# Local JavaScript dependency installs belong to their owning packages.
+/Browser/DiscordActivityBridge/node_modules/
 
 # Local setup credentials and reproducible TeamCity DSL output.
 .env

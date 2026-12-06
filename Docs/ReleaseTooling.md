@@ -23,7 +23,7 @@ live Discord interoperability or independent cryptographic approval.
 
 1. In TeamCity, open the finished, successful **Offline certification** build
    on `main` that you want to release.
-2. Choose **Actions → Promote → Publish GitHub release**. Enter **Release
+2. Choose **Actions → Promote → Release — GitHub**. Enter **Release
    version** as `major.minor` or `major.minor.patch`, with an optional leading
    `v`. Use nonnegative decimal integers without leading zeroes. TeamCity
    appends the selected certification's displayed build number as `+build`.
@@ -40,7 +40,7 @@ The release uses the current release tooling and reuses the selected
 certification, including an older finished build whose commit is still on the
 default branch. TeamCity transfers the selected build's `certification.json`
 as a same-chain artifact and supplies its build metadata through the native
-dependency. **Prepare GitHub release** validates the receipt against that
+dependency. **Subtask — Prepare GitHub Release** validates the receipt against that
 metadata, runs the release tool tests, and archives the exact certified Git
 tree. The deployment receives all three assets from that preparation build and
 rechecks the recorded certification and default-branch membership before making

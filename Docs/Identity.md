@@ -32,6 +32,24 @@ registry, domain service, publisher account or externally registered identity.
 Do not interpret an existing local copy, deterministic UUID or successful build
 as a company-wide lock or proof of worldwide name availability.
 
+## DiscordKit ecosystem names
+
+| Surface | Established name |
+| --- | --- |
+| SwiftPM root package and umbrella Swift module | `DiscordKit` |
+| Independently selected SwiftPM products and Swift imports | The exact spelling in the [root manifest](../Package.swift) and [product list](../README.md#available-products), such as `DiscordHTTP` and `DiscordGateway` |
+| Optional authoring and extension packages | `DiscordDSLMacros` and `DiscordDSLExtensions`, with the products in their [package manifests](Repository-Layout.md#package-boundaries) |
+| Private JavaScript package | `discordkit-activity-bridge`, with direct browser ES module [entry points](../Browser/DiscordActivityBridge/README.md) |
+| Air commands | `discordkit-*` |
+
+The Swift spellings are stable aliases of the library allocation. The generated
+`Com_AurumStudios_Libraries_L_discordkit` projection is a candidate for names
+that need a newly allocated module. A rename of any established alias affects
+imports, dependent manifests, symbol references and potentially the ABI. Review
+it as a compatibility change. Record any new exports under the owning
+component and preserve third-party native symbol names.
+[Hosted resource names](Resource-Naming.md)
+
 ## Allocate stable ownership
 
 The exact company roots are `aurum-studios.com` and

@@ -44,6 +44,31 @@ use, minimal setup and links to deeper material. [The documentation index](READM
 is the map. Every maintained guide must be reachable from that map, an appropriate
 section index or its canonical parent; avoid orphan pages and directory dumps.
 
+### Docs layout
+
+Keep the index and repository-wide entry points in `Docs/`. Reuse an existing
+topic directory for related guides and assets. When a new topic needs several
+pages, give it a section `README.md` and link that entry from the documentation
+index. Keep supporting images and examples beside their guide or in its section.
+The [repository layout](Repository-Layout.md) describes where package catalogs,
+runnable examples, fixtures and build tools belong.
+
+| Material | Current home |
+| --- | --- |
+| Repository-wide plans and initialization history | [Plans](Plans/README.md) |
+| Issue scope, approval, phase state and check results | [Task runs](Tasks/README.md) |
+| Independent review verdicts and candidate-specific dispositions | The run's evidence record and surviving review receipt |
+| Release, platform and external qualification | [Release validation](Release/README.md), [verification](Verification.md) and the run's evidence record |
+
+Use existing canonical paths for active work and keep historical records readable
+at their recorded revisions. A focused documentation move needs an inventory of
+inbound links, workflow and validation consumers, and any YouTrack article bound
+to the source path. Preserve the original dates, verdicts, audience, commit and
+artifact references. Update indexes, commands, links and path-sensitive tooling
+together. Preview the source mapping before an authorized Knowledge Base sync.
+
+### Project documentation content
+
 Provide the following material as the corresponding product concern is
 implemented. Combine small related topics when that makes them easier to use;
 do not create empty pages for capabilities the project does not have.

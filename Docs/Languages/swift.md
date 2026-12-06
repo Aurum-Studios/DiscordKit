@@ -21,6 +21,8 @@ toolchain, frameworks and dependency choices; selection does not configure check
   syntax; retain key boundaries rather than deleting hyphens. Allocate each
   product, target/module, test module, app extension, resource and documentation
   bundle under its owner, with collision-checked flat module aliases for components.
+  Use the [established DiscordKit aliases](../Identity.md#discordkit-ecosystem-names)
+  for existing modules and products.
 - Shared libraries retain independent `com.aurum-studios.libraries.<key>`
   allocations across consumers and repositories. Verify SwiftPM product, package
   and registry identities separately; changing an exported module name affects
@@ -164,6 +166,30 @@ package dependency merely to `import Testing`.
   [SwiftPM package dependencies](https://docs.swift.org/package-manager/PackageDescription/PackageDescription.html),
   [Xcode dependency resolution in CI](https://developer.apple.com/documentation/xcode/building-swift-packages-or-apps-that-use-them-in-continuous-integration-workflows).
 
+## DiscordKit package validation
+
+Use the [repository layout](../Repository-Layout.md) to find the package that
+owns the change. Run `swift build` and `swift test` from that package's directory,
+or pass `--package-path` from the checkout root. Add
+`--force-resolved-versions` when validating a graph with a committed
+`Package.resolved`. Choose the matching nested package for a macro, extension
+or independent consumer change. Use the
+[product and dependency graph audit](../ReleaseTooling.md#dependency-and-product-isolation)
+when changing a manifest, resolved graph, import or target boundary.
+
+TeamCity runs repository-owned drivers behind separate qualification, build
+and test barriers. Match the actual compiler, SDK, platform, variant and
+resolved graph to the repository's execution contract. Track SwiftPM's minimum
+manifest version independently from its exact CI compiler. Give jobs private
+scratch and bounded concurrency. Apply `--skip-build` to restored test products
+only after verifying same-chain provenance and compatible checkout paths.
+Retain build and test logs, inventories, documentation archives and results
+under the producing job. [DiscordKit CI contract](../CI.md#certification-chain)
+
+Keep DocC sources beside their target, use the owning package for symbol
+graphs, and validate the affected catalog with the repository's documented
+archive build. [DiscordKit DocC build](../../Sources/DiscordKit/DiscordKit.docc/BuildingDocumentation.md)
+
 ## Additional guidance
 
 Use the defaults above for new Swift work. Keep repository-specific exceptions,
@@ -241,8 +267,10 @@ of every Swift project; revisit affected catalogs in each implementation phase.
 - Assert observable success, failure, cancellation and relevant state transitions.
   Run affected targets and the required regression gate; record exact toolchain,
   SDK, scheme/destination or package targets and excluded checks.
-- Distinguish host package tests, simulator/device checks, native non-Apple builds,
-  documentation builds and hosted CI. One result does not qualify the others.
+- Record host package tests, simulator SDK compilation, simulator execution,
+  device SDK compilation, signed device execution, documentation builds and
+  hosted CI as distinct checks. Include the OS and architecture for native
+  package checks. [DiscordKit platform evidence](../PlatformSupport.md)
 
 ## Official references
 

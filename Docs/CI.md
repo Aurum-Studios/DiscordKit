@@ -11,18 +11,34 @@ DiscordKit’s TeamCity chain verifies the same candidate on Ubuntu 24.04 x64
 and macOS 26 or 27 ARM64 with Swift 6.4.1. The [versioned settings](../.teamcity/settings.kts)
 use Kotlin-defined Pipelines on TeamCity 2026.2 and the three-agent Aurum
 Studios fleet. Actual concurrency depends on agent availability and
-compatibility. Hosted import and qualification of the pipeline topology are
-pending. [TeamCity project setup](TeamCitySetup.md)
+compatibility. The latest source layout and display names can be verified
+locally by generating the DSL, then read back in TeamCity after import.
+[TeamCity project setup](TeamCitySetup.md)
+
+## Versioned settings layout
+
+The [TeamCity settings directory](../.teamcity) contains these source files.
+
+| File | Responsibility |
+| --- | --- |
+| [settings.kts](../.teamcity/settings.kts) and [pom.xml](../.teamcity/pom.xml) | Register the project settings, build chains and provider integrations and select the Kotlin DSL generation toolchain |
+| `Execution.kt` | Share checkout, agent routing, toolchain checks, bounded execution and artifact naming between classic builds and pipeline jobs |
+| [Builds.kt](../.teamcity/Builds.kt) | Define qualification, compilation, testing, verification, export and receipt reconciliation |
+| `Maintenance.kt` | Define independent timing and upstream review jobs |
+| [Delivery.kt](../.teamcity/Delivery.kt) | Define release preparation and approved GitHub publication |
+
+Run the product checks through their repository-owned entry points in
+`Tools/ci/`. Use the explicit Kotlin IDs in TeamCity links and automation.
 
 ## Certification chain
 
 | Phase | Work | Admission |
 | --- | --- | --- |
-| Qualify | **CandidatePlatforms** qualifies the native compiler, linker, runtime, SDKs and reviewed SwiftPM inventory on both platforms | Exact VCS revision assigned |
-| Build | Classic core, package and benchmark builds plus **ReleaseCompilation**, which checks release-mode builds on both platforms and the Apple SDKs on macOS | Both qualifications pass |
+| Qualify | **Qualification — Candidate Platforms** (`CandidatePlatforms`) qualifies the native compiler, linker, runtime, SDKs and reviewed SwiftPM inventory on both platforms | Exact VCS revision assigned |
+| Build | Classic core, package and benchmark builds plus **Subtask — Release Compilation** (`ReleaseCompilation`), which checks release-mode builds on both platforms and the Apple SDKs on macOS | Both qualifications pass |
 | Test | Classic core and package suites on each platform, including compiler fixtures and macOS public API and strict DocC conversions | All classic build jobs and both release compilations pass |
-| Repository checks | **RepositoryVerification** runs source, Python, browser and maintenance checks and validates the YouTrack guide inventory | All classic build jobs and both release compilations pass. Runs alongside native tests. |
-| Export | **CandidateExports** packages a SwiftPM source archive on each platform and assembles the macOS DocC archive | All native tests and repository checks pass |
+| Repository checks | **Subtask — Repository Verification** (`RepositoryVerification`) runs source, Python, browser and maintenance checks alongside **Subtask — YouTrack Documentation** | All classic build jobs and both release compilations pass. Runs alongside native tests. |
+| Export | **Subtask — Candidate Exports** (`CandidateExports`) packages a SwiftPM source archive on each platform and assembles the macOS DocC archive | All native tests and repository checks pass |
 | Certify | Classic **Offline certification** checks the required job receipts and reconstructs and hashes the DocC archive | All prerequisites and artifacts come from the same candidate chain |
 
 These four pipelines use four pipeline slots. The project defines 15 classic
@@ -79,12 +95,13 @@ job reconciles each required classic configuration and each required pipeline
 job against its own TeamCity build ID and the exact VCS hash. It publishes
 `certification.json` only after all expected receipts and the sealed DocC
 archive verify. Failed or cancelled prerequisites prevent certification.
-When GitHub status publishing is configured, the same classic configuration
-reports the merge check. [Merge check setup](TeamCitySetup.md#switch-github-merge-checks)
+The certification keeps its existing display name while the GitHub status
+context is unverified. When GitHub status publishing is configured, this
+configuration reports the merge check. [Merge check setup](TeamCitySetup.md#switch-github-merge-checks)
 
 The source export jobs retain a SwiftPM source bundle, a SHA-256 sidecar and
 native provenance for each platform. From a successful **Offline certification**
-build on `main`, choose **Actions → Promote → Publish GitHub release** to package
+build on `main`, choose **Actions → Promote → Release — GitHub** to package
 the exact certified commit and append that build's number to the release version.
 Publication requires approval. [Release procedure](ReleaseTooling.md#manual-github-releases)
 
@@ -96,8 +113,8 @@ controlled performance claims have their own qualification evidence.
 ## Documentation
 
 The macOS core test configuration emits and seals DocC conversions for the
-root, macro and extension packages. The macOS documentation job in
-**CandidateExports** verifies the downloaded parts before replacing any archives
+root, macro and extension packages. **Subtask — DocC Export (macOS ARM64)** in
+**Subtask — Candidate Exports** verifies the downloaded parts before replacing any archives
 reconstructed by an earlier run in the same checkout. It then merges the fresh
 archives. In the run's artifacts, download the entire
 `DiscordKitLibrary-doccarchive-tar-gz-parts` directory from the documentation
@@ -117,15 +134,16 @@ each part and the full archive before using it.
 
 ## Maintenance and timing
 
-**Upstream review evidence** retains the weekly official-source collection and
+**Qualification — Upstream Review Evidence** retains the weekly official-source collection and
 can also run manually. A maintainer reviews the evidence and updates the committed
 `Docs/Release/maintenance.json` when appropriate. The separate freshness gate
 reports an expired review and keeps the candidate uncertified until the record
 is current. [Upstream review procedure](ReleaseTooling.md#upstream-review-and-dated-transitions)
 
-Start the controlled timing job for Linux or macOS to capture a frozen pair
-or evaluate a recorded series against its reviewed policy. To run periodic
-timing manually, open **Informational timing / macos-arm64**
+Start **Qualification — Controlled Timing Comparison** for Linux x64 or macOS
+ARM64 to capture a frozen pair or evaluate a recorded series against its
+reviewed policy. To run periodic timing manually, open
+**Qualification — Informational Timing (macOS ARM64)**
 (`DiscordKit_TimingStress`) and set `timing.profile` to `all` (default),
 `stress`, `soak` or `integration`. The run retains artifacts under
 `timing/<profile>`. The `all` selection runs the profiles sequentially and

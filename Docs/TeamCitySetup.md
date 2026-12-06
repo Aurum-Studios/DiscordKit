@@ -20,18 +20,15 @@ disabled while qualifying TeamCity. Existing required checks, if any, can
 block merging until the verified TeamCity check replaces them.
 [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)
 
-## Create the YouTrack project
+## Connect the YouTrack project
 
-1. Check the Aurum Studios tracker for an existing DiscordKit project before
-   creating a standard issue-tracking project named **DiscordKit**. Use
-   `DISCORDKIT` as the project key if available and set the intended project
-   lead and team. [Aurum Studios YouTrack](https://issues.aurum-studios.com),
-   [YouTrack project API](https://www.jetbrains.com/help/youtrack/devportal/resource-api-admin-projects.html)
-2. Record the verified project key in `.air/project.json`. Apply Blank's Air
-   fields and board if the project is empty. For REST provisioning, use an
-   account that can see all project issues and articles and manage its fields,
-   bundles and board. Set
-   `YOUTRACK_URL=https://issues.aurum-studios.com` and provide
+1. Use the existing **DiscordKit** project with key `DKIT`. Confirm its
+   project identity, lead and team before configuring the connection.
+   [DiscordKit project](https://issues.aurum-studios.com/projects/DKIT)
+2. Compare the verified project key and State mapping against
+   `.air/project.json`. For authorized REST administration, use an account
+   with the permissions needed to manage the affected fields, bundles and board.
+   Set `YOUTRACK_URL=https://issues.aurum-studios.com` and provide
    `YOUTRACK_TOKEN` through the trusted environment or secret manager. Use the
    schema read-back to record actual State field and value IDs. For an existing
    populated project, map its current State values through read-only discovery.
@@ -57,11 +54,13 @@ requires TeamCity 2026.2 or newer. Check the server version before importing.
    full agent-side checkout so historical certified commits are available to the
    release job. Add trusted review branches to the specification as needed for
    merge checks. [Aurum Studios TeamCity](https://ci.aurum-studios.com)
-2. When the migration revision is available to TeamCity, enable **Versioned
-   Settings** on the VCS root and import the portable Kotlin DSL from
-   `.teamcity`. Store secure values outside VCS and use approved default-branch
-   settings when running review revisions. Check the import status against the
-   expected Git commit and inspect the classic configurations and pipelines.
+2. In **Project Settings → Versioned Settings → Configuration**, synchronize
+   with that VCS root and load the portable Kotlin DSL from `.teamcity`.
+   Leave **Allow editing project settings via UI** unchecked. Store secure
+   values outside Git and use approved default-branch settings when running
+   review revisions. Check the import status against the expected Git commit
+   and compare the classic configuration, pipeline and job names under the
+   existing IDs. [Versioned settings layout](CI.md#versioned-settings-layout)
    [Versioned settings](https://www.jetbrains.com/help/teamcity/storing-project-settings-in-version-control.html)
 3. In the project, use **Actions → Generate token for a secure value** to store
    a YouTrack permanent token scoped to reading the DiscordKit project. In
@@ -101,7 +100,7 @@ post-upload integrity checks. [TeamCity S3-compatible storage](https://www.jetbr
    manifest to R2 and that a dependent native test restores them from the same
    producer. Verify the pipeline DocC export and open `certification.json` in
    the completed build's **Artifacts** tab. During release qualification,
-   confirm that **Prepare GitHub release** downloads that receipt from the
+   confirm that **Subtask — Prepare GitHub Release** downloads that receipt from the
    promoted build. To measure impact, compare upload and dependency download
    times for similar artifact sizes and agent placements. Account for any agent
    cache hits.
@@ -225,7 +224,7 @@ generated reference.
 
 After TeamCity imports the current release settings, open a finished,
 successful **Offline certification** build on `main` and confirm that
-**Actions → Promote** lists **Publish GitHub release**. Use the current server
+**Actions → Promote** lists **Release — GitHub**. Use the current server
 settings if the promotion dialog offers a settings choice. When a release is
 authorized, confirm that it waits for the named approver, reuses the selected
 certification and appends its displayed build number to the entered version.
@@ -237,14 +236,17 @@ Store a GitHub token with commit-status write access in TeamCity and set
 `github.statusTokenRef` to its `credentialsJSON:` reference. For trusted
 GitHub pull-request builds, provide a token with pull-request read access and
 set `github.pullRequests=true`. Verify that TeamCity publishes the aggregate
-result for the expected SHA on GitHub. Replace any obsolete Actions check in
+result for the expected SHA on GitHub and record the exact status context.
+Keep the **Offline certification** display name until that context is verified
+and the impact of renaming it on active merge rules is accounted for.
+Replace any obsolete Actions check in
 the repository's active rulesets or branch protection with the observed
 TeamCity check. Verify that a failing or incomplete TeamCity run blocks
 merging. [TeamCity Commit Status Publisher](https://www.jetbrains.com/help/teamcity/commit-status-publisher.html)
 
 ## Retain DocC artifacts
 
-The macOS documentation job in **CandidateExports** retains the archive parts
-and a SHA-256 manifest. Follow the download and reconstruction steps to open
+**Subtask — DocC Export (macOS ARM64)** in **Subtask — Candidate Exports**
+retains the archive parts and a SHA-256 manifest. Follow the reconstruction steps to open
 the bundle in Xcode. The chain certificate records the reconstructed archive
 digest and source SHA. [Download the DocC archive](CI.md#documentation)

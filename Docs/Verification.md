@@ -7,6 +7,32 @@ copyright:end -->
 
 # Verification record
 
+## Blank guidance alignment
+
+DiscordKit's local candidate based on `a1e8cdce9fc29184c852f9094a6c433fcfffb135`
+adopts the applicable guidance from Blank
+`033566585c76f97b31c758009067689e36cc6ecf`. Both revisions matched their
+respective GitHub default branches at the time of comparison.
+
+| Check | Local result |
+| --- | --- |
+| TeamCity DSL 2026.2, Maven 3.9.11 and Java 21 | Generated baseline and candidate settings both with the default context and with release publishing configured. Differences were limited to display labels. The 15 default and 17 release-enabled classic configurations, four pipelines, nine pipeline jobs and 19 required certification receipts matched. |
+| SwiftPM and package boundaries | Apple Swift 6.4.2 evaluated 29 tracked manifests and resolved the root with its committed pins. The release graph and product isolation audit passed. Git ignore checks confirmed that new package inputs and shared SwiftPM settings are visible and local build and install output stays ignored. |
+| Repository helpers and browser bridge | Python 3.14.0 ran 701 CI helper tests, with 693 passed and eight skipped. Node 24.22.3 ran 38 browser tests, all passed. Source preflight and all 32 DocC example snapshots passed. |
+| Knowledge Base | The working-copy renderer planned 36 pages from 30 sources with zero link warnings. YouTrack resolved the DiscordKit project and Overview article to `DKIT` and `DKIT-A-1`. |
+
+The existing TeamCity run on `a1e8cdc` stopped when the Linux tooling build
+reached its 20-minute cold compilation deadline. The required maintenance audit
+also reports an overdue upstream review when run locally. The source alignment
+retains both gates. Exact-candidate hosted certification and Knowledge Base
+publication have separate verification.
+[TeamCity certification 6374](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_Certification/6374)
+· [Linux tooling build 6362](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_LinuxBuildTooling/6362?buildTab=buildLog)
+
+Verify the versioned settings import and Knowledge Base publication against their
+committed candidate. [TeamCity settings verification](TeamCitySetup.md#import-the-teamcity-project)
+· [Knowledge Base verification](YouTrack/Knowledge-Base.md#verify-the-project-and-preview)
+
 ## Trusted Gateway busy response
 
 DKIT-1 adds an opt-in private busy reply when normal Gateway command

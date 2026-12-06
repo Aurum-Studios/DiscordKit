@@ -41,7 +41,7 @@
   },
   "tracker": {
     "mode": "youtrack",
-    "project_key": "DISCORDKIT",
+    "project_key": "DKIT",
     "state_mapping": {}
   },
   "knowledge_base": {
@@ -59,8 +59,8 @@
   },
   "validation": {
     "commands": [
-      "swift build",
-      "swift test",
+      "swift build --force-resolved-versions",
+      "swift test --force-resolved-versions",
       "python3 -m unittest discover -s Tools/ci",
       "node --test Browser/DiscordActivityBridge/*.test.mjs",
       "python3 Tools/ci/documentation_examples.py",

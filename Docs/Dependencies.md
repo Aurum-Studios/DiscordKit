@@ -248,6 +248,52 @@ Repository-level resolution is useful evidence for a development graph; it does
 not force downstream consumers to adopt those same pins. Test supported manifest
 ranges and consumer product separation independently.
 
+## Tracked inputs and scoped outputs
+
+Commit the [owning package](Repository-Layout.md#package-boundaries)'s manifest,
+resolved graph, intended fixtures, source and attribution notices. Keep shared
+SwiftPM configuration visible for review. Reviewed `.swiftpm` configuration
+applies to the Git checkout. The GitHub source archive excludes `.swiftpm` at
+every depth, so make release builds reproducible from the distributed manifests,
+lockfiles and other archived inputs. [GitHub source archive](ReleaseTooling.md#manual-github-releases)
+
+Scope ignore rules to generated directories and local settings, including
+`.build/`, Xcode user state, generated DocC archives and the owning Node
+package's `node_modules/`. For a new package, check the manifest, lockfile and
+generated paths with `git check-ignore -v --no-index -- <path>` from the
+checkout root.
+
+## Cache budgets and cleanup
+
+Before a large restore, build, DocC conversion or artifact transfer, measure the
+known cache and output roots and check free space on their destination filesystems.
+Count each shared root once across concurrent repositories, worktrees and workers.
+Use the host's aggregate ceiling and free-space reserve. Include peak downloads,
+extraction, compilation, logs, archive staging and any retained output from
+earlier attempts in the admission estimate. Coordinate ownership and allocations
+with the host or task coordinator. When additional work cannot fit, release
+eligible owned output or reduce concurrency and remeasure before starting it.
+
+Reuse SwiftPM dependency caches through supported locking. Keep writable
+`.build/` and custom scratch roots isolated per incompatible variant or
+concurrent writer. Check the package graph, toolchain, target, build variant
+and checkout path before reusing compiled products. The TeamCity native jobs
+use checkout-local `.build/teamcity` inputs and outputs and verify restored
+products from the same chain. The macOS toolchain cache
+(`~/.cache/aurum/discordkit/toolchain`) and WSL checkout state
+(`~/.cache/discordkit-teamcity` inside the distribution) have their own
+agent-managed locks. Account for those separately from each job's mutable
+scratch. [Agent setup and toolchain ownership](TeamCitySetup.md#qualify-the-three-build-agents)
+
+Record each allocation's owner, root, observed size, expected growth and
+retention in the task handoff. Reuse an owned compatible scratch root across
+retries. After a phase, failure or cancellation, join the writers, verify the
+paths and remove only their disposable restores, build scratch and temporary
+artifacts. Preserve compact evidence and useful compatible caches within the
+host's retention and space limits. Leave shared cache maintenance to its owner
+during coordinated idle access. Remeasure the remaining usage and free space,
+then record any retained roots and unresolved cleanup.
+
 ## Feasibility gates
 
 NIO HTTP, TLS, WebSocket and UDP need concrete runtime qualification on Windows

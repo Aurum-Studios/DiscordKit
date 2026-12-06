@@ -50,18 +50,19 @@ Tests use deterministic clocks, injected transports and local peers; ordinary
 tests need no Discord credentials. See the [concurrency policy](Docs/Concurrency.md)
 and [contribution guide](CONTRIBUTING.md) for ownership and validation requirements.
 The [CI guide](Docs/CI.md) describes the TeamCity build chain and its native
-platform coverage.
+platform coverage. See the [repository layout](Docs/Repository-Layout.md) for
+the package, examples, and tooling boundaries.
 
 ## Releases
 
-In TeamCity, promote a successful **Offline certification** build to **Publish
-GitHub release**. Enter a two- or three-component version and TeamCity appends
+In TeamCity, promote a successful **Offline certification** build to
+**Release — GitHub**. Enter a two- or three-component version and TeamCity appends
 the certification build number, for example `1.2+37`. Approval publishes the
 exact certified commit. [Release instructions](Docs/ReleaseTooling.md#manual-github-releases)
 
 ## Documentation
 
-The [DiscordKit Knowledge Base](https://issues.aurum-studios.com/articles/DISCORDKIT-A-1/DiscordKit-Overview)
+The [DiscordKit Knowledge Base](https://issues.aurum-studios.com/articles/DKIT-A-1/DiscordKit-Overview)
 holds project documentation for the DiscordKit Team. The Swift DocC catalogs contain
 product guides, tutorials, an [example cookbook](Sources/DiscordKit/DiscordKit.docc/ExampleCookbook.md)
 and public API reference. Start with the

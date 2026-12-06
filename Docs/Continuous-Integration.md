@@ -11,7 +11,9 @@ Use [Aurum Studios TeamCity](https://ci.aurum-studios.com) for CI and
 [Aurum Studios YouTrack](https://issues.aurum-studios.com) for issue tracking.
 Follow [Testing.md](Testing.md) for test behavior and evidence and
 [Dependencies.md](Dependencies.md) for pinned build variants and caches. Use
-the selected language guidance to configure the actual toolchain and commands.
+the [Swift profile](Languages/swift.md#discordkit-package-validation) for the
+repository's package validation commands.
+See [DiscordKit CI](CI.md) for the actual product chain and entry points.
 
 ## Connect a repository
 
@@ -20,30 +22,53 @@ the selected language guidance to configure the actual toolchain and commands.
    Set the default branch and branch specification to
    the branches intended for validation. Provide checkout credentials in
    TeamCity and restrict them to the project and repository.
-2. Enable **Versioned Settings** using that VCS root and the checked-in Kotlin
-   DSL in `.teamcity`. Import the existing repository settings in portable
-   (relative ID) format. The starter uses the settings VCS root for agent-side
-   checkout. Check for import errors and verify the compatible agents and branch
-   selection before the first build. Use the server's own DSL reference to
-   confirm compatibility with the starter's `2025.11` DSL. Keep
-   `.teamcity/pom.xml` with the settings. TeamCity's hosted settings generator
-   uses it to resolve and run the DSL compiler against the server's plugin API.
-3. Assign the project's agent pools and qualify the agents against the starter
-   requirements below. Use a manual run to confirm the revision and check
-   results. Product build and test commands remain unconfigured until the
-   project chooses a stack.
-4. For issue links, configure the TeamCity project's **Issue Trackers**
-   connection to `https://issues.aurum-studios.com`. Use a scoped YouTrack token
-   stored in the server connection and the project's verified YouTrack key.
+2. In **Project Settings → Versioned Settings → Configuration**, enable
+   synchronization using that VCS root and select Kotlin. Load the checked-in
+   portable DSL from `.teamcity`. Leave **Allow editing project settings via UI**
+   unchecked for DiscordKit because its DSL uses context parameters. Keep
+   `.teamcity/pom.xml` with the settings so the generator can resolve the compiler
+   against the server's plugin API. DiscordKit's pipelines require DSL 2026.2
+   or later.
+3. Assign the project's agent pools and qualify the required execution
+   contracts. Use a manual run to confirm the assigned revision, compatible
+   agents and check results. [DiscordKit agent setup](TeamCitySetup.md#qualify-the-three-build-agents)
+4. Define the issue tracker connection in Kotlin DSL when Git owns the
+   settings. Use a scoped YouTrack token stored securely on the server and
+   reference the verified project key.
    Verify that a commit mentioning a real issue ID resolves in TeamCity under
    the intended access. Project issue tracking still uses the
    [YouTrack setup guide](YouTrack/README.md).
 
-The starter checks copyright drift and candidate whitespace. YouTrack hosts
-published project guidance and task articles through the separately authorized
-[documentation workflow](Publishing-Documentation.md).
-See JetBrains' [versioned settings reference](https://www.jetbrains.com/help/teamcity/storing-project-settings-in-version-control.html)
-and [YouTrack connection guide](https://www.jetbrains.com/help/teamcity/youtrack.html).
+YouTrack hosts published project guidance and task articles through the
+separately authorized [documentation workflow](Publishing-Documentation.md).
+See the [service setup guide](TeamCitySetup.md) and
+[JetBrains' versioned settings reference](https://www.jetbrains.com/help/teamcity/storing-project-settings-in-version-control.html).
+
+### Verify imported settings
+
+Check the active settings revision and import diagnostics after an authorized
+change. Verify configuration IDs and display names, branch filters, triggers,
+dependencies, artifact rules, compatible agents and approvals. Record the
+settings revision and the result and source revision of the hosted run
+separately. A promotion that consumes a versioned artifact must select a
+predecessor that produced the required evidence. DiscordKit's release jobs use
+the promoted certification's source and the selected release settings.
+
+## Name TeamCity jobs by purpose
+
+Use `Role — Specific Task` for job display names. Include the execution contract
+where it distinguishes parallel configurations and use the exact name in runbooks.
+
+| Role | Use | DiscordKit example |
+| --- | --- | --- |
+| Subtask | A producer or check within the required chain | **Subtask — Core Build (Linux x64)** |
+| Qualification | A named gate or independent verification | **Qualification — Candidate Platforms** |
+| Release | An approved publication or deployment | **Release — GitHub** |
+
+Keep configuration, pipeline and job IDs stable to retain history, dependencies
+and saved links. Check any external status context and name-based selectors
+before renaming a gate. Read back the approved names under the existing IDs
+after TeamCity imports them. See [hosted resource naming](Resource-Naming.md#discordkit-inventory).
 
 ## Run platform, build and test phases
 
@@ -111,6 +136,20 @@ triggers only for independently useful work. Keep the manual full-chain path
 available for a pinned source revision. See
 [TeamCity chain triggers](https://www.jetbrains.com/help/teamcity/run-build-chains.html).
 
+Use a composite aggregate when TeamCity can reconcile dependency statuses and
+the agent-run jobs already verify the required evidence. DiscordKit's aggregate
+runs on an agent to reconcile evidence and seal the DocC archive. A repository
+with a managed Knowledge Base inventory should give guide validation its own
+job. DiscordKit runs it alongside repository checks before candidate exports.
+[Certification chain](CI.md#certification-chain)
+
+Keep publication behind its own authorization, with a trusted agent and a
+build-scoped credential for the intended destination. Select the successful
+qualification and verify its sealed source and artifacts. Record the published
+tag and asset digests. If publication stops partway, reconcile existing tags,
+drafts and assets against the selected chain before recovery.
+[DiscordKit GitHub release procedure](ReleaseTooling.md#manual-github-releases)
+
 ## Separate coverage from capacity
 
 Define each required execution contract: OS/image, architecture, toolchain/SDK,
@@ -161,17 +200,14 @@ compilation and large suites when they need more resources than general work.
 Reserve general capacity for lint, formatting, copyright, metadata, packaging,
 gates, routine documentation and small tests.
 
-The starter uses agent-side checkout and requires a Linux agent with Git and
-Python 3.9 or newer available as `python3`. Set `aurum.ci.python=true` in each
-qualifying agent's `conf/buildAgent.properties`.
+DiscordKit checks out on the agent and uses Git and Python 3.12 or newer.
+The Linux repository checks also require Node.js 24 and npm. Follow the
+[agent setup](TeamCitySetup.md#qualify-the-three-build-agents) for Swift,
+macOS SDKs and Windows WSL routing.
 
 Check the startup logs and agent parameters, then verify the compatibility list.
 A configuration with no compatible agents remains a setup issue until its
 actual requirements can be met. Assign pools and agents for the actual project.
-
-If TeamCity detects Python 3 on a Linux agent that already has Git, set the
-project's Kotlin DSL context parameter `ci.useDetectedPython=true` to run
-**Repository checks** with that detected interpreter.
 
 For product-specific work, keep required execution contracts explicit. A Linux
 x64 build and a Windows x64 build need distinct qualifications if both are

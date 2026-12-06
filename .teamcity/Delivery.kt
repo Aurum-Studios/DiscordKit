@@ -76,7 +76,7 @@ internal fun releaseBuilds(
     readToken: String,
 ): List<BuildType> {
     val arguments = "--version \"\$RELEASE_VERSION\""
-    val prepare = agentBuild("PrepareRelease", "Prepare GitHub release", """
+    val prepare = agentBuild("PrepareRelease", "Subtask — Prepare GitHub Release", """
         python3 -m unittest discover -s Tools/ci -p 'test*release*.py'
         python3 Tools/ci/github_release.py prepare $arguments --output $output/release
     """.trimIndent(), 20) {
@@ -87,7 +87,7 @@ internal fun releaseBuilds(
         dependencies { promotedCertification(certification) }
         if (readToken.isNotEmpty()) params { password("env.GH_TOKEN", readToken) }
     }
-    val publish = agentBuild("PublishGitHubRelease", "Publish GitHub release",
+    val publish = agentBuild("PublishGitHubRelease", "Release — GitHub",
         "python3 Tools/ci/github_release.py publish $arguments --output $incoming/release", 30) {
         publication(publisher)
         releaseEvidence(certification)

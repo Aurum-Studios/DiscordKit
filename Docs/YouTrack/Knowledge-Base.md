@@ -10,15 +10,16 @@ copyright:end -->
 The [guide inventory](../../.air/youtrack/project-guides.json) defines the exact
 Markdown sources and their position in the library. Each entry has a repository
 path, a YouTrack section, and an article title. Publish source updates from a
-committed revision that passed **Validate YouTrack documentation**.
+committed revision that passed **Subtask — YouTrack Documentation**.
 
 The [publication guide](../Publishing-Documentation.md) explains article
 ownership, versioned plans and approval evidence.
 
 ## Verify the project and preview
 
-Confirm the DiscordKit project key and the DiscordKit Team group's membership in
-YouTrack. The [repository configuration](../../.air/project.json) uses
+Confirm the canonical DiscordKit project key `DKIT` and the DiscordKit Team
+group's membership in YouTrack. Older `DISCORDKIT` links may resolve through the
+former prefix. The [repository configuration](../../.air/project.json) uses
 `tracker.project_key` for the project, `identity.uuid` for the repository
 identity and `knowledge_base.layout` for the article layout. Live synchronization
 requires `knowledge_base.permitted_groups` to contain `DiscordKit Team` and
@@ -165,6 +166,14 @@ managed article IDs, baselines, operation intents and outcomes. It contains no
 connector credentials and is not a substitute for backing up the repository.
 Do not run concurrent writers against one library from separate clones/machines;
 the local lock cannot coordinate them.
+
+Reconcile any journal saved under `DISCORDKIT` before syncing with `DKIT`.
+Keep the journal and resolve pending writes. Verify that the canonical readable
+IDs refer to the same underlying articles, parents and audience. Keep sync
+pending until the saved scope, IDs and links have been reconciled in a reviewed
+migration. If the current clone has no journal and the library already exists,
+restore its receipts from the previous coordinator. Bootstrap applies only to
+a verified fresh library.
 
 Every create records a unique placeholder intent before the connector call.
 Confirmed article IDs are retained across updates. If a create response is lost,
