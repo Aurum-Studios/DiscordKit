@@ -65,6 +65,9 @@ public struct OAuthTokenResponse: Sendable, CustomStringConvertible, CustomDebug
     public let refreshToken: OAuthRefreshToken?
     /// Whole seconds from token issuance; coordinators conservatively anchor this to request start.
     public let expiresIn: Int
+    /// Access-token scopes returned by Discord, including valid future scope names.
+    /// Discord omits the `bot` installation scope from code exchange and refresh responses. An advanced exchange
+    /// requesting only `bot` returns an empty set.
     public let scopes: Set<String>
     public let webhook: Webhook?
     public let guild: OAuthAuthorizedGuild?

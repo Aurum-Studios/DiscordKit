@@ -45,6 +45,44 @@ import Testing
         #expect(gateway.jsonValue() == .object(fields))
     }
 
+    /// Decodes the category change and a separately supplied reorder entry from an offline audit response.
+    /// - Parameter positionAlsoChanged: Whether the fixture includes the action for a changed position.
+    /// - Throws: Unexpected fixture parsing or audit projection failures.
+    @Test(arguments: [false, true])
+    func channelCategoryMoveAuditEntries(positionAlsoChanged: Bool) throws {
+        let categoryUpdate = #"""
+        {
+          "id":"10", "target_id":"12", "user_id":"11", "action_type":11,
+          "changes":[{"key":"parent_id","old_value":"13","new_value":"14"}]
+        }
+        """#
+        let positionUpdate = #"{"id":"20","target_id":null,"user_id":"11","action_type":16,"options":{"count":"1"}}"#
+        let entries = positionAlsoChanged ? [categoryUpdate, positionUpdate] : [categoryUpdate]
+        let payload = #"""
+        {
+          "audit_log_entries":[\#(entries.joined(separator: ","))],
+          "application_commands":[], "auto_moderation_rules":[], "guild_scheduled_events":[],
+          "integrations":[], "threads":[], "users":[], "webhooks":[]
+        }
+        """#
+        let audit = try AuditLog(data: Data(payload.utf8))
+        let actions = Set(audit.auditLogEntries.map(\.actionType.rawValue))
+        let expectedActions: Set<Int> = positionAlsoChanged ? [11, 16] : [11]
+        #expect(actions == expectedActions)
+        let category = try #require(audit.auditLogEntries.first { $0.actionType.rawValue == 11 })
+        #expect(category.actionType.knownValue == .channelUpdate)
+        #expect(category.targetID == .value("12"))
+        let change = try #require(category.changes.auditLogRegressionValue?.first)
+        #expect(change.key == .value("parent_id"))
+        #expect(change.oldValue == .value(.string("13")))
+        #expect(change.newValue == .value(.string("14")))
+        if positionAlsoChanged {
+            let reorder = try #require(audit.auditLogEntries.first { $0.actionType.rawValue == 16 })
+            #expect(reorder.actionType.knownValue == .channelPositionUpdate)
+            #expect(reorder.options.auditLogRegressionValue?.count == .value("1"))
+        }
+    }
+
     /// Unknown action codes at both native integer boundaries remain exact and never resolve to a guessed case.
     /// Negative codes are retained as future raw values rather than silently converted to unsigned values.
     /// - Parameter raw: A currently unknown exact integral action discriminator.

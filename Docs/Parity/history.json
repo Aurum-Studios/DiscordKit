@@ -2027,6 +2027,42 @@
       ],
       "details": "changes/2026-12-05-message-actor.md",
       "remainingGates": "coverage.md"
+    },
+    {
+      "id": "2026-12-06-upstream-review",
+      "recordedOn": "2026-12-06",
+      "upstreamVersions": {
+        "rest": "10",
+        "gateway": "10",
+        "voice": "8"
+      },
+      "upstreamAnnouncementDate": "unknown",
+      "upstreamEffectiveDate": "unknown",
+      "verifiedOn": "2026-12-06",
+      "localSupportDate": "unknown",
+      "localRelease": "unknown",
+      "localCommit": "unknown",
+      "changeType": "upstream_maintenance_review",
+      "previousBehavior": "The November 21 review expired November 28. Existing wire models preserved referenced-message presence, audit codes and token scopes.",
+      "currentBehavior": "The pinned written and dual OpenAPI review records current evidence. Offline fixtures cover thread-starter references, category-move audit actions and bot-install token scopes. The specification rename adds discovery provenance.",
+      "affectedSymbols": [
+        "Message.referencedMessage",
+        "GatewayMessageUpdate.referencedMessage",
+        "GuildEndpoints.modifyChannelPositions",
+        "AuditLogEvent",
+        "OAuthTokenResponse.scopes",
+        "ApplicationEndpoints.modifyCurrent"
+      ],
+      "affectedPayloads": "REST v10 Message, guild position requests and audit entries; sparse Gateway v10 Message updates; unversioned OAuth grant responses and stable/preview OpenAPI discovery.",
+      "breakingChanges": [],
+      "migration": "Existing wire types and callers require no migration. See the dated review for announcement and Git publication dates and separately tracked gaps.",
+      "sources": [
+        "https://github.com/discord/discord-api-docs/compare/9b737ec51ee8d5076af0565d209a9adf8f590a27...bb6484953b729f0ce67e80caa5509e9ec25796ae",
+        "https://github.com/discord/discord-api-spec/compare/3a21a01249a763cd47f1dfec3da91c5ba71bb974...654230017d4f5ee3e6a59a769ffc40cf61001e3f",
+        "https://docs.discord.com/developers/change-log"
+      ],
+      "details": "changes/2026-12-06-upstream-review.md",
+      "remainingGates": "coverage.md"
     }
   ]
 }

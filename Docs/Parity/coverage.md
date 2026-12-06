@@ -41,6 +41,13 @@ The [Social catalog](social-catalog.json), [Activity catalog](activity-catalog.j
 required evidence. A public equivalent may have narrower behavior than the native SDK.
 Matching a method or event name never establishes matching authority or lifecycle.
 
+The [December 6 maintenance review](changes/2026-12-06-upstream-review.md)
+links offline evidence for thread-starter reference presence, observed audit
+actions for channel-category moves, and granted OAuth token scopes. Scope is
+limited to request encoding and supplied response or event decoding. The
+review lists open cases for inline audio, shared component limits, RPC, OAuth
+discovery, Application Identity, Voice, DAVE and Social deauthorization.
+
 ## Probe evidence
 
 The dated [native transport probe](../Feasibility/PlatformTransports.md) exercised three

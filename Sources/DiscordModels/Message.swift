@@ -461,7 +461,9 @@ public struct Message: MessageResponseValue, MessageTreeProjectable, Equatable {
     /// Optional exact string-or-integer nonce, without floating-point coercion.
     public let nonce: Field<MessageNonceValue>
     private let referencedMessages: Field<[Message]>
-    /// The replied-to message: absent means unfetched/unknown, null means deleted, and value contains the full fetched snapshot.
+    /// The referenced message for a reply, thread-starter message or context-menu command.
+    /// Omission means Discord did not attempt to fetch it. Null means it was deleted or,
+    /// for a thread-starter message, is unavailable to the requester. A value contains the fetched snapshot.
     public var referencedMessage: Field<Message> {
         switch referencedMessages {
         case .absent: .absent

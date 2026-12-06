@@ -188,6 +188,11 @@ status and start time are ephemeral event data, separate from persistent Channel
 fields. Existing nested resources may remain partial typed projections; their exact
 raw values are still available and no cache merge policy is invented here.
 
+`GatewayMessageUpdate.referencedMessage` preserves omission as `.absent` and
+explicit null as `.null`. For a thread starter, Discord can return null if the
+referenced message is unavailable to the requester.
+[Message reference states](RESTCatalog.md#payloads-and-uploads)
+
 `MESSAGE_CREATE` exposes the optional user as `GatewayMessageCreate.message.actor`,
 the same property used by REST messages. A sparse `MESSAGE_UPDATE` exposes it
 as `GatewayMessageUpdate.actor` when the payload supplies it. The update decodes

@@ -84,6 +84,10 @@ public enum GuildEndpoints {
 
     /// Reorders channels or moves one channel; MANAGE_CHANNELS and per-entry visibility rules apply.
     /// Parent moves additionally check destination authority; lockPermissions requires MANAGE_ROLES.
+    /// The descriptor sends parent and position fields independently. Discord records a changed parent
+    /// as CHANNEL_UPDATE for that channel. It records CHANNEL_POSITION_UPDATE for a parent move only
+    /// when the request also changes a position. Successive position updates may merge into one audit
+    /// entry, retaining the first request's reason upstream.
     /// - Parameters:
     ///   - guildID: Guild major rate partition.
     ///   - positions: Explicit array of 1...1,000 unique channel entries (local finite body policy).
@@ -91,8 +95,7 @@ public enum GuildEndpoints {
     ///   - auditReason: Optional supported reason, at most 512 Unicode scalars; defaults to absent.
     /// - Returns: An unsafe PATCH descriptor requiring exactly empty HTTP 204 success.
     /// - Throws: Invalid duplicate/count/multiple-parent configuration or descriptor errors before I/O;
-    ///   API/transport or uncertain mutation errors on execution. Successive position updates may merge
-    ///   into one audit entry; only the first request's reason is retained upstream.
+    ///   API/transport or uncertain mutation errors on execution.
     public static func modifyChannelPositions(guildID: GuildID,
                                               positions: [GuildChannelPosition],
                                               auditReason: String? = nil) throws -> Endpoint<EmptyResponse> {

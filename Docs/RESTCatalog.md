@@ -99,10 +99,12 @@ the create endpoint does not invent a bot super-reaction operation.
 
 `Message`, its nested message-owned values, polls and components preserve exact
 unknown JSON. Required nullable fields differ from optional omitted fields.
-Unknown integral variants and flag bits survive decoding. References distinguish
-an unfetched referenced message, an explicitly deleted one and a present one;
-forwarded snapshots remain immutable copies. Content redaction is retained as
-returned and never treated as permission proof. Other-family projections (User,
+Unknown integral variants and flag bits survive decoding. For a reply, thread-starter
+message or context-menu command, an omitted `referenced_message` means Discord did
+not attempt to fetch the reference. An explicit null indicates deletion or, for
+a thread-starter message, unavailability to the requester. A present object contains
+the fetched reference. Forwarded snapshots remain immutable copies. Content redaction
+is retained as returned and never treated as permission proof. Other-family projections (User,
 Application and interaction-resolved resources) keep their named partial coverage.
 Channel and expression resource APIs now expose their own complete written contracts;
 message-specific small projections retain their documented scope. Raw nested fields

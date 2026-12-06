@@ -27,7 +27,7 @@ public enum AuditLogEvent: Int, Sendable, CaseIterable {
     case guildUpdate = 1
     /// CHANNEL_CREATE (10).
     case channelCreate = 10
-    /// CHANNEL_UPDATE (11).
+    /// CHANNEL_UPDATE (11), including a change to the channel's parent category.
     case channelUpdate = 11
     /// CHANNEL_DELETE (12).
     case channelDelete = 12
@@ -37,7 +37,8 @@ public enum AuditLogEvent: Int, Sendable, CaseIterable {
     case channelOverwriteUpdate = 14
     /// CHANNEL_OVERWRITE_DELETE (15).
     case channelOverwriteDelete = 15
-    /// CHANNEL_POSITION_UPDATE (16); successive reorder operations may merge into one audit entry.
+    /// CHANNEL_POSITION_UPDATE (16). For category moves, Discord records this action only when the request
+    /// also changes a position. Successive reorder operations may merge into one audit entry.
     case channelPositionUpdate = 16
     /// MEMBER_KICK (20).
     case memberKick = 20
