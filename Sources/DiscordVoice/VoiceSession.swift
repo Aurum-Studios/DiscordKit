@@ -113,6 +113,18 @@ public struct VoiceSessionSnapshot: Sendable {
 /// Transport and DAVE nonces survive resumable socket replacement. Media is suspended until
 /// the actual E2EE owner reauthorizes the exact reducer; there is no plaintext fallback.
 public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Duration {
+    /// Selection admission follows the control socket, independently of media authorization.
+    private enum MediaSinkWantsAdmission: Equatable {
+        /// No current socket is eligible to send selection.
+        case betweenAttempts
+        /// A newly acquired socket is waiting for validated Ready or Resumed.
+        case awaitingHandshake
+        /// The named socket attempt accepted Ready or Resumed.
+        case admitted(Int)
+        /// Terminal disposal or failure of the lifetime media reader ended admission.
+        case closed
+    }
+
     public nonisolated let identity: VoiceConnectionIdentity
     private let credentials: VoiceConnectionCredentials
     private let webSocket: any WebSocketTransport
@@ -137,6 +149,10 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     private var playing = false
     private var playback: Task<Void, any Error>?
     private var writingSpeaking = false
+    /// Selection admission for the owned control socket.
+    private var mediaSinkWantsAdmission: MediaSinkWantsAdmission = .betweenAttempts
+    /// The sole caller-owned selection write remains reserved until its transport call returns.
+    private var writingMediaSinkWants = false
     private var speaking = false
     private var attempts = 0
     private var rejected: UInt64 = 0
@@ -253,6 +269,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                 "dk.attempt": .stringConvertible(attempts + 1), "dk.phase": .string(Self.phaseCategory(state.phase))])
             do { try await attempt(); break }
             catch {
+                endMediaSinkWantsAttempt()
                 if stopped { break }
                 await media?.setAuthorized(false)
                 try Task.checkCancellation()
@@ -320,6 +337,31 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             "ssrc": voiceControlNumber(localSSRC)])))
         self.speaking = speaking
         await media?.setSendingAllowed(speaking)
+    }
+
+    /// Replaces the complete incoming stream selection on the current Voice Gateway socket.
+    /// Call after Gateway Ready or, on a resumed socket, after Resumed. Selection admission is
+    /// independent of media authorization. The session sends no selection by default and the caller
+    /// owns reapplication after Resume. A successful write confirms transport completion only.
+    /// - Parameter selection: Validated fallback and per-SSRC overrides for the current session.
+    /// - Throws: `VoiceSessionFailure.unavailable` before admission or during another selection
+    ///   write, `VoiceControlFailure.closed` on terminal closure, or
+    ///   `VoiceControlFailure.staleGeneration` if the socket attempt ended during the write.
+    ///   Frame bounds, cancellation and finite-deadline transport errors can also fail the call.
+    ///   Once dispatched, failure can leave delivery uncertain. The session never retries the write.
+    public func setMediaSinkWants(_ selection: VoiceMediaSinkWants) async throws {
+        try Task.checkCancellation()
+        guard !stopped, mediaSinkWantsAdmission != .closed else { throw VoiceControlFailure.closed }
+        guard !writingMediaSinkWants, case .admitted(let attempt) = mediaSinkWantsAdmission,
+              let connection else { throw VoiceSessionFailure.unavailable }
+        let frame = try VoiceGatewayFrame(mediaSinkWants: selection, limits: limits())
+        try Task.checkCancellation()
+        writingMediaSinkWants = true
+        defer { writingMediaSinkWants = false }
+        try await send(frame, on: connection)
+        try Task.checkCancellation()
+        guard !stopped, mediaSinkWantsAdmission != .closed else { throw VoiceControlFailure.closed }
+        guard mediaSinkWantsAdmission == .admitted(attempt) else { throw VoiceControlFailure.staleGeneration }
     }
 
     /// Streams paced PCM from a caller-owned async source through the owned codec and DAVE path.
@@ -416,6 +458,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         let socket = try await webSocket.connectWebSocket(HTTPRequest(method: "GET", url: url), context: context())
         guard !stopped else { await socket.close(); throw VoiceControlFailure.closed }
         connection = socket
+        if mediaSinkWantsAdmission != .closed { mediaSinkWantsAdmission = .awaitingHandshake }
         logger.debug("Voice WebSocket acquired", metadata: ["dk.event": "voice.connection.opened"])
         logger.trace("Voice HELLO awaiting", metadata: ["dk.event": "voice.hello.waiting"])
         let helloContext = TransportContext(clock: clock, deadline: clock.now.advanced(by: configuration.operationTimeout))
@@ -441,6 +484,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// - Parameter socket: Exact attempt's socket; old generations never mutate the new reducer.
     /// - Throws: EOF/loss, frame/protocol/backend failures, cancellation or transport errors.
     private func receiveControls(_ socket: any WebSocketConnection) async throws {
+        defer { endMediaSinkWantsAttempt() }
         while !stopped {
             let message: WebSocketMessage
             do {
@@ -459,6 +503,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// - Parameter interval: Positive server interval; READY's obsolete interval is ignored.
     /// - Throws: Cancellation, missed ACK, nonce exhaustion or write errors.
     private func heartbeat(interval: Duration) async throws {
+        defer { endMediaSinkWantsAttempt() }
         var next = clock.now.advanced(by: interval)
         while !stopped {
             try await clock.sleep(until: next, tolerance: nil)
@@ -474,6 +519,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// Waits for UDP creation, then admits datagrams independently of control work.
     /// - Throws: Socket loss/cancellation; unauthenticated malformed media is counted and discarded.
     private func receiveMedia() async throws {
+        defer { mediaSinkWantsAdmission = .closed }
         if !discoveryComplete {
             for await _ in udpSignal.stream { if discoveryComplete || stopped { break } }
         }
@@ -495,6 +541,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     private func checkHandshake(until deadline: C.Instant) async throws {
         try await clock.sleep(until: deadline, tolerance: nil)
         guard state.phase == .ready || stopped else {
+            endMediaSinkWantsAttempt()
             DiscordLog.makeLogger("voice.session").warning("Voice handshake deadline expired", metadata: ["dk.event": "voice.handshake.expired",
                 "dk.phase": .string(Self.phaseCategory(state.phase))])
             throw TransportFailure.deadlineExceeded
@@ -509,6 +556,9 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         logger.trace("Voice control admitted", metadata: ["dk.event": "voice.control.admitted",
             "dk.opcode": .stringConvertible(frame.opcode), "dk.phase": .string(Self.phaseCategory(state.phase))])
         let effect = try state.receive(frame)
+        if mediaSinkWantsAdmission == .awaitingHandshake, frame.opcode == 2 || frame.opcode == 9 {
+            mediaSinkWantsAdmission = .admitted(attempts)
+        }
         logger.trace("Voice control reduced", metadata: ["dk.event": "voice.control.reduced",
             "dk.opcode": .stringConvertible(frame.opcode), "dk.phase": .string(Self.phaseCategory(state.phase))])
         if state.phase != .ready { await media?.setAuthorized(false) }
@@ -657,11 +707,19 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         }
     }
 
+    /// Revokes selection admission before an ended socket's sibling tasks finish cleanup.
+    /// Terminal admission remains permanently closed when the lifetime reader or disposal ends.
+    private func endMediaSinkWantsAttempt() {
+        if mediaSinkWantsAdmission != .closed { mediaSinkWantsAdmission = .betweenAttempts }
+    }
+
     /// Writes a complete control under a finite operation deadline without replay.
-    /// - Parameter frame: Validated client command.
+    /// - Parameters:
+    ///   - frame: Validated client command.
+    ///   - socket: Exact previously admitted connection, or nil to use the current connection.
     /// - Throws: Closure, serialization, cancellation or transport failures.
-    private func send(_ frame: VoiceGatewayFrame) async throws {
-        guard !stopped, let connection else { throw VoiceControlFailure.closed }
+    private func send(_ frame: VoiceGatewayFrame, on socket: (any WebSocketConnection)? = nil) async throws {
+        guard !stopped, let connection = socket ?? connection else { throw VoiceControlFailure.closed }
         let logger = DiscordLog.makeLogger("voice.session")
         logger.trace("Voice control write starting", metadata: ["dk.event": "voice.control.write.started", "dk.opcode": .stringConvertible(frame.opcode)])
         try await connection.send(frame.message(limits: limits()), context: context())
@@ -741,6 +799,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         }
         DiscordLog.makeLogger("voice.session").debug("Voice session closing", metadata: ["dk.event": "voice.session.closing",
             "dk.rejected_packets": .stringConvertible(rejected), "dk.sources": .stringConvertible(sources.count)])
+        mediaSinkWantsAdmission = .closed
         stopped = true; state.close(); udpSignal.continuation.finish(); sources.removeAll(); pendingMembership.removeAll(); pendingControlBytes = 0
         let media = media, cipher = cipher, e2ee = e2ee, connection = connection, datagram = datagram
         let playback = playback

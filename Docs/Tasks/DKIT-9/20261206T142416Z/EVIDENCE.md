@@ -97,3 +97,22 @@ active envelope bounds and opaque inbound opcode 15 with sequence.
 Copyright and staged whitespace checks passed. The product files in the
 commit match the tested tree. This evidence entry is the only added file
 content beyond that tested tree.
+
+## Phase 2 implementation
+
+The focused locked Swift suite passed 80 tests in five suites on staged
+tree `5d16a512713437ba497882383e4daf10c45be670`, using Apple Swift 6.4.2
+and two compiler jobs. The staged product and test paths match the commit.
+Five new supervised socket scenarios cover exact replacement maps after
+Ready during UDP discovery, default delivery, bounds, pre-cancellation,
+overlap, admitted cancellation and failure, joined teardown, stale writes
+across Resume, raw sequence acknowledgement, same-owner fresh Identify,
+and a manager-owned join and move. These checks cover AC2 through AC4
+and the concrete supervised caller path for AC5. The session guide and both
+partial capability inventory rows record the implemented boundary.
+
+The repository-tooling preflight had one macOS process-group signal error
+in unchanged CI code during concurrent compilation. The same targeted
+supervisor fixture and the complete 705-case Python suite both passed
+from the approved planning checkout, whose tooling matches the base.
+The exact-candidate tooling check is part of Phase 3.

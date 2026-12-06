@@ -86,6 +86,50 @@ only the authorized phase, preserving heartbeat/sequence state changed during
 cross-actor suspension. Old media references remain revocation-gated; late async
 results cannot recreate removed sources or restore closed state.
 
+## Selecting received streams
+
+Call `setMediaSinkWants(_:)` on the concrete `VoiceSession`. With a
+`VoiceManager`, use the session returned by `join` or `move` when its
+factory supplies that concrete owner. The manager runs the session. Its
+return precedes some connection negotiation, so wait for a valid Voice
+Gateway Ready before submitting a selection. The command is eligible
+during UDP discovery or DAVE authorization as well as during authorized
+media. Use `snapshot().phase` to observe negotiation and handle an
+`unavailable` result if the socket changes. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
+
+`VoiceMediaSinkWants(fallback:overrides:)` validates integer levels
+from 0 through 100. The fallback applies to every SSRC absent from the
+map. Identify streams by their current `UInt32` SSRCs and refresh those
+IDs when the authenticated stream mapping changes. For audio, use 0 to
+suppress and 100 to request delivery. Levels 1 through 99 express video
+quality preferences. Each call replaces the entire map on the current
+socket. With no request Discord sends every stream by default.
+
+| Receive selection | Fallback | Overrides |
+| --- | --- | --- |
+| Only selected streams | 0 | Set each selected SSRC to 100 |
+| All streams except selected ones | 100 | Set each excluded SSRC to 0 |
+| No streams | 0 | Empty |
+| All streams | 100 | Empty |
+
+The session permits one outstanding selection write and applies
+`operationTimeout` and the configured control frame limit. A call made
+before Ready, while reconnecting or awaiting Resumed, or during another
+selection write throws `VoiceSessionFailure.unavailable`. A closed
+session throws `VoiceControlFailure.closed`. A write that completes on
+an invalidated socket can throw `VoiceControlFailure.staleGeneration`.
+Invalid levels, oversized frames, cancellation, and transport failures
+surface to the caller. If a write fails after dispatch, Discord may have
+already applied the map. A successful return confirms local transport
+completion. Incoming Opcode 15 is opaque and conveys no typed
+acknowledgement.
+
+After accepted Resumed, reapply the desired full map using current SSRCs
+if selection still matters. Discord's documented Resume behavior leaves
+selection persistence unspecified. The library does not replay a map on
+Resume or fresh Identify. A new session uses the receive-all default until
+its caller sets a selection.
+
 ## Sending, receiving and recording
 
 `mediaPipeline()` returns the owned pipeline only while the session is ready.
@@ -141,7 +185,10 @@ records the regressions, local measurements and remaining qualification gates.
 [Deterministic tests](../Tests/DiscordVoiceTests/VoiceSessionTests.swift) exercise
 handshake/discovery, both main-event orders, replacement, deadlines, heartbeat debt,
 resume sequence wrap, peer-close policy, early DAVE, membership, cancellation,
-injected source disappearance and repeated cleanup. Real MLS/DAVE adapter tests
+injected source disappearance and repeated cleanup. Scripted WebSockets also
+exercise Media Sink Wants frame maps, replacement, write failures and the
+selection lifecycle across Ready, Resume and fresh Identify.
+Real MLS/DAVE adapter tests
 exercise complete PCM/Opus/RTP/AEAD duplex, replay/tamper and bounded admission.
 [The qualification harness](../Tools/VoiceSessionQualification/README.md) performs
 actual localhost UDP with synthetic PCM and a two-member owned MLS/DAVE exchange.

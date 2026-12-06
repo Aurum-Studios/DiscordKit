@@ -276,7 +276,9 @@
       "status": "partial",
       "implementation": [
         "Sources/DiscordVoice/VoiceGateway.swift",
+        "Sources/DiscordVoice/VoiceMediaSinkWants.swift",
         "Sources/DiscordVoice/VoiceRendezvous.swift",
+        "Sources/DiscordVoice/VoiceSession.swift",
         "Sources/DiscordVoice/VoiceStateMachine.swift"
       ],
       "evidence": [
@@ -285,9 +287,9 @@
         "Tests/DiscordVoiceTests/VoiceStateMachineTests.swift",
         "Tests/DiscordVoiceTests/VoiceSessionTests.swift"
       ],
-      "remainingGates": "Voice v8 reducer and supervised sessions handle heartbeat intervals and authenticated Speaking associations. The session requests v8; validation of Hello v and version fallback negotiation remain unsupported. Opcode 15 Media Sink Wants remains outside typed and supervised-session support. Authorized Discord, full-client interoperability, independent review and platform qualification remain open.",
-      "verifiedOn": "2026-11-21",
-      "sourceSnapshot": "Docs/Release/sources/2026-11-21-upstream-review.json",
+      "remainingGates": "Voice v8 reducer and supervised sessions handle heartbeat intervals and authenticated Speaking associations. Typed client Opcode 15 replaces the whole Media Sink Wants map after Ready on the active socket. The caller can reapply after Resumed. A fresh Identify uses the receive-all default, and inbound Opcode 15 remains opaque. Scripted peers verify the outbound contract. Hello v validation, version fallback negotiation, authorized Discord service behavior, full-client interoperability, independent review and platform qualification remain open.",
+      "verifiedOn": "2026-12-06",
+      "sourceSnapshot": "Docs/Release/sources/2026-12-06-upstream-review.json",
       "selectionPolicy": "Select Protocol is one-shot per voice session and survives established resume. Loss after selection and before Session Description closes the reducer and requires fresh main-Gateway credentials."
     },
     {
@@ -319,7 +321,7 @@
         "Tests/DiscordVoiceTests/VoiceMediaPipelineTests.swift",
         "Tests/DiscordDAVETests/VoiceSessionDAVETests.swift"
       ],
-      "remainingGates": "Implemented bounded per-guild supervision, join/move/leave and credential replacement, heartbeat/resume/discovery, SSRC mapping, PCM/encoded Opus, complete-frame DAVE/RTP/AEAD, jitter/PLC, receive/playback/recording and cleanup. Local synthetic and localhost UDP evidence is separate from authorized Discord, complete-client interoperability, independent crypto review and native device/platform qualification. See voice sessions validation."
+      "remainingGates": "Implemented bounded per-guild supervision, join/move/leave and credential replacement, heartbeat/resume/discovery, SSRC mapping, PCM/encoded Opus, complete-frame DAVE/RTP/AEAD, jitter/PLC, receive/playback/recording and cleanup. Concrete session owners offer opt-in Media Sink Wants after Ready and caller-driven reapplication after Resumed. Local synthetic and localhost UDP evidence is separate from authorized Discord, complete-client interoperability, independent crypto review and native device/platform qualification. See voice sessions validation."
     },
     {
       "id": "native-audio-devices",
