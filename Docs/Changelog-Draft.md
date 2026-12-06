@@ -9,6 +9,10 @@ copyright:end -->
 
 ## Unreleased
 
+- Decode Discord-generated audio link previews in REST messages and Gateway
+  message events. `MessageEmbed.audio` exposes the URL, proxy URL, content type,
+  and description as optional metadata. Exhaustive switches on
+  `MessageEmbedType` may need a branch for `.audio`.
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.
 - Define TeamCity certification for Linux x64 and macOS ARM64, with independent
   build and test jobs, a manual GitHub Release deployment and a retained DocC

@@ -6235,15 +6235,26 @@
         "symbol.5a.model.MessageEmbed.author",
         "symbol.5a.model.MessageEmbed.fields",
         "symbol.5a.model.MessageEmbed.components",
-        "symbol.5a.model.MessageEmbed.flags"
+        "symbol.5a.model.MessageEmbed.flags",
+        "symbol.dkit3.MessageEmbed.audio",
+        "symbol.dkit3.MessageEmbedAudio",
+        "symbol.dkit3.MessageEmbedAudio.url",
+        "symbol.dkit3.MessageEmbedAudio.proxyURL",
+        "symbol.dkit3.MessageEmbedAudio.contentType",
+        "symbol.dkit3.MessageEmbedAudio.mediaDescription"
       ],
       "evidenceIDs": [
         "evidence.5a.model.MessageEmbed.1",
-        "evidence.5a.model.MessageEmbed.2"
+        "evidence.5a.model.MessageEmbed.2",
+        "evidence.dkit3.audioLinkPreviews.model",
+        "evidence.dkit3.audioLinkPreviews.rest",
+        "evidence.dkit3.audioLinkPreviews.gateway",
+        "evidence.dkit3.audioLinkPreviews.gatewayPresence",
+        "evidence.dkit3.audioLinkPreviews.request"
       ],
-      "notes": "API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown.",
+      "notes": "API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown. DKIT-3 reviews the incoming audio object and its four optional strings against current/2026-11-23/developers/resources/message. The [dated audio preview record](../Parity/changes/2026-12-06-audio-link-previews.md) links the supplemental source pin and fixtures.",
       "manual": {
-        "behavior": "Presence, null, default, type, bounds, access and unknown-value rules are explicit below. Source is handwritten and these contracts never emit generated Swift. Validation is synchronous and bounded; transport, permission and rate admission belong to endpoint execution.",
+        "behavior": "Presence, null, default, type, bounds, access and unknown-value rules are explicit below. Source is handwritten and these contracts never emit generated Swift. Validation is synchronous and bounded; transport, permission and rate admission belong to endpoint execution. The supplemental written-source field d-1f2b48b4c6480cf3506e8020 projects as Field<MessageEmbedAudio>. Its optional nonnull String members (d-04a43c946c8cb8743c6e2303, d-239b272cf74a5c1ddeccd262, d-2e042a1ee8010a0b0a325aa6, d-0d39e6fd13d25b0a4f81ea60) map from url, proxy_url, content_type and description to url, proxyURL, contentType and mediaDescription. Omission is absent, while a present empty object is a value with absent members. Null and incompatible types fail existing bounded response validation. Unknown fields survive exactly and URLs are returned as strings without network access. Outgoing requests keep the rich-embed allowlist.",
         "fields": [
           {
             "wireName": "title",
@@ -11406,14 +11417,19 @@
         "symbol.5a.enum.MessageEmbedType.article",
         "symbol.5a.enum.MessageEmbedType.link",
         "symbol.5a.enum.MessageEmbedType.poll_result",
-        "symbol.5a.enum.MessageEmbedType.components"
+        "symbol.5a.enum.MessageEmbedType.components",
+        "symbol.dkit3.MessageEmbedType.audio"
       ],
       "evidenceIDs": [
-        "evidence.5a.enum.MessageEmbedType"
+        "evidence.5a.enum.MessageEmbedType",
+        "evidence.dkit3.audioLinkPreviews.model",
+        "evidence.dkit3.audioLinkPreviews.rest",
+        "evidence.dkit3.audioLinkPreviews.gateway",
+        "evidence.dkit3.audioLinkPreviews.request"
       ],
-      "notes": "API v10 current table variants mapped to exact production declarations and deterministic Swift Testing evidence, verified 2026-10-16. Current official source hashes are recorded in message-poll-current-sources.json. Scope remains partial at the parent resource-family level. Announcement and effective dates are unknown.",
+      "notes": "API v10 current table variants mapped to exact production declarations and deterministic Swift Testing evidence, verified 2026-10-16. Current official source hashes are recorded in message-poll-current-sources.json. Scope remains partial at the parent resource-family level. Announcement and effective dates are unknown. DKIT-3 recognizes the incoming audio discriminator documented by current/2026-11-23/developers/resources/message. The [dated audio preview record](../Parity/changes/2026-12-06-audio-link-previews.md) links the supplemental source pin and fixtures.",
       "manual": {
-        "behavior": "Handwritten declaration mappings, never generated Swift: [{\"swiftName\":\"rich\",\"rawValue\":\"rich\",\"upstreamID\":\"d-e6896f6fdf8bec903a5798fe\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.rich\"},{\"swiftName\":\"image\",\"rawValue\":\"image\",\"upstreamID\":\"d-840af9d058d0b5b4b5d700cb\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.image\"},{\"swiftName\":\"video\",\"rawValue\":\"video\",\"upstreamID\":\"d-87bb87dc0c5bb992b92b808e\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.video\"},{\"swiftName\":\"gifv\",\"rawValue\":\"gifv\",\"upstreamID\":\"d-ff11099a14c8b1c1166e55f7\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.gifv\"},{\"swiftName\":\"article\",\"rawValue\":\"article\",\"upstreamID\":\"d-22a50784aafd0fda21ad0931\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.article\"},{\"swiftName\":\"link\",\"rawValue\":\"link\",\"upstreamID\":\"d-07b6d7c9bcc7a1df8e7694f1\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.link\"},{\"swiftName\":\"poll_result\",\"rawValue\":\"poll_result\",\"upstreamID\":\"d-d1b312704558ac44096b43e5\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.poll_result\"},{\"swiftName\":\"components\",\"rawValue\":\"components\",\"upstreamID\":\"d-1b3caab61ab5a032b8db9b06\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.components\"}]. Response properties use RawValue wrappers that retain unknown integer/string representations with nil knownValue. Known case construction alone grants no upstream support or permission; outgoing builders reject unsupported operation-specific variants."
+        "behavior": "Handwritten declaration mappings, never generated Swift: [{\"swiftName\":\"rich\",\"rawValue\":\"rich\",\"upstreamID\":\"d-e6896f6fdf8bec903a5798fe\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.rich\"},{\"swiftName\":\"image\",\"rawValue\":\"image\",\"upstreamID\":\"d-840af9d058d0b5b4b5d700cb\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.image\"},{\"swiftName\":\"video\",\"rawValue\":\"video\",\"upstreamID\":\"d-87bb87dc0c5bb992b92b808e\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.video\"},{\"swiftName\":\"gifv\",\"rawValue\":\"gifv\",\"upstreamID\":\"d-ff11099a14c8b1c1166e55f7\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.gifv\"},{\"swiftName\":\"article\",\"rawValue\":\"article\",\"upstreamID\":\"d-22a50784aafd0fda21ad0931\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.article\"},{\"swiftName\":\"link\",\"rawValue\":\"link\",\"upstreamID\":\"d-07b6d7c9bcc7a1df8e7694f1\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.link\"},{\"swiftName\":\"poll_result\",\"rawValue\":\"poll_result\",\"upstreamID\":\"d-d1b312704558ac44096b43e5\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.poll_result\"},{\"swiftName\":\"components\",\"rawValue\":\"components\",\"upstreamID\":\"d-1b3caab61ab5a032b8db9b06\",\"symbolID\":\"symbol.5a.enum.MessageEmbedType.components\"}]. Response properties use RawValue wrappers that retain unknown integer/string representations with nil knownValue. Known case construction alone grants no upstream support or permission; outgoing builders reject unsupported operation-specific variants. The supplemental written-source variant d-bbd4a1fc3c93d8d5c874c246 maps audio to the .audio case for incoming messages. Other unknown values retain their string and nil knownValue."
       }
     },
     {
@@ -91813,6 +91829,41 @@
       "id": "symbol.6.GatewayShardConfiguration.reconnectBudgetPolicy",
       "path": "Sources/DiscordGateway/GatewayShard.swift",
       "declaration": "    public let reconnectBudgetPolicy: GatewayReconnectBudgetPolicy"
+    },
+    {
+      "id": "symbol.dkit3.MessageEmbed.audio",
+      "path": "Sources/DiscordModels/MessageValues.swift",
+      "declaration": "public let audio: Field<MessageEmbedAudio>"
+    },
+    {
+      "id": "symbol.dkit3.MessageEmbedAudio",
+      "path": "Sources/DiscordModels/MessageValues.swift",
+      "declaration": "public struct MessageEmbedAudio: MessageResponseValue, MessageTreeProjectable, Equatable {"
+    },
+    {
+      "id": "symbol.dkit3.MessageEmbedAudio.url",
+      "path": "Sources/DiscordModels/MessageValues.swift",
+      "declaration": "public let url: Field<String>"
+    },
+    {
+      "id": "symbol.dkit3.MessageEmbedAudio.proxyURL",
+      "path": "Sources/DiscordModels/MessageValues.swift",
+      "declaration": "public let proxyURL: Field<String>"
+    },
+    {
+      "id": "symbol.dkit3.MessageEmbedAudio.contentType",
+      "path": "Sources/DiscordModels/MessageValues.swift",
+      "declaration": "public let contentType: Field<String>"
+    },
+    {
+      "id": "symbol.dkit3.MessageEmbedAudio.mediaDescription",
+      "path": "Sources/DiscordModels/MessageValues.swift",
+      "declaration": "public let mediaDescription: Field<String>"
+    },
+    {
+      "id": "symbol.dkit3.MessageEmbedType.audio",
+      "path": "Sources/DiscordModels/MessageValues.swift",
+      "declaration": "case audio = \"audio\""
     }
   ],
   "evidence": [
@@ -98420,6 +98471,31 @@
       "id": "evidence.6.GatewayReconnectBudgetTests.healthySessionCannotRetryLostAuthority",
       "path": "Tests/DiscordGatewayTests/GatewayReconnectBudgetTests.swift",
       "anchor": "healthySessionCannotRetryLostAuthority"
+    },
+    {
+      "id": "evidence.dkit3.audioLinkPreviews.model",
+      "path": "Tests/DiscordModelsTests/MessageTests.swift",
+      "anchor": "audioLinkPreviewFieldsAndRawProjection"
+    },
+    {
+      "id": "evidence.dkit3.audioLinkPreviews.rest",
+      "path": "Tests/DiscordHTTPTests/MessageCatalogIntegrationTests.swift",
+      "anchor": "audioLinkPreviews"
+    },
+    {
+      "id": "evidence.dkit3.audioLinkPreviews.gateway",
+      "path": "Tests/DiscordModelsTests/GatewayDispatchTests.swift",
+      "anchor": "audioLinkPreviews"
+    },
+    {
+      "id": "evidence.dkit3.audioLinkPreviews.gatewayPresence",
+      "path": "Tests/DiscordModelsTests/GatewayDispatchTests.swift",
+      "anchor": "audioLinkPreviewUpdateEmbedListPresence"
+    },
+    {
+      "id": "evidence.dkit3.audioLinkPreviews.request",
+      "path": "Tests/DiscordModelsTests/MessageRequestTests.swift",
+      "anchor": "audioLinkPreviewsAreResponseOnly"
     }
   ]
 }

@@ -177,7 +177,7 @@ Verified 2026-11-05. These 951 reviewed records are a selected subset of discove
 | manual.5a.enum.MessageEditFlags | manual | partial | 3 | 3 | 1 |
 | manual.5a.enum.MessageEmbedFlags | manual | partial | 2 | 2 | 1 |
 | manual.5a.enum.MessageEmbedMediaFlags | manual | partial | 2 | 2 | 1 |
-| manual.5a.enum.MessageEmbedType | manual | partial | 9 | 9 | 1 |
+| manual.5a.enum.MessageEmbedType | manual | partial | 9 | 10 | 5 |
 | manual.5a.enum.MessageFlags | manual | partial | 14 | 14 | 1 |
 | manual.5a.enum.MessageMentionType | manual | partial | 4 | 4 | 1 |
 | manual.5a.enum.MessageReferenceType | manual | partial | 3 | 3 | 1 |
@@ -198,7 +198,7 @@ Verified 2026-11-05. These 951 reviewed records are a selected subset of discove
 | manual.5a.model.MessageComponent | manual | partial | 178 | 38 | 2 |
 | manual.5a.model.MessageCreate | manual | partial | 14 | 14 | 2 |
 | manual.5a.model.MessageEdit | manual | partial | 9 | 9 | 2 |
-| manual.5a.model.MessageEmbed | manual | partial | 16 | 16 | 2 |
+| manual.5a.model.MessageEmbed | manual | partial | 16 | 22 | 7 |
 | manual.5a.model.MessageEmbedAuthor | manual | partial | 5 | 5 | 2 |
 | manual.5a.model.MessageEmbedField | manual | partial | 4 | 4 | 2 |
 | manual.5a.model.MessageEmbedFooter | manual | partial | 4 | 4 | 2 |

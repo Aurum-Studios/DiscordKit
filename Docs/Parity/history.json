@@ -1994,6 +1994,41 @@
       ],
       "details": "changes/2026-11-21-upstream-review.md",
       "remainingGates": "coverage.md"
+    },
+    {
+      "id": "2026-12-06-audio-link-previews",
+      "recordedOn": "2026-12-06",
+      "upstreamVersions": {
+        "rest": "10",
+        "gateway": "10"
+      },
+      "upstreamAnnouncementDate": "2026-11-23",
+      "upstreamEffectiveDate": "2026-11-23",
+      "verifiedOn": "2026-12-06",
+      "localSupportDate": "2026-12-06",
+      "localRelease": "unknown",
+      "localCommit": "unknown",
+      "changeType": "upstream_api_update",
+      "previousBehavior": "Incoming audio embed types and metadata remained accessible as raw response JSON.",
+      "currentBehavior": "Incoming message embeds expose a known audio case and project optional source URL, proxy URL, content type and media description. Unknown raw fields are preserved. The rich-embed request allowlist still rejects audio.",
+      "affectedSymbols": [
+        "MessageEmbedType.audio",
+        "MessageEmbed.audio",
+        "MessageEmbedAudio"
+      ],
+      "affectedPayloads": "REST v10 message responses, Gateway v10 MESSAGE_CREATE and MESSAGE_UPDATE, and existing outgoing rich-embed validation.",
+      "breakingChanges": [
+        "Exhaustive MessageEmbedType switches may require an audio branch.",
+        "Explicit null or malformed values for newly recognized audio fields fail existing response validation."
+      ],
+      "migration": "Match the audio discriminator and inspect the Field presence of the audio object and each member. Handle the new enum case when rebuilding an exhaustive switch.",
+      "sources": [
+        "https://docs.discord.com/developers/change-log#audio-link-previews",
+        "https://docs.discord.com/developers/resources/message#embed-object-embed-audio-structure",
+        "https://github.com/discord/discord-api-docs/blob/288cc894e2488b0af25242bfd92fe6fa9c2e855d/developers/resources/message.mdx"
+      ],
+      "details": "changes/2026-12-06-audio-link-previews.md",
+      "remainingGates": "coverage.md"
     }
   ]
 }

@@ -28,6 +28,50 @@ Many enums use the open `RawValue` wrapper from DiscordCore. Switch on a known v
 
 `rawFields` is useful for forwarding or investigating newly documented fields, but it can contain personal information, tokens and user-controlled text. The models' ordinary descriptions are redacted; directly printing `rawFields` bypasses that protection. Bound any explicit evidence you retain and authorize access to it separately.
 
+### Read an audio link preview
+
+Discord can generate a preview for a direct audio link. The REST message and
+Gateway message models expose its discriminator as
+``MessageEmbedType/audio`` and its metadata through ``MessageEmbed/audio``.
+
+```swift
+import DiscordModels
+import Foundation
+
+let preview = Data(#"""
+{
+    "type": "audio",
+    "audio": {
+        "url": "https://media.example.invalid/sample.ogg",
+        "content_type": "audio/ogg"
+    }
+}
+"""#.utf8)
+let embed = try MessageEmbed(data: preview)
+if case let .value(type) = embed.type,
+   type.knownValue == .audio,
+   case let .value(audio) = embed.audio,
+   case let .value(url) = audio.url {
+    assert(url == "https://media.example.invalid/sample.ogg")
+    assert(audio.contentType == .value("audio/ogg"))
+    assert(audio.proxyURL == .absent)
+    assert(audio.mediaDescription == .absent)
+} else {
+    assertionFailure("Expected an audio preview with a source URL")
+}
+```
+
+``MessageEmbedAudio`` exposes the source URL, proxy URL, content type and media
+description as separate optional strings. An omitted object or member is
+`.absent`. A present empty object has four absent members. An explicit
+`null`, a non-object `audio`, or a non-string value for a known audio member
+throws `DiscordError.transport(.invalidResponse)`. The raw JSON retains
+unknown fields and discriminators.
+
+Decoding returns the URL strings exactly as Discord sent them and performs no
+media requests. ``MessageCreate`` and ``MessageEdit`` validate rich embeds and reject
+audio preview fields in requests.
+
 ### Separate full snapshots from sparse events
 
 REST resources and Gateway updates serve different purposes. A partial update can omit fields that must remain untouched in a cache. A guild's embedded child arrays need not describe every member, channel or role. Preserve provenance, field completeness, nullability and ordering when deriving state; the DiscordCache product supplies those policies.
