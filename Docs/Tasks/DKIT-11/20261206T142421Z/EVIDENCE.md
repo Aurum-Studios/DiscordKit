@@ -78,3 +78,27 @@ directory. Strict conversion and rendered inspection use the exact candidate
 source; the only product change across the phase checkpoints is Markdown.
 Runtime suites, hosted certification and live Discord behavior have separate
 evidence boundaries. Independent review begins at the prepared review tip.
+
+## Documentation checkpoint
+
+The [independent review](../../../Reviews/DKIT-11.md) accepted
+`5fa8b2c301005e4214b2cc643178682f5e1b4c2b` against
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`. The two DocC articles, current
+parity coverage and Unreleased note cover the reader guidance. The
+Documentation checkpoint corrects the private
+`partnerUnmerge` comment to describe the bounded acknowledgement and
+asynchronous migration. The public symbol signatures and comments, DocC
+articles and example sources match the accepted implementation.
+
+The checkpoint compares the complete delta with the accepted candidate and
+checks the Swift parse and private comment change. Markdown links and heading
+fragments, the existing DocC listings, copyright, whitespace and local
+Knowledge Base rendering are checked on the sealed commit. The 36-module
+native conversion and browser results identify the accepted implementation
+SHA, where both guide routes and their changed destinations were verified.
+The private helper is outside the public symbol graph inventory, and the
+checkpoint retains that output as evidence for the same public content.
+
+The exact sealed revision, check outcomes, final independent review and
+readiness disposition are stored under `docs/` in this run's Git-common
+receipt directory. [Verification record](../../../Verification.md#game-deauthorization-and-relationships)
