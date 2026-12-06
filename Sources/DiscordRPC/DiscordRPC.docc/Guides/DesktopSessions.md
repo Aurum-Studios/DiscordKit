@@ -54,7 +54,79 @@ func connectDesktop(
 }
 ```
 
-Use ``RPCRequest`` authorization/authentication builders for the documented local user flow. A registered application ID is not a bot credential. OAuth code exchange and secure token storage are application/backend responsibilities; ``RPCUserAccessToken`` wraps an already obtained user token and redacts diagnostics. Scope names and desktop application approval remain operation-specific.
+### Request an authorization code
+
+Build a request with ``RPCRequest/authorizeWithScope(clientID:scope:options:)`` and
+send it after READY. Provide the same registered application ID used for the
+handshake. This example requests two scopes and uses an S256 challenge prepared
+by the caller.
+
+```swift
+import DiscordCore
+import DiscordRPC
+
+/// Builds a Desktop RPC authorization request from caller-owned OAuth inputs.
+/// - Parameters:
+///   - applicationID: The registered application ID used for the desktop session.
+///   - challenge: The unpadded base64url S256 challenge for the retained verifier.
+///   - state: The caller-generated OAuth state for this authorization attempt.
+///   - nonce: The caller’s OAuth authorization nonce.
+/// - Returns: A bounded, validated AUTHORIZE request.
+/// - Throws: Argument validation or JSON bounds errors.
+func makeDesktopAuthorization(
+    applicationID: ApplicationID,
+    challenge: String,
+    state: String,
+    nonce: String
+) throws -> RPCRequest {
+    try RPCRequest.authorizeWithScope(
+        clientID: applicationID,
+        scope: .value(.array(["rpc", "identify"])),
+        options: RPCAuthorizeOptions(
+            responseType: .value("code"),
+            codeChallenge: .value(challenge),
+            codeChallengeMethod: .value("S256"),
+            state: .value(state),
+            prompt: .value("consent"),
+            nonce: .value(nonce)
+        )
+    )
+}
+```
+
+The canonical builder writes `scope` as an array with `.value(.array(...))`
+or as a space-delimited string with `.value(.string("rpc identify"))`.
+Omit `scope` with `.absent` or send JSON null with `.null`. The legacy
+builder, ``RPCRequest/authorize(clientID:scopes:rpcToken:username:)``,
+continues to send a `scopes` array. For a legacy string or a payload
+containing both names, use the raw ``RPCRequest`` initializer. Both names
+accept a string or array, and a nonnull `scopes` value takes precedence.
+A null `scopes` falls back to `scope`. With both fields omitted or null,
+no scopes are requested. A supplied string uses one ASCII space between
+scope names. Empty strings, empty arrays and malformed elements are rejected,
+including in an alias shadowed by precedence.
+
+The effective scopes cannot include `bot`. A one-time `rpc_token` cannot be
+used when the effective scopes include `messages.read`. Supply a nonempty
+string for `rpc_token` and the guest `username` when using those arguments.
+Discord controls testing access, consent and the scopes it grants.
+
+In ``RPCAuthorizeOptions``, response type, PKCE, state, prompt and nonce
+support omission and explicit null. Discord defaults the response type to `code`.
+The allowed prompts are `consent` and `none`. For PKCE, provide the challenge
+and the `S256` method together and retain the verifier for code exchange.
+State and the OAuth nonce remain caller-owned. The OAuth `args.nonce` does
+not affect the independent frame nonce used to match replies.
+
+Exchange the returned authorization code promptly through your trusted OAuth
+owner. Discord controls code and token expiry, and the application owns secure
+token storage and refresh. Use ``RPCUserAccessToken`` to wrap the resulting
+user token for AUTHENTICATE.
+
+If you previously supplied OAuth options through the raw initializer, check
+your arguments before upgrading. Known keys now reject invalid types and
+values, including `response_type: "token"`, unsupported prompts, and incomplete
+or non-S256 PKCE pairs.
 
 ### Own reconnect and shutdown
 

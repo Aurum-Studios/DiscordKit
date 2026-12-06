@@ -134,7 +134,7 @@ Verified 2026-12-06. These 956 reviewed records are a selected subset of discove
 | manual.10.DeprecatedWebSocket | manual | partial | 3 | 1 | 4 |
 | manual.10.DispatchCatalog | manual | partial | 25 | 3 | 3 |
 | manual.10.IPCFraming | manual | partial | 3 | 3 | 5 |
-| manual.10.LocalAuthorization | manual | partial | 2 | 3 | 3 |
+| manual.10.LocalAuthorization | manual | partial | 2 | 6 | 9 |
 | manual.10.NativeDiscovery | manual | partial | 2 | 2 | 5 |
 | manual.10.PresenceInvites | manual | partial | 3 | 2 | 2 |
 | manual.10.ResourceReads | manual | partial | 4 | 2 | 2 |

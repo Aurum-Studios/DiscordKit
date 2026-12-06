@@ -175,6 +175,131 @@ actor RPCPeerConnector: RPCConnector {
         #expect(await peer.closeCount == 1)
     }
 
+    /// Verifies exact legacy and expanded AUTHORIZE frames, reverse reply correlation, and sanitized logs.
+    /// - Throws: Unexpected catalog, transport, or typed response error in the synthetic session.
+    @Test func authorizeFramesKeepOAuthNonceSeparateFromCorrelation() async throws {
+        let recorder = LogRecorder()
+        let clientID = ApplicationID(rawValue: UInt64.max)
+        let token = "synthetic-rpc-token"
+        let username = "synthetic-rpc-guest"
+        let challenge = String(repeating: "K", count: 42) + "A"
+        let state = "synthetic-oauth-state"
+        let oauthNonce = "synthetic-oauth-nonce"
+        let invalidResponseType = "synthetic-invalid-response-type"
+        let legacyCode = "synthetic-legacy-code"
+        let canonicalCode = "synthetic-canonical-code"
+        let aliasCode = "synthetic-alias-code"
+
+        let legacy = try RPCRequest.authorize(clientID: clientID, scopes: ["rpc", "identify"],
+                                              rpcToken: token, username: username)
+        let canonical = try RPCRequest.authorizeWithScope(
+            clientID: clientID,
+            scope: .value(.array(["identify", "rpc"])),
+            options: .init(responseType: .null, codeChallenge: .value(challenge),
+                           codeChallengeMethod: .value("S256"), state: .value(state),
+                           prompt: .value("none"), nonce: .value(oauthNonce)))
+        let aliasArguments: [String: JSONValue] = [
+            "client_id": .string(clientID.description),
+            "scope": .null,
+            "scopes": .string("rpc identify"),
+            "response_type": .string("code"),
+            "nonce": .string(oauthNonce)
+        ]
+        let alias = try RPCRequest(command: .authorize, arguments: aliasArguments)
+
+        try await DiscordLog.$loggerFactory.withValue({ recorder.makeLogger($0) }) {
+            let peer = RPCPeer()
+            let rpc = try client([peer])
+            try await rpc.connect(context: context())
+            do {
+                var invalidArguments = aliasArguments
+                invalidArguments["response_type"] = .string(invalidResponseType)
+                #expect(throws: RPCCatalogError.invalidArguments) {
+                    try RPCRequest(command: .authorize, arguments: invalidArguments)
+                }
+                #expect(await rpc.resourceCounts().pending == 0)
+                #expect(!recorder.entries.contains { $0.metadata["dk.event"] == "rpc.request.admitted" ||
+                    $0.metadata["dk.event"] == "test.rpc.transport.send" })
+
+                async let legacyResponse = rpc.request(legacy, context: context())
+                let legacyFrame = await peer.nextSent()
+                try await peer.reply(to: legacyFrame, data: .object(["code": .string(legacyCode)]))
+                let legacyData = try await legacyResponse
+                #expect(try authorizationCode(from: legacyData) == legacyCode)
+
+                async let canonicalResponse = rpc.request(canonical, context: context())
+                let canonicalFrame = await peer.nextSent()
+                async let aliasResponse = rpc.request(alias, context: context())
+                let aliasFrame = await peer.nextSent()
+                #expect(await rpc.resourceCounts().pending == 2)
+                try await peer.reply(to: aliasFrame, data: .object(["code": .string(aliasCode)]))
+                try await peer.reply(to: canonicalFrame, data: .object(["code": .string(canonicalCode)]))
+                let (canonicalData, aliasData) = try await (canonicalResponse, aliasResponse)
+                #expect(try authorizationCode(from: canonicalData) == canonicalCode)
+                #expect(try authorizationCode(from: aliasData) == aliasCode)
+                #expect(await rpc.resourceCounts().pending == 0)
+
+                let legacyNonce = try authorizationCorrelationNonce(in: legacyFrame, arguments: [
+                    "client_id": .string(clientID.description),
+                    "scopes": .array([.string("rpc"), .string("identify")]),
+                    "rpc_token": .string(token),
+                    "username": .string(username)
+                ])
+                let canonicalNonce = try authorizationCorrelationNonce(in: canonicalFrame, arguments: [
+                    "client_id": .string(clientID.description),
+                    "scope": .array([.string("identify"), .string("rpc")]),
+                    "response_type": .null,
+                    "code_challenge": .string(challenge),
+                    "code_challenge_method": .string("S256"),
+                    "state": .string(state),
+                    "prompt": .string("none"),
+                    "nonce": .string(oauthNonce)
+                ])
+                let aliasNonce = try authorizationCorrelationNonce(in: aliasFrame, arguments: aliasArguments)
+                #expect(Set([legacyNonce, canonicalNonce, aliasNonce, oauthNonce]).count == 4)
+            } catch {
+                await rpc.close()
+                throw error
+            }
+            await rpc.close()
+        }
+
+        let events = recorder.entries.compactMap { $0.metadata["dk.event"]?.description }
+        for event in ["rpc.request.admitted", "test.rpc.transport.send", "rpc.reply.correlated"] {
+            #expect(events.filter { $0 == event }.count == 3)
+        }
+        let rendered = recorder.entries.map { $0.message + String(describing: $0.metadata) }.joined(separator: "\n")
+        for value in [token, username, challenge, state, oauthNonce, invalidResponseType,
+                      legacyCode, canonicalCode, aliasCode] {
+            #expect(!rendered.contains(value))
+        }
+    }
+
+    /// Checks the complete emitted AUTHORIZE envelope and returns its frame-correlation nonce.
+    /// - Parameters:
+    ///   - frame: Recorded synthetic transport write.
+    ///   - arguments: Independently specified exact wire arguments.
+    /// - Returns: The UUID string carried by the outer envelope.
+    /// - Throws: A payload error when the recorded frame has no string nonce.
+    private func authorizationCorrelationNonce(in frame: RPCFrame, arguments: [String: JSONValue]) throws -> String {
+        #expect(frame.opcode == .frame)
+        guard case .object(let envelope) = try JSONValue.parse(frame.payload),
+              case .string(let nonce)? = envelope["nonce"] else { throw RPCFailure.invalidPayload }
+        #expect(envelope == ["cmd": .string("AUTHORIZE"), "args": .object(arguments), "nonce": .string(nonce)])
+        #expect(UUID(uuidString: nonce) != nil)
+        return nonce
+    }
+
+    /// Projects a correlated AUTHORIZE response through the catalog.
+    /// - Parameter data: Response body returned by the RPC client to the matching request.
+    /// - Returns: The authorization code for that request.
+    /// - Throws: A payload error for a malformed or unexpected response.
+    private func authorizationCode(from data: JSONValue) throws -> String {
+        guard case .authorized(let authorization) = try RPCResponsePayload.decode(command: .authorize, data: data)
+        else { throw RPCCatalogError.invalidPayload }
+        return authorization.code
+    }
+
     /// Admission overload and cancellation release only the owned waiter; late replies cannot cross callers.
     /// - Throws: Unexpected valid runtime setup/request behavior.
     @Test func overloadCancellationAndLateReply() async throws {

@@ -9,6 +9,11 @@ copyright:end -->
 
 ## Unreleased
 
+- Support canonical Desktop RPC `AUTHORIZE` scope strings and arrays, nullable
+  OAuth arguments and explicit S256 PKCE. The legacy `scopes` factory retains
+  its wire format. Review raw OAuth arguments for newly validated field types
+  and values.
+  [Desktop RPC authorization](RPC.md#catalog-authorization-and-compatibility)
 - Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
   before opening a connection.
 - Expose the optional message actor in REST messages, Gateway message creation

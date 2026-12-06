@@ -69504,16 +69504,25 @@
       "symbolIDs": [
         "symbol.10.RPCRequest",
         "symbol.10.RPCCommand",
-        "symbol.10.RPCResponsePayload"
+        "symbol.10.RPCResponsePayload",
+        "symbol.10.RPCAuthorizeScope",
+        "symbol.10.RPCAuthorizeOptions",
+        "symbol.10.RPCRequest.authorizeWithScope"
       ],
       "evidenceIDs": [
         "evidence.10.RPCCatalogTests.authorizationAndRawArgumentsRejectMalformedInputs",
         "evidence.10.RPCCatalogTests.successfulResponsesRetainSchemaAndNullableDistinctions",
-        "evidence.10.RPCCatalogTests.reflectiveDiagnosticsConcealSecretsAndPayloadTrees"
+        "evidence.10.RPCCatalogTests.reflectiveDiagnosticsConcealSecretsAndPayloadTrees",
+        "evidence.10.RPCCatalogTests.authorizationPreservesScopeShapesAndLegacyFactory",
+        "evidence.10.RPCCatalogTests.authorizationAppliesLegacyPrecedenceToEffectiveScopes",
+        "evidence.10.RPCCatalogTests.authorizationRejectsMalformedScopeAndIdentityValues",
+        "evidence.10.RPCCatalogTests.authorizationValidatesOAuthOptionsAndPreservesPresence",
+        "evidence.10.RPCCatalogTests.authorizationBoundsAndDiagnosticsCoverAllArguments",
+        "evidence.10.RPCClientTests.authorizeFramesKeepOAuthNonceSeparateFromCorrelation"
       ],
-      "notes": "Typed authorize/authenticate with redacted user-token values and partial local authorization/application responses; token exchange remains caller-owned. Scope/tester/partner checks remain server-authoritative and local access is separate from bot credentials. Verified 2026-10-17. RPC v1 and JSON are independent from REST/Gateway v10. Current source fingerprints: Docs/Parity/rpc-device-current-sources.json; original discovery provenance is preserved. These partial groups establish deterministic portable behavior, not complete related-resource projection, native Windows named-pipe I/O, real Discord desktop/hardware conformance, private-beta access or fleet capacity. Port-range, presence-clear and relationship-scope discrepancies remain explicit.",
+      "notes": "Typed authorize/authenticate with redacted user-token values and partial local authorization/application responses; token exchange remains caller-owned. Scope/tester/partner checks remain server-authoritative and local access is separate from bot credentials. Verified 2026-10-17. RPC v1 and JSON are independent from REST/Gateway v10. Current source fingerprints: Docs/Parity/rpc-device-current-sources.json; original discovery provenance is preserved. These partial groups establish deterministic portable behavior, not complete related-resource projection, native Windows named-pipe I/O, real Discord desktop/hardware conformance, private-beta access or fleet capacity. Port-range, presence-clear and relationship-scope discrepancies remain explicit. Desktop AUTHORIZE accepts canonical and legacy string or array scopes, omission and null, and validated nullable OAuth fields. A nonnull legacy alias selects the effective scopes. Scripted frames establish OAuth nonce separation and authorization-code correlation. Scoped written-source and test evidence: Docs/Parity/changes/2026-12-06-desktop-rpc-authorize.md.",
       "manual": {
-        "behavior": "Typed authorize/authenticate with redacted user-token values and partial local authorization/application responses; token exchange remains caller-owned. Scope/tester/partner checks remain server-authoritative and local access is separate from bot credentials. Verified and locally added 2026-10-17. RPC v1 and JSON are independent from REST/Gateway v10. Current source fingerprints: Docs/Parity/rpc-device-current-sources.json; original discovery provenance is preserved. These partial groups establish deterministic portable behavior, not complete related-resource projection, native Windows named-pipe I/O, real Discord desktop/hardware conformance, private-beta access or fleet capacity. Port-range, presence-clear and relationship-scope discrepancies remain explicit."
+        "behavior": "Typed authorize/authenticate with redacted user-token values and partial local authorization/application responses; token exchange remains caller-owned. Scope/tester/partner checks remain server-authoritative and local access is separate from bot credentials. Verified and locally added 2026-10-17. RPC v1 and JSON are independent from REST/Gateway v10. Current source fingerprints: Docs/Parity/rpc-device-current-sources.json; original discovery provenance is preserved. These partial groups establish deterministic portable behavior, not complete related-resource projection, native Windows named-pipe I/O, real Discord desktop/hardware conformance, private-beta access or fleet capacity. Port-range, presence-clear and relationship-scope discrepancies remain explicit. Desktop AUTHORIZE accepts canonical and legacy string or array scopes, omission and null, and validated nullable OAuth fields. A nonnull legacy alias selects the effective scopes. Scripted frames establish OAuth nonce separation and authorization-code correlation. Scoped written-source and test evidence: Docs/Parity/changes/2026-12-06-desktop-rpc-authorize.md."
       }
     },
     {
@@ -92167,6 +92176,21 @@
       "id": "symbol.dkit3.MessageEmbedType.audio",
       "path": "Sources/DiscordModels/MessageValues.swift",
       "declaration": "case audio = \"audio\""
+    },
+    {
+      "id": "symbol.10.RPCAuthorizeScope",
+      "path": "Sources/DiscordRPC/RPCAuthorizeArguments.swift",
+      "declaration": "public enum RPCAuthorizeScope: Sendable {"
+    },
+    {
+      "id": "symbol.10.RPCAuthorizeOptions",
+      "path": "Sources/DiscordRPC/RPCAuthorizeArguments.swift",
+      "declaration": "public struct RPCAuthorizeOptions: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {"
+    },
+    {
+      "id": "symbol.10.RPCRequest.authorizeWithScope",
+      "path": "Sources/DiscordRPC/RPCAuthorizeArguments.swift",
+      "declaration": "public static func authorizeWithScope(clientID: ApplicationID,"
     }
   ],
   "evidence": [
@@ -98829,6 +98853,36 @@
       "id": "evidence.dkit3.audioLinkPreviews.request",
       "path": "Tests/DiscordModelsTests/MessageRequestTests.swift",
       "anchor": "audioLinkPreviewsAreResponseOnly"
+    },
+    {
+      "id": "evidence.10.RPCCatalogTests.authorizationPreservesScopeShapesAndLegacyFactory",
+      "path": "Tests/DiscordRPCTests/RPCCatalogTests.swift",
+      "anchor": "authorizationPreservesScopeShapesAndLegacyFactory"
+    },
+    {
+      "id": "evidence.10.RPCCatalogTests.authorizationAppliesLegacyPrecedenceToEffectiveScopes",
+      "path": "Tests/DiscordRPCTests/RPCCatalogTests.swift",
+      "anchor": "authorizationAppliesLegacyPrecedenceToEffectiveScopes"
+    },
+    {
+      "id": "evidence.10.RPCCatalogTests.authorizationRejectsMalformedScopeAndIdentityValues",
+      "path": "Tests/DiscordRPCTests/RPCCatalogTests.swift",
+      "anchor": "authorizationRejectsMalformedScopeAndIdentityValues"
+    },
+    {
+      "id": "evidence.10.RPCCatalogTests.authorizationValidatesOAuthOptionsAndPreservesPresence",
+      "path": "Tests/DiscordRPCTests/RPCCatalogTests.swift",
+      "anchor": "authorizationValidatesOAuthOptionsAndPreservesPresence"
+    },
+    {
+      "id": "evidence.10.RPCCatalogTests.authorizationBoundsAndDiagnosticsCoverAllArguments",
+      "path": "Tests/DiscordRPCTests/RPCCatalogTests.swift",
+      "anchor": "authorizationBoundsAndDiagnosticsCoverAllArguments"
+    },
+    {
+      "id": "evidence.10.RPCClientTests.authorizeFramesKeepOAuthNonceSeparateFromCorrelation",
+      "path": "Tests/DiscordRPCTests/RPCClientTests.swift",
+      "anchor": "authorizeFramesKeepOAuthNonceSeparateFromCorrelation"
     }
   ]
 }

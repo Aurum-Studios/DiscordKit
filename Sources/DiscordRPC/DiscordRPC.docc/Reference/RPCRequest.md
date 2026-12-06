@@ -21,6 +21,7 @@
 
 - ``DiscordRPC/RPCRequest/authenticate(_:)``
 - ``DiscordRPC/RPCRequest/authorize(clientID:scopes:rpcToken:username:)``
+- ``DiscordRPC/RPCRequest/authorizeWithScope(clientID:scope:options:)``
 - ``DiscordRPC/RPCRequest/closeActivityRequest(from:)``
 - ``DiscordRPC/RPCRequest/getChannel(_:)``
 - ``DiscordRPC/RPCRequest/getChannels(_:)``
