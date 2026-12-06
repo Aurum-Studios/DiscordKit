@@ -148,3 +148,30 @@ Hosted and live qualification retain their separate gates. The Git-common
 `dkit-receipts/DKIT-10/20261206T142329Z/rework-handoff.json` records the sealed
 candidate, exact base and tested revision, current tracker and publication
 status, and the pinned workspace for fresh independent review.
+
+## Documentation checkpoint
+
+The [independent review record](../../../Reviews/DKIT-10.md) preserves both
+implementation verdicts. Documentation starts at accepted candidate
+`74a5b67011fde427efb7dc2681ea8420e3e49115` against base
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`.
+
+The [supervisor guide](../../../VoiceSessions.md), Voice and DAVE DocC
+contracts, [VoiceBot instructions](../../../../Examples/VoiceBot/README.md),
+and [changelog](../../../Changelog-Draft.md) document the configured Voice
+limit, the direct DAVE default, and the retained-state behavior. The
+existing MLS and DAVE protocol contracts and fixture recipe describe the
+package and wire outcomes.
+
+The delta from the accepted implementation changes Swift documentation
+comments and Markdown. Product behavior, dependency pins and executable
+example inputs remain covered by the accepted implementation evidence.
+The scoped native build used Apple Swift 6.4.2 and macOS 27.2.1 arm64.
+Strict DocC conversion passed for DiscordDAVE and DiscordVoice. The
+curation check verified 58 type pages and 446 member links. Rendered checks
+resolved the Voice configuration cap, the supervisor guide, and the
+DAVE adapter and protocol receive contracts. The 32 example listings
+and 63 local Markdown links and fragments passed. The native compile
+reported existing deprecation warnings in unchanged DiscordModels source.
+Git-common `dkit-receipts/DKIT-10/20261206T142329Z/documentation-readiness.json`
+binds the detailed checks and final independent review to the sealed SHA.

@@ -71,6 +71,8 @@ public struct VoiceSessionConfiguration: Sendable {
     public let operationTimeout: Duration
     public let retryDelay: Duration
     public let maximumReconnectAttempts: Int
+    /// Maximum bytes in a complete inbound or outbound Voice control, including framing.
+    /// Also bounds the aggregate size of early controls buffered before E2EE starts.
     public let maximumFrameBytes: Int
     public let maximumReceiveStreams: Int
     public let maximumMediaBytes: Int

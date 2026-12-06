@@ -54,6 +54,13 @@ Resumable socket replacement preserves the exact transport nonce authority and r
 
 DiscordDAVE's adapter implements ``VoiceSessionE2EE`` from a separate product. Share its monotonic-seconds closure with the supervisor and supply the trusted external sender, authenticated group ID and shared signing identity. See the [secure session composition guide](https://github.com/CarsonAurum/DiscordKit/blob/main/Docs/VoiceSessions.md) for the complete boundary.
 
+When injected directly, the built-in DAVE adapter checks the full outbound
+Commit/Welcome against the smaller of ``VoiceSessionConfiguration/maximumFrameBytes``
+and one MiB before it publishes a proposal batch. If the output exceeds that
+limit, the adapter emits no command and preserves the live epoch and tentative
+commit. The supervisor can restore readiness from the retained epoch. Custom
+backends continue to process controls through ``VoiceSessionE2EE``.
+
 ### Verify supervision without credentials
 
 Use injected transports and clocks to test both event orders, null endpoint, replacement, stale generation, deadlines, ACK debt, resume, canceled factory, early E2EE controls and repeated cleanup. Local synthetic UDP peers do not qualify a real Discord join, physical route changes, independent crypto review or every platform/device.

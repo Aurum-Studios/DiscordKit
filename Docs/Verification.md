@@ -18,11 +18,14 @@ implementation source was committed at
 `0d781f8ba885c29fe834e2f13746afee6bbd58cf`. Those results cover the initial
 implementation. Independent review blocked candidate
 `2f31a430bdac25dcf4ec2948108b2b41bc635a5a` on the supervised Voice output limit.
-The repair adds a pre-publication check of that limit, a Swift partial
-multi-revoke test through commit selection, and coverage of the distinct
-self-removal result. The run evidence records the repair candidate, its
-checks and remaining qualification.
+Independent review accepted repair `74a5b67011fde427efb7dc2681ea8420e3e49115`.
+The focused rerun reported 272 DAVE, MLS and Voice cases across 35 suites,
+with one opt-in standalone MLS++ skip. It verified the supervised output
+limit before publication, partial multi-revoke through commit selection, and
+the distinct self-removal result. The run evidence records the test scope
+and remaining qualification.
 [Parity record](Parity/changes/2026-12-06-dave-proposal-batches.md) ·
+[Independent review](Reviews/DKIT-10.md) ·
 [DKIT-10 evidence](Tasks/DKIT-10/20261206T142329Z/EVIDENCE.md)
 
 ## December 6 UTC upstream maintenance and compatibility
