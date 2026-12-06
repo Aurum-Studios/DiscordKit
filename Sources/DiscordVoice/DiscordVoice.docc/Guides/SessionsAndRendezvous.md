@@ -49,9 +49,10 @@ The returned managed session is running under the manager's task, not necessaril
 The supervisor validates the endpoint and requests ``VoiceGatewayFrame/version``
 (`v=8`) on each socket. ``VoiceGatewaySessionState/receive(_:)`` validates Opcode
 8 Hello before the handshake advances. An explicit integer `d.v` value of 8
-confirms v8. Omission proceeds with unconfirmed v8. A present `null`, wrong
-type, non-integer spelling or out-of-range value is malformed. A valid integer
-other than 8 is incompatible.
+confirms v8. Omission proceeds with unconfirmed v8. A present `d.v` must be
+a positive JSON integer in the `UInt16` range, written without a fraction or
+exponent. A present `null` or any value outside that contract is malformed.
+An integer in range other than 8 is incompatible.
 
 A malformed or incompatible version ends the session before that socket sends
 Identify, Resume or a heartbeat. A standalone ``VoiceSession/run()`` throws
