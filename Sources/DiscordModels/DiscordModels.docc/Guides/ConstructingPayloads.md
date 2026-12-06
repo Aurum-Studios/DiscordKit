@@ -29,6 +29,18 @@ For partial edits, use `.absent` to preserve existing fields, `.null` only where
 
 Message content, embeds, components, polls, forwarding and voice attachments have interacting rules. Components V2 requires its flag and excludes traditional fields in the combinations documented by the request types. Voice messages need valid audio attachment metadata. File-only payloads cannot be validated completely until the HTTP upload layer supplies actual file IDs and content types.
 
+An outgoing Components V2 message has a shared limit of 4,000 Unicode scalars
+across all Text Display content, including root displays and displays in Sections
+and Containers. An outgoing ``InteractionModal`` has its own 4,000-scalar budget
+across root Text Displays. The Text Input preset, minimum and maximum use
+their own field limits.
+
+A message with 2,000 scalars in a root Text Display and 2,000 in a Container's
+Text Display uses the full budget. Adding one scalar to either display makes
+construction throw `DiscordError.validation(.invalidValue)`. The same boundary
+applies to two root Text Displays in a modal with 2,000 scalars each.
+Shorten the affected display content before constructing the request again.
+
 ``MessageComponent`` retains future response variants, while outbound factories and request validation select supported sendable layouts. A received component is not automatically a valid component for a new message. Keep custom IDs bounded and treat them as untrusted routing data on receipt; they do not carry user authorization by themselves.
 
 Other request families follow the same pattern: type-specific channel edits, guild administration, Auto Moderation actions, scheduled-event transitions, command options, webhooks, voice-state edits and lobby/profile writes validate their own legal fields. Resource existence, permissions, application approvals and server state transitions can still fail remotely after local validation succeeds.

@@ -39,6 +39,8 @@ operation counts.
   The [December 6 weekly maintenance review](changes/2026-12-06-upstream-review.md)
   records the written and dual OpenAPI changes, scoped discovery additions,
   offline compatibility fixtures and open follow-ups.
+  The [Text Display follow-up](changes/2026-12-06-text-display-budget.md) records
+  the shared request limit and its offline verification.
 - [Ambiguities](ambiguities.json) names contradictions, adopted precedence and missing
   contracts. Unresolved schemas or access requirements remain explicit blockers.
 - [History](history.json) and the [change records](changes/) preserve dated support

@@ -22,6 +22,7 @@ version stays retrievable. See [staging qualification](../Qualify/README.md) and
 - [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md)
 - [DKIT-1 · Trusted Gateway busy response](../Tasks/DKIT-1/20261205T172741Z/PLAN.md) (original approved plan)
 - [DKIT-3 · Decode Discord audio link previews as typed message embeds](DKIT-3.md)
+- [DKIT-4 · Enforce Discord’s 4,000-character Text Display limit](DKIT-4.md)
 - [DKIT-12 · Refresh the upstream review ledger and compatibility fixtures](DKIT-12.md)
 
 The [repository initialization record](../Repository-Initialization.md)

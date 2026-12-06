@@ -247,6 +247,29 @@ import Testing
         }
     }
 
+    /// Incoming V2 messages retain oversized displays, omitted content and unknown neighboring components.
+    /// - Throws: Unexpected fixture or projection errors fail the test.
+    @Test func textDisplayProjectionDoesNotApplyMessageRequestBudget() throws {
+        let text = String(repeating: "a", count: 4_001)
+        let oversized: JSONValue = .object(["type": .number(try JSONNumber(rawValue: "10")), "content": .string(text)])
+        let partial = try JSONValue.parse(#"{"type":10,"id":1}"#)
+        let future = try JSONValue.parse(#"{"type":99,"id":2,"content":null,"future":{"value":1.2300}}"#)
+        let payloads = [oversized, partial, future]
+        var fields = try MessageFixture.named("Message").fields()
+        fields["flags"] = .number(try JSONNumber(rawValue: "32768"))
+        fields["components"] = .array(payloads)
+        let wire: JSONValue = .object(fields)
+
+        let message = try Message(data: wire.serialized())
+        guard case .value(let components) = message.components else {
+            Issue.record("Expected the incoming component array")
+            return
+        }
+        #expect(components.map(\.content) == [.value(text), .absent, .absent])
+        #expect(try components.map { try $0.jsonValue() } == payloads)
+        #expect(message.jsonValue() == wire)
+    }
+
     /// Asserts nested attachment, embed, reaction, activity and snapshot values through typed accessors.
     @Test func nestedTypedValues() throws {
         let fixture = try MessageFixture.named("Message").fields()

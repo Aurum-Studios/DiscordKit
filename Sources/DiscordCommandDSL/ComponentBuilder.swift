@@ -132,7 +132,8 @@ public struct Component: Sendable, CustomStringConvertible, CustomDebugStringCon
 
     /// Declares V2 display text with safe interpolation and aggregate message mention ownership.
     /// - Parameter content: Safe text; typed user/role interpolations contribute to the message allowlist.
-    /// - Returns: An inert text display. Response construction validates V2 field conflicts and finite JSON resources.
+    /// - Returns: An inert display. Response construction counts rendered text from all Text Displays,
+    ///   including nested and raw displays, against the message's shared limit of 4,000 Unicode scalars.
     public static func textDisplay(_ content: MessageContent) -> Component {
         Component(fields: ["type": componentNumber(10)], text: content)
     }

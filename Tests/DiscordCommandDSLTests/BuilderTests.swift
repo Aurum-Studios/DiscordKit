@@ -217,6 +217,50 @@ import Testing
         #expect(try Self.fields(overridden)["allowed_mentions"] == none.jsonValue())
     }
 
+    /// Immediate and deferred responses share one budget across rendered and raw displays in separate declarations.
+    /// - Throws: Unexpected fixture or accepted response errors fail the test.
+    @Test func textDisplayBudgetUsesRenderedContentAcrossBlocks() throws {
+        let dynamic = MessageContent(String(repeating: "*", count: 1_999))
+        let raw = try Self.component(#"{"type":10,"content":"aa"}"#)
+        let overflow = try Self.component(#"{"type":10,"content":"aaa"}"#)
+        let rendered = try MessageComponent(jsonValue: .object([
+            "type": .number(try JSONNumber(rawValue: "10")),
+            "content": .string(String(repeating: "\\*", count: 1_999)),
+        ]))
+        let allowedMentions = try MessageAllowedMentions(parse: [], repliedUser: false)
+        let existingFlags: UInt64 = 1 << 15
+
+        let immediate = try MessageResponse {
+            Components { Component.textDisplay(dynamic) }
+            Components { raw }
+        }
+        let directCreate = try InteractionMessageCreate(allowedMentions: .value(allowedMentions),
+            components: .value([rendered, raw]), flags: .value(.isComponentsV2))
+        #expect(try immediate.message.jsonValue() == directCreate.jsonValue())
+
+        let deferred = try DeferredMessageResponse(previousFlags: existingFlags) {
+            Components { Component.textDisplay(dynamic) }
+            Components { raw }
+        }
+        let directEdit = try InteractionMessageEdit(allowedMentions: .value(allowedMentions),
+            components: .value([rendered, raw]), flags: .value(.isComponentsV2),
+            deferredResponse: true, previousFlags: existingFlags)
+        #expect(try deferred.edit.jsonValue() == directEdit.jsonValue())
+
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try MessageResponse {
+                Components { Component.textDisplay(dynamic) }
+                Components { overflow }
+            }
+        }
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try DeferredMessageResponse(previousFlags: existingFlags) {
+                Components { Component.textDisplay(dynamic) }
+                Components { overflow }
+            }
+        }
+    }
+
     /// Model-owned text/embeds/button/select limits and authoring count/byte/depth bounds reject complete responses.
     /// Sticky saturation prevents a later valid declaration from admitting the retained prefix after overflow.
     /// - Throws: Unexpected valid boundary fixture errors fail the test.

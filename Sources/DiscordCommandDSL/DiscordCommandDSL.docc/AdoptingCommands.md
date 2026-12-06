@@ -44,6 +44,11 @@ untrusted mention spelling. Use typed mentions and explicit allowlists when
 notifications are intended. Raw Models, exact field presence and intentional raw
 markup remain available.
 
+Text Displays in an immediate response or a deferred edit share a budget of
+4,000 Unicode scalars. The builders count the rendered content across all
+component declarations, including nested and raw displays, and reject an
+oversized response during construction.
+
 ### Apply explicit policies and shared admission
 
 ``CommandPolicies`` runs after typed preparation. Inject current authorization;

@@ -458,8 +458,32 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
     public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
 }
 
+/// Counts type-10 content against one outgoing message or modal's shared limit.
+struct TextDisplayBudget {
+    /// Number of Unicode scalars still available to Text Displays in this payload.
+    private var remainingScalars: Int
+
+    /// Starts an independent budget for the complete outgoing payload.
+    init() {
+        remainingScalars = 4_000
+    }
+
+    /// Consumes the exact wire text, stopping once it exceeds the remaining allowance.
+    /// - Parameter text: Content of a Text Display in this payload.
+    /// - Throws: Redacted invalid-value error when the content would exceed the shared limit.
+    mutating func consume(_ text: String) throws {
+        let length = text.unicodeScalars.prefix(remainingScalars + 1).count
+        guard length <= remainingScalars else { throw DiscordError.validation(.invalidValue) }
+        remainingScalars -= length
+    }
+}
+
 extension MessageComponent {
-    /// Validates current message-only component placement and bounded request constraints.
+    /// Validates message component placement and request limits.
+    ///
+    /// All Text Displays in a V2 message share an inclusive budget of 4,000 Unicode
+    /// scalars per invocation. The budget covers the supplied content strings at
+    /// the root and inside sections and containers.
     /// - Parameters:
     ///   - components: Ordered top-level components; an empty array intentionally clears components on edit.
     ///   - componentsV2: Whether the containing message sets IS_COMPONENTS_V2. Legacy messages
@@ -474,10 +498,11 @@ extension MessageComponent {
         var count = 0
         var ids = Set<UInt32>()
         var customIDs = Set<String>()
+        var textDisplayBudget = TextDisplayBudget()
         while let (component, parent) = pending.popLast() {
             count += 1
             guard !componentsV2 || count <= 40 else { throw DiscordError.validation(.invalidValue) }
-            try component.validateDefinition(parent: parent, componentsV2: componentsV2)
+            try component.validateDefinition(parent: parent, componentsV2: componentsV2, textDisplayBudget: &textDisplayBudget)
             if case .value(let id) = component.id, id != 0 {
                 guard ids.insert(id).inserted else { throw DiscordError.validation(.invalidValue) }
             }
@@ -540,9 +565,11 @@ extension MessageComponent {
     /// - Parameters:
     ///   - parent: Parent type, or nil for a top-level component. Section accessories share the section parent.
     ///   - componentsV2: Whether V2 content/layout component types are enabled by the containing message.
+    ///   - textDisplayBudget: Shared remaining allowance for Text Display content in this message.
     /// - Throws: Sanitized invalid-value errors for all incompatible shapes. Recursion is handled
     ///   iteratively by validateMessage, keeping total-node and uniqueness accounting global.
-    private func validateDefinition(parent: ComponentType?, componentsV2: Bool) throws {
+    private func validateDefinition(parent: ComponentType?, componentsV2: Bool,
+                                    textDisplayBudget: inout TextDisplayBudget) throws {
         guard let type = type.knownValue else { throw DiscordError.validation(.invalidValue) }
         let allowedTop: Set<ComponentType> = componentsV2
             ? [.actionRow, .section, .textDisplay, .mediaGallery, .file, .separator, .container] : [.actionRow]
@@ -610,7 +637,7 @@ extension MessageComponent {
                   accessory.type.knownValue == .button || accessory.type.knownValue == .thumbnail
             else { throw DiscordError.validation(.invalidValue) }
         case .textDisplay:
-            _ = try require(content)
+            try textDisplayBudget.consume(require(content))
         case .thumbnail:
             try validateMedia(require(media))
             try length(componentDescription, maximum: 1024)

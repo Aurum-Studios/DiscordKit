@@ -211,6 +211,112 @@ import Testing
         #expect(throws: DiscordError.validation(.invalidValue)) { try MessageComponent.validateMessage([row("{\"type\":2,\"style\":1,\"custom_id\":\"same\"},{\"type\":2,\"style\":1,\"custom_id\":\"same\"}")], componentsV2: true) }
     }
 
+    /// A message shares one inclusive ASCII limit across single displays and root siblings.
+    /// A successful create after rejection has a fresh budget, and preserves the ordered text on the wire.
+    /// - Throws: Unexpected fixture, validation or serialization errors fail the test.
+    @Test func textDisplayRootBudget() throws {
+        let full = try textDisplayPayload(String(repeating: "a", count: 4_000))
+        let first = try textDisplayPayload(String(repeating: "b", count: 2_100))
+        let last = try textDisplayPayload(String(repeating: "c", count: 1_900))
+        let overflow = try textDisplayPayload(String(repeating: "c", count: 1_901))
+        let overlong = try textDisplayPayload(String(repeating: "a", count: 4_001))
+
+        for payloads in [[overlong], [first, overflow]] {
+            let components = try payloads.map { try MessageComponent(jsonValue: $0) }
+            #expect(throws: DiscordError.validation(.invalidValue)) {
+                try MessageComponent.validateMessage(components, componentsV2: true)
+            }
+        }
+        for payloads in [[full], [first, last]] {
+            let components = try payloads.map { try MessageComponent(jsonValue: $0) }
+            let message = try MessageCreate(components: .value(components), flags: .value(.isComponentsV2))
+            let expected: JSONValue = .object(["flags": .number(try JSONNumber(rawValue: "32768")),
+                                               "components": .array(payloads)])
+            #expect(try JSONValue.parse(message.serialized()) == expected)
+        }
+    }
+
+    /// An existing V2 edit accounts for displays in all valid depths and retains their layout in serialized JSON.
+    /// - Throws: Unexpected fixture, validation or serialization errors fail the test.
+    @Test func textDisplayBudgetAcrossNestedMessage() throws {
+        let root = try textDisplayPayload(String(repeating: "a", count: 1_000))
+        let sectionText = try textDisplayPayload(String(repeating: "b", count: 1_000))
+        let containerText = try textDisplayPayload(String(repeating: "c", count: 1_000))
+        let nestedText = String(repeating: "d", count: 1_000)
+        let section = try textDisplaySection(sectionText)
+        let containerType = try JSONNumber(rawValue: "17")
+
+        for suffix in ["", "d"] {
+            let nestedSection = try textDisplaySection(textDisplayPayload(nestedText + suffix))
+            let container: JSONValue = .object(["type": .number(containerType),
+                                                "components": .array([containerText, nestedSection])])
+            let payloads = [root, section, container]
+            let components = try payloads.map { try MessageComponent(jsonValue: $0) }
+            if suffix.isEmpty {
+                let edit = try MessageEdit(components: .value(components), previousFlags: 1 << 15)
+                #expect(try JSONValue.parse(edit.serialized()) == .object(["components": .array(payloads)]))
+            } else {
+                #expect(throws: DiscordError.validation(.invalidValue)) {
+                    try MessageEdit(components: .value(components), previousFlags: 1 << 15)
+                }
+            }
+        }
+
+        let omitted = try MessageEdit(previousFlags: 1 << 15)
+        let clearedWithNull = try MessageEdit(components: .null, previousFlags: 1 << 15)
+        let clearedWithArray = try MessageEdit(components: .value([]), previousFlags: 1 << 15)
+        #expect(try omitted.jsonValue() == .object([:]))
+        #expect(try clearedWithNull.jsonValue() == .object(["components": .null]))
+        #expect(try clearedWithArray.jsonValue() == .object(["components": .array([])]))
+    }
+
+    /// Decomposed and supplementary text counts by scalar, retains its original spelling and can share an edit with empty text.
+    /// - Throws: Unexpected fixture, validation or serialization errors fail the test.
+    @Test func textDisplayUnicodeScalarsAndEmptyMessageContent() throws {
+        let text = String(repeating: "e\u{301}🦊", count: 1_333) + "x"
+        let payload = try textDisplayPayload(text)
+        let emptyPayload = try textDisplayPayload("")
+        let display = try MessageComponent(jsonValue: payload)
+        let overlong = try MessageComponent(jsonValue: textDisplayPayload(text + "x"))
+        let empty = try MessageComponent(jsonValue: emptyPayload)
+
+        let edit = try MessageEdit(components: .value([display, empty]), previousFlags: 1 << 15)
+        let encoded = try edit.serialized()
+        let expected = try JSONValue.object(["components": .array([payload, emptyPayload])]).serialized()
+        #expect(encoded == expected)
+        guard case .object(let fields) = try JSONValue.parse(encoded),
+              case .array(let components) = fields["components"],
+              case .object(let displayFields) = components.first,
+              case .string(let decodedText) = displayFields["content"]
+        else { Issue.record("Expected the encoded Text Display"); return }
+        #expect(decodedText.utf8.elementsEqual(text.utf8))
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try MessageComponent.validateMessage([overlong], componentsV2: true)
+        }
+        let missing = try parse(#"{"type":10}"#)
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try MessageComponent.validateMessage([missing], componentsV2: true)
+        }
+    }
+
+    /// Encodes an independently specified Text Display with exact outgoing content.
+    /// - Parameter text: Original Text Display content, including empty or over-budget test cases.
+    /// - Returns: Type-10 object with no optional identity or additional fields.
+    /// - Throws: An unexpected error parsing the fixed wire type.
+    private func textDisplayPayload(_ text: String) throws -> JSONValue {
+        .object(["type": .number(try JSONNumber(rawValue: "10")), "content": .string(text)])
+    }
+
+    /// Places one Text Display alongside a valid reusable thumbnail accessory.
+    /// - Parameter display: The complete Text Display JSON object.
+    /// - Returns: Type-9 Section object for message tree tests.
+    /// - Throws: Unexpected errors parsing the fixed wire type or accessory fixture.
+    private func textDisplaySection(_ display: JSONValue) throws -> JSONValue {
+        let thumbnail = try JSONValue.parse(#"{"type":11,"media":{"url":"https://example.test/image"}}"#)
+        return .object(["type": .number(try JSONNumber(rawValue: "9")), "components": .array([display]),
+                        "accessory": thumbnail])
+    }
+
     /// Incompatible style fields, string bounds, nesting, response metadata, and absent required keys fail locally.
     /// - Parameter json: Invalid message component; top-level arrays are validated separately.
     @Test(arguments: ["{\"type\":2,\"style\":1,\"custom_id\":\"a\"}", "{\"type\":1,\"components\":[]}",
