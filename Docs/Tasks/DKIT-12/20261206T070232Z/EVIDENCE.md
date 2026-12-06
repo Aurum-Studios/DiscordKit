@@ -59,3 +59,23 @@ and live Discord acceptance await their applicable stages and evidence.
 The DKIT-12 planning checkout and ref are retained for approval. The local
 handoff records the exact tip and the verified standard-checkout status. The
 read-only workers used no separate build or restore reservations.
+
+## Phase 1 · Pinned source review
+
+On December 6 UTC, compared the immutable official revisions in the
+[weekly source snapshot](../../../Release/sources/2026-12-06-upstream-review.json).
+The written comparison covers 14 commits and 29 changed paths. Verified GitHub
+metadata, TLS-acquired comparison bytes and old/new changed blobs. Acquired and
+hashed all 29 maintained current files. Fourteen maintained files changed
+compared with the November snapshot and 15 were byte-identical. The fresh TLS
+changelog capture has digest
+`42546ece7300a2f5f4204370abd92451fb3ff9e29adf3d8110592fa08e7024f3`;
+the original issue capture's digest remains a separately reported receipt.
+The latest three announcement headings match the immutable changelog.
+
+For both OpenAPI files, checked the old and new source hashes and exact JSON
+pointer changes and compared the full parsed values after normalizing the one
+renamed component and two changed references. Both sets matched. The written
+review records outcomes and gaps against the approved base. The two Python
+upstream collector tests passed. The November ledger continues to pass its
+historical deadline check while the current weekly ledger awaits phase 3.

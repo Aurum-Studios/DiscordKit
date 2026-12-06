@@ -1,0 +1,1447 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-12-06",
+  "reviewScope": "Complete written and stable/preview OpenAPI comparison from the November 21 maintainer pins, exact verification of 29 maintained files, and classification against the local planning base and separate follow-ups.",
+  "localBase": "46320de66feebdedd0a65900f29ff8360ae8bae9",
+  "sourceIssue": "https://issues.aurum-studios.com/issue/DKIT-12",
+  "writtenDocumentation": {
+    "repository": "https://github.com/discord/discord-api-docs",
+    "baselineRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+    "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+    "comparedCommits": 14,
+    "changedPaths": 29,
+    "acquiredAtUTC": "2026-12-06T07:11:21+00:00",
+    "comparison": {
+      "url": "https://github.com/discord/discord-api-docs/compare/9b737ec51ee8d5076af0565d209a9adf8f590a27...bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "diffURL": "https://github.com/discord/discord-api-docs/compare/9b737ec51ee8d5076af0565d209a9adf8f590a27...bb6484953b729f0ce67e80caa5509e9ec25796ae.diff",
+      "diffBytes": 88141,
+      "diffSHA256": "04a1e2a0963e937b04e895d1205d456c30f4b6bec424312af6a16fcdb5c6e8d8",
+      "acquisition": "GitHub compare metadata and pinned commit list; TLS-verified .diff and pinned raw blobs. Diff path counts and old/new git blob prefixes reconciled with provider metadata and fetched bytes."
+    },
+    "commits": [
+      {
+        "sha": "6b99f0fe91fb1f4fa83e78b7d81bc0e42120730a",
+        "committedAt": "2026-11-23T20:16:24Z",
+        "authoredAt": "2026-11-23T20:16:24Z",
+        "title": "document application identity user_id (#8737)"
+      },
+      {
+        "sha": "91c13b2a0dcf8d2d53293551d4a3b5af99cfee29",
+        "committedAt": "2026-11-23T22:07:07Z",
+        "authoredAt": "2026-11-23T22:07:07Z",
+        "title": "Clarify null reference_message on unavailable THREAD_STARTER_MESSAGE (#8742)"
+      },
+      {
+        "sha": "8111490652c96398ce40e565bca255bc8d0bc72b",
+        "committedAt": "2026-11-23T22:29:03Z",
+        "authoredAt": "2026-11-23T22:29:03Z",
+        "title": "Document game relationship removal on deauthorization (#8744)"
+      },
+      {
+        "sha": "288cc894e2488b0af25242bfd92fe6fa9c2e855d",
+        "committedAt": "2026-11-23T23:38:40Z",
+        "authoredAt": "2026-11-23T23:38:40Z",
+        "title": "document support for audio link previews (#8741)"
+      },
+      {
+        "sha": "e263d3821525d6dbf78091577238db53ba6c141d",
+        "committedAt": "2026-11-23T23:50:05Z",
+        "authoredAt": "2026-11-23T23:50:05Z",
+        "title": "record channel parent_id in audit log (#8745)"
+      },
+      {
+        "sha": "66b8881023d41ab1512d8365c8df425507a0bf76",
+        "committedAt": "2026-11-23T23:50:17Z",
+        "authoredAt": "2026-11-23T23:50:17Z",
+        "title": "Loosen AVIF conversion language (#8746)"
+      },
+      {
+        "sha": "4e63fb63bd49c9a309f532a2f4958d898629060f",
+        "committedAt": "2026-11-24T00:02:42Z",
+        "authoredAt": "2026-11-24T00:02:42Z",
+        "title": "Document auth endpoints advertised in oidc discovery doc (#8743)"
+      },
+      {
+        "sha": "5a61ef8ebaf5e5702d3dc80e052d57001229ab1b",
+        "committedAt": "2026-11-24T00:24:19Z",
+        "authoredAt": "2026-11-24T00:24:19Z",
+        "title": "Document that text display components allows 4k characters (#8562)"
+      },
+      {
+        "sha": "a929d79cdfbaef7bf6fad7e396e638f60c2d2ac0",
+        "committedAt": "2026-11-24T22:53:53Z",
+        "authoredAt": "2026-11-24T22:53:53Z",
+        "title": "Document nullable RPC AUTHORIZE arguments (#8747)"
+      },
+      {
+        "sha": "b0f2bab73c0be99cf9d6840a8e449ba4213cc787",
+        "committedAt": "2026-11-25T19:03:13Z",
+        "authoredAt": "2026-11-25T19:03:13Z",
+        "title": "clarify scope in bot authorization token response (#8740)"
+      },
+      {
+        "sha": "62ab2d5019782add4231a3fc6ee6c0fa2d8d62d1",
+        "committedAt": "2026-11-25T19:14:09Z",
+        "authoredAt": "2026-11-25T19:14:09Z",
+        "title": "Bump markdown-table-formatter from 1.7.0 to 2.1.0 in the npm group across 1 directory (#8707)"
+      },
+      {
+        "sha": "639452bd569e344d0b3b770a0fd46e12f0ccedd5",
+        "committedAt": "2026-11-30T19:20:35Z",
+        "authoredAt": "2026-11-30T19:20:35Z",
+        "title": "Fix broken in-page anchor links (#8754)"
+      },
+      {
+        "sha": "0a2391b708a3fc52440c0410ef9b884aa1d9baf8",
+        "committedAt": "2026-12-02T19:40:50Z",
+        "authoredAt": "2026-12-02T19:40:50Z",
+        "title": "Message actor field for bot join messages (#8759)"
+      },
+      {
+        "sha": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+        "committedAt": "2026-12-04T21:07:50Z",
+        "authoredAt": "2026-12-04T21:07:50Z",
+        "title": "Fix broken link to Discord Social SDK overview in webhook-events (#8764)"
+      }
+    ],
+    "announcements": [
+      {
+        "title": "Game Deauthorization Removes Game Relationships",
+        "announcementDate": "2026-11-19",
+        "publicationCommit": "8111490652c96398ce40e565bca255bc8d0bc72b",
+        "publishedAtUTC": "2026-11-23T22:29:03Z",
+        "effectiveDate": "unknown",
+        "issue": "DKIT-11"
+      },
+      {
+        "title": "Audio Link Previews",
+        "announcementDate": "2026-11-23",
+        "publicationCommit": "288cc894e2488b0af25242bfd92fe6fa9c2e855d",
+        "publishedAtUTC": "2026-11-23T23:38:40Z",
+        "effectiveDate": "unknown",
+        "issue": "DKIT-3"
+      },
+      {
+        "title": "Message Actor Field for Bot Join Messages",
+        "announcementDate": "2026-11-30",
+        "publicationCommit": "0a2391b708a3fc52440c0410ef9b884aa1d9baf8",
+        "publishedAtUTC": "2026-12-02T19:40:50Z",
+        "effectiveDate": "unknown",
+        "issue": "DKIT-2"
+      }
+    ],
+    "classifications": [
+      {
+        "path": "developers/activities/development-guides/local-development.mdx",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "b56c8f4f1a5f35a8958811b7cdec6f9678fa8e4d46df099eb1249506d8fa7922",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/activities/development-guides/local-development.mdx",
+          "gitBlob": "b4ca37abfa32184578429547949d72cd7584765d",
+          "bytes": 11546,
+          "sha256": "c00af13f2c5dac8a7b0646c2f4846500f69b5c6130e4d24c19b948d544116a52"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/activities/development-guides/local-development.mdx",
+          "gitBlob": "eea6053b1530ca1a97db111dd51c344f4b4b6b6e",
+          "bytes": 11544,
+          "sha256": "2c4857bd51eec3fe1bd37c3a3f590c1fc6b1585a2bf605f5edb9b04421e4ef72"
+        },
+        "disposition": "formatting",
+        "review": "Normalizes the two-column recommendations table's padding.",
+        "issues": []
+      },
+      {
+        "path": "developers/change-log.mdx",
+        "additions": 49,
+        "deletions": 2,
+        "patchSHA256": "70449f713b5ad5a7543113d5d291d535adf1e7d20e800aebe54bb85d252faec2",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/change-log.mdx",
+          "gitBlob": "c4895dbd613783e76f2976e7c645fc036bf7864b",
+          "bytes": 317257,
+          "sha256": "259b4223e0d7a76a1c7d920820b9cb192847d02b94e1dc0422cb7e2c0d219194"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/change-log.mdx",
+          "gitBlob": "473406768883404c7cbea7ac5e2f49fa6173d134",
+          "bytes": 320030,
+          "sha256": "6a4a77771c53bc3e9f57392f3547ce53d463655c0369dfc81e44d2536ed27215"
+        },
+        "disposition": "announcements_and_anchors",
+        "review": "Adds dated announcements for the Message actor, inline audio embeds and game relationship removal on permanent deauthorization. Also repairs two in-page anchors.",
+        "issues": [
+          "DKIT-2",
+          "DKIT-3",
+          "DKIT-11"
+        ]
+      },
+      {
+        "path": "developers/components/reference.mdx",
+        "additions": 8,
+        "deletions": 5,
+        "patchSHA256": "07265c25735cf23da7dc6fbe937f9b312d39bffd4399bbe98f235710d77d2329",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/components/reference.mdx",
+          "gitBlob": "decbee70432678e7e0a2fbaf79215252230498a3",
+          "bytes": 144181,
+          "sha256": "193faf3b0c57f4eabcb7a07382af92f2a3de8a13a73daa86ea319ee7511c12df"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/components/reference.mdx",
+          "gitBlob": "66e9b2f2cfa220d11512324b9ea7bfb9c90bd8b9",
+          "bytes": 144408,
+          "sha256": "9fba56601e15518e936352214243270e150db3e9d693abed73a687d984dff15f"
+        },
+        "disposition": "tracked_gap",
+        "review": "Documents the 4,000-character aggregate Text Display limit across all Text Display components in a message or modal, and updates the content-cell limit.",
+        "issues": [
+          "DKIT-4"
+        ]
+      },
+      {
+        "path": "developers/developer-tools/embedded-app-sdk.mdx",
+        "additions": 40,
+        "deletions": 40,
+        "patchSHA256": "b000f1f862b90e00ce4ffe61b7cb7fcf04afb11247c4085a4272e16ba9a8b122",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/developer-tools/embedded-app-sdk.mdx",
+          "gitBlob": "7de9a234a753cbe84f009a09fd47440a2d5449d1",
+          "bytes": 66686,
+          "sha256": "1e3976682703260539653e363c0c511b3e8d3dd9d10212d69c2ac8655499a2b7"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/developer-tools/embedded-app-sdk.mdx",
+          "gitBlob": "08f7c752894e32d96862cfa7feec748125c6fe46",
+          "bytes": 66665,
+          "sha256": "2632be73ffe86058bb57e941d86c050de3e29374fb9f20a0205b7269068b509c"
+        },
+        "disposition": "anchors_and_formatting",
+        "review": "Corrects event links to underscore-form anchors and normalizes table padding. Event names, descriptions and platform indicators are unchanged.",
+        "issues": []
+      },
+      {
+        "path": "developers/discord-social-sdk/core-concepts/communication-features.mdx",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "f561beaeedb60b928a4fe81f1ff3df66656151c087c3cb6d96db040ba0834401",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/core-concepts/communication-features.mdx",
+          "gitBlob": "ce07484a1e2caa758743c19cc6e81f53adde2b28",
+          "bytes": 26852,
+          "sha256": "72896f41eba573b08dd1e6f7378446c93f84635e9b9de68cd2f31d8a412f1af6"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/core-concepts/communication-features.mdx",
+          "gitBlob": "d379663a40839d8197f7cdbf65a08f213e28403b",
+          "bytes": 26864,
+          "sha256": "24970d79c98bbe377a0c058a475471e75fc7f21fdb4cbb3a554ead211cf3be30"
+        },
+        "disposition": "anchor",
+        "review": "Updates the development rate limits link to the current heading.",
+        "issues": []
+      },
+      {
+        "path": "developers/discord-social-sdk/core-concepts/mobile.mdx",
+        "additions": 2,
+        "deletions": 2,
+        "patchSHA256": "85f5e49288ccb9775f362e7978d1a609da379298e0122bb6064750af76fe6a32",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/core-concepts/mobile.mdx",
+          "gitBlob": "e09d9c25f2f890f78f33cd440cf29c92f5768db5",
+          "bytes": 10250,
+          "sha256": "3dd83481271474e4741233068af65796efc59a54eed16634bed78500e0c09083"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/core-concepts/mobile.mdx",
+          "gitBlob": "cb55df7396d32ef1962e413ec12d29b063c29e7c",
+          "bytes": 10244,
+          "sha256": "7b867c07ff8d8b28da63424e313d951b4fa636c3fac32ea95924c3692e69dd95"
+        },
+        "disposition": "formatting",
+        "review": "Normalizes mobile support table padding. Platform version and support cells are unchanged.",
+        "issues": []
+      },
+      {
+        "path": "developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx",
+        "additions": 4,
+        "deletions": 4,
+        "patchSHA256": "d7abe4d4b5ebb0414e15c4aba7681aae6fc4f92e2a3a190c29733a489313866f",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx",
+          "gitBlob": "6c0c9f52c341b6fc8624b58445cef0649a2425ca",
+          "bytes": 5712,
+          "sha256": "fdd2fdcd27ddf038a5c38180f7d405137b31c41acea24c46c07479a42b446b0b"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx",
+          "gitBlob": "c92b8e66a40efa8507bd6cd1f3b98834013da4ba",
+          "bytes": 5721,
+          "sha256": "eb7820aa19f1c935ae16e61d61b49e6a60ed726370f108f64eb29b31aaeb4576"
+        },
+        "disposition": "anchors",
+        "review": "Corrects four links to existing friend, presence, messaging and lobby guide headings. Scope spellings and access conditions are unchanged.",
+        "issues": []
+      },
+      {
+        "path": "developers/discord-social-sdk/core-concepts/platform-compatibility.mdx",
+        "additions": 11,
+        "deletions": 11,
+        "patchSHA256": "70a3188db18867b68c06ef45a56befc202c296007d8dc560c16ba85a05d4f657",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/core-concepts/platform-compatibility.mdx",
+          "gitBlob": "9fc5cc273936d9404d709e097b3768b226318b54",
+          "bytes": 5381,
+          "sha256": "c2dfe8b70f9fc28b0a92c2f2f394a59f5bb18b12311b2bafdb60c0095b75c929"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/core-concepts/platform-compatibility.mdx",
+          "gitBlob": "8d016f4d6d53b5f70440cd897acde4795dc1d94b",
+          "bytes": 5348,
+          "sha256": "6ed6de84401d5a1c0aed8a548b5bad04aae34dd943174deee4e96c28609c27b5"
+        },
+        "disposition": "formatting",
+        "review": "Normalizes native-platform matrix padding. Platform, version, maturity and feature cells are unchanged.",
+        "issues": []
+      },
+      {
+        "path": "developers/discord-social-sdk/design-guidelines/social-settings.mdx",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "e7b2a666c7e64a23717ca5c10a92d992b83dd045076e6c8e4f647b06b2c402a2",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/design-guidelines/social-settings.mdx",
+          "gitBlob": "15c6504c45fe58253e1c622f2f34d20939c4197d",
+          "bytes": 1855,
+          "sha256": "61e0135044e427677da95d360585a2d90a0923e229e9ca2c4cdfd724b090e6e4"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/design-guidelines/social-settings.mdx",
+          "gitBlob": "47ee2e4d6db74e68e766d348b7968ae77801d8a5",
+          "bytes": 1856,
+          "sha256": "5489c1b148112a162e8ac92d90960345057fd82959aeba4e2cfad626c095cd36"
+        },
+        "disposition": "anchor",
+        "review": "Repairs the in-game direct-message settings link.",
+        "issues": []
+      },
+      {
+        "path": "developers/discord-social-sdk/development-guides/provisional-accounts/unmerging-accounts.mdx",
+        "additions": 3,
+        "deletions": 1,
+        "patchSHA256": "9b858e2e3b161422691dce9e19585db80a693ce9556fa14a8b76ecd017f7d91c",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/development-guides/provisional-accounts/unmerging-accounts.mdx",
+          "gitBlob": "3e2eb5769cb1cb37f4797799bf24cde11e802b97",
+          "bytes": 14786,
+          "sha256": "bd5477a56cb9163b5fafdb6de2613f134095368f7de6602ae2840d963dc6115c"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/provisional-accounts/unmerging-accounts.mdx",
+          "gitBlob": "fd2bcffd83d9239a7e91b8cd779a9dcccc53d276",
+          "bytes": 15367,
+          "sha256": "3624e0c716eea59f71c168d789208a456df789257419d96be1d4ff451d73640e"
+        },
+        "disposition": "tracked_gap",
+        "review": "Documents removal of relationships from the linked account, conditional transfer of game friends and requests, deletion when transfer fails, and the temporary-ban exception.",
+        "issues": [
+          "DKIT-11"
+        ]
+      },
+      {
+        "path": "developers/discord-social-sdk/development-guides/publisher-level-account-linking.mdx",
+        "additions": 6,
+        "deletions": 6,
+        "patchSHA256": "bb143e37d926e51ff9fc555224178aef6479c42cb2a323d98d160a85ae877be3",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/development-guides/publisher-level-account-linking.mdx",
+          "gitBlob": "ccf421cbcfbcd7867986cd0d32ff835e213c0e9a",
+          "bytes": 22704,
+          "sha256": "e6a38c1aea9ba0ac74b2a661b78b6461346d5e6adc0d5df71e0a08f82012201d"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/publisher-level-account-linking.mdx",
+          "gitBlob": "826932dc61d0c8dc1bc748399a0b9951e28f10cc",
+          "bytes": 22692,
+          "sha256": "846a28bfe81e7c9ae72591083d4b496c53c1b0b1350e02107de8bd28ed08895b"
+        },
+        "disposition": "formatting",
+        "review": "Normalizes the parent and child token capabilities table padding. Capabilities are unchanged.",
+        "issues": []
+      },
+      {
+        "path": "developers/discord-social-sdk/development-guides/unlinking-accounts.mdx",
+        "additions": 4,
+        "deletions": 0,
+        "patchSHA256": "d4099ff4e5e91889871c6d90b60b093fb2f758c65f0c5a8d5657244dacbf68bb",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/development-guides/unlinking-accounts.mdx",
+          "gitBlob": "8d2f8a072699c4063fc5e12bf30e14130de6b389",
+          "bytes": 5048,
+          "sha256": "322a2de6dd01d9d14aeb4cd92d6dd55e086ca046cec10cfc2eba6984e59f8764"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/unlinking-accounts.mdx",
+          "gitBlob": "0812668b3305debaf12f157afd96828029c29914",
+          "bytes": 5219,
+          "sha256": "281fc6efff886c319b9e4b93f159259faa591820224d54f7611c15266210d62c"
+        },
+        "disposition": "tracked_gap",
+        "review": "Adds a note about removal of game relationships when authorization is revoked. Ordinary Discord friendships remain unaffected.",
+        "issues": [
+          "DKIT-11"
+        ]
+      },
+      {
+        "path": "developers/discord-social-sdk/overview.mdx",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "eba32beff54aa5ae05f7edfa78882cc08827a99e296d4ec5b5c68aef7f72a7bc",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/overview.mdx",
+          "gitBlob": "6981ac63b0a2fbfe7510d54d7f797a5d42d531a5",
+          "bytes": 3258,
+          "sha256": "eda65787389aaf8eb90b65384a51e5b8fe3409f6b1f00da37f82edf6eb14918c"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/overview.mdx",
+          "gitBlob": "d955e230fa32ccebb5678fbaf1b7a0a071fb5f63",
+          "bytes": 3270,
+          "sha256": "a9eab3dcd4215fe82689ee1ad05134802b4e11001effaf5e0162e36425a6964a"
+        },
+        "disposition": "anchor",
+        "review": "Repairs the link to development rate limits.",
+        "issues": []
+      },
+      {
+        "path": "developers/events/gateway-events.mdx",
+        "additions": 2,
+        "deletions": 0,
+        "patchSHA256": "c7c4774196fc14b240db20270bebad64243baf7db81b13a71aabbde1c4ca7295",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/events/gateway-events.mdx",
+          "gitBlob": "1b33741e71d2e1ebfe92c4b29082ecb4681470e2",
+          "bytes": 134959,
+          "sha256": "005bcaa9c6006d7b5c0c8965355a2ea9441c26cd9c53e6036263885c02a0e5b6"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/gateway-events.mdx",
+          "gitBlob": "86eedb2502f03379e43553a1df8402fcdda86a48",
+          "bytes": 135121,
+          "sha256": "abfc812b40ef724e473e7d3b5c981f4127f73608f849eb4676d88c9c8d6a8fd7"
+        },
+        "disposition": "anchors",
+        "review": "Adds two anchors to existing Rate Limited metadata structures. No event schema or payload change.",
+        "issues": []
+      },
+      {
+        "path": "developers/events/webhook-events.mdx",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "d9800b160255e32e5066b7faa22f54d68a30c03870ce9902c0b880479250592c",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/events/webhook-events.mdx",
+          "gitBlob": "d493ee7531d1bb55c89f8aa51410e3df01498dd7",
+          "bytes": 32326,
+          "sha256": "cbcc8aaa48aecaade6d6616947514bf1c50bdb97877940181e24837e67206d21"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/webhook-events.mdx",
+          "gitBlob": "0efd4c60d63c69802948fcd4083960e74c01e0fd",
+          "bytes": 32335,
+          "sha256": "ed9a58d03f3104d49788ca610615ba492cf424b8702482531d8a5c91e28ac770"
+        },
+        "disposition": "link",
+        "review": "Corrects the Social SDK overview link in the existing APPLICATION_DEAUTHORIZED guidance. No webhook contract change.",
+        "issues": []
+      },
+      {
+        "path": "developers/interactions/application-commands.mdx",
+        "additions": 2,
+        "deletions": 1,
+        "patchSHA256": "09a5ab6cc72b81ea19bf5086f09a16421281940e5ea47f09170dda2102ceec56",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/interactions/application-commands.mdx",
+          "gitBlob": "d769e395b95e733599e0efa5b299cad0471d1f32",
+          "bytes": 107733,
+          "sha256": "0edb6e1ab81f4313780d514206510ff1e065578d2f17c1273d16a0fac62edff8"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/interactions/application-commands.mdx",
+          "gitBlob": "b8bf9f5f410196aa9dc19ccda99fd7ac81baf954",
+          "bytes": 107835,
+          "sha256": "05477984133db5214e44e03740f639065f45d031b1041ba8e38ed2d915ac90bd"
+        },
+        "disposition": "anchors",
+        "review": "Adds the Application Command Permissions constants anchor and corrects the Get Global Application Commands link. No command contract change.",
+        "issues": []
+      },
+      {
+        "path": "developers/interactions/receiving-and-responding.mdx",
+        "additions": 11,
+        "deletions": 11,
+        "patchSHA256": "78ee80885e132fcca9211e332ade67ea227db98c6dd4475c6b068ee96b527195",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/interactions/receiving-and-responding.mdx",
+          "gitBlob": "d9d41d7239c6960a69629e8aba29e5ba74471d32",
+          "bytes": 59589,
+          "sha256": "f9c9efe2d882830ae14649f22ee1e33a156ac789eeba5174ca9fb72d34c99a13"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/interactions/receiving-and-responding.mdx",
+          "gitBlob": "df70ed8a9a42e581c33a4f83502d310076437bf7",
+          "bytes": 59611,
+          "sha256": "3e0b42d8561e7067fae4f958e066683ea080a4b0d0ac8ab507bcc6f040428f31"
+        },
+        "disposition": "anchor_and_formatting",
+        "review": "Repairs the changelog anchor for the deprecated premium response and normalizes table padding. Callback names and values are unchanged.",
+        "issues": []
+      },
+      {
+        "path": "developers/link-previews/overview.mdx",
+        "additions": 7,
+        "deletions": 1,
+        "patchSHA256": "dddd933d9f91f6155c91d93d3b5700a7caa48ae866a24f21c1b31fe979535f2c",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/link-previews/overview.mdx",
+          "gitBlob": "c6a8032051608f251dd219c9734777714c1459a4",
+          "bytes": 16047,
+          "sha256": "145d6784efb22eedf28bcc4035390c82d6a9dd39b4a11591e71168bb32a2b341"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/link-previews/overview.mdx",
+          "gitBlob": "b96c65bca2b533330d86eb1b112b871e7d557464",
+          "bytes": 16501,
+          "sha256": "2291fd0b1b3c17bfb12fdbc3fc49c67de395bc622deb59adf5a4131dcbadefca"
+        },
+        "disposition": "inline_audio",
+        "review": "Adds the inline audio preview and embed resource guidance, including that direct audio links require no HTML metadata.",
+        "issues": [
+          "DKIT-3"
+        ]
+      },
+      {
+        "path": "developers/monetization/implementing-iap-for-activities.mdx",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "6920407ccb56369f79127e02b37565d73526c6ea8d4b2236d687de3008fca4cd",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/monetization/implementing-iap-for-activities.mdx",
+          "gitBlob": "61273ffc858910e7f623c9f33333f8d4145d8834",
+          "bytes": 11560,
+          "sha256": "56197949d5851b71a525e31cc06d49b8171ceb6a1e23b61670268e93b7bb4114"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/monetization/implementing-iap-for-activities.mdx",
+          "gitBlob": "6383f79ca1dea16cde7e2fc9ff021c5619807a04",
+          "bytes": 11561,
+          "sha256": "4ea30cf3db110e4e7d4c8c55a419efa57c0eac2c3c4b6676b9b6ec0833f31364"
+        },
+        "disposition": "anchor",
+        "review": "Corrects the one-time purchase testing anchor.",
+        "issues": []
+      },
+      {
+        "path": "developers/quick-start/getting-started.mdx",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "8c6ff6ae4bb3da7f6d8b4ec3141fa8b0224a430b46f2d6da90495ef124bb3e4f",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/quick-start/getting-started.mdx",
+          "gitBlob": "63e282ddecddc6a0cccc357ff588c2f672aa5996",
+          "bytes": 34152,
+          "sha256": "2191e532f95673f4c195ac365ce74541e4103f371d136602325128c2a47c507f"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/quick-start/getting-started.mdx",
+          "gitBlob": "d826726661a32c361c2446e2c9af9de5df0b43ba",
+          "bytes": 34146,
+          "sha256": "2d32e409eb99f617e6490ad95ad1814434de0de518291ae9d049d8e273cd9526"
+        },
+        "disposition": "anchor",
+        "review": "Corrects the app-installation overview anchor.",
+        "issues": []
+      },
+      {
+        "path": "developers/reference.mdx",
+        "additions": 4,
+        "deletions": 4,
+        "patchSHA256": "1501fdc6b9a5c17a64d2afc8f6055844b991b1555f15163763ae8edb25531ec2",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/reference.mdx",
+          "gitBlob": "3b22bfc8761d4d8deb0d084f343e348748737450",
+          "bytes": 40118,
+          "sha256": "b0ac645b5e85d1d05fbf07b7e78a25e4e22987560e05e6b0c8d238b6a1e0675d"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/reference.mdx",
+          "gitBlob": "e73f5a7ca61c2958b9cd3eaeacf4dba65d127167",
+          "bytes": 40121,
+          "sha256": "ef779a536a07956e89bc28960c1cdd22afbfac61fdc0109cc0fe75afa8065264"
+        },
+        "disposition": "guidance_link_and_formatting",
+        "review": "Recommends requesting animated WebP and AVIF emoji as WebP because GIF conversion is unreliable. Also repairs the webhook form link and adjusts locale table padding. No new Swift format contract.",
+        "issues": []
+      },
+      {
+        "path": "developers/resources/application-identity-profile.mdx",
+        "additions": 6,
+        "deletions": 5,
+        "patchSHA256": "1bdf3433084dadec0a3fb0f144dbdb26a29d6d23a61389344f49e65b528efe6f",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/application-identity-profile.mdx",
+          "gitBlob": "82655a1fdc3550b700084f4295d0d2349becadd8",
+          "bytes": 25567,
+          "sha256": "ee7f01e1edb931b0f864c3774b92b1c14d1e5aa110f6ee4db52f154056fe3013"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/application-identity-profile.mdx",
+          "gitBlob": "77bed27c3b25fe472de202e04a5deba1e7c9bac4",
+          "bytes": 25718,
+          "sha256": "bd2c487b0dc94b5de8b4f317284559d1abeaa4cf65ea734b628ccd721ff35ad4"
+        },
+        "disposition": "tracked_gap",
+        "review": "Adds required Discord user_id snowflake to the Application Identity object table.",
+        "issues": [
+          "DKIT-7"
+        ]
+      },
+      {
+        "path": "developers/resources/guild.mdx",
+        "additions": 4,
+        "deletions": 0,
+        "patchSHA256": "62b22ad648fb52f4af2259f936989fd0b7c4d83a81928387a282c3aa7c3d3acb",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/guild.mdx",
+          "gitBlob": "e2891b866dac7884c81cae593cd4d14d861ec95b",
+          "bytes": 131590,
+          "sha256": "eebd8c8ef8d1423bb48850e9a7bb753049c664ade59ef27e012b844725e42244"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/guild.mdx",
+          "gitBlob": "cff86ba30f928e10ef5813f609aeea0e38b1f8ce",
+          "bytes": 131873,
+          "sha256": "87fc0879134c9b027d5dfb6da0dc461d838e888a00140fc07ead0fb82c5d4a04"
+        },
+        "disposition": "existing_wire_contract",
+        "review": "Documents CHANNEL_UPDATE for a category parent move and CHANNEL_POSITION_UPDATE only if the request also changes position.",
+        "issues": [
+          "DKIT-12"
+        ]
+      },
+      {
+        "path": "developers/resources/message.mdx",
+        "additions": 16,
+        "deletions": 1,
+        "patchSHA256": "1301ac52754a794b6201521eaf2e04140a77c6d06917ab6803d39eb5e48deccf",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/message.mdx",
+          "gitBlob": "0181ed1489e1c609146d4ce0751db9f128983611",
+          "bytes": 129413,
+          "sha256": "e4e2f2abb242096896b152e9c9d0d7e8b19e9ff07d4c337f0af580bd2d6d9a71"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/message.mdx",
+          "gitBlob": "52deb54e50d455f7a1fc03b0dfedbeea0853f906",
+          "bytes": 131135,
+          "sha256": "efd95e495d69c68f0a2e90813f341487de598ddf4949b72f9dd61e0ca3c5f50e"
+        },
+        "disposition": "multiple_contracts",
+        "review": "Adds the Message actor projection and inline audio embed type and media fields. Clarifies requester-unavailable type 21 references can be null while omission continues to mean unfetched.",
+        "issues": [
+          "DKIT-2",
+          "DKIT-3",
+          "DKIT-12"
+        ]
+      },
+      {
+        "path": "developers/topics/oauth2.mdx",
+        "additions": 11,
+        "deletions": 1,
+        "patchSHA256": "91f11128d6cb932583ebf744f1983c9aeba40a5860c1901e4ba362ad7c52355f",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/topics/oauth2.mdx",
+          "gitBlob": "9d36bb1fafaf9b5233f39eb9b35c434f68bb4b2f",
+          "bytes": 43320,
+          "sha256": "4019da739dcd4361f9bb95b167b0d268351cd4e34404a81dd54b31b897e7de4b"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/oauth2.mdx",
+          "gitBlob": "d97adf5811e5fd0a02403fb43e6af9766a718fed",
+          "bytes": 44604,
+          "sha256": "b5d32f7ac8a25735f7cda23af09c127197a2edc59fe70d9017b0952943cdbb3e"
+        },
+        "disposition": "multiple_contracts",
+        "review": "Clarifies bot-only advanced exchange returns an empty token scope, with exchange and refresh listing access-token scopes. Documents token endpoint authentication methods advertised via OIDC and their grant constraints.",
+        "issues": [
+          "DKIT-6",
+          "DKIT-12"
+        ]
+      },
+      {
+        "path": "developers/topics/permissions.mdx",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "d353cbfd3638a67c24889b4e9d5bba2b209359e3f2c24cc0641b4b555886e199",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/topics/permissions.mdx",
+          "gitBlob": "6c869ec580d26d9d7c63bdf9623fca52d80a538e",
+          "bytes": 36322,
+          "sha256": "5e8de4fcfa50e9be8416fbf8d58c304ead9ac1d9b4396f18f59ebb8e20c74785"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/permissions.mdx",
+          "gitBlob": "e500d916473db637583c9bcbc0d4d9883cc54ab5",
+          "bytes": 36323,
+          "sha256": "742f196ffe8c9f191ad50ffe2a22637a50af37e29c90881a6b90c5c6a111caf2"
+        },
+        "disposition": "anchor",
+        "review": "Corrects the two-factor authentication requirement link. No permission flag or requirement change.",
+        "issues": []
+      },
+      {
+        "path": "developers/topics/rpc.mdx",
+        "additions": 15,
+        "deletions": 6,
+        "patchSHA256": "37bd2e546a5c11bf863c5061997b66253bb170a1ba1298f1eff0333259e5a93b",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/topics/rpc.mdx",
+          "gitBlob": "5faa523163e92937883e895e413f7a4cbf377b55",
+          "bytes": 89630,
+          "sha256": "314090470c24f0d5f80d82dde063516f2e4561b275ffbfd0e3aa201901a24c89"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/rpc.mdx",
+          "gitBlob": "66383d32c6765a9e4bead634e81d2aaa64362d74",
+          "bytes": 91783,
+          "sha256": "bb23690a6d58f75fde8137fbd3d3633da12e677b3f9c1b593726416879aacbf0"
+        },
+        "disposition": "tracked_gap",
+        "review": "Documents nullable optional AUTHORIZE arguments, scope/scopes forms and legacy precedence, response_type default, PKCE parameters, state, prompt and nonce; client_id remains nonnull.",
+        "issues": [
+          "DKIT-5"
+        ]
+      },
+      {
+        "path": "package-lock.json",
+        "additions": 5,
+        "deletions": 166,
+        "patchSHA256": "2ec2cd12f6d0673ab1daf153653cb68a5c0798df46c17044f0be828b5ada055a",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/package-lock.json",
+          "gitBlob": "75a5e343c599490bf31196d43e0df384e2da69d6",
+          "bytes": 160927,
+          "sha256": "74cb4923b91043bebebac4f2f9de318890bc99c95260933e10c4d14030d37f24"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/package-lock.json",
+          "gitBlob": "1a201eba881fae5208ea7583afc1c56582b22d91",
+          "bytes": 155614,
+          "sha256": "39df120ca154815ac65fcab58ce6b6cb1ab19328fb77cc25b5e9b766e07c3edf"
+        },
+        "disposition": "upstream_tooling",
+        "review": "Updates the docs site's Markdown table formatter lock from 1.7.0 to 2.1.0, removes now-unused dependencies and records the updated Node requirement.",
+        "issues": []
+      },
+      {
+        "path": "tools/package.json",
+        "additions": 1,
+        "deletions": 1,
+        "patchSHA256": "141f4bfb1b31fc7943c9f16cba25a432489d35aa5064b90f0ab49e33419f17d1",
+        "previous": {
+          "revision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/tools/package.json",
+          "gitBlob": "301453c63ffacbd3940083226d38bbd2338b6695",
+          "bytes": 1471,
+          "sha256": "1a66e3db7cdbecc2bf7d3acb81d9eb3397759d1ad65707513629e904c43983c4"
+        },
+        "current": {
+          "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+          "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/tools/package.json",
+          "gitBlob": "eb7d6a02f43b52326420d7d26b9be99f5daaf8d6",
+          "bytes": 1471,
+          "sha256": "4a59801b85c444bd6a28c534d0a46ada4017f0db52bc7341b856de37061fe2ed"
+        },
+        "disposition": "upstream_tooling",
+        "review": "Bumps the upstream documentation formatter dependency from ^1.7.0 to ^2.1.0.",
+        "issues": []
+      }
+    ]
+  },
+  "changelogCaptures": {
+    "reported": {
+      "collectedOnUTC": "2026-12-06",
+      "localDateAmericaChicago": "2026-12-05",
+      "sha256": "eb6082c39fca464b8b8b5321af6517bfe0696381f0069ae356a9926eeaabd15c",
+      "receipt": "Reported in DKIT-12. Original HTML bytes unavailable in the active run."
+    },
+    "fresh": {
+      "bytes": 1490822,
+      "sha256": "42546ece7300a2f5f4204370abd92451fb3ff9e29adf3d8110592fa08e7024f3",
+      "url": "https://docs.discord.com/developers/change-log",
+      "capturedAtUTC": "2026-12-06T07:10:52+00:00",
+      "comparison": "The latest three rendered announcements match the pinned written changelog headings. This capture has its own HTML digest. The pinned MDX supplies historical announcement content and dates."
+    }
+  },
+  "specificationReview": {
+    "repository": "https://github.com/discord/discord-api-spec",
+    "baselineRevision": "3a21a01249a763cd47f1dfec3da91c5ba71bb974",
+    "reviewedRevision": "654230017d4f5ee3e6a59a769ffc40cf61001e3f",
+    "publishedAtUTC": "2026-11-24T23:01:47Z",
+    "comparisonURL": "https://github.com/discord/discord-api-spec/compare/3a21a01249a763cd47f1dfec3da91c5ba71bb974...654230017d4f5ee3e6a59a769ffc40cf61001e3f",
+    "schemaRename": {
+      "previous": "ApplicationFormPartial",
+      "current": "ApplicationUpdateFormPartial"
+    },
+    "patchRequestBodyPointers": [
+      "#/paths/~1applications~1@me/patch/requestBody/content/application~1json/schema/$ref",
+      "#/paths/~1applications~1{application_id}/patch/requestBody/content/application~1json/schema/$ref"
+    ],
+    "files": [
+      {
+        "path": "specs/openapi.json",
+        "previous": {
+          "url": "https://github.com/discord/discord-api-spec/blob/3a21a01249a763cd47f1dfec3da91c5ba71bb974/specs/openapi.json",
+          "bytes": 1208907,
+          "sha256": "ef338088f4c6a73fdb9840acd1ce2bf8f16c1870f4437bfc563418c7e0de7278",
+          "gitBlob": "e82fca9268d9bbefaa38979fc005101e8d04b3fb"
+        },
+        "current": {
+          "revisionURL": "https://github.com/discord/discord-api-spec/blob/654230017d4f5ee3e6a59a769ffc40cf61001e3f/specs/openapi.json",
+          "bytes": 1208925,
+          "sha256": "33be28e715283003426be4666c0b558a53ce2e9a54f13217666304a2865048ba",
+          "gitBlob": "9b2121d52adf958ac0372def86ef2bafe35000f3"
+        },
+        "normalizedParsedValuesEqual": true
+      },
+      {
+        "path": "specs/openapi_preview.json",
+        "previous": {
+          "url": "https://github.com/discord/discord-api-spec/blob/3a21a01249a763cd47f1dfec3da91c5ba71bb974/specs/openapi_preview.json",
+          "bytes": 1209251,
+          "sha256": "2a76798937eb8ed64714337a5a7d8201b0f82ba66c604e3b0224f9e6716aabf1",
+          "gitBlob": "e4f719c99384c6e9d3f01b20fb552c7869eb1ad3"
+        },
+        "current": {
+          "revisionURL": "https://github.com/discord/discord-api-spec/blob/654230017d4f5ee3e6a59a769ffc40cf61001e3f/specs/openapi_preview.json",
+          "bytes": 1209269,
+          "sha256": "ef1e865cacb7d0e5690bde8a7ac101e57396acd12942e8be503c44488e138495",
+          "gitBlob": "8b151c27203cdee9043f439c68626f11848272f0"
+        },
+        "normalizedParsedValuesEqual": true
+      }
+    ]
+  },
+  "sources": [
+    {
+      "path": "developers/change-log.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/change-log.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "259b4223e0d7a76a1c7d920820b9cb192847d02b94e1dc0422cb7e2c0d219194",
+      "previousBytes": 317257,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/change-log.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 320030,
+      "sha256": "6a4a77771c53bc3e9f57392f3547ce53d463655c0369dfc81e44d2536ed27215",
+      "gitBlob": "473406768883404c7cbea7ac5e2f49fa6173d134",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/change-log",
+      "disposition": "announcements_and_anchors",
+      "reviewedContracts": [
+        "Adds dated announcements for the Message actor, inline audio embeds and game relationship removal on permanent deauthorization. Also repairs two in-page anchors."
+      ]
+    },
+    {
+      "path": "developers/components/reference.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/components/reference.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "193faf3b0c57f4eabcb7a07382af92f2a3de8a13a73daa86ea319ee7511c12df",
+      "previousBytes": 144181,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/components/reference.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 144408,
+      "sha256": "9fba56601e15518e936352214243270e150db3e9d693abed73a687d984dff15f",
+      "gitBlob": "66e9b2f2cfa220d11512324b9ea7bfb9c90bd8b9",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/components/reference",
+      "disposition": "tracked_gap",
+      "reviewedContracts": [
+        "Documents the 4,000-character aggregate Text Display limit across all Text Display components in a message or modal, and updates the content-cell limit."
+      ]
+    },
+    {
+      "path": "developers/discord-social-sdk/core-concepts/platform-compatibility.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/core-concepts/platform-compatibility.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "c2dfe8b70f9fc28b0a92c2f2f394a59f5bb18b12311b2bafdb60c0095b75c929",
+      "previousBytes": 5381,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/core-concepts/platform-compatibility.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 5348,
+      "sha256": "6ed6de84401d5a1c0aed8a548b5bad04aae34dd943174deee4e96c28609c27b5",
+      "gitBlob": "8d016f4d6d53b5f70440cd897acde4795dc1d94b",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/discord-social-sdk/core-concepts/platform-compatibility",
+      "disposition": "formatting",
+      "reviewedContracts": [
+        "Normalizes native-platform matrix padding. Platform, version, maturity and feature cells are unchanged."
+      ]
+    },
+    {
+      "path": "developers/discord-social-sdk/core-concepts/release-cadence-and-support.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/core-concepts/release-cadence-and-support.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "6540208abfd2dcb030528c8f9c63a194cbc23b3fd0b85a6251d1ddd1c2b96e81",
+      "previousBytes": 4930,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/core-concepts/release-cadence-and-support.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 4930,
+      "sha256": "6540208abfd2dcb030528c8f9c63a194cbc23b3fd0b85a6251d1ddd1c2b96e81",
+      "gitBlob": "ed2a3283faa38dd5a9a609e3a88f45b2dd029e7e",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/discord-social-sdk/core-concepts/release-cadence-and-support",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/discord-social-sdk/development-guides/account-linking-on-web.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/development-guides/account-linking-on-web.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "b0230c3b360ec6493ab451c2f27133da343937d0b8f9788d85b5ce69faa73bcb",
+      "previousBytes": 11725,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/account-linking-on-web.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 11725,
+      "sha256": "b0230c3b360ec6493ab451c2f27133da343937d0b8f9788d85b5ce69faa73bcb",
+      "gitBlob": "42d7c8bc8306e5a4e73cc9cf80e2a1ab0aa8500a",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-web",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/discord-social-sdk/development-guides/account-linking-with-discord.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/development-guides/account-linking-with-discord.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "fe08944113b3a74f1b6847743c4b8bfe2cccb49c900239426c8115f5e4d5b69a",
+      "previousBytes": 26806,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/account-linking-with-discord.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 26806,
+      "sha256": "fe08944113b3a74f1b6847743c4b8bfe2cccb49c900239426c8115f5e4d5b69a",
+      "gitBlob": "b6d5ecbec832010740ade16bbb64957fd2f9b235",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-with-discord",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/discord-social-sdk/development-guides/managing-game-invites.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/development-guides/managing-game-invites.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "0e78b744e320429504681b47b26c289ae7569ef5e5db72cb78ab55de30133661",
+      "previousBytes": 26548,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/managing-game-invites.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 26548,
+      "sha256": "0e78b744e320429504681b47b26c289ae7569ef5e5db72cb78ab55de30133661",
+      "gitBlob": "b4712c8b642fce8968ea7ab67746fd9df24792f3",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/discord-social-sdk/development-guides/managing-game-invites",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/discord-social-sdk/development-guides/managing-lobbies.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/discord-social-sdk/development-guides/managing-lobbies.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "e4fc1abbaff8984986fc21d8c07a4a8a41c2d153f8fd16394fe20daa9fb01a50",
+      "previousBytes": 18527,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/managing-lobbies.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 18527,
+      "sha256": "e4fc1abbaff8984986fc21d8c07a4a8a41c2d153f8fd16394fe20daa9fb01a50",
+      "gitBlob": "461d532a0096670901820649632a5c135cfef795",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/discord-social-sdk/development-guides/managing-lobbies",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/events/gateway-events.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/events/gateway-events.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "005bcaa9c6006d7b5c0c8965355a2ea9441c26cd9c53e6036263885c02a0e5b6",
+      "previousBytes": 134959,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/gateway-events.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 135121,
+      "sha256": "abfc812b40ef724e473e7d3b5c981f4127f73608f849eb4676d88c9c8d6a8fd7",
+      "gitBlob": "86eedb2502f03379e43553a1df8402fcdda86a48",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/events/gateway-events",
+      "disposition": "anchors",
+      "reviewedContracts": [
+        "Adds two anchors to existing Rate Limited metadata structures. No event schema or payload change."
+      ]
+    },
+    {
+      "path": "developers/events/gateway.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/events/gateway.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "6f54f5a3ddfdeb44c9ac32498ccfd9db904652f35b05c7d9f6a36b2802e18592",
+      "previousBytes": 52760,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/gateway.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 52760,
+      "sha256": "6f54f5a3ddfdeb44c9ac32498ccfd9db904652f35b05c7d9f6a36b2802e18592",
+      "gitBlob": "828f8fa2560b1a03b4bb38f508e3e0975f739cff",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/events/gateway",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/events/webhook-events.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/events/webhook-events.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "cbcc8aaa48aecaade6d6616947514bf1c50bdb97877940181e24837e67206d21",
+      "previousBytes": 32326,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/webhook-events.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 32335,
+      "sha256": "ed9a58d03f3104d49788ca610615ba492cf424b8702482531d8a5c91e28ac770",
+      "gitBlob": "0efd4c60d63c69802948fcd4083960e74c01e0fd",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/events/webhook-events",
+      "disposition": "link",
+      "reviewedContracts": [
+        "Corrects the Social SDK overview link in the existing APPLICATION_DEAUTHORIZED guidance. No webhook contract change."
+      ]
+    },
+    {
+      "path": "developers/gateway/getting-started-with-privileged-intent-review.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/gateway/getting-started-with-privileged-intent-review.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "bbc50e66c4c7eaa277ef44241063483fb2d38bfb86713ce0e42b31bb41dd85e9",
+      "previousBytes": 13547,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/gateway/getting-started-with-privileged-intent-review.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 13547,
+      "sha256": "bbc50e66c4c7eaa277ef44241063483fb2d38bfb86713ce0e42b31bb41dd85e9",
+      "gitBlob": "d48834c944176dc0fd585f4bfcc983ced23310c0",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/gateway/getting-started-with-privileged-intent-review",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/gateway/you-might-not-need-a-privileged-intent.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/gateway/you-might-not-need-a-privileged-intent.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "950e8de63033255eead886dee2b97876e4cf0d5d1dd0860d181cd7f8c92827d2",
+      "previousBytes": 10555,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/gateway/you-might-not-need-a-privileged-intent.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 10555,
+      "sha256": "950e8de63033255eead886dee2b97876e4cf0d5d1dd0860d181cd7f8c92827d2",
+      "gitBlob": "805c73705c1af19633c56216ebd8bbf51d0608b2",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/gateway/you-might-not-need-a-privileged-intent",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/interactions/application-commands.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/interactions/application-commands.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "0edb6e1ab81f4313780d514206510ff1e065578d2f17c1273d16a0fac62edff8",
+      "previousBytes": 107733,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/interactions/application-commands.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 107835,
+      "sha256": "05477984133db5214e44e03740f639065f45d031b1041ba8e38ed2d915ac90bd",
+      "gitBlob": "b8bf9f5f410196aa9dc19ccda99fd7ac81baf954",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/interactions/application-commands",
+      "disposition": "anchors",
+      "reviewedContracts": [
+        "Adds the Application Command Permissions constants anchor and corrects the Get Global Application Commands link. No command contract change."
+      ]
+    },
+    {
+      "path": "developers/interactions/receiving-and-responding.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/interactions/receiving-and-responding.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "f9c9efe2d882830ae14649f22ee1e33a156ac789eeba5174ca9fb72d34c99a13",
+      "previousBytes": 59589,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/interactions/receiving-and-responding.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 59611,
+      "sha256": "3e0b42d8561e7067fae4f958e066683ea080a4b0d0ac8ab507bcc6f040428f31",
+      "gitBlob": "df70ed8a9a42e581c33a4f83502d310076437bf7",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/interactions/receiving-and-responding",
+      "disposition": "anchor_and_formatting",
+      "reviewedContracts": [
+        "Repairs the changelog anchor for the deprecated premium response and normalizes table padding. Callback names and values are unchanged."
+      ]
+    },
+    {
+      "path": "developers/reference.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/reference.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "b0ac645b5e85d1d05fbf07b7e78a25e4e22987560e05e6b0c8d238b6a1e0675d",
+      "previousBytes": 40118,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/reference.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 40121,
+      "sha256": "ef779a536a07956e89bc28960c1cdd22afbfac61fdc0109cc0fe75afa8065264",
+      "gitBlob": "e73f5a7ca61c2958b9cd3eaeacf4dba65d127167",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/reference",
+      "disposition": "guidance_link_and_formatting",
+      "reviewedContracts": [
+        "Recommends requesting animated WebP and AVIF emoji as WebP because GIF conversion is unreliable. Also repairs the webhook form link and adjusts locale table padding. No new Swift format contract."
+      ]
+    },
+    {
+      "path": "developers/resources/audit-log.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/audit-log.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "4b4c3556ce4e880598c95bd184f181083967f951a8437db0567f0dc4b7ab5fa7",
+      "previousBytes": 42448,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/audit-log.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 42448,
+      "sha256": "4b4c3556ce4e880598c95bd184f181083967f951a8437db0567f0dc4b7ab5fa7",
+      "gitBlob": "1ad82e2ca47c2918d4e6dc39175fdb2ca8d78687",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/resources/audit-log",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/resources/channel.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/channel.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "d054735e1501727bc34c8f79fe426f8087a33472f052579d3a4c745acd15a74d",
+      "previousBytes": 88221,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/channel.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 88221,
+      "sha256": "d054735e1501727bc34c8f79fe426f8087a33472f052579d3a4c745acd15a74d",
+      "gitBlob": "73bb4bdb723c9db8be74c068aa3e2e82ec3bc8a4",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/resources/channel",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/resources/guild.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/guild.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "eebd8c8ef8d1423bb48850e9a7bb753049c664ade59ef27e012b844725e42244",
+      "previousBytes": 131590,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/guild.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 131873,
+      "sha256": "87fc0879134c9b027d5dfb6da0dc461d838e888a00140fc07ead0fb82c5d4a04",
+      "gitBlob": "cff86ba30f928e10ef5813f609aeea0e38b1f8ce",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/resources/guild",
+      "disposition": "existing_wire_contract",
+      "reviewedContracts": [
+        "Documents CHANNEL_UPDATE for a category parent move and CHANNEL_POSITION_UPDATE only if the request also changes position."
+      ]
+    },
+    {
+      "path": "developers/resources/lobby.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/lobby.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "d1d07718904b1e2f38cfc59350c8f65cef7069556a67bd84b5cb724b1dffa9c2",
+      "previousBytes": 31578,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/lobby.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 31578,
+      "sha256": "d1d07718904b1e2f38cfc59350c8f65cef7069556a67bd84b5cb724b1dffa9c2",
+      "gitBlob": "ce595dd232704b571f481487be3a85c59b9833c9",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/resources/lobby",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/resources/message.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/message.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "e4e2f2abb242096896b152e9c9d0d7e8b19e9ff07d4c337f0af580bd2d6d9a71",
+      "previousBytes": 129413,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/message.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 131135,
+      "sha256": "efd95e495d69c68f0a2e90813f341487de598ddf4949b72f9dd61e0ca3c5f50e",
+      "gitBlob": "52deb54e50d455f7a1fc03b0dfedbeea0853f906",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/resources/message",
+      "disposition": "multiple_contracts",
+      "reviewedContracts": [
+        "Adds the Message actor projection and inline audio embed type and media fields. Clarifies requester-unavailable type 21 references can be null while omission continues to mean unfetched."
+      ]
+    },
+    {
+      "path": "developers/resources/user.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/resources/user.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "13cb7d08e88c573aca182b640d052fea715842b174c0dfa3148b99fb1d59a4c9",
+      "previousBytes": 30357,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/user.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 30357,
+      "sha256": "13cb7d08e88c573aca182b640d052fea715842b174c0dfa3148b99fb1d59a4c9",
+      "gitBlob": "f54e3dd967d76f5d9fbf6c2495a86ab1cb3b64cf",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/resources/user",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/social-layer/game-stats-widgets/overview.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/social-layer/game-stats-widgets/overview.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "4c8bebea588a0f3e4251b440c7c9a97360cbb784204299e01d71b1969553f2eb",
+      "previousBytes": 6627,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/social-layer/game-stats-widgets/overview.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 6627,
+      "sha256": "4c8bebea588a0f3e4251b440c7c9a97360cbb784204299e01d71b1969553f2eb",
+      "gitBlob": "87227b627ca06b4141cf98240aab63a95055f3e8",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/social-layer/game-stats-widgets/overview",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/topics/oauth2.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/topics/oauth2.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "4019da739dcd4361f9bb95b167b0d268351cd4e34404a81dd54b31b897e7de4b",
+      "previousBytes": 43320,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/oauth2.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 44604,
+      "sha256": "b5d32f7ac8a25735f7cda23af09c127197a2edc59fe70d9017b0952943cdbb3e",
+      "gitBlob": "d97adf5811e5fd0a02403fb43e6af9766a718fed",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/topics/oauth2",
+      "disposition": "multiple_contracts",
+      "reviewedContracts": [
+        "Clarifies bot-only advanced exchange returns an empty token scope, with exchange and refresh listing access-token scopes. Documents token endpoint authentication methods advertised via OIDC and their grant constraints."
+      ]
+    },
+    {
+      "path": "developers/topics/opcodes-and-status-codes.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/topics/opcodes-and-status-codes.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "54202e23f50e971fd2a3091669117daa570cbf7b76dd292f49f43e143cc59c0e",
+      "previousBytes": 79823,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/opcodes-and-status-codes.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 79823,
+      "sha256": "54202e23f50e971fd2a3091669117daa570cbf7b76dd292f49f43e143cc59c0e",
+      "gitBlob": "3c8427ecf1fd37efc4cfc64945e72518285eb95d",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/topics/opcodes-and-status-codes",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "developers/topics/permissions.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/topics/permissions.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "5e8de4fcfa50e9be8416fbf8d58c304ead9ac1d9b4396f18f59ebb8e20c74785",
+      "previousBytes": 36322,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/permissions.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 36323,
+      "sha256": "742f196ffe8c9f191ad50ffe2a22637a50af37e29c90881a6b90c5c6a111caf2",
+      "gitBlob": "e500d916473db637583c9bcbc0d4d9883cc54ab5",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/topics/permissions",
+      "disposition": "anchor",
+      "reviewedContracts": [
+        "Corrects the two-factor authentication requirement link. No permission flag or requirement change."
+      ]
+    },
+    {
+      "path": "developers/topics/voice-connections.mdx",
+      "previousURL": "https://github.com/discord/discord-api-docs/blob/9b737ec51ee8d5076af0565d209a9adf8f590a27/developers/topics/voice-connections.mdx",
+      "previousRevision": "9b737ec51ee8d5076af0565d209a9adf8f590a27",
+      "previousSHA256": "704f42cad22a278c9ff508c73eb10f438090d9778c42f4d5ec6b8787ae6e418c",
+      "previousBytes": 39727,
+      "revisionURL": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/voice-connections.mdx",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "bytes": 39727,
+      "sha256": "704f42cad22a278c9ff508c73eb10f438090d9778c42f4d5ec6b8787ae6e418c",
+      "gitBlob": "93b0e574aaa6075cd33eb3d65de7575e6751d5b2",
+      "changedSincePreviousReview": false,
+      "verifiedOn": "2026-12-06",
+      "url": "https://docs.discord.com/developers/topics/voice-connections",
+      "disposition": "byte_identical_to_prior_review",
+      "reviewedContracts": [
+        "Retains the November 21 reviewed content and recorded scope."
+      ]
+    },
+    {
+      "path": "specs/openapi.json",
+      "previousURL": "https://github.com/discord/discord-api-spec/blob/3a21a01249a763cd47f1dfec3da91c5ba71bb974/specs/openapi.json",
+      "previousRevision": "3a21a01249a763cd47f1dfec3da91c5ba71bb974",
+      "previousSHA256": "ef338088f4c6a73fdb9840acd1ce2bf8f16c1870f4437bfc563418c7e0de7278",
+      "previousBytes": 1208907,
+      "revisionURL": "https://github.com/discord/discord-api-spec/blob/654230017d4f5ee3e6a59a769ffc40cf61001e3f/specs/openapi.json",
+      "revision": "654230017d4f5ee3e6a59a769ffc40cf61001e3f",
+      "bytes": 1208925,
+      "sha256": "33be28e715283003426be4666c0b558a53ce2e9a54f13217666304a2865048ba",
+      "gitBlob": "9b2121d52adf958ac0372def86ef2bafe35000f3",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://github.com/discord/discord-api-spec/blob/654230017d4f5ee3e6a59a769ffc40cf61001e3f/specs/openapi.json",
+      "disposition": "schema_name_and_reference_update",
+      "reviewedContracts": [
+        "ApplicationUpdateFormPartial replaces ApplicationFormPartial.",
+        "Only the two application PATCH request-body references change. Parsed documents are equal after normalizing the schema key and those exact references."
+      ]
+    },
+    {
+      "path": "specs/openapi_preview.json",
+      "previousURL": "https://github.com/discord/discord-api-spec/blob/3a21a01249a763cd47f1dfec3da91c5ba71bb974/specs/openapi_preview.json",
+      "previousRevision": "3a21a01249a763cd47f1dfec3da91c5ba71bb974",
+      "previousSHA256": "2a76798937eb8ed64714337a5a7d8201b0f82ba66c604e3b0224f9e6716aabf1",
+      "previousBytes": 1209251,
+      "revisionURL": "https://github.com/discord/discord-api-spec/blob/654230017d4f5ee3e6a59a769ffc40cf61001e3f/specs/openapi_preview.json",
+      "revision": "654230017d4f5ee3e6a59a769ffc40cf61001e3f",
+      "bytes": 1209269,
+      "sha256": "ef1e865cacb7d0e5690bde8a7ac101e57396acd12942e8be503c44488e138495",
+      "gitBlob": "8b151c27203cdee9043f439c68626f11848272f0",
+      "changedSincePreviousReview": true,
+      "verifiedOn": "2026-12-06",
+      "url": "https://github.com/discord/discord-api-spec/blob/654230017d4f5ee3e6a59a769ffc40cf61001e3f/specs/openapi_preview.json",
+      "disposition": "schema_name_and_reference_update",
+      "reviewedContracts": [
+        "ApplicationUpdateFormPartial replaces ApplicationFormPartial.",
+        "Only the two application PATCH request-body references change. Parsed documents are equal after normalizing the schema key and those exact references."
+      ]
+    }
+  ]
+}

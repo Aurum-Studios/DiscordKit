@@ -18,7 +18,7 @@ copyright:end -->
 | Planning predecessor | `plan/DKIT12` at `762bf849989eaab9b2972182806de6550cf7eaec` |
 | Implementation ref and relative path | `impl/DKIT12` |
 | Logical stage | Implementation, approved [plan](../../../Plans/DKIT-12.md) |
-| Current phase | 1, pinned source review and disposition |
+| Current phase | 2, compatibility fixtures, documentation and parity |
 | Candidate and delivery | Pending implementation validation and review |
 
 Verified the standard checkout, Git refs, worktree registrations, Air plan entries,
