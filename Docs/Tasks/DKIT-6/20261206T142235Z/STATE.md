@@ -12,34 +12,26 @@ copyright:end -->
   and [canonical plan](../../../Plans/DKIT-6.md). See [run evidence](EVIDENCE.md).
 - Base `refs/heads/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185`.
   The repository default and origin's advertised HEAD select `main`.
-- Planning ref `refs/heads/plan/DKIT6`, relative checkout `plan/DKIT6`.
-  The first commit on this ref that adds this state is the plan checkpoint.
-  The Git-common plan handoff receipt records its verified SHA and actual parent.
-- Gate awaiting explicit approval of that exact plan commit. Implementation
-  candidate and implementation workspace are pending approval.
+- Approved plan `3bc4eab7a022b7ec37948c46d4499525627ef07b` on planning ref `refs/heads/plan/DKIT6`.
+  Carson explicitly approved that exact commit on December 6, 2026.
+- Implementation ref `refs/heads/impl/DKIT6`, relative checkout `impl/DKIT6`.
+  It opened at the approved plan SHA. Phase 1 owns the OAuth and HTTP behavior
+  and focused fixtures. Phase 2 owns adoption, parity and candidate validation.
 
 ## Tracker and publication
 
-YouTrack mode, project `DKIT`, State field `186-37`. The coordinator read
-Backlog `162-15` and verified Planning `162-16` after opening the phase
-workspace. The issue update read-back was 2026-12-06 08:22:46 in the tracker
-display. The Awaiting Approval `162-17` transition and its receipt follow the
-commit. Assignment is an implementation-handoff action. Knowledge Base task
-publication starts at the approved-plan checkpoint.
+YouTrack project `DKIT`, State field `186-37`. The planning handoff verified
+Awaiting Approval `162-17`. Implementation mirrors the active Git phase.
+Assignment and publication read-backs are preserved in the Git-common handoff.
+
+Knowledge Base plan approval: 3bc4eab7a022b7ec37948c46d4499525627ef07b Docs/Plans/DKIT-6.md
 
 ## Ownership and handoff
 
-The DKIT-6 planning coordinator owns this ordinary Git worktree and the five
-plan and task navigation paths. Bounded read-only workers inspected callers,
-upstream and fixtures. No previous run ownership, in-progress Git operation or
-DKIT-6 workspace was found. The standard checkout started clean on `main`.
-Concurrent planning on other keys uses independently owned workspaces.
-
-Keep the attached plan checkout and exact planning ref available for approval.
-After approval and base re-verification, the implementing coordinator starts
-`impl/DKIT6` at the plan SHA with the same run and workspace key. Record the
-approval and activate [the implementation stage](../../../Air-Workflow/prompts/discordkit-implement.md).
-After successor completion, verify inclusion and readability before releasing the
-predecessor. The local approval handoff records exact tips, ownership and the
-retention trigger. No implementation build, independent candidate review,
-integration, artifact delivery or final cleanup is due at this gate.
+The DKIT-6 implementation coordinator owns the ordinary Git worktree and its
+mutable build and DocC outputs. Delegated writers own non-overlapping source,
+fixture and reference paths. The planning ref and workspace are retained through
+implementation until inclusion and readable records are verified. The separate
+standard checkout remains on its existing local `main`; remote `main` agreed
+with the approved base at implementation entry. Its three local CI commits
+were inspected and remain outside the approved plan lineage.
