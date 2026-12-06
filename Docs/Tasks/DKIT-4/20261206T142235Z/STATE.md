@@ -13,10 +13,11 @@ copyright:end -->
 | --- | --- |
 | Issue and run | [DKIT-4](https://issues.aurum-studios.com/issue/DKIT-4), `20261206T142235Z` |
 | Repository and base | [Aurum-Studios/DiscordKit](https://github.com/Aurum-Studios/DiscordKit), `origin/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
-| Workspace key and active phase | `DKIT4`, plan |
-| Ref and relative path | `plan/DKIT4` |
-| Logical stage | Awaiting approval after the plan-only commit is sealed |
-| Scope | [Plan](../../../Plans/DKIT-4.md) and [run evidence](EVIDENCE.md). Implementation approval and candidate are pending. |
+| Workspace key and active phase | `DKIT4`, implementation |
+| Approved predecessor | `plan/DKIT4` at `1807b9f75d40ed96ac1f8fcf674169c30d0733d2` |
+| Ref and relative path | `impl/DKIT4` |
+| Logical stage | Implementation. The successor opened at the approved plan commit. |
+| Scope | [Plan](../../../Plans/DKIT-4.md) and [run evidence](EVIDENCE.md). The user approved the exact plan commit on December 6, 2026. Candidate pending. |
 | Plan commit and exact phase HEAD | Git-common receipt `dkit-receipts/DKIT-4/20261206T142235Z/plan-handoff.json` records them after sealing. |
 
 The verified Git and workspace inventory, local receipts, and active chats
@@ -31,16 +32,15 @@ unresolved Backlog at displayed revision `2026-12-06 02:03:16`. State field
 handoff. The live schema exposed both state names. Transition and read-back
 are recorded in the Git-common handoff after verifying the exact plan commit.
 
+## Knowledge Base publication
+
+Knowledge Base plan approval: 1807b9f75d40ed96ac1f8fcf674169c30d0733d2 Docs/Plans/DKIT-4.md
+
+The approved-plan publication and issue backlink are pending issue-audience
+verification. Track the outcome in the run handoff independently of issue state.
+
 ## Ownership and handoff
 
-The DKIT-4 planning coordinator owns `plan/DKIT4`, its five planning records,
-and the tracker handoff. Read-only workers traced callers and prior run
-evidence. The clean attached worktree and local ref are retained for approval.
-The exact retained tip and cleanup trigger are recorded in the handoff.
-The implementation coordinator records approval of that SHA and starts the
-successor `impl/DKIT4` at the approved commit. Retire the predecessor checkout
-after successor completion and verification that records survive.
-
-Knowledge Base publication, independent review, integration and delivery
-follow their respective gates. The next action is approval of the exact plan
-commit before invoking `discordkit-implement`.
+The DKIT-4 implementation coordinator owns `impl/DKIT4` and the tracker
+handoff. The planning predecessor is retained through implementation.
+Continue with phase 1 of the approved plan.
