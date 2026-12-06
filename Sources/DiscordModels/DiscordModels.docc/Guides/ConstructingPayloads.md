@@ -32,10 +32,14 @@ Message content, embeds, components, polls, forwarding and voice attachments hav
 An outgoing Components V2 message has a shared limit of 4,000 Unicode scalars
 across all Text Display content, including root displays and displays in Sections
 and Containers. An outgoing ``InteractionModal`` has its own 4,000-scalar budget
-across root Text Displays. The Text Input preset, minimum and maximum still use
-their own field limits. Typed validation reports `DiscordError.validation(.invalidValue)`
-when the Text Display budget is exceeded. Shorten the supplied display content
-before constructing the request again.
+across root Text Displays. The Text Input preset, minimum and maximum use
+their own field limits.
+
+A message with 2,000 scalars in a root Text Display and 2,000 in a Container's
+Text Display uses the full budget. Adding one scalar to either display makes
+construction throw `DiscordError.validation(.invalidValue)`. The same boundary
+applies to two root Text Displays in a modal with 2,000 scalars each.
+Shorten the affected display content before constructing the request again.
 
 ``MessageComponent`` retains future response variants, while outbound factories and request validation select supported sendable layouts. A received component is not automatically a valid component for a new message. Keep custom IDs bounded and treat them as untrusted routing data on receipt; they do not carry user authorization by themselves.
 

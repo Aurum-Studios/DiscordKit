@@ -47,9 +47,10 @@ DocC and hosted checks belong to the candidate validation in the plan.
 
 The isolated probe occupied 143,288 KiB before its owned temporary package
 was removed. The planning volume showed about 315 GiB available before the
-probe. Read-only workers finished. Keep the attached `plan/DKIT4` checkout
-and its ref at the sealed planning tip for the approval gate.
-[Run state](STATE.md) records the next action.
+probe. Read-only workers finished. At the planning handoff, the
+`plan/DKIT4` checkout and ref both held the approval commit. The implementation
+handoff later released that checkout and preserved the ref.
+[Run state](STATE.md) records the current disposition.
 
 ## Phase 1 · Models validation
 
@@ -122,3 +123,21 @@ The advertised default ref stayed at the approved base. During this run the
 standard checkout's local `main` advanced to
 `d1b1b67bd1d5233a80607a893f23424feeb5c36f` with separate CI changes.
 The implementation remained on the approved lineage and was tested there.
+
+## Documentation checkpoint
+
+The [independent implementation review](../../../Reviews/DKIT-4.md)
+accepted the tested candidate and its base. Documentation started at the
+exact accepted commit and carried forward the two run records from the
+coordinator's review pin. The documentation diff clarifies the inclusive
+budget in the Models reference and guides and uses the existing DSL escaping
+fixture as a worked example. Existing runnable tutorial listings are still
+applicable.
+
+The documentation coordinator checks the full diff from the tested revision
+before carrying forward the package and route test results. The affected
+Models API comments and catalog receive a fresh strict DocC conversion and
+rendered-page inspection. Exact check outcomes, the final independent review
+receipt and the readiness handoff live in Git-common
+`dkit-receipts/DKIT-4/20261206T142235Z/documentation/` to preserve the
+sealed candidate's identity.

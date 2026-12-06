@@ -21,6 +21,16 @@ links. Hosted certification and live Discord qualification remain separate.
 [DKIT-12 evidence](Tasks/DKIT-12/20261206T070232Z/EVIDENCE.md) ·
 [Independent review](Reviews/DKIT-12.md)
 
+## Shared Text Display budget
+
+The independently reviewed DKIT-4 candidate
+`687b38c77dfa802edc08ece211b99e4c4474e373` applies one budget across each outgoing message or
+modal. The local macOS run verified the inclusive boundary, 12 typed HTTP
+routes, immediate and deferred builders, and inbound compatibility.
+DiscordKit counts Unicode scalars. Discord's live counting convention
+remains unverified. [DKIT-4 evidence](Tasks/DKIT-4/20261206T142235Z/EVIDENCE.md) ·
+[Independent review](Reviews/DKIT-4.md)
+
 ## Message actor decoding
 
 The DKIT-2 Swift build and all 35 focused tests passed on macOS 27.2.1 arm64.

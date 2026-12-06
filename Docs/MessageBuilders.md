@@ -128,7 +128,9 @@ an illegal layout or establish support for a new component family.
 All Text Displays in one message share 4,000 Unicode scalars. The budget spans
 root components, Sections, Containers and every `Components` declaration.
 Response construction counts the rendered text after escaping and includes
-raw displays. An oversized response throws `DiscordError.validation(.invalidValue)`
+raw displays. For example, 1,999 asterisks supplied as dynamic text render
+as 3,998 scalars after escaping, leaving two scalars for the remaining Text
+Displays. An oversized response throws `DiscordError.validation(.invalidValue)`
 before transmission.
 
 Literal/interpolation constructors cannot throw. Capture therefore records the

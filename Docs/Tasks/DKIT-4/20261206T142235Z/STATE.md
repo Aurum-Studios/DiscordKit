@@ -15,16 +15,18 @@ copyright:end -->
 | Repository and base | [Aurum-Studios/DiscordKit](https://github.com/Aurum-Studios/DiscordKit), `origin/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
 | Workspace key | `DKIT4` |
 | Approved predecessor | `plan/DKIT4` at `1807b9f75d40ed96ac1f8fcf674169c30d0733d2` |
-| Implementation | `impl/DKIT4`. The user approved the exact plan commit on December 6, 2026, and the implementation checkout started there. |
-| Tested code and documentation | `687b38c77dfa802edc08ece211b99e4c4474e373` |
-| Review handoff | `rev/DKIT4` is prepared at the evidence-only seal following the tested revision. The exact SHA and verified workspace are in `dkit-receipts/DKIT-4/20261206T142235Z/review-handoff.json` in Git-common storage. |
-| Scope and results | [Approved plan](../../../Plans/DKIT-4.md) and [run evidence](EVIDENCE.md). Independent review is pending. |
+| Implementation | `impl/DKIT4`. The user approved the exact plan commit on December 6, 2026, and implementation started there. |
+| Tested and independently accepted candidate | `687b38c77dfa802edc08ece211b99e4c4474e373` |
+| Review handoff | `rev/DKIT4` at `61715ef6f31f29ac044cae2f2ff15a5d651492eb` holds the two evidence updates after the accepted candidate. |
+| Documentation | `docs/DKIT4` opened at the accepted candidate and carried forward the review handoff commit. |
+| Scope and evidence | [Approved plan](../../../Plans/DKIT-4.md), [independent review](../../../Reviews/DKIT-4.md), and [verification evidence](EVIDENCE.md) |
 
 ## Tracker synchronization
 
 The authenticated issue read verified `CarsonAurum` as assignee and verified
-State `186-37` in Testing `162-19` during final checks. The review handoff
-records the subsequent Review `162-20` transition and read-back.
+State `186-37` in Documentation `162-21` at this checkpoint. The final
+transition to Ready to Integrate depends on independent acceptance of the
+exact documentation seal.
 
 ## Knowledge Base publication
 
@@ -32,16 +34,14 @@ Knowledge Base plan approval: 1807b9f75d40ed96ac1f8fcf674169c30d0733d2 Docs/Plan
 
 The approval and implementation checkpoint preflights require a verified
 Project History receipt. The YouTrack issue connector also omits the issue's
-audience. Publication and the issue backlink remain pending both
-prerequisites. The curated guide check passed separately.
+audience. The publication receipt tracks both prerequisites separately from
+documentation readiness.
 
-## Ownership and handoff
+## Documentation handoff
 
-The implementation coordinator owns the sealed `impl/DKIT4` candidate and the
-read-only handoff to `rev/DKIT4`. Keep both refs and checkouts available
-through independent review. The approved planning ref preserves the plan and
-prior state. The Git-common handoff verifies the planning checkout disposition
-and the preservation of the standard checkout.
-
-Invoke `discordkit-review` for DKIT-4 against the exact candidate and base in
-the handoff. Hosted qualification and any integration follow their own gates.
+The coordinator owns `docs/DKIT4` and the existing review handoff. The
+sealed documentation SHA, check results, final independent review receipt
+and readiness record are kept in Git-common
+`dkit-receipts/DKIT-4/20261206T142235Z/documentation/`. These receipts identify the
+sealed commit directly. The exact checkout and ref dispositions are recorded
+there after readiness. Integration remains a separate stage.

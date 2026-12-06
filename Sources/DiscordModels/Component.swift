@@ -481,8 +481,9 @@ struct TextDisplayBudget {
 extension MessageComponent {
     /// Validates message component placement and request limits.
     ///
-    /// All Text Displays in a V2 message share 4,000 Unicode scalars, including displays
-    /// at the root and inside sections and containers.
+    /// All Text Displays in a V2 message share an inclusive budget of 4,000 Unicode
+    /// scalars per invocation. The budget covers the supplied content strings at
+    /// the root and inside sections and containers.
     /// - Parameters:
     ///   - components: Ordered top-level components; an empty array intentionally clears components on edit.
     ///   - componentsV2: Whether the containing message sets IS_COMPONENTS_V2. Legacy messages

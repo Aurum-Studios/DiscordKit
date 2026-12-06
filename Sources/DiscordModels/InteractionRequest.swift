@@ -145,8 +145,9 @@ public struct InteractionModal: GuildRequestPayload {
     ///   - components: One through five label/text-display components or deprecated single-text-input action rows.
     ///     Each Text Display requires nonempty content within the modal's shared 4,000-scalar limit.
     ///     Label children support text inputs, all selects, file uploads, radio groups, checkbox groups and checkboxes.
-    /// - Throws: Safe invalid-value errors for unsupported fields/types, invalid limits/nesting, duplicate nonzero IDs
-    ///   or custom IDs, invalid defaults or incompatible selection/required constraints. Unknown outgoing fields fail.
+    /// - Throws: `DiscordError.validation(.invalidValue)` for over-budget Text Display content,
+    ///   unsupported fields or types, invalid limits or nesting, duplicate nonzero IDs or custom IDs,
+    ///   invalid defaults, or incompatible selection or required constraints.
     public init(customID: String, title: String, components: [MessageComponent]) throws {
         guard (1...5).contains(components.count) else { throw DiscordError.validation(.invalidValue) }
         var customIDs = Set<String>(), ids = Set<UInt32>()
