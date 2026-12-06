@@ -7,6 +7,15 @@ copyright:end -->
 
 # Verification record
 
+## OAuth client authentication
+
+The Swift 6.4.2 macOS arm64 run reported 89 focused tests across nine suites
+at the DKIT-6 implementation checkpoint. The offline fixtures check form,
+Basic and no-secret request shapes, exact wire placement, S256 and revocation
+binding, redaction and bounded retry behavior. The Basic adoption snippet
+type-checked against the emitted modules. [OAuth parity and provenance](Parity/changes/2026-12-06-oauth-client-authentication.md) ·
+[DKIT-6 evidence](Tasks/DKIT-6/20261206T142235Z/EVIDENCE.md)
+
 ## December 6 UTC upstream maintenance and compatibility
 
 DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local

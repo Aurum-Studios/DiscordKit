@@ -39,6 +39,8 @@ operation counts.
   The [December 6 weekly maintenance review](changes/2026-12-06-upstream-review.md)
   records the written and dual OpenAPI changes, scoped discovery additions,
   offline compatibility fixtures and open follow-ups.
+  The [OAuth client authentication review](changes/2026-12-06-oauth-client-authentication.md)
+  records the separate token and revocation metadata and tested grant matrix.
 - [Ambiguities](ambiguities.json) names contradictions, adopted precedence and missing
   contracts. Unresolved schemas or access requirements remain explicit blockers.
 - [History](history.json) and the [change records](changes/) preserve dated support

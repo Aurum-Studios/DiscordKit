@@ -17,9 +17,11 @@ Replace synthetic IDs and redirects with your registered application. Bind the
 flow to the authenticated user session; an OS browser callback is input to validate,
 not proof of account authority. Inject OAuthBrowserAdapter and transactional secure
 storage with atomic generation replacement and publisher-child invalidation.
-Keep confidential secrets on the backend; use publicPKCE only for an explicitly
-enabled public client. Explicit bounded device polling is a confidential backend
-operation and does not create a native public-client grant.
+Keep confidential secrets on the backend. Use `publicPKCE` to exchange a matching
+S256 code without a secret. No-secret refresh requires a configured public
+client. A confidential backend can opt into HTTP Basic for ordinary token and
+revocation requests. Explicit bounded device polling remains a distinct
+confidential backend operation.
 
 Share the relevant REST/application authorities. Cancel browser sessions and
 await token-owner shutdown as required by your composition. Secure storage and

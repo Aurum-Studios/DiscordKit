@@ -103,13 +103,15 @@ presentation, server session binding, token persistence and revocation.
 Legacy implicit support requires `.implicitCompatibility`. It accepts a fragment
 bearer with no refresh token and rejects incompatible scopes; code flow with S256
 is the default. Implicit fragment tokens are unsuitable for durable server sessions.
-Public PKCE token exchange is explicit and requires a Public Client-enabled
-application. Discord's [authorization-server metadata](https://discord.com/.well-known/oauth-authorization-server)
-explicitly advertises S256, issuer identification and `none` token/revocation
-authentication alongside confidential authentication. This does not imply native
-Social SDK support or live public-client qualification. Confidential clients keep
-their secret on the backend and authenticate with form fields. No client secret is placed
-in a browser URL, query, diagnostic identifier or route template.
+Use `OAuthClientAuthentication.publicPKCE(clientID:)` to exchange a validated
+authorization code with its S256 verifier and no client secret. Discord accepts
+that exchange for any application. No-secret refresh requires Public Client
+configuration in the Developer Portal. The discovery documents advertise S256,
+issuer identification and the token authentication methods. Keep confidential
+credentials on the backend and out of browser URLs, diagnostics and route templates.
+[Discord OAuth2 reference](https://docs.discord.com/developers/topics/oauth2#shared-resources) ·
+[OpenID discovery](https://discord.com/.well-known/openid-configuration) ·
+[Authorization-server metadata](https://discord.com/.well-known/oauth-authorization-server)
 
 ## Token operations and request policy
 
@@ -118,8 +120,41 @@ revocation and current authorization/application information. `OAuthClient` exec
 token operations through a separately owned `RESTClient`. Reuse application/credential
 rate identities and coordinated authorities across workers; independent instances
 do not create new upstream quotas. The injected REST pipeline bounds queues, bytes,
-response bodies and exchange lifetimes. Use a header-free REST client for form-authenticated
-token operations; bearer reads and bot reads use their own credential categories.
+response bodies and exchange lifetimes. Token and revocation descriptors choose
+their own client authentication and omit any ambient REST bot or bearer credential.
+Current authorization and bot application reads use their respective REST
+credential policies.
+
+The existing confidential initializer sends `client_id` and `client_secret` in
+the form. Pass `confidentialMethod: .clientSecretBasic` to put both credentials
+in a single HTTP Basic Authorization header. Pass `.clientSecretPost` to select
+the form explicitly. Basic form-encodes each credential before joining with a
+colon and applying Base64. The client caps the combined Basic header name and
+value at 24 KiB. Exactly one method is used per request.
+
+```swift
+let oauth = try OAuthClient(
+    rest: rest,
+    authentication: .confidential(clientID: clientID, secret: clientSecret),
+    confidentialMethod: .clientSecretBasic
+)
+```
+
+| Operation | Confidential | Client ID without a secret |
+| --- | --- | --- |
+| Authorization-code exchange | Basic or form, with the exact redirect and S256 verifier. | Any application may use the matching S256 verifier. |
+| Refresh | Basic or form credentials for the owning application. | The application must be configured as a public client in Discord. |
+| Client credentials | Basic or form credentials are required. | Rejected before sending. |
+| Revoke access or refresh token | Basic is documented independently for revocation. Discovery also lists form credentials. | The client sends the application ID, token and token-type hint. Discovery advertises `none` separately for revocation. Discord determines eligibility. |
+
+Both revocation overloads support the existing empty-body and empty-object
+acknowledgements. Discord's documented revocation effect covers the active
+tokens for the authorization. The local storage owner handles erasure.
+[Discord HTTP revocation](https://docs.discord.com/developers/topics/oauth2#token-revocation-example)
+
+Existing calls retain their signatures. If you previously stored an overloaded
+descriptor factory as an inferred function value, give the reference its original
+function type to select the form-default overload.
 
 For authorization-code exchanges and refreshes, `OAuthTokenResponse.scopes`
 contains the access-token scopes returned by Discord. The `bot` scope controls
