@@ -775,13 +775,13 @@ Verified 2026-12-06. These 956 reviewed records are a selected subset of discove
 | manual.5i.variant.SubscriptionStatus.active | manual | supported | 1 | 1 | 12 |
 | manual.5i.variant.SubscriptionStatus.ending | manual | supported | 1 | 1 | 12 |
 | manual.5i.variant.SubscriptionStatus.inactive | manual | supported | 1 | 1 | 12 |
-| manual.5j.ApplicationIdentity | manual | supported | 3 | 5 | 17 |
+| manual.5j.ApplicationIdentity | manual | supported | 3 | 5 | 18 |
 | manual.5j.ApplicationIdentityDynamicField | manual | supported | 3 | 3 | 17 |
 | manual.5j.ApplicationIdentityDynamicFieldType | manual | supported | 3 | 1 | 17 |
 | manual.5j.ApplicationIdentityDynamicFieldValue | manual | supported | 1 | 1 | 17 |
 | manual.5j.ApplicationIdentityEndpoints | manual | supported | 1 | 1 | 18 |
 | manual.5j.ApplicationIdentityKey | manual | supported | 3 | 3 | 17 |
-| manual.5j.ApplicationIdentityList | manual | supported | 1 | 2 | 17 |
+| manual.5j.ApplicationIdentityList | manual | supported | 1 | 2 | 20 |
 | manual.5j.ApplicationIdentityProfile | manual | supported | 3 | 5 | 17 |
 | manual.5j.ApplicationIdentityProfileData | manual | supported | 2 | 4 | 17 |
 | manual.5j.ApplicationIdentityProfileDataUpdate | manual | supported | 2 | 3 | 17 |
@@ -813,8 +813,8 @@ Verified 2026-12-06. These 956 reviewed records are a selected subset of discove
 | manual.5j.ModifyLobbyMemberRequest | manual | supported | 3 | 3 | 24 |
 | manual.5j.ModifyLobbyRequest | manual | supported | 3 | 3 | 24 |
 | manual.5j.SendLobbyMessageRequest | manual | supported | 3 | 3 | 24 |
-| manual.5j.endpoint.ApplicationIdentityEndpoints.byExternal | manual | supported | 1 | 1 | 18 |
-| manual.5j.endpoint.ApplicationIdentityEndpoints.byUser | manual | supported | 1 | 1 | 18 |
+| manual.5j.endpoint.ApplicationIdentityEndpoints.byExternal | manual | supported | 1 | 1 | 22 |
+| manual.5j.endpoint.ApplicationIdentityEndpoints.byUser | manual | supported | 1 | 1 | 22 |
 | manual.5j.endpoint.ApplicationIdentityEndpoints.delete | manual | supported | 1 | 1 | 18 |
 | manual.5j.endpoint.ApplicationIdentityProfileEndpoints.get | manual | supported | 1 | 1 | 18 |
 | manual.5j.endpoint.ApplicationIdentityProfileEndpoints.update | manual | supported | 1 | 1 | 18 |

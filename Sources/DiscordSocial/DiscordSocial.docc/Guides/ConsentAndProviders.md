@@ -56,6 +56,14 @@ The providers retain their own typed extended operations and authoritative upstr
 
 `availability(for:)` checks local provider/scope/host prerequisites without I/O. It does not prove the host remains connected or Discord will accept the request. A profile reply must match the activated account or fails closed. Activity presence uses the immutable application name; a mismatch fails before I/O.
 
+### Look up application identities
+
+Use ``SocialHTTPApplicationProvider`` with an application bot client. The `identities(userID:context:)` method lists external identities for a selected user. The `identities(key:context:)` method looks up the exact external provider tuple. Both methods return a list that can be empty.
+
+Discord requires each result's `user_id` as a snowflake string and permits omitting `provider_id`. Resolve the Discord user only from a present `userID` field. DiscordKit decodes older responses missing that field to `.absent`, even for a lookup by a known user. Keep the provider-issued account ID opaque. A supplied null or malformed Discord ID fails response validation.
+
+An identity snapshot supplies data for a caller's choice. Use `deleteIdentity(userID:key:context:)` separately with an explicitly selected Discord user ID and exact provider tuple. Discord checks the bot's application ownership and the target user's `application_identities.write` consent. [Discord's identity resource](https://docs.discord.com/developers/resources/application-identity-profile)
+
 ### Bound structured work and revoke correctly
 
 `maximumOperations` admits finite concurrent common calls without an extra waiter queue. Presence allows one writer at a time, including across consent replacement. Callers own their async operations, deadlines and cancellation; submitted mutations are never replayed. Share the same monotonic clock and appropriate credential/rate authorities with injected clients.

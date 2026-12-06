@@ -22,6 +22,9 @@ copyright:end -->
   message events. `MessageEmbed.audio` exposes optional metadata, including
   URL strings, content type, and `mediaDescription`. Handle `.audio` in
   exhaustive switches on `MessageEmbedType`. [Audio preview behavior and compatibility](Parity/changes/2026-12-06-audio-link-previews.md)
+- Clarify that Application Identity lookups return a Discord `user_id` and
+  continue to decode legacy omission as `.absent`. Both lookup routes have
+  typed response fixtures. [Application Identity lookup contract](Parity/changes/2026-12-06-application-identity-user-id.md)
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.
 - Define TeamCity certification for Linux x64 and macOS ARM64, with independent
   build and test jobs, a manual GitHub Release deployment and a retained DocC

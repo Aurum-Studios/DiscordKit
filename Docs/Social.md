@@ -65,6 +65,15 @@ Close permanently disables this coordinator. Replacing providers requires a new 
 | `SocialActivityProvider` | Presence/explicit clear, relationships, Activity participants, invite dialog and external-link prompt | Existing exact-source/origin bridge and authorized host; command-specific host/scope checks. Immutable application name must match common presence updates. |
 | `OAuthDeviceAuthorizationFlow` in OAuth | Published confidential console device authorization and explicit token polling | Application backend only, approved application configuration, published device grant. No SDK-managed public-client or console runtime integration. |
 
+For backend identity lookup, `SocialHTTPApplicationProvider.identities(userID:context:)`
+lists a selected Discord user's identities, and `identities(key:context:)`
+looks up an exact external account key. Discord requires a `user_id` snowflake
+in each record and permits omitting `provider_id`. Use the returned
+`userID` when present and handle `.absent` for older records. Treat an
+external account ID as opaque. Deletion is an explicit call with a selected
+Discord user ID and provider key, subject to Discord's bot/application and
+user-consent checks. [Lookup and deletion details](SocialGame.md#identity-keys-and-complete-statistics-replacement)
+
 The complete [SDK method/event catalog](Parity/social-catalog.json) keeps each
 method declaration and callback alias visible, including overloads. Public equivalents
 are classified separately from exact SDK behavior. A profile REST call does not provide
