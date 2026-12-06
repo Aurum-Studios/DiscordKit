@@ -14,7 +14,9 @@ verify the generated foundation. You need an appropriate account, the chosen
 repository identity and permission for any instance changes you intend to make.
 The checklist runs no API calls itself. The explicit
 [automatic setup command](Automatic-Setup.md) can configure a supplied empty
-project within requested scope; it creates no project or delivery authority.
+project within requested scope. Follow the [service connection policy](../Service-Connections.md)
+for hosted access and connection recovery. The native setup steps are reference
+material for the project administrator.
 
 ## Prepare the native project
 
@@ -44,9 +46,10 @@ project within requested scope; it creates no project or delivery authority.
   template, verify Backlog is the default and Done is the sole resolved state.
   Existing schemas can map several logical stages to one real value. Check the
   full mapping against [the lifecycle](../Air-Workflow/state-transitions.md).
-- [ ] Review optional fields and defaults against the actual project. Type,
-  Priority, Assignee, estimates and versions are not extra Air prerequisites.
-  Check any inherited required fields before creating the first issue.
+- [ ] Verify the Assignee field, its eligible account values and the designated
+  coordinator's assignment permission. Keep the default empty for work with no
+  known implementer. Review Type, Priority, estimates, versions and any inherited
+  required fields before creating the first issue.
 - [ ] Add project-specific onboarding content deliberately. Native templates do
   not copy issues or Knowledge Base articles. Keep [the issue body](Issue-Description.md)
   and [handoff text](Stage-Handoff.md) available from this repository or recreate
@@ -65,10 +68,9 @@ project within requested scope; it creates no project or delivery authority.
   `--configure-youtrack --apply` provisions the supported empty-project schema;
   ordinary copying proves no connectivity. Review repository-local stage
   names, documentation, selected language guidance and publication settings.
-- [ ] Make `Docs/Plans/Repository-Initialization.md` concrete for the intended
-  product. Establish the Git repository if needed and commit that finalized plan
-  alone before product implementation. Verify the resulting commit and its
-  plan-only diff; record the SHA afterward rather than inventing a self-reference.
+- [ ] Make [the repository initialization record](../Repository-Initialization.md)
+  concrete for the intended product and establish the Git repository if needed.
+  Use the first task's issue-keyed plan for its plan-first handoff.
 - [ ] Configure actual build/test/lint/documentation commands in
   `.air/project.json` as the real stack is established. An empty command list is
   unconfigured. Copying a language profile supplies no installed toolchain or
@@ -80,7 +82,7 @@ project within requested scope; it creates no project or delivery authority.
 
 ## Verify tracker mapping and begin the first task
 
-- [ ] Discover an available authenticated connector/API using read-only access.
+- [ ] Use an authenticated YouTrack MCP connection for read-only discovery.
   Verify the canonical project, real project-specific State field/value IDs and
   necessary issue permissions. Do not claim this verification from generation,
   a populated short name or a copied board.
@@ -93,16 +95,18 @@ project within requested scope; it creates no project or delivery authority.
 - [ ] Search for duplicate work before an authorized first issue capture. Use
   [the issue description](Issue-Description.md), replace its placeholders, retain
   stable AC identifiers and use the canonical identity returned by YouTrack.
-  The template does not create a starter backlog automatically.
+  Set and verify Assignee when the implementer is known. Follow the
+  [implementer assignment rule](../Air-Workflow/state-transitions.md#implementer-assignment)
+  to confirm assignment by the implementation handoff.
 - [ ] Establish one coordinator and the current task/run. Use
-  [the task record templates](../Tasks/README.md) for canonical PLAN/STATE/EVIDENCE,
-  and link the plan from Air's plan-view entry. Preserve existing task identity
-  and owned worktree when resuming work.
+  [the task record templates](../Tasks/README.md) for the issue-keyed plan and
+  per-run state and evidence. Link the plan from Air's plan-view entry. Preserve
+  existing task identity and owned worktree when resuming work.
 - [ ] Commit the first task's concrete plan before implementing its phases.
-  Record actual approval or existing authorization for that exact scope; a
-  completed planning stage alone is not implementation approval. Follow the
-  verified state mapping and [handoff procedure](Stage-Handoff.md), recording
-  authoritative read-back or truthful pending synchronization.
+  Verify the plan-only diff and record the actual SHA and approval or existing
+  authorization for that exact scope. Follow the verified state mapping and
+  [handoff procedure](Stage-Handoff.md), recording authoritative read-back or
+  pending synchronization.
 
 ## Define completion before delivery
 
@@ -116,8 +120,11 @@ project within requested scope; it creates no project or delivery authority.
   concrete candidate before any required approval for an external action.
 - [ ] Perform integration and delivery only within their existing authorization.
   Record actual results and reconcile uncertain durable effects before retrying.
-  Mark Done only after the acceptance policy is satisfied; record cleanup
-  separately and preserve verified merge/delivery facts if later work fails.
+- [ ] Require acceptance and a verified
+  [final cleanup receipt](../Air-Workflow/worktree-lifecycle.md#final-cleanup-before-done)
+  before marking Done. Remove eligible merged issue worktrees and local branches.
+  Record the owner, reason, cleanup trigger and next action for each necessary
+  retention, and preserve verified merge and delivery facts while cleanup is pending.
 
 ## Knowledge Base library
 

@@ -67,7 +67,7 @@
   "integrations": [],
   "custom_workflow_code": [],
   "gate_enforcement": "coordinating-air-stage-with-current-evidence-and-read-back",
-  "task_records": "Docs/Tasks/<TASK-KEY>/<RUN-ID>/PLAN.md, STATE.md, EVIDENCE.md",
+  "task_records": "Docs/Plans/<ISSUE>.md, Docs/Reviews/<ISSUE>.md, Docs/Qualify/<ISSUE>.md when applicable, Docs/Tasks/<ISSUE>/<RUN-ID>/STATE.md and EVIDENCE.md",
   "issue_body": "Issue-Description.md",
   "handoff_body": "Stage-Handoff.md",
   "launch_checklist": "Launch-Checklist.md"

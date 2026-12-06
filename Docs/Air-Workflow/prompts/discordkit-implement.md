@@ -9,9 +9,9 @@ copyright:end -->
 
 Input: task and approved plan/plan commit. Follow [the contract](../contract.md) and [tracker lifecycle](../state-transitions.md).
 
-Follow [the worktree lifecycle](../worktree-lifecycle.md) for reuse and stage
-closure. Keep one canonical issue branch across stages; create no branch or
-worktree merely for a stage transition.
+Use the implementation workspace from
+[the worktree lifecycle](../worktree-lifecycle.md), normally `impl/<key>`.
+Enter at the approved plan commit or resume verified work in the same lineage.
 
 Use applicable **Preferred tools and dependencies** in the affected
 [language profiles](../../Languages/README.md) for new choices within the approved
@@ -37,12 +37,30 @@ temporary output that is no longer needed, and retain only bounded compatible
 reuse with an owner and retention recorded. Preserve source and evidence, leave
 other agents' resources intact and record verified cleanup or pending targets.
 
-1. Read current issue/input and durable records. Verify the actual plan commit, approved scope and current Air checkout. A request to implement that concrete plan supplies approval; do not ask again for authorized work. Reconcile existing phase commits and uncertain operations before changing anything. Establish exclusive writing/coordination.
+1. Read the current issue and durable records. Verify the exact plan commit,
+   approved scope and predecessor ref before creating or reusing the implementation
+   workspace. A request to implement that concrete plan supplies approval. On resume or
+   review rework, reconcile existing work and follow the recorded implementation
+   candidate. Establish exclusive writing and coordination before changes.
+   In YouTrack mode, verify the [implementer assignment](../state-transitions.md#implementer-assignment)
+   as part of the implementation handoff.
 2. Work through all unfinished phases in dependency order. Use independent workers inside a ready phase with explicit ownership and stop conditions. Keep one writer per shared checkout; integrate independent child changes serially after review. Actual runtime admission governs capacity.
 3. For each phase, establish baseline, implement the complete slice, add meaningful regression evidence and affected documentation, then run real configured/appropriate checks. Record outcomes and AC coverage, inspect the diff, commit coherent owned changes and update the exact next action. Continue automatically through every approved phase. Reconsider repeated failed approaches; ask only for newly material scope or behavior decisions.
-4. Keep tracker lifecycle truthful around implementation/testing. Missing or failed required checks do not produce a successful complete-candidate handoff. Separate local, hosted, native and live qualification. After all phases pass their required checks, obtain independent review of the exact candidate; repair confirmed defects and rerun affected testing/review.
-5. Prepare a review handoff with every acceptance criterion, tested SHA and current head. Record it in task evidence and synchronize it to the configured YouTrack issue when authorized. Push to the approved Git remote only within scope after inspecting TeamCity triggers. Accepted independent review leads to documentation.
-6. Stop and join workers, release owned resources and retire disposable stage/worker checkouts under the lifecycle guide. Preserve the canonical issue branch, candidate and shared records for review/documentation. Release a clean idle issue worktree through Air when safe while preserving that branch; otherwise retain at most the required canonical checkout and record owner, reason, exact tip, next reuse action and cleanup trigger. Report completed phases/commits, evidence, worktree disposition, remaining qualifications and `discordkit-review` or `discordkit-docs` next action. Integration, deployment and live production actions need their corresponding scope authorization.
+4. Keep tracker lifecycle truthful around implementation/testing. Missing or failed
+   required checks block the candidate handoff. Separate local, hosted, native and live
+   qualification. Close eligible planning resources only after implementation completes
+   and the lifecycle's inclusion and ownership checks pass.
+5. Record every acceptance criterion, verified predecessor, exact candidate/base, tested
+   SHA and current head in the review handoff. Synchronize the issue when authorized. The
+   coordinator prepares the review workspace at that candidate for independent review.
+   Confirmed defects return to implementation for fixes, affected testing and fresh review. Accepted
+   review of the exact candidate leads to documentation. Push a phase ref only within
+   existing remote authorization after inspecting TeamCity triggers.
+6. Stop and join workers and release owned disposable resources. Preserve the implementation
+   predecessor through completion of review, with the candidate and shared records available
+   for rework. Record the surviving refs and worktrees, any retained resource and why it
+   remains, and the exact `discordkit-review` handoff or next action. Integration,
+   deployment and live production writes require their corresponding authorization.
 
 In step 1, when the configured project and article audience are authorized,
 commit the single-line approval receipt in the

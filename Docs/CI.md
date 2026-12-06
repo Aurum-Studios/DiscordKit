@@ -30,6 +30,11 @@ The [TeamCity settings directory](../.teamcity) contains these source files.
 Run the product checks through their repository-owned entry points in
 `Tools/ci/`. Use the explicit Kotlin IDs in TeamCity links and automation.
 
+The configured VCS root discovers phase branches under `refs/heads/*`. The
+configured candidate filters and protected release gates determine whether a
+discovered revision is eligible for validation or publication.
+[TeamCity setup](TeamCitySetup.md#import-the-teamcity-project)
+
 ## Certification chain
 
 | Phase | Work | Admission |

@@ -190,6 +190,224 @@ Keep DocC sources beside their target, use the owning package for symbol
 graphs, and validate the affected catalog with the repository's documented
 archive build. [DiscordKit DocC build](../../Sources/DiscordKit/DiscordKit.docc/BuildingDocumentation.md)
 
+## TeamCity example for Swift
+
+Use this walkthrough when wiring a project's Swift checks into versioned TeamCity
+settings. Start with the supported targets in `Package.swift` or the checked-in
+Xcode workspace, shared schemes and test plans. Give TeamCity build steps thin
+entrypoints into the same repository scripts maintainers run locally.
+
+### Qualify the required agents
+
+| Work | Agent contract | Qualification smoke check |
+| --- | --- | --- |
+| SwiftPM targets supported on Linux | Project's Linux image/distribution, architecture, exact Swift compiler and native libraries | Restore pinned dependencies, compile a representative target and execute a small host smoke check. |
+| SwiftPM targets supported on macOS | macOS and architecture with the exact Swift/Xcode toolchain and native libraries | Restore and compile on macOS, then execute a host smoke check. Include this lane when macOS support is part of the package contract. |
+| Xcode Apple targets | macOS and architecture with the required Xcode build, Apple SDK and, for simulator tests, installed runtime and device type | Restore package pins and compile for the declared SDK. For a simulator lane, also boot the selected simulator and run a smoke check. Device SDK compilation covers compilation only. |
+
+Assign authorized agent pools to the TeamCity project. For each build
+configuration, require the reported OS, architecture and relevant tool/SDK
+capabilities in those pools. Commit the expected values with the repository's
+CI scripts and check the compatible agent list before running the chain. Pin a
+Linux Swift container by digest or a Swift distribution by
+exact release, platform and verified checksum. In each job, compare the actual
+OS, architecture and `swift --version` with the required values. On macOS,
+select Xcode through a job-local `DEVELOPER_DIR` pointing to that agent's
+installation. Check `xcodebuild -version` for the Xcode version and build,
+`xcrun swift --version` for the effective compiler, and, for the iOS simulator
+example, `xcrun --sdk iphonesimulator --show-sdk-version` for the SDK. Check
+available runtimes and devices with `xcrun simctl list --json` and confirm the
+scheme's eligible destinations with `xcodebuild -showdestinations` plus its
+workspace and scheme arguments. Compare the installed runtime version
+separately from the SDK version. Fail preflight on any mismatch.
+
+Keep the SwiftPM manifest tools version, compiler language mode, exact compiler
+and resolved dependency graph in the execution contract. Use the root package's
+or Xcode workspace's committed `Package.resolved` for the frozen commands below
+when the project resolves remote dependencies. A library that leaves resolution
+to its consumers can use a committed validation fixture that pins its CI graph.
+Give qualification bounded work, record its receipt, and count any test drawn
+from the required suite only once. Enforce tool and variant checks on each
+downstream agent as well.
+
+### Run the repository commands
+
+Run each Bash snippet from the directory containing the owning `Package.swift`,
+`.xcworkspace` or `.xcodeproj`. Use a fresh output directory per configuration, variant and attempt.
+Set `-euo pipefail` in the invoking Bash script so failed tools fail the job
+when their output goes through `tee`. For example, set
+`CI_OUT="$PWD/.build/ci/$CI_JOB"` with a unique directory name in `CI_JOB`, then
+run `mkdir -p "$CI_OUT"` before invoking a snippet. Version the actual commands and paths when adopting
+them. For nested components, prefix TeamCity report and artifact paths with the
+component directory relative to checkout.
+
+For the lint job, pin the SwiftLint executable version on a supported host.
+Compare `swiftlint version` with that pin. Use the adapted configuration at the
+component root with production and test sources in scope.
+
+```bash
+swiftlint lint --config swiftlint.yml --strict --force-exclude \
+  2>&1 | tee "$CI_OUT/swiftlint.log"
+```
+
+For a SwiftPM lane, build the package, then run the assigned tests after the
+build barrier. This example uses the package's frozen graph and XCTest's
+parallel runner with one worker to produce xUnit XML.
+
+```bash
+# Build job
+swift build --only-use-versions-from-resolved-file --scratch-path "$CI_OUT/swiftpm" \
+  2>&1 | tee "$CI_OUT/build.log"
+
+# Test job
+swift test --only-use-versions-from-resolved-file --scratch-path "$CI_OUT/swiftpm" \
+  --parallel --num-workers 1 --xunit-output "$CI_OUT/tests.xml" \
+  2>&1 | tee "$CI_OUT/test.log"
+```
+
+Here the test job compiles its own products when the earlier build output
+cannot be reused. Retain its compile/test log and XML separately from the
+required build job's evidence. To reuse compiled tests, build with
+`swift build --build-tests` and use `swift test --skip-build` only after
+qualifying the same package graph, toolchain, variant and restored scratch
+layout. Treat SwiftPM build records with checkout paths as local to that layout.
+On SwiftPM 6.4.2, mixed XCTest and Swift Testing runs can emit
+`tests-swift-testing.xml` alongside `tests.xml`. Verify the expected report
+and test counts for each enabled framework. The XCTest worker limit is specific
+to its parallel runner. For serialized suites and other toolchains, choose and
+qualify the reporting mode and concurrency appropriate to the suite.
+
+For an Xcode simulator lane, set `WORKSPACE` and `SCHEME` to the checked-in
+workspace and shared scheme. Use `-project` for a standalone project. Set
+`SIM_UDID` to an agent-local device ID for the qualified runtime/device type.
+Before booting or testing, allocate a simulator to the job or reserve an
+existing simulator exclusively across all agents on the Mac. Serialize access
+when jobs must reuse the same simulator. On success, failure or cancellation,
+stop the job's child processes, remove any simulator it created and release
+the reservation.
+
+Set `XCODE_TEST_WORKERS` to a positive worker limit admitted by the host's
+CPU and memory budget. Account for other jobs, agents and simulator clones.
+Use one worker when shared capacity is uncertain and one worker fits. Defer
+the job when even one worker cannot fit. The cap bounds parallel testing when
+enabled by the scheme. Keep deliberately serial suites serial.
+
+If the scheme's default test plan differs from the required coverage, pass
+`-testPlan` on `build-for-testing` or on the scheme-based `test` fallback. Run
+these jobs with their own output paths.
+
+```bash
+DESTINATION="platform=iOS Simulator,id=$SIM_UDID"
+
+# Build job
+xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -destination "$DESTINATION" \
+  -derivedDataPath "$CI_OUT/DerivedData" -disableAutomaticPackageResolution \
+  build-for-testing 2>&1 | tee "$CI_OUT/build.log"
+
+# Test job, after restoring the verified bundle and selecting its .xctestrun file
+xcodebuild -xctestrun "$TEST_RUN_FILE" -destination "$DESTINATION" \
+  -maximum-parallel-testing-workers "$XCODE_TEST_WORKERS" \
+  -resultBundlePath "$CI_OUT/tests.xcresult" test-without-building \
+  2>&1 | tee "$CI_OUT/test.log"
+```
+
+Package the generated `.xctestrun` with the referenced test bundles, test hosts
+and apps. Keep their relative layout and permissions. Check all resolved
+product paths after restoration. Qualify split execution on the same
+Xcode/SDK/runtime and compatible OS and architecture. If the layout or build
+products cannot be transferred, use the scheme's `xcodebuild test` in the test
+job with the same workspace, destination and frozen resolution settings.
+Apply the same `-maximum-parallel-testing-workers` limit and record the rebuild.
+
+For DocC, build selected documented targets with a pinned toolchain and plugin.
+The [DocC guide](swift/DocC.md#build-preview-and-inspect) explains catalog
+contents and rendered checks. For the SwiftPM example, set `DOCC_TARGET` to
+the actual target, such as `SampleKit`. Retain each target's archive and
+`swiftpm-<target>.docc.log`. If multiple packages build targets with the same
+name, give each package a separate output directory.
+
+```bash
+swift package --only-use-versions-from-resolved-file --scratch-path "$CI_OUT/swiftpm" \
+  --allow-writing-to-directory "$CI_OUT" generate-documentation --target "$DOCC_TARGET" \
+  --output-path "$CI_OUT/$DOCC_TARGET.doccarchive" --analyze --warnings-as-errors \
+  2>&1 | tee "$CI_OUT/swiftpm-$DOCC_TARGET.docc.log"
+```
+
+For an Apple target whose documentation requires its Xcode scheme and SDK, set
+`DOC_DESTINATION` to a supported destination. Assign a distinct filename-safe
+`DOCC_ID` to each scheme and destination in the job, such as `app-ios`. Use a
+pinned DocC that supports `--warnings-as-errors`.
+
+```bash
+xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -destination "$DOC_DESTINATION" \
+  -derivedDataPath "$CI_OUT/DerivedData-docs-$DOCC_ID" -disableAutomaticPackageResolution \
+  'OTHER_DOCC_FLAGS=$(inherited) --warnings-as-errors' docbuild \
+  2>&1 | tee "$CI_OUT/xcode-$DOCC_ID.docc.log"
+```
+
+Stage each expected `.doccarchive` under a distinct artifact path and retain
+its corresponding `xcode-<id>.docc.log`. Check the rendered module, articles,
+tutorials and links as part of qualification.
+
+### Wire the chain and gate exact evidence
+
+For example, a project with a Linux package and a macOS simulator app might
+configure these parallel jobs inside each phase.
+
+| Phase | Jobs | Required snapshot predecessors |
+| --- | --- | --- |
+| Platform | Qualify Linux package and macOS simulator contracts | Candidate selection |
+| Build | Build Linux package, build Xcode test products, build DocC on its supported toolchain | Every required platform job |
+| Test | Run Linux package suite, run simulator suite, lint | Every required build job |
+| Aggregate | Verify all expected results and receipts | All required platform, build and test jobs |
+
+Keep the VCS revision synchronized across snapshot dependencies. Configure
+failed, cancelled or unstarted required predecessors to block dependent work.
+Use a **Build from the same chain** artifact dependency for each consumed
+producer, including the archive used by the simulator test. Use distinct
+artifact paths per component and variant. In each producer receipt, record the
+full Git SHA, TeamCity configuration and build IDs, observed execution
+contract, dependency pins, and the output paths and digests. Match the
+consumer's checkout and expected producer against the receipt, and check
+archive checksums before extraction or reuse.
+
+Publish the lint and build logs, test reports, native `.xcresult` bundles, DocC
+archives and diagnostic logs under their job's checkout-relative output
+directory. Retain diagnostics on failure. Configure TeamCity's XML Report
+Processing feature with JUnit report type and the exact checkout-relative paths,
+for example `.build/ci/linux-test-1/tests.xml`. Verify the import with the
+pinned tool and reconcile test counts against the required inventory. If the
+runner's xUnit format needs conversion, pin the converter and verify the
+resulting JUnit reports. For Xcode, retain the
+native result bundle and read counts with the pinned `xcresulttool`, for
+example `xcrun xcresulttool get test-results summary --path "$CI_OUT/tests.xcresult"`. If importing
+Xcode results into TeamCity, pin and qualify a conversion to JUnit XML and
+verify its counts against the native bundle. Require every expected outcome
+and artifact at the aggregate. Deferred jobs, missing reports, empty required
+inventories, DocC errors (including warnings promoted to errors), and
+incompatible producer evidence leave the candidate incomplete.
+
+When the target needs a release, account for packaging, signing, notarization
+and publication as applicable. Put release steps behind the required gate and
+an explicit approval. Select the qualified producer build and verify its
+revision and archive digest. Record any derived release archive and its own
+checks and checksum. Use credentials scoped to the approved destination and
+delivery job.
+
+- [SwiftPM 6.4.2 build command](https://github.com/swiftlang/swift-package-manager/blob/swift-6.4.2-RELEASE/Sources/Commands/SwiftBuildCommand.swift)
+  and [SwiftPM 6.4.2 test reporting implementation](https://github.com/swiftlang/swift-package-manager/blob/swift-6.4.2-RELEASE/Sources/Commands/SwiftTestCommand.swift).
+- [Apple command-line tool selection](https://developer.apple.com/documentation/xcode/configuring-command-line-tools-settings),
+  [Xcode build and test actions](https://developer.apple.com/library/archive/technotes/tn2339/_index.html),
+  [parallel test worker controls](https://developer.apple.com/documentation/xcode-release-notes/xcode-10-release-notes)
+  and [Xcode package resolution in CI](https://developer.apple.com/documentation/xcode/building-swift-packages-or-apps-that-use-them-in-continuous-integration-workflows).
+- [Xcode documentation archives](https://developer.apple.com/documentation/xcode/distributing-documentation-to-other-developers),
+  [Xcode build settings](https://developer.apple.com/documentation/xcode/build-settings-reference)
+  and [Swift-DocC plugin](https://github.com/swiftlang/swift-docc-plugin).
+- [TeamCity agent requirements](https://www.jetbrains.com/help/teamcity/configuring-agent-requirements.html),
+  [snapshot dependencies](https://www.jetbrains.com/help/teamcity/configuring-dependencies.html),
+  [same-chain artifacts](https://www.jetbrains.com/help/teamcity/artifact-dependencies.html)
+  and [XML Report Processing](https://www.jetbrains.com/help/teamcity/xml-report-processing.html).
+
 ## Additional guidance
 
 Use the defaults above for new Swift work. Keep repository-specific exceptions,
@@ -271,6 +489,11 @@ of every Swift project; revisit affected catalogs in each implementation phase.
   device SDK compilation, signed device execution, documentation builds and
   hosted CI as distinct checks. Include the OS and architecture for native
   package checks. [DiscordKit platform evidence](../PlatformSupport.md)
+- When a project owns a deployed staging app, run its staging-configured build
+  in a supported simulator wherever feasible. Use the
+  [shared iOS staging procedure](../Cloudflare-Deployment.md#use-the-shared-ios-staging-simulators)
+  for interactive checks. Reserve physical-device installation for authorized
+  production verification and record hardware coverage gaps separately.
 
 ## Official references
 

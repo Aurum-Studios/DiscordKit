@@ -13,7 +13,9 @@ path, a YouTrack section, and an article title. Publish source updates from a
 committed revision that passed **Subtask — YouTrack Documentation**.
 
 The [publication guide](../Publishing-Documentation.md) explains article
-ownership, versioned plans and approval evidence.
+ownership, versioned plans and approval evidence. Use the
+[service connection policy](../Service-Connections.md) for YouTrack discovery
+and recovery. A local render remains available while the connector is unavailable.
 
 ## Verify the project and preview
 
@@ -73,8 +75,9 @@ sources under four top-level articles.
 | Engineering Reference | Architecture, platform coverage, CI and operations |
 | Project History | Changelog, parity history and separately published task articles |
 
-The manifest excludes hidden skills and prompts and individual task records.
-Task updates use their own runner operation and issue-specific audience checks.
+The manifest excludes hidden skills, prompts, individual plans, reviews,
+qualification and run records. Task updates use their own runner operation and
+issue-specific audience checks.
 Add independently owned articles with an authorized editor.
 
 Relative links between synced guides point to their corresponding articles.
@@ -101,15 +104,19 @@ following:
   the publication pending.
 
 In the existing run's `Docs/Tasks/<ISSUE>/<RUN>/STATE.md`, record
-`Knowledge Base plan approval: <full plan commit SHA>` as a standalone line
-using the actual SHA. Commit this approval receipt before the first task
-publication. The runner reads `PLAN.md` from the approved commit and checks the
-approval line from the candidate commit. Use the full SHA of the current
-worktree HEAD for the candidate. It must descend from the approved plan and
-from the last accepted checkpoint when one exists. The runner accepts committed
-UTF-8 plans up to 32 KiB and state records up to 64 KiB. The full article,
-including the plan, progress and any existing owner notes, must fit in 30,000
-UTF-8 bytes.
+`Knowledge Base plan approval: <full plan commit SHA> Docs/Plans/<ISSUE>.md`
+as a standalone line with the actual SHA and issue key. Commit this approval
+receipt before the first task publication. The runner checks the approval line
+at the candidate commit and reads the approved file from the approved commit.
+A legacy approval line containing only the SHA still selects
+`Docs/Tasks/<ISSUE>/<RUN>/PLAN.md` from that commit. Keep that approval unchanged
+when later records move to the issue-keyed layout.
+
+Use the full SHA of the current worktree HEAD for the candidate. It must descend
+from the approved plan and from the last accepted checkpoint when one exists.
+The runner accepts committed UTF-8 plans up to 27,000 bytes and state records up
+to 64 KiB. The full article, including the plan, progress and any existing owner
+notes, must fit in 30,000 UTF-8 bytes.
 
 Set the following options in the connected runner environment. Use the actual
 checkout root and the verified task values.
@@ -131,9 +138,11 @@ globalThis.YOUTRACK_KB_SYNC_OPTIONS = {
 Use the existing task run. Start the stage label with a letter and use up to
 48 letters, numbers, spaces or dashes. Summarize verified progress and remaining
 work from the committed handoff in reviewed Markdown of at most 2048 UTF-8
-bytes. Include relevant test or delivery evidence and links that the approved
-audience can open. Use `dryRun:true` at the top level to validate the Git source
-and scope without publication.
+bytes. Link relevant test and delivery evidence, the independent review in
+`Docs/Reviews/<ISSUE>.md` and any staging Worker qualification in
+`Docs/Qualify/<ISSUE>.md` when the approved audience can open them. Use
+`dryRun:true` at the top level to validate the Git source and scope without
+publication.
 
 Refresh at approved-plan, committed implementation, reviewed candidate,
 documentation readiness and verified integration or delivery checkpoints.
@@ -167,8 +176,10 @@ connector credentials and is not a substitute for backing up the repository.
 Do not run concurrent writers against one library from separate clones/machines;
 the local lock cannot coordinate them.
 
-Reconcile any journal saved under `DISCORDKIT` before syncing with `DKIT`.
-Keep the journal and resolve pending writes. Verify that the canonical readable
+Before an approved [issue prefix change](README.md#change-the-issue-prefix),
+keep the journal and resolve pending writes. The runner binds its receipts to
+the configured project key. Reconcile any journal saved under `DISCORDKIT`
+before syncing with `DKIT`. Verify that the canonical readable
 IDs refer to the same underlying articles, parents and audience. Keep sync
 pending until the saved scope, IDs and links have been reconciled in a reviewed
 migration. If the current clone has no journal and the library already exists,

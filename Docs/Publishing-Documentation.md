@@ -41,7 +41,9 @@ The YouTrack library contains Overview, Guides, Engineering Reference and
 Project History. Place new guides under their subject section and link across
 sections where readers need context. Review source changes for synced articles
 and reconcile manual edits before another sync. Independently maintained
-articles can be edited through an authorized YouTrack session. Check the
+articles can be edited through the authorized YouTrack article connector.
+Follow the [service connection policy](Service-Connections.md) for setup and
+recovery. Check the
 intended audience before importing content or linking to a restricted issue.
 
 The [task publication runner](YouTrack/Knowledge-Base.md#publish-an-approved-task)
@@ -61,9 +63,34 @@ in Xcode. Preview the exact candidate's landing page, module navigation,
 tutorials and representative deep links using the
 [DocC build guide](../Sources/DiscordKit/DiscordKit.docc/BuildingDocumentation.md).
 
-The build helper also produces a local static preview. A hosted handbook or
-reference site would need a reviewed destination, reader audience and release
-process. For an authorized hosted publication, package the reviewed output with
-its revision and digests, then verify the serving version, navigation, deep
-links and reader access at the exact destination. Keep that read-back with the
-publication evidence.
+## Publish the handbook and generated reference
+
+The build helper also produces a local static preview. For a separately
+authorized hosted handbook or generated reference, use the exact
+`docs.<approved-product-domain>` host. Document its routes and approved reader audience.
+Review that audience separately from the YouTrack Knowledge Base and retain
+each destination's access rules.
+
+Build with the pinned documentation toolchain and package only the reviewed
+rendered files. Seal the archive with its source revision and an inventory of
+paths, byte counts and digests. For a project with an application Worker, keep the archive separate so the
+same staged application artifact can advance to production. Preview the exact documentation archive in CI or locally. Check the
+handbook and reference navigation, deep links, assets, missing pages and
+applicable response headers. Keep the documentation archive, host and access
+configuration out of the staging Worker deployment.
+
+Publish the documentation archive through an approved static host or, for a
+project with an application Worker, its production Worker with a production-only
+asset source. On the production Worker, match the exact documentation
+host and approved routes and apply their access policy before resolving assets.
+Keep the documentation assets inaccessible from sibling hosts, paths and
+application fallbacks according to the approved route inventory.
+
+During authorized publication, verify the live host and exact serving version.
+Open the handbook, generated reference and representative deep links with the
+intended reader access. For restricted content, also confirm signed-out denial
+and apply the same checks to restricted assets. Verify sibling host and fallback
+isolation. Record the target, source revision, archive digest, serving version
+and observations in the publication evidence. Link that evidence from the
+[Worker release record](Cloudflare-Deployment.md#verify-delivery-and-recover)
+when publishing with an application release.

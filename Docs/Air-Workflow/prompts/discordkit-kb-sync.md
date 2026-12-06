@@ -27,7 +27,8 @@ Validate the exact committed candidate and pass its full SHA as `candidateRevisi
 for an authorized publish. Preserve stable article IDs, manual edits and unrelated
 children. Verify complete read-back.
 Keep failed or uncertain operations pending and retain their receipts. Missing
-project access or connector capability leaves setup pending.
+project access or connector capability leaves setup pending. Follow the
+[service connection policy](../../Service-Connections.md) to recover access.
 
 After the runner and owned workers complete, release only disposable resources
 created for this invocation. Preserve durable sync manifests, receipts, pending

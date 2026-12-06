@@ -45,6 +45,33 @@ durable result against authoritative state before retrying an operation that may
 already have occurred. An offline test or a timeout supplies no permission to
 repeat a message, charge or production write.
 
+## Shared operations and client contracts
+
+When web and native clients offer the same server behavior, have their adapters
+call the same application operations. Each adapter verifies its credentials,
+resolves the server-trusted actor and owns its transport contract. Application
+operations use that actor to enforce permissions and apply shared business
+rules, revisions and storage transitions. Keep the API independently callable
+and testable without the web renderer.
+
+Where an external identity maps to an existing account, bind the verified
+issuer and immutable subject through the product's account-linking operation.
+Treat email as mutable profile data. Keep the link and session lifecycle under
+the authority that can enforce ownership and revocation at the operation.
+
+Keep the supported API version, request and response schemas, errors, limits
+and capability discovery aligned with the implementation. Advertise capabilities
+that the environment and actor can use. Preserve compatible wire behavior and
+exercise earlier supported clients with frozen fixtures before changing the
+contract or minimum supported client version.
+
+When delivering client parity, inventory observable workflows and operations,
+including role and configuration gates and device-local responsibilities.
+Verify that each client reaches the same canonical owner, respects the same
+permission boundaries and observes the same committed result. For shared writes,
+exercise a change started in one client and continued in the other, along with
+the retry and conflict cases that affect the workflow.
+
 ## Concurrency, lifecycle and limits
 
 Give tasks, subscriptions, handles and native resources explicit owners. Prefer

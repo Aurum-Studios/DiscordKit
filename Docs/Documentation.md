@@ -46,26 +46,43 @@ section index or its canonical parent; avoid orphan pages and directory dumps.
 
 ### Docs layout
 
-Keep the index and repository-wide entry points in `Docs/`. Reuse an existing
-topic directory for related guides and assets. When a new topic needs several
-pages, give it a section `README.md` and link that entry from the documentation
-index. Keep supporting images and examples beside their guide or in its section.
-The [repository layout](Repository-Layout.md) describes where package catalogs,
-runnable examples, fixtures and build tools belong.
+Keep `Docs/README.md` as the front door. Reserve files directly under `Docs`
+for the index and named, repository-wide entrypoints it lists, such as the
+initialization record, documentation standards and verification overview.
+Put new guides and assets in a topic section such as `Guides/`, `Reference/`,
+`Architecture/` or `Operations/`. Reuse a section that fits the topic. Create
+its `README.md` and link it from the index when the section gains content.
+Keep supporting images and examples beside their guide or in its section.
 
-| Material | Current home |
-| --- | --- |
-| Repository-wide plans and initialization history | [Plans](Plans/README.md) |
-| Issue scope, approval, phase state and check results | [Task runs](Tasks/README.md) |
-| Independent review verdicts and candidate-specific dispositions | The run's evidence record and surviving review receipt |
-| Release, platform and external qualification | [Release validation](Release/README.md), [verification](Verification.md) and the run's evidence record |
+| Section | Canonical record | What belongs there |
+| --- | --- | --- |
+| [Plans](Plans/README.md) | `Docs/Plans/<KEY>.md` | Scope, acceptance criteria, phases and approval history |
+| [Reviews](Reviews/README.md) | `Docs/Reviews/<KEY>.md` | Independent source and documentation review verdicts, findings and dispositions |
+| [Qualify](Qualify/README.md) | `Docs/Qualify/<KEY>.md` | Acceptance evidence from the deployed staging Worker |
+| [Task runs](Tasks/README.md) | `Docs/Tasks/<KEY>/<RUN-ID>/` | Run state, implementation checks, integration and cleanup receipts |
 
-Use existing canonical paths for active work and keep historical records readable
-at their recorded revisions. A focused documentation move needs an inventory of
-inbound links, workflow and validation consumers, and any YouTrack article bound
-to the source path. Preserve the original dates, verdicts, audience, commit and
-artifact references. Update indexes, commands, links and path-sensitive tooling
-together. Preview the source mapping before an authorized Knowledge Base sync.
+The three issue sections contain their `README.md` index and one Markdown file
+per key. Use the uppercase issue key and its original number, for example
+`DKIT-5.md`. Link related records and add each record to its section index
+with its title. Keep repeated runs or different candidates under headings in
+the same file. Link redacted supporting artifacts from the record and keep raw
+logs, build output and private receipts outside the authored Docs tree. See the
+[task records guide](Tasks/README.md) for tracker-free work and active legacy runs.
+
+### Adopt the layout in an existing project
+
+1. Inventory the current Docs tree and inbound links. Identify each authoritative
+   record, its verified issue or local key, active writers, and any published
+   Knowledge Base pages that depend on its source path.
+2. Scope a focused move to that repository. Preserve the original dates, verdicts,
+   commit and artifact references, and review audience. Resolve duplicate records
+   with the owner. Finish active legacy runs on their recorded paths, then move
+   their records when the coordinator can verify the complete handoff.
+3. Update indexes, workflow prompts, user-facing links and any path-sensitive
+   validation or publication tooling. Check inbound links and fragments including
+   external links you control. Preview affected source mappings before any
+   separately authorized Knowledge Base update so existing article IDs, owner
+   edits and access remain intact.
 
 ### Project documentation content
 

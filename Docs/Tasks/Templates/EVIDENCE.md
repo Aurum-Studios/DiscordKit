@@ -24,24 +24,50 @@ State the exact tested revision, exclusions and blocked/skipped/unconfigured wor
 
 ## Independent review
 
-Record reviewer, exact candidate/base, reviewed scope, findings, disposition and accepted receipt. New behavior/build-input changes invalidate affected review and test evidence.
+Link `Docs/Reviews/<KEY>.md` for the independent review receipts. Keep the
+review workspace's source, index and commit history read-only during review.
+Preserve earlier receipts on rework and reconcile affected review and test
+evidence against the new candidate.
+
+For documentation readiness, record the exact final documentation SHA, its
+base, the accepted independent receipt and the current verified tip in
+surviving handoff records. Keep this receipt outside the sealed candidate
+history so recording it preserves the reviewed SHA.
 
 ## External receipts
 
 Record the authoritative YouTrack read-back, TeamCity build ID and candidate revision, Git integration result, exact delivered artifact and acceptance checks for the work performed. Reconcile uncertain durable effects before retrying.
+Link [release validation](../../Release/README.md) for DiscordKit platform and
+release evidence. If the task qualifies a deployed staging Worker, link
+`Docs/Qualify/<KEY>.md` and applicable native simulator or emulator results.
+Record any required production acceptance with the actual production artifact
+and its promotion and rollback receipts.
 
 ## Preservation and cleanup
 
 Record owned resources released, work preserved and any cleanup still pending. A cleanup failure does not erase a verified merge or delivery.
 
-Follow repository-root `Docs/Air-Workflow/worktree-lifecycle.md`. Bind each stage
-closure receipt to its canonical issue branch, exact tip and next action. Record
-ownership/inclusion checks, pre-removal tracked/staged/untracked/ignored inventory,
-preserved commits/records and verified postconditions for refs, checkouts and
-processes. Identify retained resources with owner, reason and removal trigger;
-record the standard checkout's preservation and explain concurrent differences.
-Keep the receipt readable outside removed checkouts without staging unrelated
-work or writing into the standard checkout.
+Follow repository-root `Docs/Air-Workflow/worktree-lifecycle.md`. Bind each
+transition or closure receipt to the task/run, phase refs and exact SHAs,
+worktree dispositions, gate and next action. Record successor completion before
+predecessor retirement, and verified source inclusion before final issue-ref
+retirement. Record ownership and commit-inclusion checks, tracked, staged,
+untracked and ignored inventory, preserved commits and readable records, and
+verified postconditions for refs, checkouts and processes. Identify retained
+resources with exact tips, owners, reasons and cleanup triggers. Record the
+standard checkout's branch, HEAD, staged and working-tree preservation and any
+concurrent differences. Keep the receipt readable outside removed checkouts
+without staging unrelated work or writing into the standard checkout.
+
+For **Final cleanup before Done**, record the verified integration target and
+exact commit or the applicable no-source disposition. Tie the inventory to the
+recorded workspace key where applicable, all remaining issue-owned phase or
+legacy refs and their paths and exact tips. Include branches whose worktrees
+were already released. Verify removal of every eligible merged issue resource
+and confirm that task records survive. For each retained resource, record its
+identity and exact tip, owner, reason, cleanup trigger and next action. Record
+the verified inventory when there were no eligible removals. Keep Done pending
+for outstanding eligible removals or unverified dispositions.
 
 Follow the cache budgets and cleanup section in repository-root
 `Docs/Dependencies.md`.

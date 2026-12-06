@@ -1,0 +1,21 @@
+<!-- copyright:begin
+File: Docs/Reviews/README.md
+Created by Carson Rau.
+Copyright (c) 2026 Aurum Studios.
+https://aurum-studios.com
+copyright:end -->
+
+# Independent reviews
+
+The issue coordinator keeps one `Docs/Reviews/<KEY>.md` for each reviewed issue,
+for example `Docs/Reviews/DKIT-5.md`. Add the key and title to this index when
+committing the review record. Link the [plan](../Plans/README.md) and run state
+when available.
+
+Give each review attempt its own heading. Record the date, reviewer, review type,
+exact candidate and base commits, scope, checks and limitations, findings and
+dispositions, and verdict. Preserve earlier verdicts after rework. Read-only
+reviewers return receipts to the coordinator. When the final documentation
+candidate is sealed, store its receipt in surviving handoff storage until an
+authorized writer can commit it while preserving the reviewed candidate identity.
+Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance.

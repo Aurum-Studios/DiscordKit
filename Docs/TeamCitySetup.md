@@ -10,7 +10,9 @@ copyright:end -->
 DiscordKit adopts the portable Kotlin DSL and Air workflow from the private Aurum
 Studios Blank template. TeamCity owns build, test, validation and release jobs.
 YouTrack is the destination for issues and the project Knowledge Base. GitHub
-continues to host the source and release assets.
+continues to host the source and release assets. Follow the
+[service connections guide](Service-Connections.md) for connector access and
+provider read-back.
 
 ## GitHub Actions retirement
 
@@ -50,10 +52,11 @@ requires TeamCity 2026.2 or newer. Check the server version before importing.
 1. Look up **DiscordKit** by external project ID `DiscordKit` and create it if
    absent. Add a Git VCS root for
    `https://github.com/Aurum-Studios/DiscordKit.git` with default
-   branch `refs/heads/main` and branch specification `+:refs/heads/main`. Enable
-   full agent-side checkout so historical certified commits are available to the
-   release job. Add trusted review branches to the specification as needed for
-   merge checks. [Aurum Studios TeamCity](https://ci.aurum-studios.com)
+   branch `refs/heads/main` and branch specification `+:refs/heads/*` on
+   `DiscordKit_DiscordKitGitHub`. This discovers authorized published phase
+   branches such as `impl/DKIT3`. The candidate filters exclude the Pages
+   publication branch. Use full agent-side checkout so the release job can
+   resolve historical certified commits. [Aurum Studios TeamCity](https://ci.aurum-studios.com)
 2. In **Project Settings → Versioned Settings → Configuration**, synchronize
    with that VCS root and load the portable Kotlin DSL from `.teamcity`.
    Leave **Allow editing project settings via UI** unchecked. Store secure

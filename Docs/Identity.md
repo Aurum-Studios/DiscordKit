@@ -191,11 +191,11 @@ Block names use a hyphenated namespace such as
 version, for example `com-aurum-studios-projects-orbit-editor/v1`.
 
 Keep the canonical namespace as ownership metadata for tooling whose actual
-identifier requires another syntax. DNS names must remain beneath
-`aurum-studios.com`; reversing the domain produces an identifier, not an owned
-hostname. Validate final resource names, environment variables, database keys,
-container images, schema IDs and CI artifacts against the selected tool's rules.
-Document each actual alias and its canonical owner.
+identifier requires another syntax. Company namespace hostnames live beneath
+`aurum-studios.com`. Product service hostnames use approved DNS zones and the
+[hosted resource conventions](Resource-Naming.md). Validate final resource names,
+environment variables, database keys, container images, schema IDs and CI artifacts
+against the selected tool's rules. Document each actual alias and its canonical owner.
 
 ## Reserve, validate and adopt
 

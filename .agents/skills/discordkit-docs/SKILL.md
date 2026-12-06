@@ -30,9 +30,10 @@ explicitly requested library refresh after reviewing its inventory and audience.
 Preserve article owners' changes and record publication evidence separately from
 issue readiness.
 
-Follow [the worktree lifecycle](../../../Docs/Air-Workflow/worktree-lifecycle.md)
-for canonical-branch reuse and this stage's closure. Do not create a branch or
-checkout merely because the stage changes. Preserve the standard checkout and
-report resources retained for the next action.
+After accepted review of the exact candidate, follow
+[the worktree lifecycle](../../../Docs/Air-Workflow/worktree-lifecycle.md)
+for the documentation workspace, normally `docs/<key>`. Verify the
+[final documentation review](../../../Docs/Air-Workflow/worktree-lifecycle.md#final-documentation-review)
+before recording readiness and the workspace handoff.
 
 Follow the selected stage's authorization and stopping point. Existing user scope and authorization govern writes; implicit skill selection alone grants no tracker, commit or external publication permission. Local tracker mode or an explicit instruction to skip all tracker operations means no tracker calls. Use actual available tools and report missing capability without inventing a connector or successful result. If required repository references are missing, identify them and preserve the task rather than substituting an unrelated workflow.

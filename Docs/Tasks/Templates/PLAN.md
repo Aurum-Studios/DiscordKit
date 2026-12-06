@@ -9,7 +9,11 @@ copyright:end -->
 
 ## Identity and approval
 
-Record task key, run ID, repository, base SHA, branch/worktree and the current source issue revision when applicable. Record the concrete plan commit and actual user approval in the later handoff; do not infer approval from a completed planning session.
+File this plan as `Docs/Plans/<KEY>.md` and add the key and title to its index.
+Record the canonical task key, run ID, repository, base SHA, stable workspace
+key, planning ref and relative worktree path, and the source issue revision
+when applicable. Record the concrete plan commit and actual approval in the
+later handoff. Completing planning leaves approval pending until authorized.
 
 ## Problem and intended behavior
 
@@ -21,7 +25,10 @@ Assign stable AC identifiers to observable outcomes and state how each will be v
 
 ## Ordered phases
 
-For each phase, record prerequisites, deliverables, owned paths, dependencies, meaningful checks, documentation updates and exit conditions. Keep phase gates sequential; identify useful independent work inside a ready phase. Plan coherent commits within the authorized implementation.
+For each implementation phase, record prerequisites, deliverables, owned paths,
+dependencies, meaningful checks, documentation updates and exit conditions.
+Keep implementation phases sequential and identify useful independent work
+inside a ready phase. Plan coherent commits on the implementation phase branch.
 
 ## Disk and cache budget
 

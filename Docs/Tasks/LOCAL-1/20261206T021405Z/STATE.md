@@ -15,3 +15,12 @@ is a validated local implementation branch.
 
 - [Plan](../../../Plans/LOCAL-1.md)
 - [Evidence](EVIDENCE.md)
+
+## Handoff to implementation
+
+The user requested the full audit and implementation on a new branch.
+The plan commit `6fba5dd9481dc1cc78678a0d04c6aceda44d7cf9` was verified on
+`plan/LOCAL1`, then used as the exact starting commit for `impl/LOCAL1`.
+Both worktree paths match their phase refs relative to this task's Git
+worktree root. The scope is local repository maintenance under `LOCAL-1`.
+There is no YouTrack issue or article for this run.

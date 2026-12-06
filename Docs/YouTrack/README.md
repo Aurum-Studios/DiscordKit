@@ -22,7 +22,9 @@ setup requires an authenticated administrator with permission to create projects
 and edit the intended fields, workflows, board and access settings. Converting
 a project to a template requires **Update Project**. Instructions were checked
 against YouTrack Cloud 2026.2 documentation on 2026-11-08; verify equivalent
-controls and permissions for the installed edition.
+controls and permissions for the installed edition. The native setup steps
+provide an operator reference for project administrators. Agent work follows the
+[service connection policy](../Service-Connections.md).
 
 ## Kit contents
 
@@ -52,9 +54,10 @@ generator flags, credentials or installed packages.
    shared values would change unrelated projects. Set `Backlog` as the default;
    make only `Done` resolved. Remove unused inherited state values from this
    project's bundle after checking workflow dependencies.
-3. Optionally add the recommended standard fields below. Keep defaults usable
-   without assigning anyone. No extra approval, SHA, run, deployment or evidence
-   fields are required: [task records](../Tasks/README.md) own those facts.
+3. Add the Assignee field for implementation ownership. Optionally add the Type
+   and Priority fields below. Keep the Assignee default empty for backlog items
+   with no known owner. Use [task records](../Tasks/README.md) for approval, run,
+   candidate SHA, delivery and evidence.
 4. Review attached workflows and project access as described below. Optionally
    configure the board. Keep integrations absent and time tracking disabled
    until a real project needs them.
@@ -73,11 +76,12 @@ See [JetBrains' Kanban defaults](https://www.jetbrains.com/help/youtrack/cloud/k
 | State | Single state | Nonempty; Backlog | Required for this fresh-template design |
 | Type | Single enum | Nonempty; Task | Optional recommendation: Epic, Feature, Task, Bug, Improvement |
 | Priority | Single enum | Nonempty; Normal | Optional recommendation: Show-stopper, Critical, Major, Normal, Minor |
-| Assignee | Single user | Empty allowed; unassigned | Optional; real project team only |
+| Assignee | Single user | Empty allowed; unassigned | Assign the verified implementation owner from the actual project team |
 
-The Air contract needs an existing lifecycle field and a verified mapping, not
-these exact optional fields or twelve exact values. Existing projects may use
-another field name or collapse stages; preserve their real configuration.
+The Air contract needs an existing lifecycle field and a verified mapping.
+Existing projects may use another field name or collapse stages. Preserve their
+real configuration and verify how their Assignee field supports the
+[implementer assignment rule](../Air-Workflow/state-transitions.md#implementer-assignment).
 Use ordinary issue links for subtasks, dependencies and duplicates. Add versions,
 subsystems, estimates or work-item types only when the product needs them.
 
@@ -99,15 +103,16 @@ needed for each transition; state labels alone do not satisfy those gates.
 | Ready to Integrate | Documentation and candidate readiness verified |
 | Integration | Authorized integration underway |
 | Deployment | Source inclusion verified; required delivery pending |
-| Verification | Exact delivered artifact established; acceptance underway |
-| Done | Actual acceptance policy satisfied; resolved |
+| Verification | Exact delivered artifact established, with acceptance or final cleanup underway |
+| Done | Acceptance policy satisfied and final cleanup verified |
 
 Implementation and Testing may alternate by phase. Repair returns to appropriate
 testing and review. An interrupted run preserves the last truthful stage.
 Do not add a second state field for delivery or mark Review, Ready to Integrate
 or a merged issue resolved. For source-only work, identify the merged tree as
 the artifact, explain why runtime deployment is inapplicable, and record source
-acceptance. Cleanup has its own receipt rather than a board column.
+acceptance. Require the [final cleanup receipt](../Air-Workflow/worktree-lifecycle.md#final-cleanup-before-done)
+before resolving the issue. Keep that receipt with the task's handoff evidence.
 
 ### Board
 
@@ -174,8 +179,8 @@ that flag by itself verifies neither connectivity nor a state mapping. Ordinary
 generation starts mapping empty even with a key; successful explicit automatic
 setup records the actual field/value IDs after complete read-back.
 
-Read the actual project, issue-field schema and current state values through an
-available authenticated connector. Record the real project key and project-field
+Read the actual project, issue-field schema and current state values through
+the authenticated YouTrack MCP. Record the real project key and project-field
 and value IDs in `.air/project.json`, using the illustrative
 [mapping](state-mapping.example.json) as a discovery worksheet. Its object shape
 is the shape recorded by automatic setup. The setup helper verifies schema IDs;
@@ -186,8 +191,10 @@ example IDs as an update.
 Replace all unknown identities before using a mapping for tracker writes;
 preserve other project settings and real validation commands. Many logical stages
 may map to the same value. Record their precise distinction in task state and
-avoid redundant updates. If discovery is unavailable, leave mapping empty and
-tracker synchronization pending while independent local setup continues.
+avoid redundant updates. If the MCP is unavailable, pause tracker work and
+resolve the connection under the [service connection policy](../Service-Connections.md).
+Keep mapping and tracker synchronization pending while independent local setup
+continues.
 Explicit local-only mode or instructions to skip tracker operations mean no
 tracker calls, even though this reference kit is present.
 
@@ -197,6 +204,29 @@ then use the repository-prefixed stages. Only one named coordinator writes issue
 state; reread before writes, read back results, and reconcile uncertain outcomes
 before retrying. Record local checks, TeamCity validation, Git integration and
 production acceptance using their respective receipts.
+
+## Change the issue prefix
+
+For an authorized prefix change, update the key on the existing project and
+preserve its issue numbering, field configuration, access and article ownership.
+Confirm the numbering behavior on the installed YouTrack version before planning
+a reset. Issue deletion requires separate authorization.
+
+1. Record the existing project identity, current key, relevant access and
+   integration settings. Reconcile in-flight writes and preserve Air handoffs and
+   [Knowledge Base receipts](Knowledge-Base.md#receipts-and-recovery). After the
+   approved key change, read back the same project, its current and previous keys,
+   and representative issues and articles where available.
+2. Update `.air/project.json` and the [TeamCity issue tracker connection](../Continuous-Integration.md#connect-a-repository)
+   to use the verified current key. Preserve existing secure credential
+   references. Update current operator links and automation inputs. Keep test
+   fixtures on synthetic identities. Preserve committed approvals and evidence
+   tied to the original issue key. For active work, record the verified link
+   between old and current keys in the existing Air run before resuming.
+3. Check the local settings and links. After the authorized TeamCity update,
+   verify the imported settings revision and read back the active issue tracker
+   prefix. Check issue linking when a representative issue is available. Record
+   build execution and Knowledge Base publication from their own evidence.
 
 ## Check, maintain and recover
 

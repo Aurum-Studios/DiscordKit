@@ -1,26 +1,64 @@
+# copyright:begin
 # File: .gitignore
 # Created by Carson Rau.
 # Copyright (c) 2026 Aurum Studios.
 # https://aurum-studios.com
+# copyright:end
 
-.DS_Store
-/.build
-**/.build/
-__pycache__/
-*.pyc
-xcuserdata/
-DerivedData/
-**/.swiftpm/configuration/registries.json
-**/.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
-.netrc
+# Common local state; selected project output rules are appended by the generator.
+# Scope additional output/download directories to their actual component roots.
+# Keep manifests, lockfiles, wrappers, .gitmodules, gitlinks and authored assets.
 
-# Local JavaScript dependency installs belong to their owning packages.
-/Browser/DiscordActivityBridge/node_modules/
-
-# Local setup credentials and reproducible TeamCity DSL output.
+# Local secrets (public certificates and intentional fixtures remain visible)
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 .secrets/
-/.teamcity/target/
+
+# Test and generated documentation output
+coverage/
+TestResults/
+test-results/
+playwright-report/
 *.doccarchive/
+_site/
+.jekyll-cache/
+.jekyll-metadata
+
+# Local tooling caches
+.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.wrangler/
+
+# Personal OS and IDE state
+.DS_Store
+Thumbs.db
+.idea/
+*.user
+*.suo
+xcuserdata/
+
+# Keep source configuration, dependency pins, curated docs,
+# .agents skills, .air plans and durable task evidence versioned.
+
+# Swift compiler and package output at any component depth. Keep resolved
+# versions, shared schemes and authored SwiftPM configuration.
+/.build
+.build/
+DerivedData/
+.swiftlint-cache
+**/.swiftpm/configuration/registries.json
+**/.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+
+# Local JavaScript dependency installs and generated TeamCity DSL output.
+/Browser/DiscordActivityBridge/node_modules/
+/.teamcity/target/
+
+# Local credentials used by repository tooling.
+.netrc

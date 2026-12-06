@@ -22,6 +22,12 @@ those terms, and preserve applicable third-party attribution and license notices
 
 ## Focus and evidence
 
+Read [the repository instructions](AGENTS.md), [documentation index](Docs/README.md)
+and the affected plan. Use the [Air workflow](Docs/Air-Workflow/contract.md)
+and [phase workspaces](Docs/Air-Workflow/worktree-lifecycle.md#workspace-names)
+for new issues. Follow the [engineering conventions](Docs/Engineering.md)
+and [documentation standards](Docs/Documentation.md) for affected work.
+
 Inspect the working tree first and preserve unrelated changes. Use four-space
 indentation, Swift naming conventions and deliberate public access. Add a target
 only when it contains real code. Optional products must retain the dependency

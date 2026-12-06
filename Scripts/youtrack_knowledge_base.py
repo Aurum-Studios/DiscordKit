@@ -174,7 +174,7 @@ def project_guides(root):
     if not isinstance(entries, list) or not entries:
         raise ValueError("The Knowledge Base requires a nonempty source allowlist")
     sections = {key[6:] for key, _, _ in renderer.PROJECT_SECTIONS if key != "group:root"}
-    guides, titles = {}, set()
+    guides, article_keys, titles = {}, set(), set()
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {"path", "section", "title"}:
             raise ValueError("Each guide requires a path, section and title")
@@ -182,13 +182,17 @@ def project_guides(root):
         if not isinstance(relative, str) or not re.fullmatch(
                 r"(?:README|CONTRIBUTING|CHANGELOG)\.md|Docs/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.md", relative):
             raise ValueError("Each guide path must name a supported Markdown source")
-        if relative in guides or not isinstance(section, str) or section not in sections:
-            raise ValueError("A guide path is duplicated or its section is unsupported: " + relative)
+        article_key = renderer.source_article_key(relative, project_layout=True)
+        if article_key in article_keys:
+            raise ValueError("A guide duplicates an article identity: " + relative)
+        if not isinstance(section, str) or section not in sections:
+            raise ValueError("A guide section is unsupported: " + relative)
         if not isinstance(title, str) or not title.strip() or len(title) > 160 or not title.isprintable():
             raise ValueError("Each guide title must be nonempty printable text: " + relative)
         title_key = section, title.casefold()
         if title_key in titles:
             raise ValueError("A guide title is duplicated in its section: " + title)
+        article_keys.add(article_key)
         titles.add(title_key)
         guides[relative] = ["group:" + section, title]
     return guides

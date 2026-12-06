@@ -107,9 +107,13 @@ def prepare(root, home, issue, task):
     directory = f"Docs/Tasks/{issue}/{run}"
     state = committed_text(root, candidate, directory + "/STATE.md", 65536)
     approvals = [line for line in state.splitlines() if line.startswith("Knowledge Base plan approval:")]
-    if approvals != ["Knowledge Base plan approval: " + approved]:
+    approval = "Knowledge Base plan approval: " + approved
+    plan_path = f"Docs/Plans/{issue}.md"
+    if approvals == [approval]:
+        plan_path = directory + "/PLAN.md"
+    elif approvals != [f"{approval} {plan_path}"]:
         raise ValueError("Task publication is pending the exact committed plan approval")
-    plan = committed_text(root, approved, directory + "/PLAN.md", 27000).replace("\r\n", "\n")
+    plan = committed_text(root, approved, plan_path, 27000).replace("\r\n", "\n")
     if not plan.strip() or "\x00" in plan or MARKER_PREFIX in plan:
         raise ValueError("Approved plan is empty or contains reserved publication syntax")
     destination = history(home, scope)

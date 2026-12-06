@@ -23,6 +23,8 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 PART_BYTES = 22000
 ARTICLE_BYTES = 30000
+INITIALIZATION_RECORD = "Docs/Repository-Initialization.md"
+LEGACY_INITIALIZATION_RECORD = "Docs/Plans/Repository-Initialization.md"
 
 PROJECT_SECTIONS = (
     ("group:root", "Overview", "Find the project's guides, engineering reference and history."),
@@ -30,6 +32,8 @@ PROJECT_SECTIONS = (
     ("group:engineering-reference", "Engineering Reference", "Find the project's engineering standards, tooling and validation practices."),
     ("group:project-history", "Project History", "Find the initialization record and approved, issue-linked task articles."),
 )
+
+
 def digest(value):
     """Return a stable UTF-8 digest for an exact rendered article body."""
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -177,6 +181,13 @@ def repository_sections(inventory):
     return articles
 
 
+def source_article_key(path, *, project_layout):
+    """Preserve the curated initialization article ID across its source move."""
+    if project_layout and path == INITIALIZATION_RECORD:
+        path = LEGACY_INITIALIZATION_RECORD
+    return "file:" + path
+
+
 def build(inventory, run):
     """Create parent-first library, document and ordered-part identities."""
     run = Path(run)
@@ -198,7 +209,7 @@ def build(inventory, run):
         text = readable_frontmatter((run / "sources" / source["snapshot_file"]).read_text(encoding="utf-8"))
         source["headings"] = headings(text)
         source["references"] = reference_targets(text)
-        key = "file:" + path
+        key = source_article_key(path, project_layout=project_layout)
         if project_layout:
             parent, summary = project_guides[path]
             part_title = summary
@@ -318,7 +329,7 @@ def destination(state, raw, current, warnings, statistics):
     files = {item["path"]: item for item in state["files"]}
     keys = {item["key"] for item in state["articles"]}
     if path in files:
-        key = "file:" + path
+        key = source_article_key(path, project_layout=state["binding"].get("layout") == "project")
         if parsed.fragment:
             heading = next((item for item in files[path]["headings"] if item["slug"] == unquote(parsed.fragment)), None)
             if heading:

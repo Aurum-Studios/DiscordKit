@@ -9,10 +9,9 @@ copyright:end -->
 
 Input: current session/repository. Follow [the contract](../contract.md).
 
-Follow [the worktree lifecycle](../worktree-lifecycle.md) for observational
-resource closure. Create no branch or checkout merely to enter this stage;
-release only resources created by this invocation and preserve the author's
-checkout and candidate.
+Use the existing checkout and records. Follow
+[the worktree lifecycle](../worktree-lifecycle.md) for owned resource closure.
+This stage creates no issue ref or worktree and preserves existing resources.
 
 Inspect model-visible collaboration capabilities, runtime admission and any actual repository resource policy/active reservations. Distinguish configured worker limits, available slots, genuinely observed overlapping workers and independent compiler/browser/integration constraints. A prompt cannot increase a runtime cap.
 

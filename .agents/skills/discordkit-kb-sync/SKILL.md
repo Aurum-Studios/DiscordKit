@@ -25,8 +25,8 @@ and [operator guide](../../../Docs/YouTrack/Knowledge-Base.md).
    identity and Knowledge Base access settings. Local-only or an explicit tracker
    skip means no connector calls. Pending project/access stays pending.
 2. Discover currently available MCP article get/create/update capabilities. Use
-   the authenticated connector; do not request tokens or run another product's
-   updater. Preserve source files, staging, issues, schema, permissions and
+   the authenticated connector and follow the [MCP connection guide](../../../Docs/Service-Connections.md)
+   if access is unavailable. Preserve source files, staging, issues, schema, permissions and
    unrelated articles. Initialize Git only within existing setup authorization.
 3. Set `globalThis.YOUTRACK_KB_SYNC_OPTIONS = {root: repositoryRoot}` in
    functions.exec, where repositoryRoot is the verified absolute Git root. Add
@@ -49,9 +49,8 @@ and [operator guide](../../../Docs/YouTrack/Knowledge-Base.md).
    incomplete work. A successful local render is not a publication receipt.
 
 Follow [the worktree lifecycle](../../../Docs/Air-Workflow/worktree-lifecycle.md)
-for canonical-branch reuse and this stage's closure. Do not create a branch or
-checkout merely because the stage changes. Preserve the standard checkout and
-report resources retained for the next action.
+for resource closure. Reuse the source checkout, release only resources owned
+by this sync, and preserve the standard checkout and durable receipts.
 
 Record Knowledge Base receipts separately from issue status and any product
 reference delivery.

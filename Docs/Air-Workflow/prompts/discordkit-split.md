@@ -9,10 +9,9 @@ copyright:end -->
 
 Input: issue, existing plan or large approved phase. Follow [the contract](../contract.md) and [tracker lifecycle](../state-transitions.md).
 
-Follow [the worktree lifecycle](../worktree-lifecycle.md) for observational
-resource closure. Create no branch or checkout merely to enter this stage;
-release only resources created by this invocation and preserve the author's
-checkout and candidate.
+Use the existing checkout and records. Follow
+[the worktree lifecycle](../worktree-lifecycle.md) for owned resource closure.
+This stage creates no issue ref or worktree and preserves existing resources.
 
 Read scope, ACs, dependencies, current source, plan/approval, active ownership and available resources. Propose a dependency graph with bounded slices, shared contracts, owned paths, required checks, integration order and stop conditions. Prefer useful independent questions or non-overlapping work over a worker quota.
 

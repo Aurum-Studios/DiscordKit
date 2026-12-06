@@ -14,7 +14,9 @@ local validation. The Swift build and test commands use
 intended pin changes in the owning package before running those checks again.
 [DiscordKit CI](CI.md) describes the additional platform, artifact and receipt
 checks. Update the configured commands when a supported validation entry point
-changes.
+changes. An empty list means validation is unconfigured. The configuration
+documents reviewed commands for the repository; invoke them through the tools
+available in the current session.
 
 Keep ordinary tests offline and deterministic. Inject clocks, transports and scripted peers. Give persistence tests isolated in-memory or temporary disk stores according to the behavior being tested. Avoid real credentials, production data, timing-dependent sleeps and incidental network calls.
 

@@ -21,8 +21,9 @@ should retain their schema and use read-only mapping instead.
   into **all** project content; the API cannot prove absence of content hidden
   from the token. Private drafts held by other users are not qualified.
 - A YouTrack REST token able to manage custom fields/bundles, project field
-  settings and boards. The current MCP has no project-administration tools;
-  authentication for its read-only discovery does not supply REST credentials.
+  settings and boards. The helper implements the explicit schema setup operation.
+  It has its own credentials. Use the [YouTrack MCP connection](../Service-Connections.md)
+  for project identity and read-only discovery before hosted setup.
 - `YOUTRACK_URL` set to `https://issues.aurum-studios.com` for Aurum Studios
   projects or the verified instance base URL for another organization, with
   `YOUTRACK_TOKEN` supplied
@@ -35,8 +36,9 @@ should retain their schema and use read-only mapping instead.
   provides the authoritative group; the helper does not guess user membership.
 
 If the project key, access or credentials are unavailable, complete independent
-local scaffolding with `--youtrack-pending`. Do not claim the project was configured.
-Explicit local-only setup skips all tracker operations.
+local scaffolding with `--youtrack-pending`. An unavailable MCP connection pauses
+hosted setup until you diagnose, restore and verify it. Explicit local-only setup
+skips all tracker operations.
 
 ## Preview and apply
 
@@ -84,7 +86,7 @@ configuration. For a populated YouTrack project, inspect its existing State
 field and values and record a read-only mapping.
 
 Run from the adopted checkout. Verify the instance, project identity and empty
-status, then record its exact short name in `tracker.project_key` in
+status using the [YouTrack MCP connection](../Service-Connections.md), then record its exact short name in `tracker.project_key` in
 `.air/project.json`. Leave `tracker.state_mapping` empty for a newly linked
 project. Set `YOUTRACK_URL` and supply `YOUTRACK_TOKEN` through the trusted
 environment as described above. Set `new_repo_scripts` to the installed
@@ -152,7 +154,8 @@ The helper consumes the bundled [specification](project-template.json):
   field definitions must have compatible types; their types are never changed.
 - Assignee remains empty by default. An existing valid user bundle is preserved;
   a missing field receives a bundle containing the authoritative project team.
-  No users, team memberships or assignments are changed.
+  This schema operation preserves users and team memberships. Individual issue
+  ownership is handled by the [implementation assignment contract](../Air-Workflow/state-transitions.md#implementer-assignment).
 - By default, a project-only board named `PROJECT Air Development` uses State
   columns, project-based access, disabled sprints and no swimlanes or estimation.
   Other boards are preserved. A conflicting board with that name is refused

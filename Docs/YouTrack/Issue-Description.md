@@ -12,6 +12,9 @@ Use this template when capturing actionable work in a project configured with
 duplicate search and project discovery. Copying this text performs no tracker
 operation and adds no required custom fields.
 
+Use the issue's Assignee field for the verified implementation owner under the
+[implementer assignment rule](../Air-Workflow/state-transitions.md#implementer-assignment).
+
 Replace every `REPLACE_WITH_...` placeholder before treating the description as
 complete. Keep unknown facts explicitly `pending`, `unconfigured` or `not
 applicable` with a reason. A newly captured issue can have pending repository
@@ -48,9 +51,11 @@ Impact: REPLACE_WITH_WHO_OR_WHAT_IS_AFFECTED
 - Repository: REPLACE_WITH_REPOSITORY_URL
 - Task/run: pending planning identity
 - Coordinator: pending designated coordinator; no distributed lock claimed
-- PLAN: pending concrete plan under Docs/Tasks/TASK-KEY/RUN-ID/PLAN.md
+- Plan: pending concrete plan at Docs/Plans/ISSUE-KEY.md
 - STATE: pending record under Docs/Tasks/TASK-KEY/RUN-ID/STATE.md
 - EVIDENCE: pending record under Docs/Tasks/TASK-KEY/RUN-ID/EVIDENCE.md
+- Independent review: pending receipt at Docs/Reviews/ISSUE-KEY.md
+- Staging Worker qualification: Docs/Qualify/ISSUE-KEY.md when applicable
 - Plan commit and approval: pending; capture does not approve implementation
 
 ## Verification and delivery policy
@@ -61,6 +66,7 @@ Impact: REPLACE_WITH_WHO_OR_WHAT_IS_AFFECTED
 - Hosted or platform qualification: pending, or not applicable with reason
 - Delivery policy: REPLACE_WITH_SOURCE_ONLY_OR_RUNTIME_DELIVERY_REQUIREMENTS
 - Acceptance procedure: REPLACE_WITH_EXACT_SOURCE_OR_ARTIFACT_ACCEPTANCE
+- Final cleanup receipt: pending verification of eligible removals and necessary retention
 - External action scope: REPLACE_WITH_EXISTING_AUTHORIZATION_AND_PENDING_BOUNDARIES
 
 ## Current evidence and next action
@@ -76,8 +82,8 @@ Impact: REPLACE_WITH_WHO_OR_WHAT_IS_AFFECTED
 Keep acceptance identifiers stable as evidence accumulates. Add new IDs for new
 criteria and record approved scope changes rather than renumbering covered work.
 Replace record placeholders with the canonical links once the actual issue and
-run exist. Detailed commands, candidate SHAs and transition receipts belong in
-PLAN/STATE/EVIDENCE; link them from a concise [stage handoff](Stage-Handoff.md).
+run exist. Link to the plan, run records and applicable review and qualification
+receipts from a concise [stage handoff](Stage-Handoff.md).
 Never fill an evidence gap with a successful-looking placeholder.
 
 For source-only work, state why runtime deployment does not apply, identify the
@@ -85,5 +91,6 @@ exact merged commit/tree as the delivery artifact when the established policy
 allows it, and define source acceptance. A local commit alone does not establish
 merge or delivery. Runtime work needs its actual artifact, environment and
 acceptance evidence. Follow [the lifecycle](../Air-Workflow/state-transitions.md)
-for either path; template text does not authorize integration, publication,
-deployment or service startup.
+for either path. Require [verified final cleanup](../Air-Workflow/worktree-lifecycle.md#final-cleanup-before-done)
+before resolving the issue. Integration, publication, deployment and service
+startup follow their existing authorization boundaries.

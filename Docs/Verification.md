@@ -7,10 +7,10 @@ copyright:end -->
 
 # Verification record
 
-## Blank guidance alignment
+## Initial Blank guidance alignment
 
 DiscordKit's local candidate based on `a1e8cdce9fc29184c852f9094a6c433fcfffb135`
-adopts the applicable guidance from Blank
+adopted selected engineering, documentation and CI guidance from Blank
 `033566585c76f97b31c758009067689e36cc6ecf`. Both revisions matched their
 respective GitHub default branches at the time of comparison.
 
@@ -32,6 +32,10 @@ publication have separate verification.
 Verify the versioned settings import and Knowledge Base publication against their
 committed candidate. [TeamCity settings verification](TeamCitySetup.md#import-the-teamcity-project)
 · [Knowledge Base verification](YouTrack/Knowledge-Base.md#verify-the-project-and-preview)
+
+The initial sync retained the single-branch Air workflow.
+[LOCAL-1](Plans/LOCAL-1.md) records the subsequent phase-branch adoption and
+full generated-guidance audit.
 
 ## Trusted Gateway busy response
 

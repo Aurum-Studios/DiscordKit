@@ -8,8 +8,6 @@ copyright:end -->
 # Repository instructions
 
 These instructions apply throughout this repository. Read [the documentation index](Docs/README.md) and the relevant plan before changing behavior.
-Consult [the repository layout](Docs/Repository-Layout.md) when adding or moving
-a component, package, example or tool.
 
 Read [selected language guidance](Docs/Languages/README.md) for the affected
 components before designing, implementing, reviewing or documenting changes.
@@ -36,30 +34,37 @@ preserve explicit instructions and established project choices.
 ## Workflow and ownership
 
 - Inspect current Git status, branch, worktrees, ongoing Git operations, task records and active writers before editing. Preserve unrelated work and staging.
-- Use the current Air task's isolated worktree. A new session under that task shares its files; stop the previous writer before replacing it. Do not create a nested checkout simply to refresh context.
-- Follow [the worktree lifecycle](Docs/Air-Workflow/worktree-lifecycle.md): reuse one issue branch/run across stages, release owned disposable resources at every handoff and close idle checkouts safely while preserving unmerged history. Record retained checkouts/refs and the next reuse action. Preserve the standard checkout's branch, work and staging outside authorized target integration.
+- Use the current phase's isolated worktree for authorized changes. A new session under that task shares its files; stop the previous writer before replacing it. Reuse the verified phase workspace when refreshing context.
+- Follow [the worktree lifecycle](Docs/Air-Workflow/worktree-lifecycle.md) for matching phase branches and relative paths, exact commit handoffs and predecessor retirement. Preserve one issue/run and its commit lineage. Release owned disposable resources at every handoff, record remaining refs and next actions, and preserve the standard checkout's branch, work and staging outside authorized target integration.
+- Keep one recorded key across `plan/<key>`, `impl/<key>`, `rev/<key>`, and `docs/<key>`. Use `integrate/<key>` when separate issue isolation is required. Active legacy runs finish on their recorded refs.
+- Before marking an issue Done, verify [final cleanup](Docs/Air-Workflow/worktree-lifecycle.md#final-cleanup-before-done). Remove eligible merged issue worktrees and local branches, and name the owner, reason, and cleanup trigger for each resource that must stay.
 - Use the repository's `discordkit-*` skills for named workflow stages. Read [the operating contract](Docs/Air-Workflow/contract.md) and the selected stage prompt. Existing user authorization and explicit scope restrictions take precedence.
 - Commit a concrete implementation plan before application changes when using `discordkit-plan`; planning stops after its plan-only handoff. After implementation is authorized, complete every agreed phase, validate it and commit coherent phases without asking again at each phase.
 - Ordinary tasks do not acquire permission to commit merely by reading these instructions. Stage and commit only within the authorized task or invoked workflow. Use explicit owned paths and inspect the staged diff.
 - Give workers bounded questions or non-overlapping owned paths. Keep compiler, browser, server and integration resources separate. Use actual available capacity; a configured number does not establish admitted concurrency.
 - Follow the configured tracker mode in `.air/project.json`. Explicit instructions to skip all tracker operations override it. Keep the supplied local task identity and never fabricate an issue.
+- Assign YouTrack issues to the verified human implementer using the [issue assignment contract](Docs/Air-Workflow/state-transitions.md#implementer-assignment).
+- Use [MCP connections](Docs/Service-Connections.md) for YouTrack, TeamCity, Cloudflare and GitHub. If an MCP connection is unavailable, pause the affected service work, diagnose and restore the connection, and verify it before resuming. Keep browsers out of service operations.
 - Preserve the distinction between implementation, independent review, integration, delivery and acceptance. Push, remote review requests, merge, deployment and production activity require their corresponding authorization.
 
 ## Design and documentation
 
 - Follow [the engineering conventions](Docs/Engineering.md) for focused components, explicit dependencies, state authority, joined lifecycle, bounded work and structured diagnostics. Apply relevant preferences to the affected behavior without speculative layers or unrelated rewrites.
-- Apply [the documentation standards](Docs/Documentation.md) throughout authored Markdown, source, configuration, tooling and examples. Use the [Docs layout](Docs/Documentation.md#docs-layout) when adding guides and evidence. Documentation is part of each affected phase's completion, including private/internal symbols, tutorials, architecture and operations where implemented.
+- Follow [the repository layout](Docs/Repository-Layout.md) when introducing components or moving their source, tests, build configuration or examples.
+- Apply [the documentation standards](Docs/Documentation.md) throughout authored Markdown, source, configuration, tooling and examples. Documentation is part of each affected phase's completion, including private/internal symbols, tutorials, architecture and operations where implemented.
+- Follow the [Docs layout](Docs/Documentation.md#docs-layout) for repository guidance and issue records. Use the exact key for [plans](Docs/Plans/README.md), [independent reviews](Docs/Reviews/README.md) and [staging Worker qualification](Docs/Qualify/README.md) when applicable.
 - Keep reusable domain behavior separate from rendering, platform composition and external adapters. Make concurrency, cancellation, lifecycle and resource ownership explicit where relevant.
 - Document every callable, including private helpers, initializers and tests, using the language's documentation conventions. Explain purpose and observable behavior; include meaningful parameters, results, failures, preconditions and side effects. Do not widen access just to document or test a method.
 - Document types, properties and invariants sufficiently to make the API understandable. Comments must add information beyond the declaration's name.
 - Update API documentation, guides, examples, roadmap status and verification evidence alongside affected behavior. Distinguish implemented, planned and unverified functionality.
 - Follow [the documentation publication guide](Docs/Publishing-Documentation.md) for reader-facing YouTrack articles and versioned Git evidence. Review intended content and access before authorized publication. Configure product validation and native reference generation for the actual stack.
-- Record consequential design decisions, compatibility and migration implications. Choose persistence and dependencies for the actual product; this template imposes no universal database or hosting provider.
+- Record consequential design decisions, compatibility and migration implications. Choose persistence and dependencies for the actual product.
 
 ## Testing and tooling
 
 - Follow [the testing guide](Docs/Testing.md). Configure real project checks in `.air/project.json` under `validation.commands`; an empty command list is unconfigured, not a passing suite.
 - Follow [TeamCity build chain guidance](Docs/Continuous-Integration.md) for product CI. Complete all platform jobs, then independent build sections, then independent test jobs after all builds pass. Keep sibling jobs parallel, partition complete work once per required contract, bound nested workers, verify artifact provenance and require complete current-candidate receipts. Measure actual hosted overlap before claiming capacity or speedup.
+- Follow [DiscordKit CI](Docs/CI.md), [release validation](Docs/Release/README.md) and the [documentation publication guide](Docs/Publishing-Documentation.md) for this library's native platform, publishing and acceptance checks.
 - Write meaningful behavior tests for applicable success, error, boundary, empty, invalid and repeated-call cases. For concurrent behavior, exercise deterministic cancellation, ordering, cleanup and competing callers. Assert observable outcomes rather than copying implementation details.
 - Keep ordinary tests offline with injected dependencies, scripted peers and isolated temporary persistence. Separate local test evidence, native platform execution, external integration and production acceptance.
 - Choose checks appropriate to the changed behavior. Build affected documentation, resolve warnings and broken links, inspect rendered navigation, and validate examples when relevant. Documentation-only edits do not automatically require an unrelated product build.

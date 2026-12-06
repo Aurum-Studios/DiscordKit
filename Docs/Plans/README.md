@@ -5,12 +5,22 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 copyright:end -->
 
-# Repository plans
+# Implementation plans
 
-- [Repository initialization](Repository-Initialization.md) records the
-  generated baseline and decisions at setup.
-- [Durable task records](../Tasks/README.md) explains where to find and record
-  an issue's scope, acceptance criteria, implementation phases and approval.
-- [Roadmap](../Roadmap.md) records planned work and completed capabilities.
+Create `Docs/Plans/<KEY>.md` for each planned issue, for example
+`Docs/Plans/DKIT-5.md`. Use the exact [task key](../Tasks/README.md#task-keys)
+without a title suffix, run folder, or added zero padding. Add the key and a
+descriptive title to this index when committing the plan.
 
-- [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md) records the guidance audit and adoption plan.
+Use the [plan template](../Tasks/Templates/PLAN.md) to capture scope, acceptance
+criteria, ordered phases, dependencies, validation and exit conditions. Link the
+plan from Air's plan viewer and the current run. Update the same file when the
+plan changes. Record the approved commit SHA with each run so its exact plan
+version stays retrievable. See [staging qualification](../Qualify/README.md) and
+[independent review](../Reviews/README.md) for the corresponding evidence records.
+
+- [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md)
+- [DKIT-1 · Trusted Gateway busy response](../Tasks/DKIT-1/20261205T172741Z/PLAN.md) (original approved plan)
+
+The [repository initialization record](../Repository-Initialization.md)
+describes the adopted SwiftPM baseline.
