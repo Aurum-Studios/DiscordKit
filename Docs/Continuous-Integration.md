@@ -161,18 +161,19 @@ with a managed Knowledge Base inventory should give guide validation its own
 job. DiscordKit runs it alongside repository checks before candidate exports.
 [Certification chain](CI.md#certification-chain)
 
-Keep publication behind its own authorization, with a trusted agent and a
-build-scoped credential for the intended destination. Select the successful
-qualification and verify its sealed source and artifacts. Record the published
-tag and asset digests. If publication stops partway, reconcile existing tags,
-drafts and assets against the selected chain before recovery.
+Promote DiscordKit's successful **Offline certification** build on `main`
+to **Release — GitHub**. Use the approved publication job, trusted agent and
+build-scoped credential. Verify the sealed source and artifacts, the protected
+tag's exact revision, and the sizes and digests of uploaded assets. Read back
+the published tag and release. If publication stops partway, reconcile the tag,
+draft and uploaded assets with the original chain and approved inputs before
+resuming missing uploads.
 [DiscordKit GitHub release procedure](ReleaseTooling.md#manual-github-releases)
 
 ## Deploy to staging and promote to production
 
 When a product deploys on Cloudflare Workers, use one Worker for staging and
-one for production.
-Publish any hosted documentation at its dedicated subdomain, outside the
+one for production. Publish hosted documentation at its dedicated subdomain, outside the
 staging deployment. On the successful **Qualification — Build and Tests**
 build for the approved source revision, use **Actions → Promote** to select
 **Release — Cloudflare Staging**.
@@ -204,16 +205,6 @@ supported. Retain automated runner checks in the chain when a release depends
 on them. Confirm that a job is independent of all required consumers before
 retiring its configuration, and read back its removal after TeamCity imports
 the change.
-
-For projects that distribute artifacts through GitHub Releases, use a separate
-**Release — GitHub** job with its own approval, a trusted agent and a build-scoped
-credential for the intended repository. Select the successful **Qualification —
-Build and Tests** chain and verify its sealed artifact. Verify the protected tag
-points to the approved revision and that uploaded assets match the expected
-sizes and digests before publication. Read back the published tag and release.
-If publication stops partway, inspect the tag, draft and uploaded
-files. Resume missing uploads from the original chain and release inputs once
-the existing tag and files match. Resolve conflicts before issuing more writes.
 
 ### Qualify native clients on staging
 
