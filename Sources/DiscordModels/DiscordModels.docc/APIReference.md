@@ -488,6 +488,7 @@ Browse the public types and operations provided by DiscordModels.
 - ``DiscordModels/MessageEdit``
 - ``DiscordModels/MessageEditFlags``
 - ``DiscordModels/MessageEmbed``
+- ``DiscordModels/MessageEmbedAudio``
 - ``DiscordModels/MessageEmbedAuthor``
 - ``DiscordModels/MessageEmbedField``
 - ``DiscordModels/MessageEmbedFlags``

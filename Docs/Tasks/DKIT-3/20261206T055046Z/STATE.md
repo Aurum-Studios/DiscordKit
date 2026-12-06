@@ -50,5 +50,6 @@ checkout was clean at the recorded base before the implementation worktree opene
 
 Retain `plan/DKIT3` through implementation. Retire its checkout and ref after
 the successor is complete and plan and run records are verified in surviving
-history. Start the model slice under phase 1 and keep all commits local. The
-implementation candidate, independent review, delivery and acceptance remain pending.
+history. Phase 1 covers the typed response model, model fixtures and generated
+API reference. Phase 2 covers REST, Gateway and rich-embed request regression
+checks. All commits stay local.

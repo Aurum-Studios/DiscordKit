@@ -64,6 +64,84 @@ import Testing
         #expect(throws: JSONValueError.self) { try fixture.decode(Data("{".utf8)) }
     }
 
+    /// Recognizes Discord's audio discriminator independently of the optional media object.
+    @Test func audioLinkPreviewDiscriminatorUsesKnownValue() throws {
+        let embed = try MessageEmbed(data: Data(#"{"type":"audio"}"#.utf8))
+        guard case .value(let type) = embed.type else {
+            Issue.record("Missing audio embed discriminator")
+            return
+        }
+        #expect(type.rawValue == "audio")
+        #expect(type.knownValue?.rawValue == "audio")
+        #expect(embed.audio == .absent)
+    }
+
+    /// Verifies typed metadata and exact raw JSON for the known and a future embed discriminator.
+    /// - Parameter kind: Audio or a future embed type carrying the same valid audio object.
+    @Test(arguments: ["audio", "future-kind"])
+    func audioLinkPreviewFieldsAndRawProjection(kind: String) throws {
+        let source = "https://example.invalid/audio%20sample.ogg?token=synthetic%2Bvalue"
+        let proxy = "https://proxy.example.invalid/audio.ogg"
+        let audioFields: [String: JSONValue] = [
+            "url": .string(source),
+            "proxy_url": .string(proxy),
+            "content_type": .string("audio/ogg"),
+            "description": .string("Audio clip"),
+            "future_number": .number(try JSONNumber(rawValue: "1.2300e99")),
+        ]
+        let fields: [String: JSONValue] = [
+            "type": .string(kind), "audio": .object(audioFields), "future_embed": .array([.bool(true)]),
+        ]
+        let original = JSONValue.object(fields)
+        let embed = try MessageEmbed(data: original.serialized())
+        guard case .value(let type) = embed.type, case .value(let audio) = embed.audio else {
+            Issue.record("Missing embed discriminator or audio metadata")
+            return
+        }
+        #expect(type.rawValue == kind)
+        #expect(type.knownValue == (kind == "audio" ? .audio : nil))
+        #expect(audio.url == .value(source))
+        #expect(audio.proxyURL == .value(proxy))
+        #expect(audio.contentType == .value("audio/ogg"))
+        #expect(audio.mediaDescription == .value("Audio clip"))
+        #expect(audio.rawFields == audioFields)
+        #expect(embed.rawFields == fields)
+        #expect(embed.jsonValue() == original)
+        #expect(try JSONValue.parse(embed.jsonValue().serialized()) == original)
+    }
+
+    /// Preserves a supplied empty audio object and independently omitted optional metadata.
+    @Test func audioLinkPreviewPartialAndEmptyMetadata() throws {
+        let partial = try MessageEmbed(data: Data(#"{"type":"audio","audio":{"content_type":"audio/mpeg"}}"#.utf8))
+        guard case .value(let metadata) = partial.audio else {
+            Issue.record("Missing partial audio metadata")
+            return
+        }
+        #expect(metadata.url == .absent)
+        #expect(metadata.proxyURL == .absent)
+        #expect(metadata.contentType == .value("audio/mpeg"))
+        #expect(metadata.mediaDescription == .absent)
+
+        let empty = try MessageEmbed(data: Data(#"{"type":"audio","audio":{}}"#.utf8))
+        let emptyMetadata = try MessageEmbedAudio(data: Data("{}".utf8))
+        #expect(empty.audio == .value(emptyMetadata))
+        #expect(emptyMetadata.url == .absent)
+        #expect(emptyMetadata.proxyURL == .absent)
+        #expect(emptyMetadata.contentType == .absent)
+        #expect(emptyMetadata.mediaDescription == .absent)
+        #expect(emptyMetadata.rawFields.isEmpty)
+    }
+
+    /// Propagates invalid audio object and member shapes through the parent embed decoder.
+    /// - Parameter invalid: A JSON value that violates the audio metadata contract.
+    @Test(arguments: ["null", "[]", #"{"url":7}"#])
+    func audioLinkPreviewRejectsInvalidObject(invalid: String) throws {
+        let input = Data("{\"type\":\"audio\",\"audio\":\(invalid)}".utf8)
+        #expect(throws: DiscordError.transport(.invalidResponse)) {
+            try MessageEmbed(data: input)
+        }
+    }
+
     /// Asserts concrete typed values, webhook-compatible author state and all referenced-message presence alternatives.
     @Test func messageValuesAndReferenceStates() throws {
         var fields = try MessageFixture.named("Message").fields()
@@ -350,13 +428,14 @@ import Testing
             (.rich, "rich"),
             (.image, "image"),
             (.video, "video"),
+            (.audio, "audio"),
             (.gifv, "gifv"),
             (.article, "article"),
             (.link, "link"),
             (.poll_result, "poll_result"),
             (.components, "components"),
         ]
-        #expect(messageEmbedTypeValues.count == 8)
+        #expect(messageEmbedTypeValues.count == 9)
         for (variant, expected) in messageEmbedTypeValues {
             #expect(variant.rawValue == expected)
             #expect(MessageEmbedType(rawValue: expected) == variant)
@@ -489,6 +568,14 @@ struct MessageFixture: Sendable, CustomStringConvertible {
         MessageFixture(name: "MessageEmbedVideo", json: #"{"url":"secret text","proxy_url":"secret text","height":1,"width":1,"content_type":"secret text","placeholder":"secret text","placeholder_version":1,"description":"secret text","flags":1}"#,
             contracts: [MessageFieldContract(wireName: "url", required: false, nullable: false, array: false), MessageFieldContract(wireName: "proxy_url", required: false, nullable: false, array: false), MessageFieldContract(wireName: "height", required: false, nullable: false, array: false), MessageFieldContract(wireName: "width", required: false, nullable: false, array: false), MessageFieldContract(wireName: "content_type", required: false, nullable: false, array: false), MessageFieldContract(wireName: "placeholder", required: false, nullable: false, array: false), MessageFieldContract(wireName: "placeholder_version", required: false, nullable: false, array: false), MessageFieldContract(wireName: "description", required: false, nullable: false, array: false), MessageFieldContract(wireName: "flags", required: false, nullable: false, array: false)],
             decode: { try MessageEmbedVideo(data: $0) }, decodeBounded: { try MessageEmbedVideo(data: $0, limits: $1) }),
+        MessageFixture(name: "MessageEmbedAudio", json: #"{"url":"secret text","proxy_url":"secret text","content_type":"secret text","description":"secret text"}"#,
+            contracts: [
+                MessageFieldContract(wireName: "url", required: false, nullable: false, array: false),
+                MessageFieldContract(wireName: "proxy_url", required: false, nullable: false, array: false),
+                MessageFieldContract(wireName: "content_type", required: false, nullable: false, array: false),
+                MessageFieldContract(wireName: "description", required: false, nullable: false, array: false),
+            ],
+            decode: { try MessageEmbedAudio(data: $0) }, decodeBounded: { try MessageEmbedAudio(data: $0, limits: $1) }),
         MessageFixture(name: "MessageEmbedProvider", json: #"{"name":"secret text","url":"secret text"}"#,
             contracts: [MessageFieldContract(wireName: "name", required: false, nullable: false, array: false), MessageFieldContract(wireName: "url", required: false, nullable: false, array: false)],
             decode: { try MessageEmbedProvider(data: $0) }, decodeBounded: { try MessageEmbedProvider(data: $0, limits: $1) }),
@@ -498,8 +585,8 @@ struct MessageFixture: Sendable, CustomStringConvertible {
         MessageFixture(name: "MessageEmbedField", json: #"{"name":"secret text","value":"secret text","inline":true}"#,
             contracts: [MessageFieldContract(wireName: "name", required: true, nullable: false, array: false), MessageFieldContract(wireName: "value", required: true, nullable: false, array: false), MessageFieldContract(wireName: "inline", required: false, nullable: false, array: false)],
             decode: { try MessageEmbedField(data: $0) }, decodeBounded: { try MessageEmbedField(data: $0, limits: $1) }),
-        MessageFixture(name: "MessageEmbed", json: #"{"title":"secret text","type":"future-kind","description":"secret text","url":"secret text","timestamp":"2026-10-16T17:00:00.123456Z","color":1,"footer":{"text":"secret text","icon_url":"secret text","proxy_icon_url":"secret text"},"image":{"url":"secret text","proxy_url":"secret text","height":1,"width":1,"content_type":"secret text","placeholder":"secret text","placeholder_version":1,"description":"secret text","flags":1},"thumbnail":{"url":"secret text","proxy_url":"secret text","height":1,"width":1,"content_type":"secret text","placeholder":"secret text","placeholder_version":1,"description":"secret text","flags":1},"video":{"url":"secret text","proxy_url":"secret text","height":1,"width":1,"content_type":"secret text","placeholder":"secret text","placeholder_version":1,"description":"secret text","flags":1},"provider":{"name":"secret text","url":"secret text"},"author":{"name":"secret text","url":"secret text","icon_url":"secret text","proxy_icon_url":"secret text"},"fields":[{"name":"secret text","value":"secret text","inline":true}],"components":[{"type":10,"content":"component text"}],"flags":1}"#,
-            contracts: [MessageFieldContract(wireName: "title", required: false, nullable: false, array: false), MessageFieldContract(wireName: "type", required: false, nullable: false, array: false), MessageFieldContract(wireName: "description", required: false, nullable: false, array: false), MessageFieldContract(wireName: "url", required: false, nullable: false, array: false), MessageFieldContract(wireName: "timestamp", required: false, nullable: false, array: false), MessageFieldContract(wireName: "color", required: false, nullable: false, array: false), MessageFieldContract(wireName: "footer", required: false, nullable: false, array: false), MessageFieldContract(wireName: "image", required: false, nullable: false, array: false), MessageFieldContract(wireName: "thumbnail", required: false, nullable: false, array: false), MessageFieldContract(wireName: "video", required: false, nullable: false, array: false), MessageFieldContract(wireName: "provider", required: false, nullable: false, array: false), MessageFieldContract(wireName: "author", required: false, nullable: false, array: false), MessageFieldContract(wireName: "fields", required: false, nullable: false, array: true), MessageFieldContract(wireName: "components", required: false, nullable: false, array: true), MessageFieldContract(wireName: "flags", required: false, nullable: false, array: false)],
+        MessageFixture(name: "MessageEmbed", json: #"{"title":"secret text","type":"future-kind","description":"secret text","url":"secret text","timestamp":"2026-10-16T17:00:00.123456Z","color":1,"footer":{"text":"secret text","icon_url":"secret text","proxy_icon_url":"secret text"},"image":{"url":"secret text","proxy_url":"secret text","height":1,"width":1,"content_type":"secret text","placeholder":"secret text","placeholder_version":1,"description":"secret text","flags":1},"thumbnail":{"url":"secret text","proxy_url":"secret text","height":1,"width":1,"content_type":"secret text","placeholder":"secret text","placeholder_version":1,"description":"secret text","flags":1},"video":{"url":"secret text","proxy_url":"secret text","height":1,"width":1,"content_type":"secret text","placeholder":"secret text","placeholder_version":1,"description":"secret text","flags":1},"audio":{"url":"secret text","description":"secret text"},"provider":{"name":"secret text","url":"secret text"},"author":{"name":"secret text","url":"secret text","icon_url":"secret text","proxy_icon_url":"secret text"},"fields":[{"name":"secret text","value":"secret text","inline":true}],"components":[{"type":10,"content":"component text"}],"flags":1}"#,
+            contracts: [MessageFieldContract(wireName: "title", required: false, nullable: false, array: false), MessageFieldContract(wireName: "type", required: false, nullable: false, array: false), MessageFieldContract(wireName: "description", required: false, nullable: false, array: false), MessageFieldContract(wireName: "url", required: false, nullable: false, array: false), MessageFieldContract(wireName: "timestamp", required: false, nullable: false, array: false), MessageFieldContract(wireName: "color", required: false, nullable: false, array: false), MessageFieldContract(wireName: "footer", required: false, nullable: false, array: false), MessageFieldContract(wireName: "image", required: false, nullable: false, array: false), MessageFieldContract(wireName: "thumbnail", required: false, nullable: false, array: false), MessageFieldContract(wireName: "video", required: false, nullable: false, array: false), MessageFieldContract(wireName: "audio", required: false, nullable: false, array: false), MessageFieldContract(wireName: "provider", required: false, nullable: false, array: false), MessageFieldContract(wireName: "author", required: false, nullable: false, array: false), MessageFieldContract(wireName: "fields", required: false, nullable: false, array: true), MessageFieldContract(wireName: "components", required: false, nullable: false, array: true), MessageFieldContract(wireName: "flags", required: false, nullable: false, array: false)],
             decode: { try MessageEmbed(data: $0) }, decodeBounded: { try MessageEmbed(data: $0, limits: $1) }),
         MessageFixture(name: "MessageActivity", json: #"{"type":999,"party_id":"secret text"}"#,
             contracts: [MessageFieldContract(wireName: "type", required: true, nullable: false, array: false), MessageFieldContract(wireName: "party_id", required: false, nullable: false, array: false)],

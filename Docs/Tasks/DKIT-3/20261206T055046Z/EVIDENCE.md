@@ -26,8 +26,24 @@ copyright:end -->
   observation are recorded after commit in the local Git-common receipt named
   in [state](STATE.md#current-identity).
 
+## Phase 1 · Typed audio metadata
+
+- The baseline decoder and the added discriminator-only fixture ran against
+  approved source at `efa5b431466319eacdbe83f7a43433255a65132f`. The fixture
+  retained the raw discriminator `"audio"` and failed on the expected missing
+  known value.
+- `swift build --force-resolved-versions --jobs 5 --target DiscordModels`
+  passed. Apple Swift 6.4.2 emitted the model graph from that build. Comparison
+  to the approved base's model graph found the audio declarations and no
+  removed symbol paths. The DiscordModels DocC curator check passed after
+  regenerating the reference.
+- `swift test --force-resolved-versions --jobs 5 --filter 'MessageTests'`
+  passed 15 tests. Complete, partial, empty and omitted audio metadata, malformed
+  nested values, raw fields, decoder bounds, redacted diagnostics and the
+  existing image and video projections cover DKIT-3-AC1 and DKIT-3-AC3.
+
 ## Acceptance coverage
 
-DKIT-3-AC1 through DKIT-3-AC5 are pending implementation. The
+The remaining caller, request and documentation checks run in phases 2 and 3. The
 [validation plan](../../../Plans/DKIT-3.md#validation) gives the commands and
 evidence expected at that handoff.
