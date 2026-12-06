@@ -9,6 +9,8 @@ copyright:end -->
 
 ## Unreleased
 
+- Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
+  before opening a connection.
 - Expose the optional message actor in REST messages, Gateway message creation
   and sparse Gateway message updates. For bot joins, it identifies the user who
   added the bot. [Message actor coverage](Parity/changes/2026-12-05-message-actor.md)
