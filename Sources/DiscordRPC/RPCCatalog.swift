@@ -405,17 +405,7 @@ private func rpcValidateArguments(_ command: RPCCommand, _ fields: [String: JSON
     do {
         let object = try RPCObject(.object(fields))
         switch command {
-        case .authorize:
-            let _: ApplicationID = try object.id("client_id")
-            let scopes = try object.array("scopes").map { try RPCObject.string($0) }
-            guard !scopes.isEmpty, scopes.allSatisfy({ !$0.isEmpty && !$0.contains(where: { $0.isWhitespace }) && $0 != "bot" })
-            else { throw RPCCatalogError.invalidArguments }
-            if let token = fields["rpc_token"] {
-                guard !(try RPCObject.string(token)).isEmpty, !scopes.contains("messages.read") else {
-                    throw RPCCatalogError.invalidArguments
-                }
-            }
-            if let username = fields["username"], try RPCObject.string(username).isEmpty { throw RPCCatalogError.invalidArguments }
+        case .authorize: try rpcValidateAuthorizeArguments(object)
         case .authenticate:
             _ = try RPCUserAccessToken(oauthAccessToken: object.string("access_token"))
         case .getGuild, .getChannels: let _: GuildID = try object.id("guild_id")

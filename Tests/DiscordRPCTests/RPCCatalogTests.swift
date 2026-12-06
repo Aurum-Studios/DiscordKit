@@ -82,6 +82,221 @@ import Testing
         #expect(throws: JSONValueError.maximumBytesExceeded) { try RPCRequest(command: .getGuilds, arguments: ["x": .string("oversized")], limits: .init(maximumBytes: 2)) }
     }
 
+    /// Preserves exact legacy calls and every documented nonnull scope spelling and representation.
+    /// The typed canonical path distinguishes omitted and explicitly null scopes on the wire.
+    @Test func authorizationPreservesScopeShapesAndLegacyFactory() throws {
+        let applicationID = ApplicationID(rawValue: .max)
+        let identity: [String: JSONValue] = ["client_id": .string(String(UInt64.max))]
+        let scopeArray: JSONValue = .array([.string("identify"), .string("future.Scope"), .string("identify")])
+        let scopeString: JSONValue = .string("identify future.Scope identify")
+
+        let legacyFactory = RPCRequest.authorize
+        let legacyFields = identity.merging([
+            "scopes": scopeArray, "rpc_token": .string("one-time-rpc-token"), "username": .string("Guest")
+        ], uniquingKeysWith: { _, addition in addition })
+        #expect(try legacyFactory(applicationID, ["identify", "future.Scope", "identify"], "one-time-rpc-token", "Guest").arguments == legacyFields)
+        #expect(try RPCRequest.authorize(clientID: applicationID, scopes: ["identify"]).arguments == [
+            "client_id": .string(String(UInt64.max)), "scopes": .array([.string("identify")])
+        ])
+
+        for key in ["scope", "scopes"] {
+            for value in [scopeArray, scopeString, .null] {
+                var fields = identity
+                fields[key] = value
+                #expect(try RPCRequest(command: .authorize, arguments: fields).arguments == fields)
+            }
+        }
+        #expect(try RPCRequest(command: .authorize, arguments: identity).arguments == identity)
+        #expect(try RPCRequest.authorizeWithScope(clientID: applicationID).arguments == identity)
+        #expect(try RPCRequest.authorizeWithScope(clientID: applicationID, scope: .null).arguments == [
+            "client_id": .string(String(UInt64.max)), "scope": .null
+        ])
+        #expect(try RPCRequest.authorizeWithScope(clientID: applicationID, scope: .value(.array(["identify", "future.Scope", "identify"]))).arguments == [
+            "client_id": .string(String(UInt64.max)), "scope": scopeArray
+        ])
+        #expect(try RPCRequest.authorizeWithScope(clientID: applicationID, scope: .value(.string("identify future.Scope identify"))).arguments == [
+            "client_id": .string(String(UInt64.max)), "scope": scopeString
+        ])
+    }
+
+    /// Exercises precedence in both directions and requires each present alias to have valid shape.
+    /// Scope-dependent restrictions apply after selecting the effective alias.
+    @Test func authorizationAppliesLegacyPrecedenceToEffectiveScopes() throws {
+        let accepted: [[String: JSONValue]] = [
+            ["scope": .string("messages.read"), "scopes": .array([.string("identify")]), "rpc_token": .string("token")],
+            ["scope": .array([.string("bot")]), "scopes": .string("identify")],
+            ["scope": .null, "scopes": .null, "rpc_token": .string("token")],
+            ["scope": .null, "scopes": .string("identify"), "rpc_token": .string("token")],
+            ["scope": .array([.string("identify")]), "scopes": .null, "rpc_token": .string("token")]
+        ]
+        let rejected: [[String: JSONValue]] = [
+            ["scope": .array([.string("identify")]), "scopes": .string("messages.read"), "rpc_token": .string("token")],
+            ["scope": .string("messages.read"), "scopes": .null, "rpc_token": .string("token")],
+            ["scope": .string("identify"), "scopes": .array([.string("bot")])],
+            ["scope": .string("bot"), "scopes": .null],
+            ["scope": .bool(false), "scopes": .string("identify")],
+            ["scope": .string("identify"), "scopes": .object([:])],
+            ["scope": .array([.string("bad token")]), "scopes": .string("identify")]
+        ]
+        for var fields in accepted {
+            fields["client_id"] = .string("1")
+            #expect(try RPCRequest(command: .authorize, arguments: fields).arguments == fields)
+        }
+        for var fields in rejected {
+            fields["client_id"] = .string("1")
+            #expect(throws: RPCCatalogError.invalidArguments) {
+                try RPCRequest(command: .authorize, arguments: fields)
+            }
+        }
+    }
+
+    /// Rejects invalid application identities, empty explicit scope selections and malformed tokens.
+    @Test func authorizationRejectsMalformedScopeAndIdentityValues() throws {
+        let invalidScopes: [JSONValue] = [
+            .string(""), .string(" identify"), .string("identify "), .string("identify  rpc"),
+            .string("identify\trpc"), .string("identify\nrpc"), .string("identify\u{00A0}rpc"),
+            .array([]), .array([.string("")]), .array([.string("rpc voice")]),
+            .array([.null]), .array([.bool(false)]), .bool(true)
+        ]
+        for key in ["scope", "scopes"] {
+            for invalid in invalidScopes {
+                #expect(throws: RPCCatalogError.invalidArguments) {
+                    try RPCRequest(command: .authorize, arguments: ["client_id": .string("1"), key: invalid])
+                }
+            }
+        }
+        #expect(throws: RPCCatalogError.invalidArguments) {
+            try RPCRequest(command: .authorize, arguments: ["scope": .null])
+        }
+        for invalid in [JSONValue.null, .number(try JSONNumber(rawValue: "1")), .string("0"), .string("-1"), .string("18446744073709551616")] {
+            #expect(throws: RPCCatalogError.invalidArguments) {
+                try RPCRequest(command: .authorize, arguments: ["client_id": invalid])
+            }
+        }
+        #expect(throws: RPCCatalogError.invalidArguments) {
+            try RPCRequest.authorizeWithScope(clientID: .init(rawValue: 0))
+        }
+        #expect(throws: RPCCatalogError.invalidArguments) {
+            try RPCRequest.authorizeWithScope(clientID: .init(rawValue: 1), scope: .value(.array([])))
+        }
+    }
+
+    /// Validates documented OAuth options, including presence, opaque values and explicit S256 pairs.
+    @Test func authorizationValidatesOAuthOptionsAndPreservesPresence() throws {
+        let applicationID = ApplicationID(rawValue: 1)
+        let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        let state = "caller state Ω"
+        let nonce = "caller-oauth-nonce"
+        let options = RPCAuthorizeOptions(
+            responseType: .value("code"), codeChallenge: .value(challenge), codeChallengeMethod: .value("S256"),
+            state: .value(state), prompt: .value("consent"), nonce: .value(nonce), rpcToken: "token", username: "Guest"
+        )
+        let expected: [String: JSONValue] = [
+            "client_id": .string("1"), "scope": .string("identify"), "response_type": .string("code"),
+            "code_challenge": .string(challenge), "code_challenge_method": .string("S256"),
+            "state": .string(state), "prompt": .string("consent"), "nonce": .string(nonce),
+            "rpc_token": .string("token"), "username": .string("Guest")
+        ]
+        #expect(try RPCRequest.authorizeWithScope(clientID: applicationID, scope: .value(.string("identify")), options: options).arguments == expected)
+        #expect(try RPCRequest(command: .authorize, arguments: expected).arguments == expected)
+
+        let nullableKeys = ["response_type", "code_challenge", "code_challenge_method", "state", "prompt", "nonce"]
+        let nullOptions = RPCAuthorizeOptions(
+            responseType: .null, codeChallenge: .null, codeChallengeMethod: .null,
+            state: .null, prompt: .null, nonce: .null
+        )
+        var nullFields = Dictionary(uniqueKeysWithValues: nullableKeys.map { ($0, JSONValue.null) })
+        nullFields["client_id"] = .string("1")
+        #expect(try RPCRequest.authorizeWithScope(clientID: applicationID, options: nullOptions).arguments == nullFields)
+        #expect(try RPCRequest(command: .authorize, arguments: nullFields).arguments == nullFields)
+        for key in ["code_challenge", "code_challenge_method"] {
+            let fields: [String: JSONValue] = ["client_id": .string("1"), key: .null]
+            #expect(try RPCRequest(command: .authorize, arguments: fields).arguments == fields)
+        }
+        #expect(try RPCRequest.authorizeWithScope(clientID: applicationID, options: .init(state: .value(""), prompt: .value("none"), nonce: .value(""))).arguments == [
+            "client_id": .string("1"), "state": .string(""), "prompt": .string("none"), "nonce": .string("")
+        ])
+
+        let invalidFields: [[String: JSONValue]] = [
+            ["response_type": .string("token")], ["response_type": .string("id_token")], ["prompt": .string("login")],
+            ["code_challenge": .string(challenge)], ["code_challenge_method": .string("S256")],
+            ["code_challenge": .string(challenge), "code_challenge_method": .null],
+            ["code_challenge": .null, "code_challenge_method": .string("S256")],
+            ["code_challenge": .string(challenge), "code_challenge_method": .string("plain")],
+            ["code_challenge": .string(challenge), "code_challenge_method": .string("s256")],
+            ["code_challenge": .string(String(challenge.dropLast())), "code_challenge_method": .string("S256")],
+            ["code_challenge": .string(challenge + "A"), "code_challenge_method": .string("S256")],
+            ["code_challenge": .string(String(challenge.dropLast()) + "="), "code_challenge_method": .string("S256")],
+            ["code_challenge": .string(String(challenge.dropLast()) + "/"), "code_challenge_method": .string("S256")],
+            ["rpc_token": .null], ["rpc_token": .string("")], ["username": .null], ["username": .string("")]
+        ]
+        for var fields in invalidFields + (nullableKeys + ["rpc_token", "username"]).map({ [$0: .bool(true)] }) {
+            fields["client_id"] = .string("1")
+            #expect(throws: RPCCatalogError.invalidArguments) {
+                try RPCRequest(command: .authorize, arguments: fields)
+            }
+        }
+        #expect(throws: RPCCatalogError.invalidArguments) {
+            try RPCRequest.authorizeWithScope(clientID: applicationID, options: .init(responseType: .value("token")))
+        }
+        #expect(throws: RPCCatalogError.invalidArguments) {
+            try RPCRequest.authorizeWithScope(clientID: applicationID, scope: .value(.string("messages.read")), options: options)
+        }
+    }
+
+    /// Keeps opaque authorization arguments and future keys bounded and out of diagnostic output.
+    @Test func authorizationBoundsAndDiagnosticsCoverAllArguments() throws {
+        let applicationID = ApplicationID(rawValue: 1)
+        let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        let token = "secret-rpc-token"
+        let guestName = "sensitive-guest-name"
+        let state = "secret-oauth-state"
+        let nonce = "secret-oauth-nonce"
+        let future = "secret-future-argument"
+        let options = RPCAuthorizeOptions(
+            codeChallenge: .value(challenge), codeChallengeMethod: .value("S256"), state: .value(state),
+            nonce: .value(nonce), rpcToken: token, username: guestName
+        )
+        let typed = try RPCRequest.authorizeWithScope(clientID: applicationID, options: options)
+        var fields = typed.arguments
+        fields["future_key"] = .object(["value": .string(future)])
+        let raw = try RPCRequest(command: .authorize, arguments: fields)
+        #expect(raw.arguments == fields)
+        for value in [options as Any, typed, raw] {
+            var reflection = ""
+            dump(value, to: &reflection)
+            for rendered in [String(describing: value), String(reflecting: value), reflection] {
+                #expect(rendered.contains("redacted"))
+                for sentinel in [token, guestName, state, nonce, challenge, future] {
+                    #expect(!rendered.contains(sentinel))
+                }
+            }
+        }
+        #expect(throws: RPCCatalogError.invalidArguments) {
+            try RPCRequest.authorizeWithScope(
+                clientID: applicationID, options: .init(responseType: .value(state), rpcToken: token, username: guestName)
+            )
+        }
+
+        let encoded = try JSONValue.object(fields).serialized()
+        #expect(try RPCRequest(command: .authorize, arguments: fields, limits: .init(maximumBytes: encoded.count)).arguments == fields)
+        #expect(throws: JSONValueError.maximumBytesExceeded) {
+            try RPCRequest(command: .authorize, arguments: fields, limits: .init(maximumBytes: encoded.count - 1))
+        }
+        #expect(throws: JSONValueError.maximumDepthExceeded) {
+            try RPCRequest(command: .authorize, arguments: fields, limits: .init(maximumDepth: 1))
+        }
+        #expect(throws: JSONValueError.maximumNodesExceeded) {
+            try RPCRequest(command: .authorize, arguments: fields, limits: .init(maximumNodes: 1))
+        }
+        #expect(throws: JSONValueError.maximumBytesExceeded) {
+            try RPCRequest.authorizeWithScope(
+                clientID: applicationID,
+                options: .init(state: .value(String(repeating: "a", count: JSONLimits.default.maximumBytes)))
+            )
+        }
+    }
+
     /// Covers known channel/guild subscription requirements, unsolicited events and future-name compatibility.
     @Test func subscriptionIdentityAndMetadataRemainExplicit() throws {
         #expect(RPCEventName.documented.count == 25)

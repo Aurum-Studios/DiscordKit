@@ -57,3 +57,22 @@ parent and tip, tracker read-back, link and copyright checks, and
 worktree dispositions are captured after commit in the Git-common
 handoff at `dkit-receipts/DKIT-5/20261206T142257Z/`. Independent product
 review, candidate checks, integration and delivery await their stages.
+
+## Phase 1 · Shared authorization arguments
+
+The macOS arm64 Swift 6.4.2 target build and all 14 catalog tests passed
+on the staged Phase 1 product and test sources. The recorded tested tree in
+the Git-common `implementation/` receipt precedes this evidence-only
+append. The commands were
+`swift build --target DiscordRPC --force-resolved-versions --jobs 2` and
+`swift test --force-resolved-versions --jobs 2 --filter RPCCatalogTests`.
+The host was running other isolated Swift workloads, so this run used two
+compiler jobs and an owned build directory.
+
+AC-01 is covered by the legacy bare function reference, exact frame arguments,
+valid and invalid scope and identity matrices, and effective alias tests.
+AC-02 covers nullable OAuth options, the explicit S256 pair, code-only
+responses, consent choices and effective-token restrictions. AC-03 has
+catalog evidence for JSON bounds, unknown keys and descriptor/options
+diagnostics. The peer logs and frame correlation, rendered documentation,
+parity, and public API comparison remain Phase 2 checks.
