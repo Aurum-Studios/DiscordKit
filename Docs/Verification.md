@@ -7,6 +7,17 @@ copyright:end -->
 
 # Verification record
 
+## Blank workflow and repository guidance sync
+
+The follow-up audit found that the earlier sync retained the single-branch
+Air workflow. The new guidance follows Blank `0335665` for phase workspaces,
+per-key task records and the applicable repository and service conventions.
+The reviewed candidate passed the Git fixture, 697 Python tests with eight
+skips, 38 browser tests and the exact-revision Knowledge Base rendering.
+The upstream maintenance freshness check still reports the baseline overdue
+review. [Audit and verification](Tasks/LOCAL-1/20261206T021405Z/EVIDENCE.md) ·
+[Independent review](Reviews/LOCAL-1.md)
+
 ## Initial Blank guidance alignment
 
 DiscordKit's local candidate based on `a1e8cdce9fc29184c852f9094a6c433fcfffb135`

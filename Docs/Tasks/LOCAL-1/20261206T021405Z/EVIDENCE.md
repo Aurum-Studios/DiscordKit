@@ -31,3 +31,25 @@ TeamCity read-back for `DiscordKit_DiscordKitGitHub` reported default
 `refs/heads/main` and branch discovery `+:refs/heads/*`. Repository candidate
 filters exclude the Pages publication branch. This already admits phase naming
 for published review revisions. GitHub and TeamCity configuration were read-only.
+
+## Local verification
+
+Candidate `3585a3cca54f0a04c33a4c170e9f5a955d3a525c` was checked on macOS
+27.2.1 arm64 with Python 3.14.0, Node 24.22.3 and Git. The repository's
+Swift and DocC sources, package graphs, TeamCity settings and curated guide
+manifest are identical to the base. Full Swift compilation/runtime, a new
+native DocC artifact and hosted certification were outside this guidance and
+helper change's verification scope.
+
+| Check | Outcome |
+| --- | --- |
+| `python3 -m unittest discover -s Tools/ci -v` | 705 tests, 697 passed and eight skipped. The same platform and optional SDK skips occurred in the 701-test baseline. Four new regressions cover committed legacy and canonical approvals, invalid approvals and stable curated article identity. |
+| `node --test Browser/DiscordActivityBridge/*.test.mjs` | 38 passed. |
+| `python3 Tools/ci/preflight.py source --output <scratch>` and `python3 Tools/ci/documentation_examples.py` | Source inventory and all 32 example listings verified. |
+| `python3 Scripts/youtrack_knowledge_base.py verify --root . --revision <candidate>` | 30 sources and 36 pages with zero unresolved links and zero working-copy inputs. |
+| Blank Markdown validator, copyright and Git | 592 local links across 64 changed Markdown files, 12 skill manifests and copyright validation passed. No tracked paths matched the new ignore rules. A disposable Git walkthrough verified all phase paths, exact successor commits, interrupted retry, pinned review and rework, refusal to remove a dirty predecessor and preservation of the standard checkout's staged, unstaged and untracked state. |
+| Upstream maintenance freshness | The candidate and baseline both report overdue upstream semantic review. The existing due date was November 28, 2026. |
+| [Independent review](../../../Reviews/LOCAL-1.md) | Accepted the full candidate and the repair to the DiscordKit release instructions. |
+
+Hosted publication, TeamCity certification and interactive Air/IDE grouping
+were outside local verification. The phase walkthrough used Git.

@@ -19,3 +19,5 @@ reviewers return receipts to the coordinator. When the final documentation
 candidate is sealed, store its receipt in surviving handoff storage until an
 authorized writer can commit it while preserving the reviewed candidate identity.
 Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance.
+
+- [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md)
