@@ -366,22 +366,35 @@ class CIHelpersTests(unittest.TestCase):
 
     def test_upstream_requires_exact_pins_and_keeps_surfaces_separate(self):
         """Missing, ambiguous and non-Git revisions cannot silently select a comparison base."""
-        sources = [{"authority": key, "revision": "a" * 40} for key in review_upstream.REPOSITORIES]
-        self.assertEqual(set(review_upstream.pinned_revisions(sources)), set(review_upstream.REPOSITORIES))
-        for invalid in [[], sources[:1], [*sources, {"authority": "written_docs", "revision": "b" * 40}],
-                        [{"authority": key, "revision": "main"} for key in review_upstream.REPOSITORIES]]:
+        sources = [{"id": "developers/reference", "authority": "written_docs", "revision": "a" * 40},
+                   {"id": "spec/openapi.json", "authority": "preview_spec", "revision": "b" * 40}]
+        self.assertEqual(review_upstream.pinned_revisions(sources),
+                         {"written_docs": "a" * 40, "preview_spec": "b" * 40})
+        for invalid in (
+            [],
+            sources[:1],
+            [*sources, {"id": "developers/events/gateway", "authority": "written_docs", "revision": "c" * 40}],
+            [{**source, "revision": "main"} for source in sources],
+        ):
             with self.assertRaises(ValueError):
                 review_upstream.pinned_revisions(invalid)
 
-    def test_upstream_preserves_baseline_with_later_source_snapshots(self):
-        """A new semantic review pin cannot silently replace the discovery comparison base."""
-        sources = [{"authority": key, "revision": "a" * 40, "verifiedOn": "2026-10-15"}
-                   for key in review_upstream.REPOSITORIES]
-        sources.append({"authority": "written_docs", "revision": "b" * 40, "verifiedOn": "2026-11-05"})
-        self.assertEqual(review_upstream.pinned_revisions(sources, "2026-10-15"),
-                         {key: "a" * 40 for key in review_upstream.REPOSITORIES})
+    def test_upstream_preserves_baseline_after_source_reverification(self):
+        """Later verification dates and supplemental snapshots leave the original comparison base intact."""
+        docs = {"id": "developers/reference", "authority": "written_docs",
+                "revision": "a" * 40, "verifiedOn": "2026-10-15"}
+        spec = {"id": "spec/openapi.json", "authority": "preview_spec",
+                "revision": "b" * 40, "verifiedOn": "2026-12-06"}
+        supplemental = [
+            {"id": "current/2026-11-05/developers/reference", "authority": "written_docs",
+             "revision": "c" * 40, "verifiedOn": "2026-12-06"},
+            {"id": "current/2026-11-05/spec/openapi.json", "authority": "preview_spec",
+             "revision": "d" * 40, "verifiedOn": "2026-12-06"},
+        ]
+        self.assertEqual(review_upstream.pinned_revisions([docs, spec, *supplemental]),
+                         {"written_docs": "a" * 40, "preview_spec": "b" * 40})
         with self.assertRaises(ValueError):
-            review_upstream.pinned_revisions(sources, "2026-11-05")
+            review_upstream.pinned_revisions([docs, *supplemental])
 
     def test_android_always_selects_a_device_and_retains_fixed_remote_scope(self):
         """No operation can target whichever adb device happens to be attached."""

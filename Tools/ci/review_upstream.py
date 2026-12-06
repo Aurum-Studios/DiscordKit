@@ -27,10 +27,9 @@ REPOSITORIES = {
 CHANGE_LOG = "https://docs.discord.com/developers/change-log"
 
 
-def pinned_revisions(sources, baseline_date=None):
-    """Select exact baseline revisions; later supplemental snapshots do not move the base."""
-    if baseline_date is not None:
-        sources = [source for source in sources if source.get("verifiedOn") == baseline_date]
+def pinned_revisions(sources):
+    """Select original discovery revisions by ID, independent of the last verification date."""
+    sources = [source for source in sources if not source["id"].startswith("current/")]
     result = {}
     for authority in REPOSITORIES:
         revisions = {source["revision"] for source in sources if source["authority"] == authority}
@@ -69,7 +68,7 @@ def main():
     report = {"collectedOn": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
               "scope": "Read-only official source collection; human semantic review and inventory updates still required",
               "sourceChangesApplied": False, "repositories": []}
-    for authority, revision in pinned_revisions(catalog["sources"], catalog["verifiedOn"]).items():
+    for authority, revision in pinned_revisions(catalog["sources"]).items():
         label, url = REPOSITORIES[authority]
         report["repositories"].append(collect_diff(url, revision, output, label))
     request = urllib.request.Request(CHANGE_LOG, headers={"User-Agent": "DiscordKit-upstream-review/0.14"})

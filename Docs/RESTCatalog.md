@@ -108,6 +108,13 @@ Channel and expression resource APIs now expose their own complete written contr
 message-specific small projections retain their documented scope. Raw nested fields
 do not count as full typed parity for a related family.
 
+`Message.actor` exposes the Discord user who triggered a message when Discord
+includes that user. For a bot-join `USER_JOIN` message, the actor is the user
+who added the bot, and `Message.author` identifies the bot. An omitted actor
+decodes as `.absent`. Other message types can carry the same optional field,
+and the original actor object remains available in `rawFields`.
+[Discord Message structure](https://docs.discord.com/developers/resources/message#message-object-message-structure)
+
 `MessageAttachmentFlags` and `MessageEmbedFlags` expose explicit, gore and
 self-harm content-scan bits. Component media exposes
 `UnfurledMediaItem.contentScanMetadata` and `UnfurledMediaContentScanFlags`, whose

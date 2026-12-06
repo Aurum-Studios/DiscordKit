@@ -95,6 +95,50 @@ import Testing
         #expect(populated == (try Message(data: JSONValue.object(fields).serialized())))
     }
 
+    /// Preserves omission on an earlier message and decodes the actor on an unknown message type.
+    @Test func messageActorField() throws {
+        var fields = try MessageFixture.named("Message").fields()
+        #expect(try Message(data: JSONValue.object(fields).serialized()).actor == .absent)
+        let user = try JSONValue.parse(Data(#"{"id":"9007199254740993","username":"actor","discriminator":"0","global_name":null,"avatar":null}"#.utf8))
+        fields["type"] = .number(try JSONNumber(rawValue: "999"))
+        fields["actor"] = user
+        let message = try Message(data: JSONValue.object(fields).serialized())
+        #expect(message.type.rawValue == 999)
+        #expect(message.type.knownValue == nil)
+        guard case .value(let actor) = message.actor else {
+            Issue.record("Missing actor for an unknown message type")
+            return
+        }
+        #expect(actor.id == UserID(rawValue: 9_007_199_254_740_993))
+        #expect(actor.globalName == .null)
+        #expect(message.rawFields == fields)
+    }
+
+    /// Rejects invalid actor values through both projections using the payload-free transport error.
+    /// - Parameter invalidActor: JSON for null, a nonobject, or an incomplete user carrying a private marker.
+    @Test(arguments: ["null", #""private-marker""#, #"{"id":"2","username":"private-marker"}"#])
+    func malformedMessageActor(invalidActor: String) throws {
+        let actor = try JSONValue.parse(Data(invalidActor.utf8))
+        var complete = try MessageFixture.named("Message").fields()
+        complete["actor"] = actor
+        let sparse: JSONValue = .object(["id": .string("1"), "channel_id": .string("2"), "actor": actor])
+
+        let projections: [() throws -> Void] = [
+            { _ = try Message(data: JSONValue.object(complete).serialized()) },
+            { _ = try GatewayDispatch(name: "MESSAGE_UPDATE", value: sparse) },
+        ]
+        for project in projections {
+            do {
+                try project()
+                Issue.record("Expected malformed actor to fail")
+            } catch {
+                #expect(error as? DiscordError == .transport(.invalidResponse))
+                #expect(!String(describing: error).contains("private-marker"))
+                #expect(!String(reflecting: error).contains("private-marker"))
+            }
+        }
+    }
+
     /// Asserts nested attachment, embed, reaction, activity and snapshot values through typed accessors.
     @Test func nestedTypedValues() throws {
         let fixture = try MessageFixture.named("Message").fields()

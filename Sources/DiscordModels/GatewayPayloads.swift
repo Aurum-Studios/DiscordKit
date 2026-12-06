@@ -2562,6 +2562,9 @@ public struct GatewayMessageUpdate: MessageResponseValue, MessageTreeProjectable
     public let channelID: ChannelID
     /// Optional nonnull `author` wire value; unknown siblings remain in rawFields.
     public let author: Field<MessageAuthor>
+    /// The user who triggered the message when the update includes that field.
+    /// An omitted field is `.absent`. Decoding does not require the author or message type.
+    public let actor: Field<User>
     /// Optional nonnull `content` wire value; unknown siblings remain in rawFields.
     public let content: Field<String>
     /// Optional nonnull `timestamp` wire value; unknown siblings remain in rawFields.
@@ -2660,6 +2663,7 @@ public struct GatewayMessageUpdate: MessageResponseValue, MessageTreeProjectable
         id = try object.required("id", MessageID.self)
         channelID = try object.required("channel_id", ChannelID.self)
         author = try object.messageField("author", MessageAuthor.self)
+        actor = try object.messageField("actor", User.self)
         content = try object.field("content", String.self)
         timestamp = try object.field("timestamp", DiscordTimestamp.self)
         editedTimestamp = try object.field("edited_timestamp", DiscordTimestamp.self, nullable: true)

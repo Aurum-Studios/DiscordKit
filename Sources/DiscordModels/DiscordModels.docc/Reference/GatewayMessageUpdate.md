@@ -11,6 +11,7 @@
 ### Instance properties
 
 - ``DiscordModels/GatewayMessageUpdate/activity``
+- ``DiscordModels/GatewayMessageUpdate/actor``
 - ``DiscordModels/GatewayMessageUpdate/application``
 - ``DiscordModels/GatewayMessageUpdate/applicationID``
 - ``DiscordModels/GatewayMessageUpdate/attachments``

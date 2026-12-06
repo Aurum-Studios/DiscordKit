@@ -7,6 +7,25 @@ copyright:end -->
 
 # Verification record
 
+## Message actor decoding
+
+The DKIT-2 Swift build and all 35 focused tests passed on macOS 27.2.1 arm64.
+The public API comparison against the approved base showed two additions,
+`Message.actor` and `GatewayMessageUpdate.actor`. Strict DocC conversion
+merged 36 public module archives from verified library graphs. Both actor
+references rendered and resolved from their parent pages.
+
+The initial candidate reproduced the base's `hostNUL` failure and inherited
+parity expiry. The full Swift package run at
+`91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5` passed and reported 2,731 tests across
+342 suites. The opt-in native MLS++ interoperability test was skipped because
+`DISCORDKIT_DAVE_INTEROP_EXECUTABLE` was unset.
+
+Current-date inventory, generation and parity validation passed, and strict
+DocC conversion merged a new 36-module archive. The repairs retain the 30-day
+policy and give all 57 inherited sources individual verification evidence.
+[DKIT-2 evidence](Tasks/DKIT-2/20261206T020349Z/EVIDENCE.md#repair-validation)
+
 ## Blank workflow and repository guidance sync
 
 The follow-up audit found that the earlier sync retained the single-branch
