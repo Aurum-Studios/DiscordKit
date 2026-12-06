@@ -25,8 +25,8 @@ import Testing
 
     /// Rejection cases retain a preexisting proposal and an exact candidate.
     enum Refusal: CaseIterable, Sendable {
-        case wrongEpoch, untrustedSignature, existingDuplicate, withinBatchDuplicate
-        case unknownRevocation, repeatedRevocation, duplicateMember, trailingBytes
+        case wrongEpoch, wrongGroup, untrustedSignature, existingDuplicate, withinBatchDuplicate
+        case unknownRevocation, repeatedRevocation, duplicateMember, trailingBytes, incompatibleCapabilities
     }
 
     private let groupID = Data([0, 0, 0, 0, 0, 0, 0, 10])
@@ -217,6 +217,35 @@ import Testing
         #expect(await second.snapshot().isClosed)
     }
 
+    /// Replaces MLS 1.0 in an otherwise well-formed Add's KeyPackage capabilities.
+    /// - Parameter proposal: A synthetic external MLSMessage containing a suite-2 Add.
+    /// - Returns: The proposal with the single advertised version changed to two.
+    /// - Throws: Wire or fixture assertion failures if the expected structure moved.
+    private func withIncompatibleCapabilities(_ proposal: Data) throws -> Data {
+        var reader = try MLSReader(proposal)
+        try #require(reader.readUInt16() == 1) // MLSMessage version.
+        try #require(reader.readUInt16() == 1) // Public message format.
+        _ = try reader.readVector() // Group ID.
+        _ = try reader.readUInt64() // Epoch.
+        try #require(reader.readUInt8() == 2) // External sender.
+        _ = try reader.readUInt32() // Sender index.
+        _ = try reader.readVector() // Authenticated data.
+        try #require(reader.readUInt8() == 2) // Proposal content.
+        try #require(reader.readUInt16() == 1) // Add proposal.
+        try #require(reader.readUInt16() == 1) // KeyPackage version.
+        try #require(reader.readUInt16() == 2) // KeyPackage cipher suite.
+        _ = try reader.readVector() // Init key.
+        _ = try reader.readVector() // Leaf encryption key.
+        _ = try reader.readVector() // Leaf signature key.
+        try #require(reader.readUInt16() == 1) // Basic credential.
+        _ = try reader.readVector() // Credential identity.
+        try #require(reader.readVector() == Data([0, 1])) // Only MLS 1.0 is advertised.
+        var incompatible = proposal
+        incompatible[incompatible.startIndex + proposal.count - reader.remainingCount - 1] = 2
+        #expect(throws: MLSError.invalidConfiguration) { try MLSPublicMessage.decode(incompatible) }
+        return incompatible
+    }
+
     /// Uses a batch with an otherwise-valid prefix where possible, so a no-output result
     /// alone cannot disguise partial insertion or removal.
     /// - Parameters:
@@ -229,6 +258,9 @@ import Testing
         switch refusal {
         case .wrongEpoch:
             try append([next, add(5, epoch: 0, key: key)])
+        case .wrongGroup:
+            try append([next, MLSProposal.add(MLSKeyPackageOwner(userID: 5).keyPackage)
+                .externalMessage(groupID: Data([11]), epoch: 1, signaturePrivateKey: key)])
         case .untrustedSignature:
             try append([next, add(5, key: P256.Signing.PrivateKey(compactRepresentable: false).rawRepresentation)])
         case .existingDuplicate:
@@ -243,6 +275,8 @@ import Testing
             try append([next, add(4, key: key)])
         case .trailingBytes:
             try binary(27, Data([0, 0, 0]))
+        case .incompatibleCapabilities:
+            try append([next, withIncompatibleCapabilities(add(5, key: key))])
         }
     }
 
@@ -305,6 +339,33 @@ import Testing
             #expect(try await fixture.first.receive(revoke([thirdRef]), now: 2).isEmpty)
             let afterEmpty = try await candidate(fixture.first.receive(append([fourth]), now: 2))
             #expect(try references(afterEmpty) == [fourthRef])
+        }
+    }
+
+    /// A member fence invalidates a queued Add, and a refused batch preserves that queue
+    /// so it can be revalidated or revoked after the authenticated membership changes.
+    /// - Throws: Unexpected signaling, candidate, or MLS failures.
+    @Test func staleQueuedProposalRecheckPreservesQueue() async throws {
+        try await withEstablishedPeers { fixture in
+            let third = try add(3, key: fixture.externalKey)
+            let fourth = try add(4, key: fixture.externalKey)
+            let thirdRef = try reference(third)
+            let original = try await candidate(fixture.first.receive(append([third]), now: 2))
+            #expect(try references(original) == [thirdRef])
+
+            let disconnected = try json(13, ["user_id": .string("3")])
+            #expect(try await fixture.first.receive(disconnected, now: 2).isEmpty)
+            #expect(try await fixture.first.receive(append([fourth]), now: 2).isEmpty)
+
+            let reconnected = try json(11, ["user_ids": .array([.string("3")])])
+            #expect(try await fixture.first.receive(reconnected, now: 2).isEmpty)
+            let revalidated = try await candidate(fixture.first.receive(append([]), now: 2))
+            #expect(try references(revalidated) == [thirdRef])
+
+            #expect(try await fixture.first.receive(disconnected, now: 2).isEmpty)
+            #expect(try await fixture.first.receive(revoke([thirdRef]), now: 2).isEmpty)
+            let retried = try await candidate(fixture.first.receive(append([fourth]), now: 2))
+            #expect(try references(retried) == [reference(fourth)])
         }
     }
 }

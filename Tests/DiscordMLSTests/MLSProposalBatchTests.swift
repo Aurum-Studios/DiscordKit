@@ -1,0 +1,240 @@
+// File: Tests/DiscordMLSTests/MLSProposalBatchTests.swift
+// Created by Carson Rau.
+// Copyright (c) 2026 Aurum Studios.
+// https://aurum-studios.com
+
+import Crypto
+import Foundation
+import Testing
+@testable import DiscordMLS
+
+/// Exercises proposal state, wire output and cancellation at the MLS transaction boundary.
+@Suite struct MLSProposalBatchTests {
+    /// Selects which policy limit rejects the last entry of a batch.
+    enum ProposalLimit: CaseIterable, Equatable, Sendable {
+        /// The last entry exceeds the allowed number of retained proposals.
+        case count
+        /// The last entry exceeds the aggregate bytes of retained proposals.
+        case bytes
+        /// The last entry exceeds the per-message wire budget.
+        case message
+    }
+
+    /// Distinguishes a fixture encoder failure from supported wire-budget refusal.
+    private struct UnexpectedEncodingFailure: Error {}
+
+    /// Exact group claimed by the authenticated synthetic delivery service.
+    private let groupID = Data("proposal-batch".utf8)
+    /// Synthetic delivery-signing scalar shared only by these fixtures.
+    private let externalKey = Data(repeating: 9, count: 32)
+
+    /// Creates three distinct signed Add proposals for authorized users 2–4.
+    /// - Returns: The trusted sender, signed packages and external messages in delivery order.
+    ///   The second proposal has padding in its authenticated data for exact byte-budget tests.
+    /// - Throws: A fixture key, credential or message construction error.
+    private func fixture() throws -> (sender: MLSExternalSender, packages: [MLSKeyPackage], proposals: [Data]) {
+        let key = try P256.Signing.PrivateKey(rawRepresentation: externalKey)
+        let sender = try MLSExternalSender(
+            signatureKey: key.publicKey.x963Representation,
+            credential: MLSCredential(identity: Data("gateway".utf8))
+        )
+        let packages = try (2...4).map { try MLSKeyPackageOwner(userID: UInt64($0)).keyPackage }
+        let proposals = try packages.enumerated().map { index, package in
+            try MLSProposal.add(package).externalMessage(
+                groupID: groupID, epoch: 0, signaturePrivateKey: externalKey,
+                authenticatedData: index == 1 ? Data(count: 600) : Data()
+            )
+        }
+        return (sender, packages, proposals)
+    }
+
+    /// Derives a signed test message's RFC proposal reference.
+    /// - Parameter bytes: Complete external public proposal from the fixture.
+    /// - Returns: Reference used in the matching prepared Commit.
+    /// - Throws: A wire decoding or reference derivation error.
+    private func reference(for bytes: Data) throws -> Data {
+        let message = try MLSPublicMessage.decode(bytes)
+        return try MLSCipherSuite2.refHash(
+            label: "MLS 1.0 Proposal Reference", value: message.authenticatedContent()
+        )
+    }
+
+    /// Checks the visible group state and compares the exact retained Commit and Welcome bytes.
+    /// - Parameters:
+    ///   - group: Group which just received a refused or cancelled batch.
+    ///   - snapshot: State observed before the batch.
+    ///   - candidate: Original tentative candidate observed before the batch.
+    /// - Throws: A preparation error when the group lost its candidate and cannot rebuild one.
+    private func expectPreserved(_ group: MLSGroup, snapshot: MLSGroupSnapshot, candidate: MLSTentativeCommit) async throws {
+        #expect(await group.snapshot() == snapshot)
+        let retained = try await group.prepareCommit()
+        #expect(retained.commit == candidate.commit)
+        #expect(retained.welcome == candidate.welcome)
+        #expect(retained.epoch == candidate.epoch)
+    }
+
+    /// Rejects a batch whose last proposal exceeds one policy bound. Its first
+    /// entry remains admissible on retry and joins the retained proposal in order.
+    @Test(arguments: ProposalLimit.allCases)
+    func lateCapacityRefusalDoesNotEvict(_ limit: ProposalLimit) async throws {
+        let baseline = try fixture()
+        let exactBytes = baseline.proposals[0].count + baseline.proposals[1].count
+        let policy = try MLSGroupPolicy(
+            externalSender: baseline.sender, expectedParticipants: [1, 2, 3, 4],
+            maximumProposals: limit == .count ? 2 : 256,
+            maximumProposalBytes: limit == .bytes ? exactBytes : 1_048_576,
+            maximumMessageBytes: limit == .message ? 4096 : 1_048_576
+        )
+        let owner = try MLSKeyPackageOwner(userID: 1)
+        let group = try await owner.createGroup(groupID: groupID, policy: policy)
+        let firstReference = try await group.cacheProposal(baseline.proposals[0])
+        let original = try await group.prepareCommit()
+        let before = await group.snapshot()
+
+        let last: Data
+        if limit == .message {
+            last = try MLSProposal.add(baseline.packages[2]).externalMessage(
+                groupID: groupID, epoch: 0, signaturePrivateKey: externalKey,
+                authenticatedData: Data(count: policy.maximumMessageBytes)
+            )
+        } else {
+            last = baseline.proposals[2]
+        }
+        let refused = try await group.applyProposalBatch(.append([baseline.proposals[1], last])) { $0.commit }
+        if case .applied = refused { Issue.record("Expected refusal at the last entry.") }
+        try await expectPreserved(group, snapshot: before, candidate: original)
+
+        let retry = try await group.applyProposalBatch(.append([baseline.proposals[1]])) { $0.commit }
+        guard case .applied(let bytes?) = retry, case .commit(let commit) = try MLSPublicMessage.decode(bytes).body else {
+            Issue.record("Expected an exact-budget retry to prepare a commit.")
+            await group.close()
+            return
+        }
+        let secondReference = try reference(for: baseline.proposals[1])
+        #expect(commit.references == [firstReference, secondReference])
+        let after = await group.snapshot()
+        #expect(after.pendingProposalCount == 2)
+        #expect(after.pendingProposalBytes == exactBytes)
+        #expect(after.epoch == before.epoch)
+        await group.close()
+    }
+
+    /// Rolls back staged writes on a bounded or unexpected encoder failure.
+    /// An unexpected failure propagates and the original commit stays selectable.
+    @Test func encodingRefusalPreservesExactCandidate() async throws {
+        let baseline = try fixture()
+        let policy = try MLSGroupPolicy(externalSender: baseline.sender, expectedParticipants: [1, 2, 3, 4])
+        let owner = try MLSKeyPackageOwner(userID: 1)
+        let group = try await owner.createGroup(groupID: groupID, policy: policy)
+        _ = try await group.cacheProposal(baseline.proposals[0])
+        let original = try await group.prepareCommit()
+        let before = await group.snapshot()
+
+        let refused: MLSProposalBatchResult<Data> = try await group.applyProposalBatch(.append([baseline.proposals[1]])) { candidate in
+            #expect(candidate.commit != original.commit)
+            throw MLSError.capacityExceeded
+        }
+        if case .applied = refused { Issue.record("Expected refusal from the bounded encoder.") }
+        try await expectPreserved(group, snapshot: before, candidate: original)
+        await #expect(throws: UnexpectedEncodingFailure.self) {
+            let _: MLSProposalBatchResult<Data> = try await group.applyProposalBatch(.append([baseline.proposals[1]])) { _ in
+                throw UnexpectedEncodingFailure()
+            }
+        }
+        try await expectPreserved(group, snapshot: before, candidate: original)
+        #expect(try await group.acceptCommit(original.commit) == .advanced)
+        #expect(await group.snapshot().memberCount == 2)
+        await group.close()
+    }
+
+    /// Rejects wrong group and epoch after a valid entry, then propagates
+    /// cancellation raised at the encoder before either proposal or candidate publication.
+    @Test func wrongContextAndCancellationPreserveState() async throws {
+        let baseline = try fixture()
+        let policy = try MLSGroupPolicy(externalSender: baseline.sender, expectedParticipants: [1, 2, 3, 4])
+        let owner = try MLSKeyPackageOwner(userID: 1)
+        let group = try await owner.createGroup(groupID: groupID, policy: policy)
+        _ = try await group.cacheProposal(baseline.proposals[0])
+        let original = try await group.prepareCommit()
+        let before = await group.snapshot()
+        let next = baseline.proposals[1]
+
+        let incorrectContexts: [(Data, UInt64)] = [(Data("other-group".utf8), 0), (groupID, 1)]
+        for (proposalGroup, epoch) in incorrectContexts {
+            let wrong = try MLSProposal.add(baseline.packages[2]).externalMessage(
+                groupID: proposalGroup, epoch: epoch, signaturePrivateKey: externalKey
+            )
+            let result = try await group.applyProposalBatch(.append([next, wrong])) { $0.commit }
+            if case .applied = result { Issue.record("Expected refusal of the wrong proposal context.") }
+            try await expectPreserved(group, snapshot: before, candidate: original)
+        }
+
+        let cancelled = Task {
+            try await group.applyProposalBatch(.append([next])) { candidate in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return candidate.commit
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        try await expectPreserved(group, snapshot: before, candidate: original)
+        await group.close()
+    }
+
+    /// Rejects local removal when every member of the current epoch would be
+    /// removed, even when the batch includes a newcomer who could later join.
+    @Test func selfRemovalRequiresSurvivingCurrentMember() async throws {
+        let baseline = try fixture()
+        let policy = try MLSGroupPolicy(externalSender: baseline.sender, expectedParticipants: [1, 2, 3, 4])
+        let owner = try MLSKeyPackageOwner(userID: 1)
+        let group = try await owner.createGroup(groupID: groupID, policy: policy)
+        _ = try await group.cacheProposal(baseline.proposals[0])
+        let original = try await group.prepareCommit()
+        let before = await group.snapshot()
+        #expect(before.memberCount == 1)
+        let removal = try MLSProposal.remove(0).externalMessage(groupID: groupID, epoch: 0, signaturePrivateKey: externalKey)
+
+        let refused = try await group.applyProposalBatch(.append([removal, baseline.proposals[1]])) { $0.commit }
+        if case .applied = refused { Issue.record("No current member would remain to commit the removal.") }
+        try await expectPreserved(group, snapshot: before, candidate: original)
+        #expect(try await group.acceptCommit(original.commit) == .advanced)
+        #expect(await group.snapshot().memberCount == 2)
+        await group.close()
+    }
+
+    /// Rechecks proposals retained across authenticated membership changes.
+    /// Revoking a stale proposal can clear the fence for a valid later append.
+    @Test func staleQueuedProposalCanBeRevokedBeforeRetry() async throws {
+        let baseline = try fixture()
+        let policy = try MLSGroupPolicy(externalSender: baseline.sender, expectedParticipants: [1, 2, 3, 4])
+        let owner = try MLSKeyPackageOwner(userID: 1)
+        let group = try await owner.createGroup(groupID: groupID, policy: policy)
+        let staleReference = try await group.cacheProposal(baseline.proposals[0])
+        _ = try await group.prepareCommit()
+        try await group.setExpectedParticipants([1, 3, 4])
+        let before = await group.snapshot()
+        #expect(before.pendingProposalCount == 1)
+        #expect(before.hasTentativeCommit == false)
+
+        let next = baseline.proposals[1]
+        let refused = try await group.applyProposalBatch(.append([next])) { $0.commit }
+        if case .applied = refused { Issue.record("Expected the stale retained Add to block the complete batch.") }
+        #expect(await group.snapshot() == before)
+
+        let revoked = try await group.applyProposalBatch(.revoke([staleReference])) { $0.commit }
+        guard case .applied(nil) = revoked else {
+            Issue.record("Expected successful revocation without output.")
+            await group.close()
+            return
+        }
+        #expect(await group.snapshot().pendingProposalBytes == 0)
+        let retry = try await group.applyProposalBatch(.append([next])) { $0.commit }
+        guard case .applied(let bytes?) = retry, case .commit(let commit) = try MLSPublicMessage.decode(bytes).body else {
+            Issue.record("Expected the valid retry to prepare a commit.")
+            await group.close()
+            return
+        }
+        #expect(commit.references == [try reference(for: next)])
+        #expect(await group.snapshot().pendingProposalCount == 1)
+        await group.close()
+    }
+}

@@ -324,29 +324,42 @@ import Testing
         }
     }
 
-    /// Raw participant bounds include the local user; forged or unauthorized
-    /// proposals fail before any mutation can produce media or leaked partial results.
-    @Test func membershipBoundsAndUnauthorizedProposalsClose() async throws {
+    /// Raw authenticated Voice participant bounds include the local user and close
+    /// the session when exceeded, independent of proposal-batch refusal.
+    @Test func membershipControlCapacityClosesSession() async throws {
         let bound = try fixture(maximumMembers: 1)
         _ = try await start(bound)
         await #expect(throws: DAVESessionError.capacityExceeded) {
             try await bound.session.receive(json(11, .object(["user_ids": .array([.string("2")])])), now: 0)
         }
         #expect(await bound.session.snapshot().isClosed)
-        for forged in [false, true] {
-            let setup = try fixture()
-            _ = try await start(setup)
-            _ = try await setup.session.receive(binary(25, setup.sender.encoded()), now: 0)
-            let outsider = try MLSKeyPackageOwner(userID: 999)
-            let rogue = P256.Signing.PrivateKey(compactRepresentable: false)
-            let proposal = try MLSProposal.add(outsider.keyPackage).externalMessage(groupID: setup.groupID, epoch: 0,
-                signaturePrivateKey: forged ? rogue.rawRepresentation : setup.externalKey)
-            var writer = MLSWriter(); writer.write(UInt8(0)); try writer.writeVector(proposal)
-            await #expect(throws: forged ? MLSError.invalidSignature : .invalidCredential) {
-                try await setup.session.receive(binary(27, writer.data), now: 1)
-            }
-            #expect(await setup.session.snapshot().isClosed)
-        }
+    }
+
+    /// Forged or unauthorized proposal batches cannot produce a local candidate.
+    /// The still-open group can accept a subsequent authenticated participant and batch.
+    @Test(arguments: [false, true])
+    func unauthorizedProposalBatchIsRefusedAndCanRetry(forged: Bool) async throws {
+        let setup = try fixture()
+        _ = try await start(setup)
+        _ = try await setup.session.receive(binary(25, setup.sender.encoded()), now: 0)
+        let invitee = try MLSKeyPackageOwner(userID: 999)
+        let rogue = P256.Signing.PrivateKey(compactRepresentable: false)
+        let proposal = try MLSProposal.add(invitee.keyPackage).externalMessage(groupID: setup.groupID, epoch: 0,
+            signaturePrivateKey: forged ? rogue.rawRepresentation : setup.externalKey)
+        var writer = MLSWriter()
+        writer.write(UInt8(0))
+        try writer.writeVector(proposal)
+        #expect(try await setup.session.receive(binary(27, writer.data), now: 1).isEmpty)
+        #expect(!(await setup.session.snapshot().isClosed))
+        _ = try await setup.session.receive(json(11, .object(["user_ids": .array([.string("999")])])), now: 1)
+        let authenticated = try MLSProposal.add(invitee.keyPackage).externalMessage(groupID: setup.groupID, epoch: 0,
+            signaturePrivateKey: setup.externalKey)
+        var retry = MLSWriter()
+        retry.write(UInt8(0))
+        try retry.writeVector(authenticated)
+        #expect(try await setup.session.receive(binary(27, retry.data), now: 2).map(\.opcode) == [28])
+        try await setup.session.close()
+        await invitee.close()
     }
 
     /// Independent epochs may reuse the same truncated nonce. Replay or exhausted

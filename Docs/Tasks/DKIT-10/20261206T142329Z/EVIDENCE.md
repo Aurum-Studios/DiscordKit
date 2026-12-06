@@ -60,6 +60,26 @@ copyright:end -->
   changed the outgoing candidate. These cases distinguish zero output from
   preservation of prior state.
 
+## Phase 2 transaction implementation
+
+- Focused `swift test --force-resolved-versions --jobs 3 --no-parallel
+  --filter 'DiscordDAVETests|DiscordMLSTests|DiscordVoiceTests'` passed using
+  private scratch on Apple Swift 6.4.2 and macOS 27.2.1 arm64. Swift Testing
+  reported 112 Voice, 82 MLS, and 75 DAVE tests in 34 suites, including the
+  optional standalone MLS++ case as skipped.
+- `DKIT-10-AC1` is covered by the 16 pinned native cases and the DAVE
+  regressions that preserve the exact original opcode 28 and accept its
+  opcode 29 echo. The late invalid-capabilities case first proves the exact
+  decoder failure, then exercises preservation through the live adapter.
+- `DKIT-10-AC2` is covered by deterministic encoder cancellation and
+  refusal, proposal count and byte bounds, exact-bounds retry, stale
+  membership recheck, surviving-peer removal, and unchanged single-entry
+  regressions. The Voice adapter exercises real duplex media, and a
+  scripted socket exercises zero-command readiness.
+- `DKIT-10-AC3` is addressed by the authored DAVE guide and DocC control
+  contract. The dated parity record and final candidate documentation
+  checks belong to Phase 3.
+
 ## Reference and documentation checks
 
 Source and tests were reviewed at libdave `v1.3.0/cpp`

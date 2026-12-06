@@ -19,13 +19,14 @@ sockets, device access or persistence. The application supplies authenticated
 Voice controls, participant membership, trusted external-sender identity, a shared
 account signing identity and a monotonic clock.
 
-The [official whitepaper](https://daveprotocol.com/) revision and Voice Gateway
-**v8** are distinct from negotiated DAVE version 1. The verified official
-`libdave` implementation is pinned to
-[`8de72b1f8a2ac3c5a5270755bb8091a62e3c6169`](https://github.com/discord/libdave/tree/8de72b1f8a2ac3c5a5270755bb8091a62e3c6169).
-[Source fingerprints](Parity/dave-current-sources.json) retain exact fetched
-bytes, hashes and verification dates. Upstream grouped algorithm introduction and
-effective dates are unknown; the local implementation date is separate.
+The official whitepaper revision, Voice Gateway **v8** and negotiated DAVE
+version **1** identify separate contracts. The October validation pinned
+libdave `8de72b1f8a2ac3c5a5270755bb8091a62e3c6169`. The opcode-27 proposal
+batch comparison uses libdave `v1.3.0/cpp` at
+`b5463c443df74db75a713c775b09a847621e6d62`.
+[Official whitepaper](https://daveprotocol.com/) ·
+[October source fingerprints](Parity/dave-current-sources.json) ·
+[Proposal batch parity](Parity/changes/2026-12-06-dave-proposal-batches.md)
 
 This is an implemented protocol backend, with local deterministic and independent
 algorithm evidence. [supervised sessions](VoiceSessions.md) now compose
@@ -99,17 +100,43 @@ identifies the source chain and scope. No alternate encoding is probed or retrie
 runtime. Complete live service acceptance remains unverified.
 
 Before an initial Welcome, the owner retains its KeyPackage and a provisional
-epoch-zero group. Cached proposals produce a tentative opcode 28 Commit/Welcome;
-the MLS group advances only after delivery-service selection. A validated Commit
-or Welcome installs pending receiving ciphers and emits readiness (opcode 23).
-Sending stays on the active epoch until execute (opcode 22). Initialization
-transition zero activates immediately, including the sole-member epoch-zero case.
-Same-epoch protocol transitions retain existing cipher owners and counters.
+epoch-zero group. An accepted opcode 27 applies one complete append or revoke
+batch. Appended proposals require the trusted external sender's signature,
+the current group and epoch, and authorized membership. Revocations arrive
+over the authenticated Voice connection and identify cached references. Both
+operations enforce unique references and the configured count and byte limits.
+A malformed batch body, duplicate append, unknown or repeated revocation, or
+other rejected batch leaves the existing proposal order, byte accounting and
+exact tentative candidate intact. After session and transition admission,
+refusal returns zero commands. The active epoch remains available for
+readiness and a later valid batch can proceed. Ordinary epoch expiry still
+follows the supplied clock.
 
-Invalid selected Commit/Welcome produces opcode 31 followed by a fresh opcode 26
-package. Recovery closes prior media/group/package owners and clears ephemeral
-verification. Removal, external-sender mismatch, unsupported/downgrade controls,
-malformed admitted signaling and unrecoverable errors cannot authorize media.
+An accepted batch emits a bounded opcode 28 Commit/Welcome when it leaves a
+queue that the local member can commit. Revoking the entire queue succeeds
+without output. An empty operation with queued proposals reuses the exact
+tentative candidate when one is already available. An authenticated removal
+of the local member can be staged without a local candidate when another
+current member remains to commit it. Selection of a peer's removal commit
+still requires exact proposal coverage and existing commit checks before
+fresh-package recovery. The public MLS single-proposal
+methods continue to treat a valid duplicate and a well-formed unknown
+revocation as harmless.
+[Proposal batch parity](Parity/changes/2026-12-06-dave-proposal-batches.md) ·
+[Public MLS handshake](MLS.md#actor-api-and-lifecycle)
+
+The MLS group advances only after delivery-service selection. A validated
+Commit or Welcome installs pending receiving ciphers and emits readiness
+(opcode 23). Sending stays on the active epoch until execute (opcode 22).
+Initialization transition zero activates immediately, including the
+sole-member epoch-zero case. Same-epoch protocol transitions retain existing
+cipher owners and counters.
+
+Invalid selected Commit/Welcome produces opcode 31 followed by a fresh opcode
+26 package. Recovery closes prior media, group and package owners and clears
+ephemeral verification. Removal, external-sender mismatch, unsupported or
+downgrade controls, and other fatal signaling or lifecycle failures cannot
+authorize media.
 
 `authorizeGateway(_:)` returns a copied `VoiceGatewaySessionState` only after the
 actor validates a real active epoch and the reducer's exact identity/version.

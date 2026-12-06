@@ -855,6 +855,24 @@ struct VoiceSessionTests {
         #expect(clock.pendingSleepCount == 0)
     }
 
+    /// A live scripted socket receives opcode 27 after negotiation. A zero-command
+    /// result from the E2EE backend restores Voice readiness for the same session.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func emptyProposalBatchResponseRestoresVoiceReadiness() async throws {
+        let tuple = credentials(), backend = SessionTestE2EE(tuple.identity)
+        let frames = try initialFrames() + [.binary(Data([0, 1, 27, 0, 0]))]
+        let socket = SessionTestSocket(frames), udp = SessionTestDatagram(discovery()), clock = ManualClock()
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: backend, clock: clock)
+        let run = Task { try await owner.run() }
+        try await socket.waitForRead(frames.count + 1)
+        #expect(await backend.recorded().1 == [27])
+        #expect(await owner.snapshot().phase == .ready)
+        await owner.stop()
+        try await run.value
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// A late pre-negotiation participant removal cannot restore queued controls after stop.
     /// The admitted backend removal and cleanup share an explicit gate. The session first
     /// reaches closed, then the removal returns success; numeric control count/bytes must
