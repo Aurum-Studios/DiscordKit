@@ -39,6 +39,27 @@ copyright:end -->
   Swift 6.4.2 and macOS 27.2.1 (`26B131`). The command and final outcome
   are recorded in the post-commit handoff.
 
+## Phase 1 reference and red regressions
+
+- Executed 10 upstream and six supplemental GoogleTest cases against the
+  clean libdave `b5463c443df74db75a713c775b09a847621e6d62` and its MLS++
+  `1cc50a124a3bc4e143a787ec934280dc70c1034d` overlay on macOS arm64.
+  All 16 passed. The native executable SHA-256 was
+  `de7e4f4901b8cf51db6b8bb9d02789b169fa1a9713fb4811b4fb2cd1bddeb3d8`.
+  The [fixture recipe](../../../../Tools/DAVEInterop/ProposalBatches/README.md)
+  records the cases and verified differences. Exact commands and cleanup
+  are in Git-common `dkit-receipts/DKIT-10/20261206T142329Z/native-reference.json`.
+- Before changing production source, ran
+  `swift test --force-resolved-versions --jobs 3 --no-parallel --filter DAVEProposalBatchTests`
+  with private scratch on Apple Swift 6.4.2, macOS 27.2.1 arm64. The baseline
+  product tree was `9abd9d2ee0aba8458e93eba67465ac93e869c185`; the only Swift
+  change was the new test file. The test binary built and the two tests
+  exited red with 19 expected assertion or signaling failures. In particular,
+  wrong epoch and invalid signature escaped the batch, a late unknown or
+  repeated revoke lost the exact earlier candidate, and duplicate appends
+  changed the outgoing candidate. These cases distinguish zero output from
+  preservation of prior state.
+
 ## Reference and documentation checks
 
 Source and tests were reviewed at libdave `v1.3.0/cpp`
