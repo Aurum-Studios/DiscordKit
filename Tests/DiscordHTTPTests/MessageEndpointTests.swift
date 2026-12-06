@@ -271,6 +271,73 @@ import Testing
         #expect(MessageReactionType.allCases.map(\.rawValue) == [0, 1])
     }
 
+    /// Feeds identical bot-join message bytes to the typed REST GET and Gateway create dispatch.
+    /// - Parameter includesActor: Whether Discord supplied the full actor user in the fixture.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [true, false])
+    func messageActorRESTAndGatewayCreate(includesActor: Bool) async throws {
+        guard case .object(var fields) = try JSONValue.parse(Self.messageData()) else {
+            Issue.record("Expected a complete message fixture")
+            return
+        }
+        let exactNumber = try JSONNumber(rawValue: "1.23000000000000000001e1000")
+        let botID = UserID(rawValue: 1)
+        let actorID = UserID(rawValue: 9_007_199_254_740_994)
+        fields["author"] = .object([
+            "id": .string(botID.description), "username": .string("joined bot"), "avatar": .null, "bot": .bool(true),
+        ])
+        fields["type"] = .number(try JSONNumber(rawValue: "7"))
+        fields["future_message_number"] = .number(exactNumber)
+        if includesActor {
+            fields["actor"] = .object([
+                "id": .string(actorID.description), "username": .string("installer"), "discriminator": .string("0"),
+                "global_name": .null, "avatar": .null, "future_actor_number": .number(exactNumber),
+            ])
+        }
+        let body = try JSONValue.object(fields).serialized()
+        let endpoint = try MessageEndpoints.get(channelID: channel, messageID: message)
+        let transport = try ScriptedHTTPTransport(steps: [{ _ in
+            HTTPResponse(status: 200, body: try RequestBody(bytes: body, contentType: "application/json").makeStream())
+        }])
+        let clock = ManualClock()
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(), transport: transport,
+                                coordinator: coordinator, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let rest: Message
+        do {
+            rest = try await client.execute(endpoint)
+        } catch {
+            await coordinator.close()
+            throw error
+        }
+        #expect(await transport.executionCount == 1)
+        #expect(await coordinator.snapshot().activeCount == 0)
+        await coordinator.close()
+
+        guard case .messageCreate(let create) = try GatewayDispatch(name: "MESSAGE_CREATE", data: body) else {
+            Issue.record("Missing typed message create")
+            return
+        }
+        #expect(create.message == rest)
+        #expect(create.rawFields == fields)
+        #expect(rest.rawFields == fields)
+        #expect(rest.id == message)
+        #expect(rest.type.knownValue == .userJoin)
+        #expect(rest.author.id == botID)
+        #expect(rest.author.bot == .value(true))
+        if includesActor {
+            guard case .value(let actor) = rest.actor else {
+                Issue.record("Missing installer")
+                return
+            }
+            #expect(actor.id == actorID)
+            #expect(actor.id != rest.author.id)
+            #expect(actor.rawFields["future_actor_number"] == .number(exactNumber))
+        } else {
+            #expect(rest.actor == .absent)
+        }
+    }
+
     /// Every descriptor rejects bearer/absent auth and retains safe API failure evidence.
     /// - Parameter status: Applicable authentication/permission/missing/validation/rate/server failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

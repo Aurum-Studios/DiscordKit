@@ -391,6 +391,9 @@ public struct Message: MessageResponseValue, MessageTreeProjectable, Equatable {
     public let channelID: ChannelID
     /// Required nonnull `author` wire field; original values and unknown sibling fields remain in rawFields.
     public let author: MessageAuthor
+    /// The user who triggered the message, such as the user who added a bot.
+    /// Decoded independently of the author and message type. An omitted field is `.absent`.
+    public let actor: Field<User>
     /// Required nonnull `content` wire field; original values and unknown sibling fields remain in rawFields.
     public let content: String
     /// Required nonnull `timestamp` wire field; original values and unknown sibling fields remain in rawFields.
@@ -488,6 +491,7 @@ public struct Message: MessageResponseValue, MessageTreeProjectable, Equatable {
         id = try object.required("id", MessageID.self)
         channelID = try object.required("channel_id", ChannelID.self)
         author = try object.messageModel("author", MessageAuthor.self)
+        actor = try object.messageField("actor", User.self)
         content = try object.required("content", String.self)
         timestamp = try object.required("timestamp", DiscordTimestamp.self)
         editedTimestamp = try object.required("edited_timestamp", Nullable<DiscordTimestamp>.self)

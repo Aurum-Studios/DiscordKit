@@ -148,6 +148,38 @@ import Testing
         #expect(Set(GatewayDispatchName.allCases.map(\.rawValue)).count == 79)
     }
 
+    /// Exposes a sparse actor without synthesizing author or type, retaining exact original JSON.
+    @Test func sparseMessageUpdateActor() throws {
+        let actorNumber = try JSONNumber(rawValue: "1.23000000000000000001e1000")
+        let user: JSONValue = .object([
+            "id": .string("9007199254740993"), "username": .string("actor"),
+            "discriminator": .string("0"), "global_name": .null, "avatar": .null,
+            "future_number": .number(actorNumber),
+        ])
+        let fields: [String: JSONValue] = ["id": .string("1"), "channel_id": .string("2"), "actor": user]
+        let body = try JSONValue.object(fields).serialized()
+        guard case .messageUpdate(let update) = try GatewayDispatch(name: "MESSAGE_UPDATE", data: body),
+              case .value(let actor) = update.actor else {
+            Issue.record("Missing actor from sparse update")
+            return
+        }
+        #expect(actor.id == UserID(rawValue: 9_007_199_254_740_993))
+        #expect(actor.rawFields["future_number"] == .number(actorNumber))
+        #expect(update.rawFields == fields)
+        #expect(update.author == .absent)
+        #expect(update.type == .absent)
+
+        let omitted = try GatewayDispatch(name: "MESSAGE_UPDATE", value: .object([
+            "id": .string("1"), "channel_id": .string("2"),
+        ]))
+        guard case .messageUpdate(let earlier) = omitted else {
+            Issue.record("Missing sparse update")
+            return
+        }
+        #expect(earlier.actor == .absent)
+        #expect(earlier.rawFields["actor"] == nil)
+    }
+
     /// Checks sparse updates, explicit clearing and unvalidated presence-user fields without synthesizing old state.
     @Test func presenceAndSparseUpdates() throws {
         let empty = try GatewayMessageUpdate(data: Data(#"{"id":"18446744073709551615","channel_id":"2"}"#.utf8))
