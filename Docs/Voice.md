@@ -362,7 +362,7 @@ Omitting `d.v` proceeds with unconfirmed v8. A malformed or incompatible
 version throws `VoiceControlFailure.invalidPayload` before the reducer changes
 phase, heartbeat interval or sequence or produces an Identify or Resume effect.
 Direct callers own socket deadlines and closure. On rejection, close the socket
-and discard the reducer. [Supervised session behavior](VoiceSessions.md#session-supervision-and-secure-composition)
+and discard the reducer. [Supervised failure and recovery](VoiceSessions.md#diagnose-a-rejected-hello)
 
 After accepting Hello, the reducer uses its heartbeat interval, exact v8
 `seq_ack` values and matching ACK nonces. Select Protocol is sent once per voice

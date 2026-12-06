@@ -46,12 +46,18 @@ The returned managed session is running under the manager's task, not necessaril
 
 ``VoiceSession`` takes fresh ``VoiceConnectionCredentials``, a TLS WebSocket adapter, an owned UDP factory, real E2EE readiness, finite configuration and a monotonic clock. Initialization opens no socket or device. A direct caller owns and awaits `run()`; terminal return means acquired network/media/E2EE resources have closed. `stop()` is idempotent and unblocks owned work.
 
-The supervisor validates the endpoint and requests Voice Gateway `v=8` on each
-socket. Opcode 8 Hello confirms v8 with the integer `d.v` value 8. If the field
-is omitted, the session proceeds with unconfirmed v8. An incompatible or
-malformed version on either connection ends the session with
-`VoiceControlFailure.invalidPayload` after cleanup. The rejected socket sends
-no Identify, Resume or heartbeat.
+The supervisor validates the endpoint and requests ``VoiceGatewayFrame/version``
+(`v=8`) on each socket. ``VoiceGatewaySessionState/receive(_:)`` validates Opcode
+8 Hello before the handshake advances. An explicit integer `d.v` value of 8
+confirms v8. Omission proceeds with unconfirmed v8. A present `null`, wrong
+type, non-integer spelling or out-of-range value is malformed. A valid integer
+other than 8 is incompatible.
+
+A malformed or incompatible version ends the session before that socket sends
+Identify, Resume or a heartbeat. A standalone ``VoiceSession/run()`` throws
+``VoiceControlFailure/invalidPayload`` after cleanup. For managed sessions,
+the manager observes a later failure in its owned run task. DAVE readiness
+separately gates media, including after Resume.
 
 After accepting Hello, the supervisor schedules heartbeats using its interval,
 discovers UDP only from the negotiated peer and installs the accepted RTP-size
@@ -62,8 +68,8 @@ Resumable socket replacement preserves the exact transport nonce authority and r
 
 ``VoiceSession/play(_:)`` pauses PCM source consumption while a resumable socket loss or authenticated key transition revokes media. The wait uses the finite session handshake budget and remains cancellation-aware. If revocation invalidates a frame already waiting for its send slot, playback discards that consumed frame and resumes with the next source frame after actual authorization. The retained pipeline resets pacing while preserving nonce and RTP authorities; no frame is replayed. Source, format, cryptographic and transport failures, and any partial termination-silence failure, still close the session.
 
-DiscordDAVE's adapter implements ``VoiceSessionE2EE`` from a separate product. Share its monotonic-seconds closure with the supervisor and supply the trusted external sender, authenticated group ID and shared signing identity. See the [secure session composition guide](https://github.com/CarsonAurum/DiscordKit/blob/main/Docs/VoiceSessions.md) for the complete boundary.
+DiscordDAVE's adapter implements ``VoiceSessionE2EE`` from a separate product. Share its monotonic-seconds closure with the supervisor and supply the trusted external sender, authenticated group ID and shared signing identity. See the [secure session composition guide](https://github.com/Aurum-Studios/DiscordKit/blob/main/Docs/VoiceSessions.md) for the complete boundary.
 
 ### Verify supervision without credentials
 
-Use injected transports and clocks to test both event orders, null endpoint, replacement, stale generation, deadlines, ACK debt, resume, canceled factory, early E2EE controls and repeated cleanup. Local synthetic UDP peers do not qualify a real Discord join, physical route changes, independent crypto review or every platform/device.
+Use injected transports and clocks to test both event orders, null endpoint, replacement, stale generation, deadlines, ACK debt, resume, canceled factory, early E2EE controls and repeated cleanup. Scripted sockets cover explicit and omitted Hello versions, rejection before handshake traffic, redacted diagnostics and cleanup on both generations. Live Discord, physical route changes, independent crypto review and platform or device qualification require their own evidence.

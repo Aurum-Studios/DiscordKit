@@ -119,3 +119,23 @@ review SHA, narrow diff verification, resource disposition and tracker receipt
 are in the Git-common review handoff. Independent source review, hosted
 certification, live Discord, and native MLS++ interoperability remain separate
 qualification steps.
+
+## Documentation checkpoint
+
+The Documentation checkout starts at the independently accepted implementation
+candidate `f8684b845a115ff73bfa2c82a089a2b243c9567e`. The [review record](../../../Reviews/DKIT-8.md)
+links that decision to the approved base. The new Voice guide section
+explains the terminal error, fixed diagnostic fields, managed-session failure
+accounting and recovery through a fresh join. The DocC guide links the version
+constant, reducer, run method and failure case. The changelog and offline
+VoiceBot example point readers to the relevant guide and scripted checks.
+
+The checkpoint uses Markdown and preserves the Swift sources, symbol contracts,
+example implementation, dependencies and build configuration. Earlier tested
+code evidence applies to the same product inputs. Native reference validation
+reuses the retained Swift 6.4.2 DiscordVoice symbol graph from the accepted
+source and converts the affected catalog with strict diagnostics. Its curation,
+rendered references, local documentation links, example listings, exact-revision
+Knowledge Base preview, notices and diff checks are recorded under
+`dkit-receipts/DKIT-8/20261206T142317Z/docs/` in Git-common storage. The exact
+final independent review and readiness receipt remain there to preserve the seal.

@@ -15,14 +15,18 @@ copyright:end -->
 | Verified base | `origin/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
 | Predecessor | `plan/DKIT8` at `170e7140049c09a79fa707184e879c0e73172bc4` |
 | Implementation checkout | `impl/DKIT8`, opened at the exact plan SHA |
-| Active phase | Implementation complete, independent review next |
+| Active phase | Documentation, exact-seal review gate |
+| Reviewed predecessor | `rev/DKIT8` at `f8684b845a115ff73bfa2c82a089a2b243c9567e` |
+| Documentation checkout | `docs/DKIT8` |
 | Full validation checkpoint | `a2ebbd8b53c55a6c6509f7748066fbd644f204f2` |
 | Exact plan approval | User approved `170e7140049c09a79fa707184e879c0e73172bc4` in the DKIT-8 chat. |
 | Coordinator | DKIT-8 chat `01a24bbb-98df-74b3-a2da-3d7bd0728bd2` |
 
 The canonical [plan](../../../Plans/DKIT-8.md) contains five acceptance IDs and
 three completed phases. [Evidence](EVIDENCE.md) records baseline results,
-acceptance coverage and the exact revision used for full validation.
+acceptance coverage and the exact revision used for full validation. The
+[review record](../../../Reviews/DKIT-8.md) checkpoints the accepted
+implementation review.
 The repository default, advertised origin HEAD and local clean `main` agreed
 on the base at workspace creation. The issue had no prior plan, run,
 matching ref/worktree, Git-common receipt or competing writer. Separate
@@ -36,8 +40,9 @@ and live state names identify State field `186-37`, Backlog `162-15` and
 Awaiting Approval `162-17`. Planning read back Awaiting Approval. At
 implementation entry, YouTrack read back Implementation `162-18` and
 assignee `CarsonAurum` after confirming DiscordKit Team membership. The
-validation phase read back Testing `162-19`. The post-seal handoff records
-the Review `162-20` transition. Exact plan approval opens the
+validation phase read back Testing `162-19`. The implementation handoff
+read back Review `162-20`. The independent source review read back
+Documentation `162-21`. Exact plan approval opens the
 [publication checkpoint](../../../YouTrack/Knowledge-Base.md#publish-an-approved-task).
 
 Knowledge Base plan approval: 170e7140049c09a79fa707184e879c0e73172bc4 Docs/Plans/DKIT-8.md
@@ -55,10 +60,11 @@ implementation lineage. At implementation entry and validation, the
 advertised GitHub default remained at the approved base. The standard
 checkout was three local CI commits ahead when implementation began.
 
-The final task-record commit seals the review candidate. The exact SHA and
-post-commit validation, tracker read-back and worktree disposition are in
-`dkit-receipts/DKIT-8/20261206T142317Z/review-handoff.json` in Git-common storage.
-Open `rev/DKIT8` at the sealed implementation tip and hand that checkout
-and the recorded base to `discordkit-review`. Keep the implementation ref
-available through accepted review. Integration and delivery have separate
-gates.
+The accepted source and its transition are recorded in
+`dkit-receipts/DKIT-8/20261206T142317Z/review-to-documentation.json` in
+Git-common storage. The Documentation checkout starts at that exact SHA.
+The Docs coordinator maintains the candidate and its validation under
+`docs/` in this run's receipt directory. The final independent verdict
+and readiness handoff bind the documentation seal and the approved base.
+The readiness handoff preserves those exact identities for a separately
+authorized integration stage.
