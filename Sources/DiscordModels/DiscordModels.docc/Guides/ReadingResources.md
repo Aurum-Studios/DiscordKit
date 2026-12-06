@@ -30,9 +30,11 @@ Many enums use the open `RawValue` wrapper from DiscordCore. Switch on a known v
 
 ### Read an audio link preview
 
-Discord can generate a preview for a direct audio link. The REST message and
-Gateway message models expose its discriminator as
-``MessageEmbedType/audio`` and its metadata through ``MessageEmbed/audio``.
+Discord can generate a preview for a direct audio link. Read
+``Message/embeds`` on a REST message or on the message delivered through
+``GatewayMessageCreate/message``. The preview uses the
+``MessageEmbedType/audio`` discriminator. ``MessageEmbed/audio`` carries its
+metadata when Discord includes the object.
 
 ```swift
 import DiscordModels
@@ -59,10 +61,20 @@ if case let .value(type) = embed.type,
 } else {
     assertionFailure("Expected an audio preview with a source URL")
 }
+
+let withoutMetadata = try MessageEmbed(data: Data(#"{"type":"audio"}"#.utf8))
+if case let .value(type) = withoutMetadata.type {
+    assert(type.knownValue == .audio)
+    assert(withoutMetadata.audio == .absent)
+} else {
+    assertionFailure("Expected the audio discriminator")
+}
 ```
 
-``MessageEmbedAudio`` exposes the source URL, proxy URL, content type and media
-description as separate optional strings. An omitted object or member is
+``MessageEmbedAudio`` exposes the source URL, proxy URL, content type and
+``MessageEmbedAudio/mediaDescription`` as separate optional strings. Use
+`mediaDescription` for the preview text. The ordinary `description` follows the
+response model's diagnostic redaction contract. An omitted object or member is
 `.absent`. A present empty object has four absent members. An explicit
 `null`, a non-object `audio`, or a non-string value for a known audio member
 throws `DiscordError.transport(.invalidResponse)`. The raw JSON retains
@@ -75,6 +87,10 @@ audio preview fields in requests.
 ### Separate full snapshots from sparse events
 
 REST resources and Gateway updates serve different purposes. A partial update can omit fields that must remain untouched in a cache. A guild's embedded child arrays need not describe every member, channel or role. Preserve provenance, field completeness, nullability and ordering when deriving state; the DiscordCache product supplies those policies.
+
+When applying a message update, ``GatewayMessageUpdate/embeds`` preserves the
+wire distinction. Keep the cached embed list for `.absent`. Replace the list
+when the field carries a value, including `.value([])` to clear it.
 
 ``GatewayDispatch`` lets you decode known dispatch names while retaining unknown dispatch data. Decode only the payload needed by the consumer, handle malformed known payloads explicitly and retain the bounded original event when recovery needs it. Parsing a payload does not establish current permissions, membership, authenticated provenance or durable delivery.
 

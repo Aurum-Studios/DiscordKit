@@ -96,12 +96,11 @@ remains available to its host owner.
 | DKIT-3-AC4 | Both response-only keys were rejected independently. The rich-embed control encoded its expected body. |
 | DKIT-3-AC5 | Strict native reference, the executable reading guide example, the scoped parity resolution and source compatibility checks passed. |
 
-Review the shared response projection, the REST and Gateway caller paths,
-the rich-embed request regressions and the scoped parity evidence against the
-[approved plan](../../../Plans/DKIT-3.md). Formal review entry remains pending
-the inherited full-test and current-date parity results. The handoff is for
-local source review. Hosted CI, independent acceptance and release evidence
-remain separate gates.
+The initial review examined the shared response projection, the REST and
+Gateway caller paths, the rich-embed regressions and the scoped parity evidence
+against the [approved plan](../../../Plans/DKIT-3.md). The inherited full-test
+and current-date parity failures blocked that handoff. The
+[triage checkpoint](#triage-checkpoint) records their resolution.
 
 ## Triage checkpoint
 
@@ -140,3 +139,28 @@ collector baseline selection and the unchanged audio behavior. The approved
 plan remains readable after retirement of its checkout. The run's Git-common
 `triage/` directory holds the exact candidate, validation logs, worktree
 disposition and independent review handoff. All commits stay local.
+
+## Documentation checkpoint
+
+The checkpoint continues from the independently accepted candidate
+`e20b34a828caf5ae41e72837069175afa8f6f66b` against recorded base
+`34ec5a62c236b25cc9eefed0fc4218f5928181bb`.
+
+The reading guide identifies the REST and Gateway access paths, shows an audio
+discriminator with omitted metadata, and explains absent versus empty embeds in
+a sparse Gateway update. It names the preview description property and its
+diagnostic redaction boundary. The changelog links to scoped compatibility
+guidance. Source inspection confirmed that the existing public and internal
+audio contracts and the NIO adapter guidance match the implementation.
+
+The pinned `DiscordModels` target built on arm64 macOS with Apple Swift 6.4.2
+and Xcode 27.2. The model-only DocC curator reported zero generated changes.
+Strict conversion rebuilt the affected archive and inspection resolved nine
+guide and symbol links. The revised Swift guide example compiled and ran
+with assertions, and all 32 maintained DocC example listings passed. The
+accepted triage receipts cover the full 36-module archive and product checks.
+The Documentation diff changes only Markdown and run records.
+
+The [review record](../../../Reviews/DKIT-3.md) preserves both earlier verdicts.
+The exact sealed candidate, its check receipts, final independent review and
+readiness record are stored under `docs/` in the same Git-common run directory.
