@@ -15,10 +15,13 @@ The public API comparison against the approved base showed two additions,
 merged 36 public module archives from verified library graphs. Both actor
 references rendered and resolved from their parent pages.
 
-The full Swift run reported one `hostNUL` case failure that reproduced on
-the exact base. Current-date parity still stops at inherited source freshness
-requirements. The structural diagnostic verified all five generated outputs
-without changing the repository policy. [DKIT-2 evidence](Tasks/DKIT-2/20261206T020349Z/EVIDENCE.md)
+The initial candidate reproduced the base's `hostNUL` failure and inherited
+parity expiry. The authorized repairs at
+`91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5` passed all 2,731 Swift tests,
+current-date inventory, generation and parity validation, and a new strict
+36-module archive. The repairs retain the 30-day policy and give all 57
+inherited sources individual verification evidence.
+[DKIT-2 evidence](Tasks/DKIT-2/20261206T020349Z/EVIDENCE.md#repair-validation)
 
 ## Blank guidance alignment
 

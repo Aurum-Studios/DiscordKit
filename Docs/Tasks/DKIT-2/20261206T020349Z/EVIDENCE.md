@@ -83,7 +83,7 @@ parity tools used three jobs.
   contract cross-references, 952 reviewed definitions, and all five
   byte-identical generated artifacts. It rendered from the committed records,
   with their original dates and 30-day policy. The current-date freshness
-  gates remain open.
+  gates remained open at this checkpoint.
 - CI helpers ran 701 Python tests with eight skips. The browser bridge's 38
   Node tests passed. Copyright synchronization and Git whitespace checks passed.
 
@@ -96,3 +96,53 @@ logs under the Git common directory at
 `dkit-receipts/DKIT-2/20261206T020349Z/implementation/`. Current-date parity
 and offline macOS suite notices remain visible in that receipt. Hosted
 certification, live Discord qualification and delivery are outside this handoff.
+
+## Authorized baseline repairs
+
+Carson authorized two local baseline repairs after the independent review of
+`ef762f28785d34eb89f3fa4312aca2e02b689d00`. The
+[approved actor plan](PLAN.md) and its base
+`a63def878341ac6df6a5daba33d483857649dabb` remain the lineage for the run.
+
+- `790c6c6aa2181b034dd07b6c9cd9e9eed8e11e59` fixes NIO HTTP and WebSocket
+  hostname validation. Foundation can preserve a percent-encoded control byte
+  in its host projection. The shared request validator also checks the bytes
+  after one percent-decoding pass and rejects malformed hosts before reserving
+  a connection or resolving DNS. Valid host formatting, TLS and request-target
+  construction continue to use their existing representation. The original
+  HTTP `hostNUL` fixture and direct HTTP and WebSocket validator cases pass.
+- `91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5` records re-verification of all 57
+  inherited source pins. The original hashes, revisions, discovery membership
+  and 30-day policy stay intact. The collector now keeps its exact original
+  comparison refs independently of the per-source verification date. The
+  [source review](../../../Parity/changes/2026-12-06-reviewed-source-refresh.md)
+  and [per-source ledger](../../../Parity/reviewed-source-refresh-2026-12-06.json)
+  bind each renewed date to the historical and current official inputs.
+
+## Repair validation
+
+The repaired source was tested at `91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5`
+on macOS 27.2.1 arm64 with Apple Swift 6.4.2 and Xcode 27.2 (27B52).
+The review handoff after that source commit contains evidence Markdown.
+
+| Check | Result |
+| --- | --- |
+| Focused Swift validation | 71 tests passed across six suites, including the original hostNUL case, both direct validator cases, and the actor REST and Gateway fixtures. |
+| Full Swift package | The pinned build and all 2,731 tests passed. |
+| Current inventory and parity | The stock inventory validator, generator write and check, and parity check passed at the standard UTC date. 952 reviewed definitions and five byte-identical generated artifacts. Three generated reports/fixtures carry the new review date. |
+| Public API | Fresh symbol extraction against the exact base found only the two additive actor properties, with zero changed or removed declarations. |
+| Native reference | Strict conversion and merge passed for all 36 public modules. Both actor references and the NIO hostname guide rendered. The first SwiftBuild graph set differed from committed Logging navigation; a native rebuild of that module's graph restored the expected curation. The archive used the validated library graphs. |
+| Documentation and workspace | DiscordModels curation, all 32 DocC examples, the curated Knowledge Base renderer, copyright, local links and git diff checks passed. |
+| Helper checks | Python ran 701 tests with eight skips. The Node bridge passed all 38 tests. The updated collector also selected the same two original revisions against the actual refreshed catalog. |
+
+The pinned Swift checks used `--disable-sandbox --force-resolved-versions
+--jobs 4`. The focused and full test runs also used `--no-parallel`. The
+focused filter included `HTTPAdapterTests`, `WebSocketAdapterTests`,
+`MessageTests`, `GatewayDispatchTests` and `MessageEndpointTests`.
+The parity commands used the current-date checks with `--force-resolved-versions
+--jobs 3` from `Tools/DiscordKitTools`. They used the unmodified 30-day policy.
+
+This receipt covers local execution and read-only public provenance. Hosted
+platform, live Discord and delivery qualification remain separate. The
+independent exact-candidate review and full command logs are retained in the
+Git common directory at `dkit-receipts/DKIT-2/20261206T020349Z/baseline-repair/`.

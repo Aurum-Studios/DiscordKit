@@ -9,39 +9,37 @@ copyright:end -->
 
 ## Identity and gate
 
-- Run `20261206T020349Z`, branch `codex/DKIT-2-message-actor`.
-- Base `a63def878341ac6df6a5daba33d483857649dabb`.
-- Carson approved the [exact plan](PLAN.md) and both phases, with Git commits
-  kept local through review handoff.
-- Both implementation phases are committed. Tested source and fixtures are at
-  `c08b62d03b3218b487fc6dac30e82c76d05a81f6`. The exact handoff SHA and
-  independent review receipt are recorded outside this commit.
-- See [acceptance and validation evidence](EVIDENCE.md). Repository-wide
-  macOS and parity freshness checks retain failures reproduced on the base.
-  This checkpoint is the local review handoff.
+- Run `20261206T020349Z`, workspace key `DKIT2`, implementation branch `impl/DKIT2`.
+- Base `a63def878341ac6df6a5daba33d483857649dabb`. The
+  [approved actor plan](PLAN.md) is
+  `5967133077440404b8d96a49b9312557ffc1a773`.
+- The initial review of `ef762f28785d34eb89f3fa4312aca2e02b689d00` found the
+  package's macOS host-validation failure and inherited parity expiry. Carson
+  then authorized both local baseline repairs, with Git commits kept local.
+- The [repair evidence](EVIDENCE.md#authorized-baseline-repairs) records
+  passing required local checks on tested source
+  `91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5`. The review workspace and exact
+  handoff SHA are bound to the receipt outside this commit.
 
 ## Tracker synchronization
 
 YouTrack read back **Backlog** at issue revision `2026-12-05 19:50:19`. The
-required field and state IDs remain unavailable through the connector, and
-the repository mapping is empty. Lifecycle synchronization is pending.
+connector exposes the state labels and the repository mapping is empty.
+Verified field and value IDs and the named human implementer are pending.
 [YouTrack DKIT-2](https://issues.aurum-studios.com/issue/DKIT-2)
 
 Knowledge Base plan approval: 5967133077440404b8d96a49b9312557ffc1a773
 
-The publication preflight reached the missing local Project History receipt
-gate. Task publication awaits that receipt and verified issue visibility.
+The publication preflight remains pending a verified Project History receipt
+and issue visibility.
 
 ## Ownership and resources
 
-The implementation coordinator reused the single attached issue worktree and
-made no changes to the standard checkout. The separate LOCAL-1 task
-advanced local `main` during validation. GitHub `main` still resolved to
-the approved DKIT-2 base at read-back. The local issue branch and its
-attached checkout are retained for Carson's review. Reuse that checkout at the
-verified tip for further in-scope work. Release it when idle and the branch
-and records are verified.
+The coordinator reused `impl/DKIT2` and preserved the standard checkout.
+Keep the implementation predecessor through the review handoff. Reuse the
+locally attached `rev/DKIT2` at the review receipt's exact tip for the next
+stage. Hosted certification, integration and delivery require their own
+authorization and receipts.
 
-Keep compact receipts under the Git common directory at
-`dkit-receipts/DKIT-2/20261206T020349Z/implementation/`. The worktree and build
-resource disposition are recorded with the exact local handoff in that directory.
+Compact evidence and the review-workspace disposition live under the Git
+common directory at `dkit-receipts/DKIT-2/20261206T020349Z/baseline-repair/`.
