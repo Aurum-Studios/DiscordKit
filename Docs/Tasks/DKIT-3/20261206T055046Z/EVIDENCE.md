@@ -42,8 +42,19 @@ copyright:end -->
   nested values, raw fields, decoder bounds, redacted diagnostics and the
   existing image and video projections cover DKIT-3-AC1 and DKIT-3-AC3.
 
+## Phase 2 · REST, Gateway and request validation
+
+- `swift test --force-resolved-versions --jobs 5 --filter 'MessageTests|MessageRequestTests|GatewayDispatchTests|MessageEndpointTests|MessageCatalogIntegrationTests'`
+  passed 52 tests across five suites. The scripted REST peer observed exactly
+  one bot-authenticated message GET. Both Gateway dispatches retained complete,
+  partial and omitted audio previews, conventional embeds and future fields. The
+  update fixture distinguished an omitted embed list from an empty list.
+- The message-create fixture rejected each response-only key independently
+  and encoded the same expected JSON for an authorable rich embed. The fixtures
+  cover DKIT-3-AC2 and DKIT-3-AC4 through the public caller paths.
+
 ## Acceptance coverage
 
-The remaining caller, request and documentation checks run in phases 2 and 3. The
+The remaining documentation and regression checks run in phase 3. The
 [validation plan](../../../Plans/DKIT-3.md#validation) gives the commands and
 evidence expected at that handoff.

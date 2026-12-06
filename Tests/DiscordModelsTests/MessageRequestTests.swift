@@ -222,6 +222,23 @@ import Testing
         }
     }
 
+    /// Message creation rejects each response-only audio key and still encodes an authorable rich embed.
+    @Test func audioLinkPreviewsAreResponseOnly() throws {
+        let discriminatorOnly = Data(#"{"type":"audio"}"#.utf8)
+        let audioObjectOnly = Data(#"{"audio":{"url":"https://media.invalid/clip.ogg"}}"#.utf8)
+        for bytes in [discriminatorOnly, audioObjectOnly] {
+            let embed = try MessageEmbed(data: bytes)
+            #expect(throws: DiscordError.validation(.invalidValue)) {
+                try MessageCreate(embeds: .value([embed]))
+            }
+        }
+
+        let rich = try MessageEmbed(title: "Authorable rich embed")
+        let request = try MessageCreate(embeds: .value([rich]))
+        let expected = try JSONValue.parse(#"{"embeds":[{"title":"Authorable rich embed"}]}"#)
+        #expect(try JSONValue.parse(request.serialized()) == expected)
+    }
+
     /// Shared theme requests enforce documented upper bounds while retaining optional nullable base selection.
     @Test func sharedThemeBounds() throws {
         for json in [

@@ -38,6 +38,82 @@ import Testing
         }
     }
 
+    /// Message creation and sparse updates project the same audio metadata and preserve mixed raw embeds.
+    @Test func audioLinkPreviews() throws {
+        let fixtures = try JSONValue.parse("""
+        [
+          {"type":"audio","audio":{"url":"https://media.invalid/a%2Fb.ogg#sample","proxy_url":"https://proxy.invalid/clip.ogg","content_type":"audio/ogg","description":"A voice clip","future_audio":"metadata"}},
+          {"type":"audio","audio":{"content_type":"audio/wav"}},
+          {"type":"audio"},
+          {"type":"rich","title":"Rich preview"},
+          {"type":"future_preview","future_embed":{"enabled":true}}
+        ]
+        """)
+        let seed = try #require(GatewayCatalogFixture.dispatchSources[.messageCreate])
+        guard case .object(var createFields) = try JSONValue.parse(seed) else {
+            Issue.record("The message-create fixture must be a JSON object")
+            return
+        }
+        createFields["embeds"] = fixtures
+        let updateFields: [String: JSONValue] = ["id": .string("1"), "channel_id": .string("2"), "embeds": fixtures]
+        let create = try GatewayDispatch(name: "MESSAGE_CREATE", data: JSONValue.object(createFields).serialized())
+        let update = try GatewayDispatch(name: "MESSAGE_UPDATE", data: JSONValue.object(updateFields).serialized())
+        guard case .messageCreate(let created) = create,
+              case .messageUpdate(let updated) = update,
+              case .value(let updatedEmbeds) = updated.embeds else {
+            Issue.record("The message dispatches must expose their embed lists")
+            return
+        }
+
+        for embeds in [created.message.embeds, updatedEmbeds] {
+            try #require(embeds.count == 5)
+            #expect(JSONValue.array(embeds.map { $0.jsonValue() }) == fixtures)
+            for embed in embeds.prefix(3) {
+                guard case .value(let type) = embed.type else {
+                    Issue.record("The preview is missing its embed type")
+                    return
+                }
+                #expect(type.knownValue == .audio)
+            }
+            guard case .value(let complete) = embeds[0].audio, case .value(let partial) = embeds[1].audio else {
+                Issue.record("The expected audio metadata was not projected")
+                return
+            }
+            #expect(complete.url == .value("https://media.invalid/a%2Fb.ogg#sample"))
+            #expect(complete.proxyURL == .value("https://proxy.invalid/clip.ogg"))
+            #expect(complete.contentType == .value("audio/ogg"))
+            #expect(complete.mediaDescription == .value("A voice clip"))
+            #expect(complete.rawFields["future_audio"] == .string("metadata"))
+            #expect(partial.url == .absent)
+            #expect(partial.proxyURL == .absent)
+            #expect(partial.contentType == .value("audio/wav"))
+            #expect(partial.mediaDescription == .absent)
+            #expect(embeds[2].audio == .absent)
+            #expect(embeds[3].title == .value("Rich preview"))
+            guard case .value(let futureType) = embeds[4].type else {
+                Issue.record("The future embed type was discarded")
+                return
+            }
+            #expect(futureType.knownValue == nil)
+            #expect(futureType.rawValue == "future_preview")
+            #expect(embeds[4].rawFields["future_embed"] == .object(["enabled": .bool(true)]))
+        }
+    }
+
+    /// An omitted update embed list leaves prior embeds alone while an empty list is explicit.
+    @Test func audioLinkPreviewUpdateEmbedListPresence() throws {
+        let omitted = Data(#"{"id":"1","channel_id":"2"}"#.utf8)
+        let cleared = Data(#"{"id":"1","channel_id":"2","embeds":[]}"#.utf8)
+        let sparse = try GatewayDispatch(name: "MESSAGE_UPDATE", data: omitted)
+        let empty = try GatewayDispatch(name: "MESSAGE_UPDATE", data: cleared)
+        guard case .messageUpdate(let sparseUpdate) = sparse, case .messageUpdate(let emptyUpdate) = empty else {
+            Issue.record("The update fixtures must decode as message updates")
+            return
+        }
+        #expect(sparseUpdate.embeds == .absent)
+        #expect(emptyUpdate.embeds == .value([]))
+    }
+
     /// Decodes the catalog on cooperative child-task stacks and bounds the enum's inline storage.
     /// This guards the regression where a large unboxed union overflowed async worker stacks before decoding.
     @Test func asyncDispatchDecodingUsesBoundedStorage() async throws {

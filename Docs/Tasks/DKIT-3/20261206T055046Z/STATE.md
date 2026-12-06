@@ -51,5 +51,6 @@ checkout was clean at the recorded base before the implementation worktree opene
 Retain `plan/DKIT3` through implementation. Retire its checkout and ref after
 the successor is complete and plan and run records are verified in surviving
 history. Phase 1 covers the typed response model, model fixtures and generated
-API reference. Phase 2 covers REST, Gateway and rich-embed request regression
+API reference. Phase 2 verified the REST, Gateway and rich-embed request
+boundaries. Phase 3 reconciles the guide, parity records and exact-candidate
 checks. All commits stay local.
