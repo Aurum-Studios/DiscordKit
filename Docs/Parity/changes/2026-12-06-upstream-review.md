@@ -61,9 +61,14 @@ OAuth token authentication and discovery, and
 [DKIT-7](https://issues.aurum-studios.com/issue/DKIT-7) the Application Identity
 `user_id` contract. Voice Hello version negotiation and Media Sink Wants carry
 forward under [DKIT-8](https://issues.aurum-studios.com/issue/DKIT-8) and
-[DKIT-9](https://issues.aurum-studios.com/issue/DKIT-9). The libdave 1.3 proposal
-review is separate from the written and OpenAPI comparisons.
-[DKIT-10](https://issues.aurum-studios.com/issue/DKIT-10)
+[DKIT-9](https://issues.aurum-studios.com/issue/DKIT-9).
+
+The proposal-batch follow-up to the separate libdave 1.3 review is recorded
+under DKIT-10. DKIT-13 tracks retaining and selecting among applicable local
+candidates within an epoch.
+[DAVE proposal batch parity](2026-12-06-dave-proposal-batches.md) ·
+[DKIT-10](https://issues.aurum-studios.com/issue/DKIT-10) ·
+[DKIT-13](https://issues.aurum-studios.com/issue/DKIT-13)
 
 The animated emoji format recommendation clarifies when to request WebP.
 Other anchor, link and table changes and the documentation formatter update

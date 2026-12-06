@@ -9,6 +9,10 @@ copyright:end -->
 
 ## Unreleased
 
+- Apply each DAVE proposal append or revoke batch atomically. A refused batch
+  preserves the live epoch, queued proposals and tentative commit, so the
+  session can process the next valid control.
+  [DAVE batch behavior and parity](Parity/changes/2026-12-06-dave-proposal-batches.md)
 - Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
   before opening a connection.
 - Expose the optional message actor in REST messages, Gateway message creation
