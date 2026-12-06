@@ -41,10 +41,10 @@ API_COMPONENTS = {
     "macros": ("0.15.0", ("api-baseline-macros-0.15.0.json",)),
     "extensions": ("0.15.0", ("api-baseline-extensions-0.15.0.json",)),
 }
-# The Linux agent can admit just one compiler process. Both large graphs were
-# still compiling at the shared 20-minute deadline on that agent.
-LINUX_COMPILE_BUDGETS = {"root": 2460, "release": 7200}
+# The Linux agent can admit just one compiler job. Allow 40 minutes per
+# command for the large graphs. Load builds both debug and optimized products.
 LINUX_COMPILE_COMMAND_SECONDS = 2400
+LINUX_COMPILE_BUDGETS = {"root": 2460, "release": 7200, "load": 2 * LINUX_COMPILE_COMMAND_SECONDS + 60}
 
 
 def verify_checkout(repository):

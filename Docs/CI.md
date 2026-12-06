@@ -76,7 +76,9 @@ separate compatible agents. [TeamCity dependencies](https://www.jetbrains.com/he
 Between test groups, the native driver clears the selected SwiftPM output
 before restoring its verified archive. Each phase keeps separate diagnostics.
 The default SwiftPM worker budget is two per job. The native helper also checks
-observed host resources before starting bounded commands.
+observed host resources before starting bounded commands. Linux root, release,
+and load-test compile commands have a 40-minute timeout. The load-test package
+has an 81-minute compile budget for its debug and optimized builds plus setup.
 
 TeamCity uploads each archive part as a separate file. Use artifact directory
 names such as `root-tar-gz-parts` so TeamCity treats the destination as a
