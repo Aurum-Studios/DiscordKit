@@ -5,7 +5,7 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 copyright:end -->
 
-# DKIT-6 planning evidence
+# DKIT-6 evidence
 
 ## Acceptance coverage at the base
 
@@ -142,3 +142,41 @@ listing, release-maintenance, link and copyright checks passed.
 The exact commit, final focused rerun, tracker read-back and fresh review
 request are recorded in the Git-common rework handoff. Independent review,
 hosted qualification and live Discord qualification remain pending.
+
+## Accepted implementation review
+
+The independent receipt for `8171ebfe7ff87e9f274c0910ea948b56e8f12ab4`
+records a pass against `9abd9d2ee0aba8458e93eba67465ac93e869c185` and closes
+all three findings. Its SHA-256 is
+`77002627fde1dd9570837ea0272d24297ad215efbe0d15ca368a2f9041e6bc94`.
+The independent macOS arm64 Swift 6.4.2 serial run reported 2,747 tests
+in 343 suites with one opt-in MLS++ interoperability skip. The earlier
+concurrent attempt reported 62 issues, including deadline failures.
+The same SHA passed 102 focused Swift tests in 12 suites, the root and
+OAuthApp builds, strict root DocC, and the approved-base API comparison.
+The Python CI helpers reported 705 tests with eight skips. All 38 browser
+bridge tests passed. [Independent review](../../../Reviews/DKIT-6.md)
+
+## Documentation validation
+
+This checkpoint identifies the Basic and POST encoding rules separately,
+clarifies when OAuth and REST errors apply, and aligns the declaration
+contracts, example guidance, and release note. On macOS arm64 and Swift
+6.4.2, the current OAuthApp built, both Basic snippets type-checked and
+32 tutorial listings matched the executable examples. The local Markdown
+check verified 45 relative links and six heading fragments. The source
+audit found zero missing comments across 10,778 callable declarations.
+
+SwiftPM emitted the public library graphs before reporting an error on the
+synthesized `DiscordKitPackageTests` module. The 35 public graph files
+were checked against all 33 declared root library modules before running
+the strict DocC build. The build merged all 33 root modules. The rendered
+OAuth client, authentication, method, endpoint and guide pages resolved the
+affected symbol and cross-reference links.
+
+The accepted product tests apply to the documentation descendant after
+checking the complete intervening diff. The Swift changes are declaration
+comments. Executable examples, tests and dependency inputs retain the
+accepted content. The final review and readiness receipts bind the sealed
+commit and recorded base to the documentation results under
+`documentation-checks/` in the Git-common run storage.

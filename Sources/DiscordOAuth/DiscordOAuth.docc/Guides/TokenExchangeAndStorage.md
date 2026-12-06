@@ -13,8 +13,14 @@ revocation through an injected REST client. Confidential clients keep their
 secrets on the backend. The existing initializer sends confidential credentials
 as form fields. Use `OAuthClient.confidential(rest:authentication:method:)`
 with `.clientSecretBasic` when the backend should send HTTP Basic. Basic
-places the form-encoded client ID and secret in one Authorization header.
-Select `.clientSecretPost` to send the credentials as form fields explicitly.
+places the form-encoded client ID and secret in one Authorization header and
+omits both credentials from the form. Select `.clientSecretPost` to send the
+credentials as form fields explicitly. See
+``OAuthClientAuthentication`` and ``OAuthConfidentialClientMethod`` for the
+supported credential and method choices.
+
+This example assumes an injected REST client and backend-owned application
+credentials.
 
 ```swift
 let oauth = try OAuthClient.confidential(
@@ -49,8 +55,10 @@ bearer policy.
 `WithConfidentialMethod` factories to select authentication explicitly.
 The existing REST policy bounds retries after an explicit 429. A submitted request with an
 uncertain outcome needs reconciliation before retrying. Client authentication
-never falls back to another method. OAuth failures use closed error categories
-and omit server descriptions that could reveal codes or tokens.
+never falls back to another method. ``OAuthClient`` maps OAuth failures to
+closed categories and omits server descriptions that could reveal codes or
+tokens. Executing a descriptor directly through the REST client uses the
+redacted REST API error contract, with explicit bounded access to error details.
 
 A response's scopes describe that authorization snapshot. Optional advanced-bot guild/webhook data remains partial and sensitive; it does not create another credential category or prove future membership.
 

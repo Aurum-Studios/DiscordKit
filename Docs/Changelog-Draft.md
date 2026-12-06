@@ -23,10 +23,11 @@ copyright:end -->
   URL strings, content type, and `mediaDescription`. Handle `.audio` in
   exhaustive switches on `MessageEmbedType`. [Audio preview behavior and compatibility](Parity/changes/2026-12-06-audio-link-previews.md)
 - Offer HTTP Basic client authentication for OAuth code exchange, refresh,
-  client credentials and revocation through `OAuthClient.confidential` and
-  the explicit descriptor factories. Existing confidential calls keep form
-  credentials. No-secret S256 exchange is available independently of the
-  Developer Portal setting required for no-secret refresh.
+  client credentials, and access or refresh token revocation through
+  `OAuthClient.confidential` and the named descriptor factories. Existing
+  confidential calls keep form credentials and existing factory references
+  keep their inferred types. No-secret S256 code exchange is available
+  independently of the Developer Portal setting required for no-secret refresh.
   [OAuth client authentication](Parity/changes/2026-12-06-oauth-client-authentication.md)
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.
 - Define TeamCity certification for Linux x64 and macOS ARM64, with independent

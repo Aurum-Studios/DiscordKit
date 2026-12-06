@@ -9,21 +9,21 @@ copyright:end -->
 
 ## OAuth client authentication
 
-The earlier DKIT-6 candidate `5487ecc6d8f56e801355dbfe16951812f32f6521`
-reported 89 focused tests across nine suites on Swift 6.4.2 and macOS arm64.
-Independent review then found a function-type inference regression. Named
-opt-in entry points now preserve the legacy references. The repair adds a
-consumer regression and checks Basic punctuation independently of the
-legacy form encoding.
+Independent review accepted `8171ebfe7ff87e9f274c0910ea948b56e8f12ab4`.
+The exact candidate passed 102 focused Swift tests in 12 suites. They covered
+legacy factory inference, all five named descriptor factories, authentication
+placement, S256 binding, revocation, redaction and bounded retry behavior.
+The full serial macOS arm64 run on Swift 6.4.2 reported 2,747 tests in
+343 suites with one opt-in MLS++ interoperability skip. A separate concurrent
+attempt reported 62 issues, including deadline failures. The OAuthApp build,
+approved-base API comparison and strict 33-module root DocC conversion passed.
 
-The earlier offline fixtures checked form, Basic and no-secret request
-shapes, S256 and revocation binding, redaction and bounded retry behavior.
-The full macOS run reported 2,745 tests across 342 suites with one opt-in
-MLS++ interoperability skip. The repair passed 102 focused tests across
-12 suites, including the inferred Swift references and all five named Basic
-descriptor factories. The OAuthApp build, API comparison against the approved
-base and strict 33-module root DocC conversion passed.
+The 89 focused tests and the full run reporting 2,745 tests in 342 suites
+belong to the earlier blocked checkpoint
+`5487ecc6d8f56e801355dbfe16951812f32f6521`. Hosted and authenticated Discord
+qualification remain pending.
 [OAuth parity and provenance](Parity/changes/2026-12-06-oauth-client-authentication.md) ·
+[Independent review](Reviews/DKIT-6.md) ·
 [DKIT-6 evidence](Tasks/DKIT-6/20261206T142235Z/EVIDENCE.md)
 
 ## December 6 UTC upstream maintenance and compatibility

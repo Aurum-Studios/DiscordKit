@@ -129,10 +129,14 @@ The existing confidential initializer sends `client_id` and `client_secret` in
 the form. Use `OAuthClient.confidential(rest:authentication:method:)` to select
 a method explicitly. `.clientSecretBasic` puts both credentials in a single
 HTTP Basic Authorization header. `.clientSecretPost` selects form
-authentication. Basic form-encodes each credential before joining with a colon
-and applying Base64. The form serializer escapes `~` as `%7E` and preserves
-`*`. The client caps the combined Basic header name and value at 24 KiB.
-Exactly one method is used per request.
+authentication. For Basic, the client form-encodes each credential, joins them
+with a colon, and applies Base64. This header encoding escapes `~` as `%7E`
+and leaves `*` literal. The existing form body keeps `~` literal and escapes
+`*` as `%2A`. The combined Basic header name and value are capped at 24 KiB.
+Each request uses exactly one method.
+
+With an injected REST client and backend-owned application credentials,
+construct the Basic client as follows.
 
 ```swift
 let oauth = try OAuthClient.confidential(
@@ -156,9 +160,9 @@ tokens for the authorization. The local storage owner handles erasure.
 
 Direct descriptor callers can select the method through
 `authorizationCodeWithConfidentialMethod`, `refreshWithConfidentialMethod`,
-`clientCredentialsWithConfidentialMethod`, and `revokeWithConfidentialMethod`
-on `OAuthEndpoints`. Existing calls and inferred factory references keep
-their original signatures and behavior.
+`clientCredentialsWithConfidentialMethod`, and either
+`revokeWithConfidentialMethod` overload on `OAuthEndpoints`. Existing calls
+and inferred factory references keep their original signatures and behavior.
 
 For authorization-code exchanges and refreshes, `OAuthTokenResponse.scopes`
 contains the access-token scopes returned by Discord. The `bot` scope controls

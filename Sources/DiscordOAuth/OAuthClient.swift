@@ -11,8 +11,10 @@ import Foundation
 
 /// OAuth client credentials owned by the application.
 ///
-/// Confidential credentials use form authentication by default. To opt in to HTTP Basic,
-/// select an `OAuthConfidentialClientMethod` using the confidential client or descriptor factories.
+/// Confidential credentials use form authentication by default. Use
+/// ``OAuthClient/confidential(rest:authentication:method:)`` or a named confidential
+/// descriptor factory to select ``OAuthConfidentialClientMethod/clientSecretBasic``
+/// for HTTP Basic or ``OAuthConfidentialClientMethod/clientSecretPost`` for form credentials.
 /// Applications may exchange a redirect-bound S256 code without a secret. Discord
 /// requires Developer Portal public-client configuration for no-secret refresh.
 /// The authorization-server metadata advertises no-secret revocation separately.
@@ -20,6 +22,7 @@ public enum OAuthClientAuthentication: Sendable, CustomStringConvertible, Custom
     /// Backend-owned application ID and secret. Never embed the secret in a distributed client.
     case confidential(clientID: ApplicationID, secret: ClientSecret)
     /// Client identity for no-secret S256 exchange, configured-public-client refresh or no-secret revocation.
+    /// Discord determines whether a particular application can revoke without a secret.
     case publicPKCE(clientID: ApplicationID)
 
     /// Returns the initiating application's nonsecret identity without revealing a secret.
@@ -38,9 +41,12 @@ public enum OAuthClientAuthentication: Sendable, CustomStringConvertible, Custom
 
 /// Selects one wire method for confidential OAuth client credentials.
 public struct OAuthConfidentialClientMethod: Sendable {
-    /// Sends the client ID and secret in a single HTTP Basic Authorization header.
+    /// Sends the form-encoded client ID and secret in a single HTTP Basic Authorization header.
+    /// The grant form contains no client authentication fields. The header name and value together
+    /// must fit within 24 KiB.
     public static let clientSecretBasic = Self(usesBasicHeader: true)
-    /// Sends the client ID and secret in the URL-encoded form, the existing default.
+    /// Sends the client ID and secret in the URL-encoded form without an Authorization header.
+    /// This is the default for existing confidential callers.
     public static let clientSecretPost = Self(usesBasicHeader: false)
 
     /// Whether this method keeps both client credentials in the Authorization header.

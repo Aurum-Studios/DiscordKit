@@ -80,4 +80,20 @@ escaping and egress documentation issues. The repair and check results are
 recorded in [evidence](EVIDENCE.md). Fresh review is requested against the
 exact repair SHA using the existing `rev/DKIT6` handoff and the same base.
 The rework handoff records the repaired pin and the YouTrack read-back.
-Documentation readiness remains pending an accepted review of the repair.
+Documentation entry at this handoff depended on accepted review of the repair.
+
+## Documentation checkpoint
+
+Independent review accepted `8171ebfe7ff87e9f274c0910ea948b56e8f12ab4`
+against the recorded base, covering AC-01 through AC-06. YouTrack read-back
+verified Documentation `162-21` and the handoff for that candidate.
+The previous blocked verdict stays with its own SHA.
+[Independent review record](../../../Reviews/DKIT-6.md)
+
+The Documentation coordinator opened `refs/heads/docs/DKIT6` at the
+accepted implementation commit and kept the same run and base. The
+documentation checkpoint reconciles the OAuth guide, declaration contracts
+and rendered reference, the adoption example, changelog and verification
+records. The final review and readiness receipts are stored in
+`documentation-checks/` under the Git-common run storage after sealing.
+Integration requires separate authorization.

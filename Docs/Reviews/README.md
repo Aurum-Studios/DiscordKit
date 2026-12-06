@@ -20,6 +20,7 @@ candidate is sealed, store its receipt in surviving handoff storage until an
 authorized writer can commit it while preserving the reviewed candidate identity.
 Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance.
 
+- [DKIT-6 · OAuth token client authentication](DKIT-6.md)
 - [DKIT-12 · Upstream review ledger and compatibility fixtures](DKIT-12.md)
 - [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md)
 - [DKIT-3 · Typed message audio previews](DKIT-3.md)
