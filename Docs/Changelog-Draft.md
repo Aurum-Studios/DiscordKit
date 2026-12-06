@@ -10,8 +10,8 @@ copyright:end -->
 ## Unreleased
 
 - Accept an earlier DAVE Commit when its exact candidate is retained and still
-  covers every current proposal. The selected Commit and its paired Welcome
-  now activate the same epoch. [Offline libdave evidence](Parity/changes/2026-12-06-dave-candidate-selection.md)
+  covers every current proposal. Deliver the Welcome paired with the selected
+  Commit to join that epoch. [Offline libdave evidence](Parity/changes/2026-12-06-dave-candidate-selection.md)
 - Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
   before opening a connection.
 - Expose the optional message actor in REST messages, Gateway message creation

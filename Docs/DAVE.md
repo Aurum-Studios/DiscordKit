@@ -103,10 +103,13 @@ epoch-zero group. Cached proposals produce a tentative opcode 28 Commit/Welcome.
 The MLS group retains up to 16 local candidates for the current epoch. An
 opcode 29 echo can select an earlier candidate when its authenticated bytes
 match the stored Commit and its references cover the current unrevoked queue.
-The paired Welcome follows the delivery-service selection. A validated Commit
-or Welcome installs pending receiving ciphers and emits readiness (opcode 23).
-Sending stays on the active epoch until execute (opcode 22). Initialization
-transition zero activates immediately, including the sole-member epoch-zero case.
+Deliver the Welcome paired with the selected Commit. For a nonzero transition,
+a validated Commit or Welcome installs pending receiving ciphers and emits Ready
+(opcode 23). Execute (opcode 22) switches sending to the new epoch. An established
+sender continues using its active epoch while Execute is pending. Transition zero
+activates immediately without Ready, including the sole-member initialization.
+A trusted membership change clears locally retained Commit candidates. Reception
+checks the updated membership immediately, including when trying an older epoch.
 Same-epoch protocol transitions retain existing cipher owners and counters.
 
 Invalid selected Commit/Welcome produces opcode 31 followed by a fresh opcode 26

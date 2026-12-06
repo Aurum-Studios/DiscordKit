@@ -18,7 +18,9 @@ The constructor starts no transport or timers. `start(protocolVersion:)` accepts
 
 The owner decodes authenticated DAVE controls, updates expected membership and exchanges bounded MLS proposals, Commit candidates and Welcome messages. The MLS group retains local candidates for the current epoch. The delivery service may select an earlier Commit when its exact authenticated bytes are retained and its references still cover the current unrevoked proposal set. Deliver the Welcome paired with the selected Commit.
 
-``DAVEProtocolSession`` validates the selected local or remote Commit, or joins its paired Welcome. A successful choice sends Ready (opcode 23) and waits for Execute (opcode 22) to activate media. Transition zero activates immediately. Membership changes revoke media authorization until the current epoch permits it. Invalid Commit or Welcome triggers a recovery notification and a fresh KeyPackage.
+``DAVEProtocolSession`` validates the selected local or remote Commit, or joins its paired Welcome. For a nonzero transition, the session sends Ready (opcode 23) and switches sending epochs on Execute (opcode 22). An established sender continues using its active epoch while Execute is pending. Transition zero activates immediately without Ready.
+
+A change to trusted membership clears retained MLS candidates. Receive admission checks that updated membership immediately. An invalid Commit or Welcome produces an invalid-selection notification followed by a fresh KeyPackage.
 
 ```swift
 import DiscordDAVE
@@ -49,4 +51,4 @@ A fresh Voice identity gets a fresh DAVE backend. Resuming the same authorized c
 
 Use scripted authenticated controls with an owned MLS peer to test external sender mismatch, unauthorized members, earlier and later winners, revoked or evicted candidates, remote selection, selected Welcome, Ready-before-Execute, unsupported version, early controls, replay and removal. Bound both count and bytes for retained control frames, attempts and pending operations.
 
-The [offline DAVE example](https://github.com/CarsonAurum/DiscordKit/blob/main/Examples/VoiceBot/Sources/VoiceBot/DAVEExample.swift) models a trusted synthetic delivery service and has no network/device I/O. It does not establish independent cryptographic review, complete external-client interoperability or live Discord acceptance.
+The [offline DAVE example](https://github.com/Aurum-Studios/DiscordKit/blob/main/Examples/VoiceBot/Sources/VoiceBot/DAVEExample.swift) models a trusted synthetic delivery service and has no network/device I/O. It does not establish independent cryptographic review, complete external-client interoperability or live Discord acceptance.

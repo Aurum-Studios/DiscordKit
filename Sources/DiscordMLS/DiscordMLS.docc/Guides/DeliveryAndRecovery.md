@@ -41,10 +41,10 @@ A Welcome is checked against the expected group and exact trusted policy. It is 
 
 For a lost/invalidated group, stop media authorization and create a new key-package owner with fresh HPKE/init keys. Keep the long-lived signing identity only under the application session policy. A new key package does not justify resetting an old media sender counter under the same exporter domain.
 
-Close superseded groups and unused candidates. An application using the DAVE coordinator should let that owner manage selected epoch/transition ordering instead of advancing MLS independently behind it. The media send gate must reflect the actually executed transition, not the existence of a tentative local commit.
+Close a superseded group to release its tentative epoch state and discard unused Commit and Welcome bytes. In a DAVE session, let the protocol owner manage MLS selection and transition order. Use the executed transition to authorize media sending.
 
 ### Test complete boundaries
 
 Use deterministic public fixtures and independent published vectors for wire framing, signatures, HPKE, key schedules and tree operations. Test tampered Commit and Welcome, wrong group or epoch, unauthorized participants, duplicate key packages, candidate applicability and eviction, concurrent creators, removal, proposal exhaustion and repeated closure. Compare exporter agreement only after both peers accept the same epoch.
 
-A local two-member exchange establishes owned implementation behavior. It does not establish an independent audit, complete external-client interoperability, live Discord acceptance or production qualification. Keep those claims distinct when integrating the [DAVE profile](https://github.com/CarsonAurum/DiscordKit/blob/main/Docs/MLS.md).
+The [DAVE profile](https://github.com/Aurum-Studios/DiscordKit/blob/main/Docs/DAVE.md) describes the synthetic interop evidence and the separate qualification for live Discord and independent cryptographic review.

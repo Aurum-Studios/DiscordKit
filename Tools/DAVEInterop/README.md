@@ -142,8 +142,10 @@ roster and current epoch authenticator for comparison. The installed libdave
 interface exposes the authenticator, so the Swift fixture observes its own epoch
 number and checks agreement through the independent authenticator and roster.
 Native code limits commands and wire sizes, discards all libdave diagnostics and
-returns only bounded fixture responses. The Swift owner supplies the watchdog
-and joins each process. Keep transcripts in memory and record build revisions,
+returns only bounded fixture responses. Run the Swift fixture with the verified
+adapter built above. Its watchdog requests SIGTERM after 15 seconds, and the
+Swift owner joins the child at exit. A different executable that ignores SIGTERM
+can leave the fixture waiting. Keep transcripts in memory and record build revisions,
 commands, adapter digest and test outcomes in the task evidence. This covers
 synthetic established-epoch selection and Welcome interoperability. Hosted
 qualification, live Voice signaling and independent cryptographic review have

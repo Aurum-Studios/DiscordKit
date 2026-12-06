@@ -190,6 +190,7 @@ and diagnostics.
 | Ratchet tree | Explicit maximum members, default 1024; finite power-of-two capacity |
 | Group policy | Default 256 members and pending proposals; each configurable in 1...1024 |
 | Proposal storage | Default one MiB aggregate; configurable from 1024 to 16777216 bytes |
+| Retained candidates | Up to 16 per epoch. A successful new prepare at capacity evicts the oldest |
 | Group operation message/export input | Default one MiB; configurable from 1024 to 1048576 bytes |
 | Commit/Welcome lists | At most 1024 references or recipients; duplicate references rejected |
 | Secret-tree skip policy | Explicit forward-distance/skipped-key budgets; defaults 1024/256 |

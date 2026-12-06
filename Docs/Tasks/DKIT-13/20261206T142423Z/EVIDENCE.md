@@ -38,12 +38,13 @@ copyright:end -->
 | AC-2 | Focused MLS and DAVE tests cover exact wire and queue checks, reappend, eviction at 17, changed membership, failed preparation, remote selection, close and removal. Earlier/latest DAVE selections gate media on Ready/Execute. The obsolete B+C echo produces fresh-key recovery. |
 | AC-3 | Swift declaration contracts, DAVE/MLS DocC guides and the focused parity receipt describe candidate lifetime and validation limits. Exact-candidate documentation validation is in the review handoff. |
 
-## Seal and handoff
+## Planning checkpoint
 
 The plan-only diff, link and copyright checks, exact Git parent and SHA,
 tracker read-back, and resource disposition are recorded in the Git-common
-handoff named in [STATE](STATE.md#current-identity). Approval and candidate
-validation remain open.
+planning handoff. The [run state](STATE.md#current-identity) and
+[independent review](../../../Reviews/DKIT-13.md) record the later approval and
+accepted implementation checkpoint.
 
 ## Phase 1 reference and baseline
 
@@ -115,3 +116,19 @@ filtered `MLSLibDAVESelectionTests`.
   record exact candidate checks and retained or removed resources. Hosted
   certification, live Discord and independent cryptographic review require
   separate evidence.
+
+## Documentation checkpoint
+
+The [accepted implementation review](../../../Reviews/DKIT-13.md) covers
+`081b91f4d9d0be89983715179504434cb62159f4` against base
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`. The documentation checkpoint
+clarifies the wrapped Commit and Welcome contracts, the proposal-candidate
+limit and the difference between pending receive keys and active sending.
+It also documents the opt-in watchdog as implemented and preserves the offline
+VoiceBot example with its exact paired Welcome.
+
+The checkpoint changes Markdown and declaration comments. The implementation
+review evidence supplies the test and sample coverage for the resulting code.
+The documentation checks record the source comparison, newly emitted MLS graph,
+strict DocC conversion, example snapshots and exact-candidate local links and
+Knowledge Base render. See the Git-common receipt locations in [state](STATE.md#handoff).

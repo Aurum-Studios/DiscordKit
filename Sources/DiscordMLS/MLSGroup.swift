@@ -45,8 +45,13 @@ public struct MLSGroupPolicy: Sendable {
 /// Wire deliverables for one tentative commit, with no private keys or epoch secrets.
 /// The owner can retain this candidate with other same-epoch candidates until selection.
 public struct MLSTentativeCommit: Sendable {
+    /// Complete public MLSMessage containing the Commit and its authentication fields.
+    /// Preserve these exact bytes for delivery-service selection.
     public let commit: Data
+    /// The paired, addressed Welcome wrapped in an MLSMessage, when present.
+    /// DAVE opcode 28 carries the Welcome body after the complete Commit.
     public let welcome: Data?
+    /// Proposed next epoch. Structural decoding alone leaves this value unauthenticated.
     public let epoch: UInt64
 }
 

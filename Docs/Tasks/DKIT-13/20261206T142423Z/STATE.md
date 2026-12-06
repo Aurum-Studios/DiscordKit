@@ -15,10 +15,12 @@ copyright:end -->
 | Repository | [Aurum-Studios/DiscordKit](https://github.com/Aurum-Studios/DiscordKit) |
 | Base | `origin/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
 | Workspace key | `DKIT13` |
-| Active branch and relative path | `impl/DKIT13` |
+| Active branch and relative path | `docs/DKIT13` |
 | Approved plan | `1252f0fc1c41760557aff972d0e3162efe61209e`, [plan](../../../Plans/DKIT-13.md) |
-| Active milestone | Phase 3 DAVE delivery tested. Exact-candidate checks govern review entry. |
-| Planning predecessor | `plan/DKIT13` at the exact approved SHA, retained through implementation |
+| Active milestone | Documentation seal and exact-SHA readiness review |
+| Planning predecessor | `plan/DKIT13` at the approved SHA. Planning checkout released after implementation. |
+| Implementation and review predecessor | `081b91f4d9d0be89983715179504434cb62159f4` on `rev/DKIT13` and `impl/DKIT13` |
+| Accepted review | [Independent implementation review](../../../Reviews/DKIT-13.md#initial-independent-review-on-december-6-2026) |
 | Entry and handoff | Git-common `dkit-receipts/DKIT-13/20261206T142423Z/` |
 
 The coordinator inspected Git refs, registered worktrees, Air plan entries,
@@ -35,35 +37,40 @@ implementation lineage and retains ownership of proposal-batch transactions.
 
 ## Tracker synchronization
 
-YouTrack verified the planning handoff in Awaiting Approval (`162-17`) on
-State field `186-37` before opening the implementation workspace. The
+YouTrack read back Documentation (`162-21`) on State field `186-37` at the
+accepted implementation review. CarsonAurum is the verified assignee. The
 Git-common handoff files preserve exact transitions and assignment read-back.
+Readiness requires the independent review of the sealed documentation SHA.
 
 ## Knowledge Base publication
 
 Knowledge Base plan approval: 1252f0fc1c41760557aff972d0e3162efe61209e Docs/Plans/DKIT-13.md
 
-The first publication attempt paused at the missing verified Project History
-receipt. The issue read also omitted visibility fields. The local approval
-checkpoint rendered 36 pages with zero link warnings. Hosted publication and
-backlink read-back remain pending.
+The task article requires a verified managed Project History receipt and
+confirmed issue visibility. The project connector exposed the existing Project
+History article and omitted issue visibility fields. The managed receipt and
+verified backlink remain pending. The local approval checkpoint rendered 36
+pages with zero link warnings.
 
 ## Ownership and resources
 
-The implementation coordinator owns Git, the tracker, the Swift workspace and
-Swift validation. The native harness, CI inventory and fixture workers returned
-scoped changes and receipts. The coordinator tracks disposal and bounded reuse
-in the Git-common review handoff.
+The documentation coordinator is the sole Git and YouTrack writer for this
+checkpoint. The accepted implementation outputs may supply compatible,
+read-only Swift dependency modules and unchanged symbol graphs. Generate the
+changed MLS reference in isolated documentation output and check API identity
+before using the accepted functional and example evidence. Keep the review
+predecessor through the final documentation gate.
 
-The host reported about 306 GiB available, 14 logical CPUs and 36 GiB RAM.
-Known active DiscordKit build roots were approximately 6 GiB plus 215 MiB of
-shared SwiftPM cache, with other writers active. Allocate at most two jobs to
-this run's Swift builds and serialize Swift, DocC and nested package builds.
-Track native output separately in owned scratch with a 2.5 GiB initial budget.
-Reuse only compatible locked inputs and verify actual footprint before growth.
+At documentation entry, the standard `main` checkout was clean at
+`83aa3911150a8ed782b1b0d0df12b5d41c80c4c8`, 18 local commits ahead of the same
+verified remote default. The documentation checkout starts at the accepted
+review SHA. The target's advance will need reconciliation at integration.
 
 ## Handoff
 
-The Git-common `review-handoff.json` identifies the sealed candidate,
-exact-base validation, tracker state and review workspace when the gate passes.
-Independent review is pending. See [evidence](EVIDENCE.md).
+The [run evidence](EVIDENCE.md) and [initial review](../../../Reviews/DKIT-13.md)
+cover the implemented behavior. Git-common `documentation-checks.json`,
+`documentation-final-review.json` and `documentation-readiness.json` identify
+the exact documentation seal, applicable checks, final independent verdict and
+verified readiness after the gate. Integration and later qualification have
+separate authorization and evidence.
