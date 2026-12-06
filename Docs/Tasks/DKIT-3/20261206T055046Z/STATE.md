@@ -13,15 +13,16 @@ copyright:end -->
 | --- | --- |
 | Canonical issue | [DKIT-3](https://issues.aurum-studios.com/issue/DKIT-3) in DiscordKit |
 | Run and workspace key | `20261206T055046Z` · `DKIT3` |
-| Gate | User approved the exact plan commit for implementation |
+| Gate | Implementation complete. Formal review entry is pending inherited validation failures. |
 | Base | `34ec5a62c236b25cc9eefed0fc4218f5928181bb` on `main` |
 | Approved plan and predecessor | `efa5b431466319eacdbe83f7a43433255a65132f` on `plan/DKIT3` |
-| Active ref and relative checkout | `impl/DKIT3`, entered at the approved plan commit |
+| Active ref and relative checkout | `impl/DKIT3`, retained for the local review handoff |
+| Tested product and reference | `a845e9ba3545933e4a46f5b2072e428078626b12` |
 | Canonical plan and evidence | [Plan](../../../Plans/DKIT-3.md) · [Evidence](EVIDENCE.md) |
 
-The exact plan commit and final tracker observation are recorded after commit in
-the run's local handoff receipt under the Git common directory at
-`dkit-receipts/DKIT-3/20261206T055046Z/plan-handoff.json`.
+The Git-common run directory `dkit-receipts/DKIT-3/20261206T055046Z/` holds the
+original `plan-handoff.json`, the implementation `review-handoff.json` with
+the exact resulting candidate SHA, and the validation logs under `validation/`.
 
 ## Tracker synchronization
 
@@ -43,14 +44,21 @@ explicit issue audience read-back. The current issue response omits visibility.
 
 ## Ownership and handoff
 
-The implementation coordinator owns the task record and the implementation
-checkout linked to this chat. Workers prepare bounded fixture and parity changes
-independently for serial application by the coordinator. The standard `main`
-checkout was clean at the recorded base before the implementation worktree opened.
+The implementation coordinator owns the local candidate. Workers completed
+their bounded fixture, parity and guide work. The standard checkout is clean
+on the recorded `main` base. Owned build and documentation scratch was
+released after collecting the validation evidence.
 
-Retain `plan/DKIT3` through implementation. Retire its checkout and ref after
-the successor is complete and plan and run records are verified in surviving
-history. Phase 1 covers the typed response model, model fixtures and generated
-API reference. Phase 2 verified the REST, Gateway and rich-embed request
-boundaries. Phase 3 reconciles the guide, parity records and exact-candidate
-checks. All commits stay local.
+Both `plan/DKIT3` and `impl/DKIT3` are retained while the inherited validation
+failures are unresolved. The implementation ran all three phases and met the
+audio-preview acceptance criteria. The candidate's full Swift run reports one
+NIO failure, reproduced by the focused test on the approved base. The current-date
+parity checks also report the same freshness failure on both revisions. The
+[implementation stage](../../../Air-Workflow/prompts/discordkit-implement.md)
+requires passing checks before formal review entry. The exact local candidate
+and the inherited failures are available for handoff.
+
+After required-check reconciliation, verify the recorded diff and open
+`rev/DKIT3` at the exact locally accepted candidate for `discordkit-review`.
+Retire eligible planning resources once implementation completion and record
+preservation are verified. Git commits stay local during this handoff.

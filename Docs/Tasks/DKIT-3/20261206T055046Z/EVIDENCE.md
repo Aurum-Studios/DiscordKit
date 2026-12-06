@@ -53,8 +53,52 @@ copyright:end -->
   and encoded the same expected JSON for an authorable rich embed. The fixtures
   cover DKIT-3-AC2 and DKIT-3-AC4 through the public caller paths.
 
-## Acceptance coverage
+## Phase 3 · Documentation, parity and package validation
 
-The remaining documentation and regression checks run in phase 3. The
-[validation plan](../../../Plans/DKIT-3.md#validation) gives the commands and
-evidence expected at that handoff.
+The product and reference checks ran at
+`a845e9ba3545933e4a46f5b2072e428078626b12` on arm64 macOS with Apple Swift
+6.4.2 and Xcode 27.2. The handoff commit records evidence only.
+
+| Check | Result |
+| --- | --- |
+| `swift build --force-resolved-versions --jobs 3` | Passed. |
+| `swift test --force-resolved-versions --jobs 3 --no-parallel` | The run reported 2,734 tests across 342 suites. One existing NIO malformed-host assertion failed. Every DKIT-3 test passed. |
+| Exact approved-base NIO check | The same failure reproduced under `HTTPAdapterTests/requestValidation` at `efa5b431466319eacdbe83f7a43433255a65132f` with the pinned dependencies, the same compiler and an isolated build root. |
+| `python3 -m unittest discover -s Tools/ci` and `node --test Browser/DiscordActivityBridge/*.test.mjs` | Passed 705 Python tests and 38 browser tests. |
+| Documentation examples and local YouTrack verification | Both configured checks passed. The Swift example extracted from the reading guide also compiled and ran its assertions using the candidate libraries. |
+| Native DocC archive | Strict conversion and merge passed for 36 library modules. The rendered guide section and its links to the audio case, property, type and request models resolved. |
+| Source API | The release comparison to the preserved `0.19.0` reference accepted a hypothetical `0.20.0` version. The like-for-like compiler comparison against the exact approved base isolated 14 added symbols and 20 added relationships in DiscordModels, with zero changed or removed symbols. The new enum case requires the pre-1.0 minor increase under the project's policy. |
+| Parity discovery, generation and validation | All three checks passed under the repository's recorded audit date `2026-11-05`, as used by the Linux CI audit. Each current-date command failed with the same reviewed-evidence freshness error on the approved base and candidate. |
+| Source and handoff hygiene | Copyright, relative links, staged and committed diff checks passed. |
+
+The DocC archive used `python3 Tools/ci/build_documentation_site.py --archive-only --skip-symbol-graphs --jobs 3`
+after generating and verifying fresh public-library graphs for the exact
+candidate. SwiftPM's package-wide export returned a missing generated test
+wrapper module for each authoring package. Their owned library graphs were
+validated against the manifests before strict conversion. The root graphs
+were emitted from the validated package build using the matching SDK and
+its Clang module maps.
+
+The source and reference evidence is under the Git-common run directory in
+[state](STATE.md#current-identity). The coordinator removed the implementation
+build roots, compiled baseline, DocC archives, tool build output and local
+bytecode caches after verifying the receipts. The plan and implementation
+checkouts are retained at their recorded tips. The shared SwiftPM cache
+remains available to its host owner.
+
+## Acceptance and review handoff
+
+| Criterion | Evidence |
+| --- | --- |
+| DKIT-3-AC1 | Audio discriminator, all four typed strings, partial and empty objects, omission and malformed input are covered in the model suite. |
+| DKIT-3-AC2 | Scripted REST GET and Gateway create and update fixtures expose the same audio metadata, preserve sparse updates and leave URLs as strings. |
+| DKIT-3-AC3 | Original raw trees, exact numeric lexemes, future discriminators, existing projections and bounded redacted decoding passed. |
+| DKIT-3-AC4 | Both response-only keys were rejected independently. The rich-embed control encoded its expected body. |
+| DKIT-3-AC5 | Strict native reference, the executable reading guide example, the scoped parity resolution and source compatibility checks passed. |
+
+Review the shared response projection, the REST and Gateway caller paths,
+the rich-embed request regressions and the scoped parity evidence against the
+[approved plan](../../../Plans/DKIT-3.md). Formal review entry remains pending
+the inherited full-test and current-date parity results. The handoff is for
+local source review. Hosted CI, independent acceptance and release evidence
+remain separate gates.
