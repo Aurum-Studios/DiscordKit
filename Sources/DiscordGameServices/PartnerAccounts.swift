@@ -264,8 +264,8 @@ private func partnerToken(path: [String], authentication: AuthenticationPolicy,
 ///   - path: Fixed bot or external unmerge route below partner-sdk.
 ///   - authentication: Exact bot or body-authentication policy.
 ///   - fields: Validated identity/proof payload; all ordinary descriptor diagnostics redact its body.
-/// - Returns: Unsafe operation accepting any successful 2xx status because the guide supplies no narrower status contract.
-/// - Throws: JSON/body/descriptor bounds errors before I/O; migration outcome is established only by execution.
+/// - Returns: Unsafe operation accepting any 2xx status. Its bounded acknowledgement covers the request. Discord migrates relationships asynchronously.
+/// - Throws: JSON, body or descriptor bounds errors before I/O.
 private func partnerUnmerge(path: [String], authentication: AuthenticationPolicy,
     fields: [String: JSONValue]) throws -> Endpoint<PartnerAccountAcknowledgement> {
     try Endpoint(method: "POST", path: ["partner-sdk"] + path, authentication: authentication,

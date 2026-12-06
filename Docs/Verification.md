@@ -99,6 +99,30 @@ and remaining qualification.
 [Independent review](Reviews/DKIT-10.md) ·
 [DKIT-10 evidence](Tasks/DKIT-10/20261206T142329Z/EVIDENCE.md)
 
+## Game deauthorization and relationships
+
+DKIT-11 documents which game relationships Discord removes or transfers after
+permanent deauthorization. The guides distinguish local cleanup, request
+acknowledgement and Discord's asynchronous migration. The temporary-ban
+exception applies to game relationships that cannot transfer.
+[Parity coverage](Parity/coverage.md#social-game-deauthorization)
+
+On macOS arm64, the accepted candidate `5fa8b2c301005e4214b2cc643178682f5e1b4c2b`
+passed strict DocC conversion for 36 public modules and rendered both guide
+paths. SwiftPM's graph export reported a generated test-wrapper error for
+each package. The complete public library graphs were verified before
+conversion. The independent review also verified all 32 existing DocC
+listings, Markdown links and fragments, and exact-revision local Knowledge
+Base verification.
+
+The Documentation checkpoint corrects the private unmerge helper's contract
+and adds the review and readiness records. Its native-reference evidence is
+attributed to the accepted candidate. The checkpoint verifies the private
+comment delta and reruns the applicable documentation checks against the
+sealed source. Hosted certification and live Discord behavior have separate
+verification gates. [Independent review](Reviews/DKIT-11.md) ·
+[Run evidence](Tasks/DKIT-11/20261206T142421Z/EVIDENCE.md#documentation-checkpoint)
+
 ## December 6 UTC upstream maintenance and compatibility
 
 DKIT-12 binds all 29 maintained sources to the reviewed snapshot. The local

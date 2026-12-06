@@ -29,6 +29,7 @@ version stays retrievable. See [staging qualification](../Qualify/README.md) and
 - [DKIT-8 · Validate the negotiated Voice Gateway version from Hello](DKIT-8.md)
 - [DKIT-9 · Add Voice Gateway Media Sink Wants receive selection](DKIT-9.md)
 - [DKIT-10 · Apply DAVE proposal batches transactionally](DKIT-10.md)
+- [DKIT-11 · Document the effect of game deauthorization on relationships](DKIT-11.md)
 - [DKIT-12 · Refresh the upstream review ledger and compatibility fixtures](DKIT-12.md)
 
 The [repository initialization record](../Repository-Initialization.md)

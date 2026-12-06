@@ -56,6 +56,10 @@ copyright:end -->
   keep their inferred types. No-secret S256 code exchange is available
   independently of the Developer Portal setting required for no-secret refresh.
   [OAuth client authentication](Parity/changes/2026-12-06-oauth-client-authentication.md)
+- Document which game friendships and pending requests Discord transfers or
+  deletes after deauthorization, including the temporary-ban exception and
+  what a revoke or unmerge acknowledgement establishes.
+  [Social game deauthorization](Parity/coverage.md#social-game-deauthorization)
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.
 - Define TeamCity certification for Linux x64 and macOS ARM64, with independent
   build and test jobs, a manual GitHub Release deployment and a retained DocC

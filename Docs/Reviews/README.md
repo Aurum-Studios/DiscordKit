@@ -30,3 +30,4 @@ Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance
 - [DKIT-7 · Application Identity lookup compatibility](DKIT-7.md)
 - [DKIT-8 · Voice Gateway Hello version validation](DKIT-8.md)
 - [DKIT-9 · Voice Gateway receive selection](DKIT-9.md)
+- [DKIT-11 · Game deauthorization and relationships](DKIT-11.md)
