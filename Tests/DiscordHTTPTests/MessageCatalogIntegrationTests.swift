@@ -93,6 +93,82 @@ import Testing
         await coordinator.close()
     }
 
+    /// A typed message GET projects optional audio preview fields from the single scripted response.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func audioLinkPreviews() async throws {
+        let embeds = try JSONValue.parse("""
+        [
+          {"type":"audio","audio":{"url":"https://source.invalid/a%2Fb.mp3?part=one","proxy_url":"https://proxy.invalid/clip.mp3","content_type":"audio/mpeg","description":"An audio clip","future_audio":{"channels":2}}},
+          {"type":"audio","audio":{"description":"A partial preview"}},
+          {"type":"audio"},
+          {"type":"rich","title":"Rich preview"},
+          {"type":"future_preview","future_embed":true}
+        ]
+        """)
+        guard case .object(var fields) = try JSONValue.parse(MessageEndpointTests.messageData()) else {
+            Issue.record("The message fixture must be a JSON object")
+            return
+        }
+        fields["embeds"] = embeds
+        let bytes = try JSONValue.object(fields).serialized()
+        let endpoint = try MessageEndpoints.get(channelID: .init(rawValue: UInt64.max),
+                                                messageID: .init(rawValue: 9_007_199_254_740_993))
+        // Only the bot-authenticated message request is scripted. Media URLs stay response data.
+        let transport = try ScriptedHTTPTransport(steps: [{ request in
+            #expect(request.method == "GET")
+            #expect(request.url.host == "discord.com")
+            #expect(request.url.path == "/api/v10/channels/18446744073709551615/messages/9007199254740993")
+            #expect(request.headers.contains { $0.name == "Authorization" && $0.value == "Bot synthetic" })
+            #expect(request.body == nil)
+            return HTTPResponse(status: 200, body: try RequestBody(bytes: bytes, contentType: "application/json").makeStream())
+        }])
+        let clock = ManualClock()
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(), transport: transport,
+                                coordinator: coordinator, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let message: Message
+        do {
+            message = try await client.execute(endpoint)
+        } catch {
+            await coordinator.close()
+            throw error
+        }
+        await coordinator.close()
+        #expect(await transport.executionCount == 1)
+        try #require(message.embeds.count == 5)
+        #expect(JSONValue.array(message.embeds.map { $0.jsonValue() }) == embeds)
+        for embed in message.embeds.prefix(3) {
+            guard case .value(let type) = embed.type else {
+                Issue.record("The preview is missing its embed type")
+                return
+            }
+            #expect(type.knownValue == .audio)
+        }
+        guard case .value(let complete) = message.embeds[0].audio,
+              case .value(let partial) = message.embeds[1].audio else {
+            Issue.record("The expected audio metadata was not projected")
+            return
+        }
+        #expect(complete.url == .value("https://source.invalid/a%2Fb.mp3?part=one"))
+        #expect(complete.proxyURL == .value("https://proxy.invalid/clip.mp3"))
+        #expect(complete.contentType == .value("audio/mpeg"))
+        #expect(complete.mediaDescription == .value("An audio clip"))
+        #expect(complete.rawFields["future_audio"] == .object(["channels": .number(try JSONNumber(rawValue: "2"))]))
+        #expect(partial.url == .absent)
+        #expect(partial.proxyURL == .absent)
+        #expect(partial.contentType == .absent)
+        #expect(partial.mediaDescription == .value("A partial preview"))
+        #expect(message.embeds[2].audio == .absent)
+        #expect(message.embeds[3].title == .value("Rich preview"))
+        guard case .value(let futureType) = message.embeds[4].type else {
+            Issue.record("The future embed type was discarded")
+            return
+        }
+        #expect(futureType.knownValue == nil)
+        #expect(futureType.rawValue == "future_preview")
+        #expect(message.embeds[4].rawFields["future_embed"] == .bool(true))
+    }
+
     /// Catalogs one constructor and one valid fixture per currently available written-reference route.
     /// - Returns: Exactly 22 pairs; generic return types are erased only after retaining the original decoder.
     /// - Throws: A fixture/descriptor validation error, indicating invalid test setup.

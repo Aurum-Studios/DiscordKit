@@ -258,6 +258,8 @@ public enum MessageEmbedType: String, Sendable {
     case image = "image"
     /// The upstream `VIDEO` variant with raw value "video".
     case video = "video"
+    /// A server-generated audio link preview with optional audio metadata.
+    case audio = "audio"
     /// The upstream `GIFV` variant with raw value "gifv".
     case gifv = "gifv"
     /// The upstream `ARTICLE` variant with raw value "article".
@@ -615,6 +617,47 @@ public struct MessageEmbedVideo: MessageResponseValue, MessageTreeProjectable, E
     }
 }
 
+/// Audio metadata Discord may include when it generates a preview for a direct audio file link.
+///
+/// All fields may be omitted. Source and proxy URLs retain their original text,
+/// and parsing does not resolve or fetch either URL.
+public struct MessageEmbedAudio: MessageResponseValue, MessageTreeProjectable, Equatable {
+    /// Original audio URL, if Discord supplies one.
+    public let url: Field<String>
+    /// Discord's proxied audio URL, if supplied.
+    public let proxyURL: Field<String>
+    /// Media type declared for the audio in the `content_type` response field.
+    public let contentType: Field<String>
+    /// Description from the preview metadata's wire `description` field.
+    public let mediaDescription: Field<String>
+    /// Complete audio object, including unknown members and exact numeric spellings.
+    public let rawFields: [String: JSONValue]
+
+    /// Parses a bounded audio object without resolving its URLs.
+    /// - Parameters:
+    ///   - data: Complete UTF-8 JSON object. Each known field may be omitted.
+    ///   - limits: Whole-document byte, container-depth and node limits.
+    /// - Throws: JSON syntax or bounds errors, or a safe invalid-response error
+    ///   for a non-object root, explicit null, or a non-string known field.
+    public init(data: Data, limits: JSONLimits = .default) throws {
+        try self.init(value: JSONValue.parse(data, limits: limits), limits: limits)
+    }
+
+    /// Projects audio fields from the original subtree of an already bounded response.
+    /// - Parameters:
+    ///   - value: Audio object subtree, including unknown members.
+    ///   - limits: The bounds used for the containing response.
+    /// - Throws: A safe invalid-response error for a non-object or malformed known field.
+    init(value: JSONValue, limits: JSONLimits) throws {
+        let object = try PayloadObject(value, limits: limits)
+        url = try object.field("url", String.self)
+        proxyURL = try object.field("proxy_url", String.self)
+        contentType = try object.field("content_type", String.self)
+        mediaDescription = try object.field("description", String.self)
+        rawFields = object.resource.fields
+    }
+}
+
 /// Optional provider identity and destination from an embed.
 /// API v10; reviewed against the official Message resource on 2026-10-16.
 public struct MessageEmbedProvider: MessageResponseValue, MessageTreeProjectable, Equatable {
@@ -720,8 +763,10 @@ public struct MessageEmbedField: MessageResponseValue, MessageTreeProjectable, E
     }
 }
 
-/// A complete message embed projection including component-based link previews. Unknown types/flags remain available; outbound rich-embed restrictions belong to MessageCreate/MessageEdit.
-/// API v10; reviewed against the official Message resource on 2026-10-16.
+/// A message embed response, including component-based link previews and server-generated audio previews.
+///
+/// Unknown discriminators and flags retain their wire values. For outgoing
+/// messages, `MessageCreate` and `MessageEdit` define the writable rich-embed subset.
 public struct MessageEmbed: MessageResponseValue, MessageTreeProjectable, Equatable {
     /// Optional nonnull `title` wire field; original values and unknown sibling fields remain in rawFields.
     public let title: Field<String>
@@ -743,6 +788,8 @@ public struct MessageEmbed: MessageResponseValue, MessageTreeProjectable, Equata
     public let thumbnail: Field<MessageEmbedImage>
     /// Optional nonnull `video` wire field; original values and unknown sibling fields remain in rawFields.
     public let video: Field<MessageEmbedVideo>
+    /// The audio metadata object, if present. Its source and proxy URLs are read as text.
+    public let audio: Field<MessageEmbedAudio>
     /// Optional nonnull `provider` wire field; original values and unknown sibling fields remain in rawFields.
     public let provider: Field<MessageEmbedProvider>
     /// Optional nonnull `author` wire field; original values and unknown sibling fields remain in rawFields.
@@ -782,6 +829,7 @@ public struct MessageEmbed: MessageResponseValue, MessageTreeProjectable, Equata
         image = try object.messageField("image", MessageEmbedImage.self)
         thumbnail = try object.messageField("thumbnail", MessageEmbedImage.self)
         video = try object.messageField("video", MessageEmbedVideo.self)
+        audio = try object.messageField("audio", MessageEmbedAudio.self)
         provider = try object.messageField("provider", MessageEmbedProvider.self)
         author = try object.messageField("author", MessageEmbedAuthor.self)
         fields = try object.messageArray("fields", MessageEmbedField.self)

@@ -1091,13 +1091,34 @@
           "sha256": "2a76798937eb8ed64714337a5a7d8201b0f82ba66c604e3b0224f9e6716aabf1"
         }
       ],
-      "impact": "Typed embed audio and outgoing audio, lobby names and explicit null media placeholders remain unsupported. Unknown response audio fields and provider strings remain preserved. Duplicate specification rows do not inherit support from written contracts.",
+      "impact": "At this review, typed embed audio and outgoing audio, lobby names and explicit null media placeholders were unsupported. Unknown response audio fields and provider strings were preserved. Inbound audio is now covered by 2026-12-06-audio-link-previews. Outgoing audio remains unsupported. Duplicate specification rows do not inherit support from written contracts.",
       "interimPolicy": "Retain written-documentation precedence and existing partial/unsupported classifications. Do not enable outgoing specification-only fields or claim complete stable/preview parity. Exact affected records and JSON pointers are recorded in Docs/Release/sources/2026-11-13-upstream-review.json.",
       "requiredResolution": "Review official written contracts and add typed implementation with regression evidence before expanding support.",
       "verifiedAt": "2026-11-13",
       "announcementDate": "unknown",
       "effectiveDate": "unknown",
       "resolvedAt": "2026-11-13"
+    },
+    {
+      "id": "2026-12-06-audio-link-previews",
+      "status": "policy_resolved",
+      "surface": "REST v10 message responses and Gateway v10 message dispatches",
+      "description": "Discord's written response contract defines the audio embed discriminator and optional audio object. The earlier stable and preview schema findings describe separate contracts.",
+      "evidence": [
+        {
+          "url": "https://github.com/discord/discord-api-docs/blob/288cc894e2488b0af25242bfd92fe6fa9c2e855d/developers/resources/message.mdx",
+          "section": "Embed Structure, Embed Types, and Embed Audio Structure",
+          "revision": "288cc894e2488b0af25242bfd92fe6fa9c2e855d",
+          "sha256": "f45fb10b18dfa1a6190c97bfbc4d3a88eedf2f9539e9cb2821fdb539eefd5259"
+        }
+      ],
+      "impact": "DiscordKit projects incoming audio metadata while preserving unknown fields and embed types. The rich-embed request allowlist continues to reject outgoing audio.",
+      "interimPolicy": "Apply the written contract to incoming audio only. Retain the existing classifications for separate specification overlays and other fields.",
+      "requiredResolution": "DKIT-3 covers the inbound fields with REST and Gateway fixtures and exercises outbound rejection. See the dated audio preview record for compatibility and remaining qualification.",
+      "verifiedAt": "2026-12-06",
+      "announcementDate": "2026-11-23",
+      "effectiveDate": "2026-11-23",
+      "resolvedAt": "2026-12-06"
     }
   ]
 }

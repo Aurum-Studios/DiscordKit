@@ -11,6 +11,7 @@
 
 ### Instance properties
 
+- ``DiscordModels/MessageEmbed/audio``
 - ``DiscordModels/MessageEmbed/author``
 - ``DiscordModels/MessageEmbed/color``
 - ``DiscordModels/MessageEmbed/components``

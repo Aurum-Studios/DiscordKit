@@ -1648,11 +1648,11 @@ Evidence: evidence.5a.enum.MessageEmbedMediaFlags.
 
 ## MessageEmbedType
 
-API v10 current table variants mapped to exact production declarations and deterministic Swift Testing evidence, verified 2026-10-16. Current official source hashes are recorded in message-poll-current-sources.json. Scope remains partial at the parent resource-family level. Announcement and effective dates are unknown.
+API v10 current table variants mapped to exact production declarations and deterministic Swift Testing evidence, verified 2026-10-16. Current official source hashes are recorded in message-poll-current-sources.json. Scope remains partial at the parent resource-family level. Announcement and effective dates are unknown. DKIT-3 recognizes the incoming audio discriminator documented by current/2026-11-23/developers/resources/message. The [dated audio preview record](../Parity/changes/2026-12-06-audio-link-previews.md) links the supplemental source pin and fixtures.
 
 Status: partial. Support since: 2026-10-16. Source: developers/resources/message. Upstream announcement: unknown; effective: unknown.
 
-Evidence: evidence.5a.enum.MessageEmbedType.
+Evidence: evidence.5a.enum.MessageEmbedType, evidence.dkit3.audioLinkPreviews.gateway, evidence.dkit3.audioLinkPreviews.model, evidence.dkit3.audioLinkPreviews.request, evidence.dkit3.audioLinkPreviews.rest.
 
 ## MessageFlags
 
@@ -1816,11 +1816,11 @@ Evidence: evidence.5a.model.MessageEdit.1, evidence.5a.model.MessageEdit.2.
 
 ## MessageEmbed
 
-API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown.
+API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown. DKIT-3 reviews the incoming audio object and its four optional strings against current/2026-11-23/developers/resources/message. The [dated audio preview record](../Parity/changes/2026-12-06-audio-link-previews.md) links the supplemental source pin and fixtures.
 
 Status: partial. Support since: 2026-10-16. Source: developers/resources/message. Upstream announcement: unknown; effective: unknown.
 
-Evidence: evidence.5a.model.MessageEmbed.1, evidence.5a.model.MessageEmbed.2.
+Evidence: evidence.5a.model.MessageEmbed.1, evidence.5a.model.MessageEmbed.2, evidence.dkit3.audioLinkPreviews.gateway, evidence.dkit3.audioLinkPreviews.gatewayPresence, evidence.dkit3.audioLinkPreviews.model, evidence.dkit3.audioLinkPreviews.request, evidence.dkit3.audioLinkPreviews.rest.
 
 ## MessageEmbedAuthor
 
@@ -7821,6 +7821,14 @@ Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2
 Status: partial. Support since: 2026-11-05. Source: current/2026-11-05/developers/events/webhook-events. Upstream announcement: unknown; effective: unknown.
 
 Evidence: evidence.api20261105.WebhookEventProcessorTests.signedPingAndDuplicateRetry.
+
+## MessageEmbed.audioPreview
+
+Written response contract for Discord-generated audio previews in REST messages and Gateway message dispatches. The same projection handles both paths. The pinned source and fixture scope are recorded in Docs/Parity/changes/2026-12-06-audio-link-previews.md.
+
+Status: supported. Support since: 2026-12-06. Source: current/2026-11-23/developers/resources/message. Upstream announcement: 2026-11-23; effective: 2026-11-23.
+
+Evidence: evidence.dkit3.audioLinkPreviews.gateway, evidence.dkit3.audioLinkPreviews.gatewayPresence, evidence.dkit3.audioLinkPreviews.model, evidence.dkit3.audioLinkPreviews.request, evidence.dkit3.audioLinkPreviews.rest.
 
 ## OpusMediaFraming
 

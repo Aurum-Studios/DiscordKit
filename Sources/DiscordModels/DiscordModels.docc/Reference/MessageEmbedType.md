@@ -11,6 +11,7 @@
 ### Cases
 
 - ``DiscordModels/MessageEmbedType/article``
+- ``DiscordModels/MessageEmbedType/audio``
 - ``DiscordModels/MessageEmbedType/components``
 - ``DiscordModels/MessageEmbedType/gifv``
 - ``DiscordModels/MessageEmbedType/image``

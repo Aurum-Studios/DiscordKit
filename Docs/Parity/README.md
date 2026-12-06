@@ -126,6 +126,11 @@ rejects stale verification. `--as-of YYYY-MM-DD` reproduces an explicitly dated 
 it cannot substitute for current source review. Generation requires explicit `--check`
 or `--write`; see [generation](../Generation.md).
 
+The [December 6 UTC review ledger](reviewed-source-refresh-2026-12-06.json)
+records comparisons against immutable upstream revisions for the 57 inherited
+source pins. Refresh dates come from that review. Discovery revision and hash
+identities continue to identify the original source bytes.
+
 Before changing a support claim, review the authoritative contract and exact access,
 platform and schema requirements, update symbols and meaningful deterministic evidence,
 and append a dated history entry with behavior, limitations and migration guidance.
