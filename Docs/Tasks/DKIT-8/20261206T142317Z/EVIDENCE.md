@@ -48,3 +48,27 @@ compilers were already active and the plan stage allocated no build, test
 or DocC scratch. The standard checkout's branch, HEAD and index were
 observed clean. The handoff records final verification and the retained
 planning ref and checkout.
+
+## Phase 1 · Reproduce the gap and validate Hello
+
+On December 6 UTC, Apple Swift 6.4.2 and Xcode 27.2 built the pinned SwiftPM graph
+with two jobs. The baseline was `473d5a0a0e04dde4485893bd6f651f92d1058468`
+plus the reducer regression tests, with the approved base's product source.
+The focused Voice, manager and DAVE command ran with `--no-parallel`.
+The 13 invalid advertisements produced 78 failed assertions in the new
+regression test, all from acceptance and state changes on initial and resumed
+connections. The pre-existing focused tests passed, including the 16 DAVE tests.
+The baseline Python suite reported 705 tests with eight skips and no failures.
+All 38 browser checks and 32 DocC example snapshots passed.
+
+The reducer and supervisor share a single exact version check. The supervisor
+uses the same v8 constant in the URL, reports a fixed failure reason and
+preserves the existing public `invalidPayload` classification. The direct
+Voice guide, supervisor guide, DocC guide, declaration comments, and changelog
+record the behavior. Implementation receipts and commands are in the Git-common
+`dkit-receipts/DKIT-8/20261206T142317Z/validation/` directory.
+
+The same reducer assertions passed with the fix, including the mixed
+explicit/omitted paths. The pinned focused frame and reducer run passed
+all 26 tests in two suites. This covers AC1 and AC2 at the reducer
+boundary. The scripted supervisor and cleanup checks follow in Phase 2.

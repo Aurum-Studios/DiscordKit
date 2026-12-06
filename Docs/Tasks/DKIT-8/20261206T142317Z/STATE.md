@@ -15,7 +15,7 @@ copyright:end -->
 | Verified base | `origin/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
 | Predecessor | `plan/DKIT8` at `170e7140049c09a79fa707184e879c0e73172bc4` |
 | Implementation checkout | `impl/DKIT8`, opened at the exact plan SHA |
-| Active phase | Implementation, Phase 1 baseline |
+| Active phase | Phase 1 complete, Phase 2 scripted peers next |
 | Approval and candidate | User approved `170e7140049c09a79fa707184e879c0e73172bc4` in the DKIT-8 chat. |
 | Coordinator | DKIT-8 planning chat `01a24bbb-98df-74b3-a2da-3d7bd0728bd2` |
 
@@ -31,9 +31,10 @@ DiscordKit planning chats own their own task keys.
 YouTrack project `DKIT` identified DKIT-8 as an unresolved Backlog task at
 displayed issue revision `2026-12-06 02:04:07`. The verified project mapping
 and live state names identify State field `186-37`, Backlog `162-15` and
-Awaiting Approval `162-17`. The transition and read-back belong in the
-post-commit handoff. The user approved publication of the exact plan at the
-[approval checkpoint](../../../YouTrack/Knowledge-Base.md#publish-an-approved-task).
+Awaiting Approval `162-17`. Planning read back Awaiting Approval. At
+implementation entry, YouTrack read back Implementation `162-18` and
+assignee `CarsonAurum` after confirming DiscordKit Team membership. Exact plan approval opens the
+[publication checkpoint](../../../YouTrack/Knowledge-Base.md#publish-an-approved-task).
 
 Knowledge Base plan approval: 170e7140049c09a79fa707184e879c0e73172bc4 Docs/Plans/DKIT-8.md
 
@@ -51,7 +52,8 @@ DocC scratch. Concurrent build demand was outside its ownership.
 The Git-common receipt at `dkit-receipts/DKIT-8/20261206T142317Z/plan-handoff.json`
 records the resulting SHA, retained checkout, tracker read-back and approval
 gate. Retain `plan/DKIT8` through successor completion and verified
-preservation of the plan and run records. The implementation checkout starts from the approved SHA. Its base still
+preservation of the plan and run records. The implementation checkout starts
+from the approved SHA. Its base still
 matches GitHub default `main`. The standard checkout was three commits ahead
 at implementation entry with unrelated CI changes. Release the planning
 checkout when eligible under

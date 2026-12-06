@@ -202,6 +202,54 @@ struct VoiceStateMachineTests {
         #expect(state.phase == .awaitingHello && state.lastSequence == nil && state.heartbeatIntervalMilliseconds == nil)
     }
 
+    /// Explicit v8 and omitted-version Hello accept Identify and buffered Resume on the same reducer.
+    /// - Parameter advertised: Exact JSON version or absence of the field on the initial Hello.
+    @Test(arguments: [JSONValue?.some(voiceControlNumber(8)), nil])
+    func acceptsVoiceGatewayVersion(advertised: JSONValue?) throws {
+        var state = try VoiceGatewaySessionState(credentials: credentials(), maximumDAVEProtocolVersion: 1)
+        var fields: [String: JSONValue] = ["heartbeat_interval": voiceControlNumber(41_250)]
+        fields["v"] = advertised
+        guard case .send(let identify) = try state.receive(frame(8, .object(fields))) else {
+            Issue.record("Expected Identify after compatible Hello"); return
+        }
+        #expect(identify.opcode == 0)
+        #expect(state.phase == .identifying && state.heartbeatIntervalMilliseconds == 41_250)
+        _ = try state.receive(ready())
+        _ = try state.selectProtocol(address: "203.0.113.1", port: 65_535)
+        _ = try state.receive(description())
+        state.connectionLost()
+        fields["v"] = advertised == nil ? voiceControlNumber(8) : nil
+        guard case .send(let resume) = try state.receive(frame(8, .object(fields))),
+              case .json(.object(let data)) = resume.payload else {
+            Issue.record("Expected buffered Resume after compatible replacement Hello"); return
+        }
+        #expect(resume.opcode == 7 && data["seq_ack"] == voiceControlNumber(0))
+        #expect(state.phase == .resuming && state.heartbeatIntervalMilliseconds == 41_250)
+    }
+
+    /// Invalid advertisements preserve initial and retained reconnect state even if Hello has a sequence.
+    /// - Parameter advertised: Malformed version value or a valid integer outside supported v8.
+    @Test(arguments: [JSONValue.null, .bool(true), .string("8"), .array([]), .object([:]),
+        voiceControlNumber(-1), voiceControlNumber(0), voiceControlNumber(7), voiceControlNumber(9),
+        voiceControlNumber(UInt16.max), voiceControlNumber(65_536), .number(try! JSONNumber(rawValue: "8.0")),
+        .number(try! JSONNumber(rawValue: "8e0"))])
+    func rejectsVoiceGatewayVersion(advertised: JSONValue) throws {
+        let badHello = try frame(8, .object(["heartbeat_interval": voiceControlNumber(500), "v": advertised]),
+                                 sequence: 99)
+        var initial = try VoiceGatewaySessionState(credentials: credentials())
+        #expect(throws: VoiceControlFailure.invalidPayload) { try initial.receive(badHello) }
+        #expect(initial.phase == .awaitingHello)
+        #expect(initial.lastSequence == nil && initial.heartbeatIntervalMilliseconds == nil)
+
+        var reconnect = try negotiated()
+        let mode = reconnect.selectedMode
+        reconnect.connectionLost()
+        #expect(throws: VoiceControlFailure.invalidPayload) { try reconnect.receive(badHello) }
+        #expect(reconnect.phase == .reconnecting)
+        #expect(reconnect.lastSequence == 0 && reconnect.heartbeatIntervalMilliseconds == nil)
+        #expect(reconnect.selectedMode == mode && reconnect.negotiatedDAVEVersion == 1)
+    }
+
     /// Invalid UDP/mode fields and discovered addresses preserve the last valid handshake phase.
     @Test func invalidReadyAndSelection() throws {
         var state = try VoiceGatewaySessionState(credentials: credentials())

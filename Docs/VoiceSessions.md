@@ -52,11 +52,28 @@ Cache and concrete adapters remain independently adoptable. Constructors open no
 sockets or devices. A standalone caller owns and awaits `run`; the manager owns
 that task when it creates the session.
 
-The supervisor validates the endpoint authority, explicitly connects with `v=8`,
-uses HELLO's heartbeat interval, discovers the external UDP address only from the
-negotiated peer and installs the selected RTP-size AEAD key. Initial/resume
-negotiation and each control write have finite deadlines. ACK debt, resume
-sequence acknowledgements and protocol closure have independent ownership.
+The supervisor validates the endpoint authority and requests Voice Gateway
+`v=8` on every socket. Opcode 8 Hello confirms v8 when its `d.v` is 8. If the
+peer omits the field, the session proceeds with unconfirmed v8 and sends v8
+control frames. A present version must be a positive JSON integer in the
+`UInt16` range, written without a fraction or exponent. Other integers in that
+range are incompatible. Validation happens independently on the initial socket
+and each replacement socket. [Discord Voice Gateway versioning](https://docs.discord.com/developers/topics/voice-connections#voice-gateway-versioning)
+
+A malformed or incompatible version ends the session before the affected socket
+sends Identify, Resume or a heartbeat. The supervisor closes the session's
+owned resources and `run()` throws `VoiceControlFailure.invalidPayload`.
+The rejection ends reconnect attempts even when the retry budget has room.
+The `dk.event` value `voice.session.hello.version_rejected` carries `dk.reason`
+as `malformed_version` or `incompatible_version`, along with `dk.expected_version`
+and the initial or reconnect context in `dk.connection`. The diagnostic excludes
+raw peer version data and payloads.
+
+After accepting Hello, the supervisor schedules heartbeats using its interval,
+discovers the external UDP address only from the negotiated peer and installs
+the selected RTP-size AEAD key. Initial and resume negotiation and each control
+write have finite deadlines. ACK debt, resume sequence acknowledgements and
+protocol closure have independent ownership.
 Resumable socket replacement preserves transport/DAVE nonce authorities and
 reauthorizes actual E2EE before enabling media. The selected protocol is retained;
 Select Protocol is sent only once. Socket loss after selection but before Session

@@ -46,7 +46,17 @@ The returned managed session is running under the manager's task, not necessaril
 
 ``VoiceSession`` takes fresh ``VoiceConnectionCredentials``, a TLS WebSocket adapter, an owned UDP factory, real E2EE readiness, finite configuration and a monotonic clock. Initialization opens no socket or device. A direct caller owns and awaits `run()`; terminal return means acquired network/media/E2EE resources have closed. `stop()` is idempotent and unblocks owned work.
 
-The supervisor validates the endpoint, explicitly uses Voice v8, applies HELLO heartbeat timing, discovers UDP only from the negotiated peer and installs the accepted RTP-size transport key. Handshake, control writes and reconnect policy have finite bounds. Heartbeat/control tasks do not wait for application PCM handling.
+The supervisor validates the endpoint and requests Voice Gateway `v=8` on each
+socket. Opcode 8 Hello confirms v8 with the integer `d.v` value 8. If the field
+is omitted, the session proceeds with unconfirmed v8. An incompatible or
+malformed version on either connection ends the session with
+`VoiceControlFailure.invalidPayload` after cleanup. The rejected socket sends
+no Identify, Resume or heartbeat.
+
+After accepting Hello, the supervisor schedules heartbeats using its interval,
+discovers UDP only from the negotiated peer and installs the accepted RTP-size
+transport key. Handshake, control writes and reconnect policy have finite
+bounds. Heartbeat and control tasks run independently of application PCM handling.
 
 Resumable socket replacement preserves the exact transport nonce authority and reauthorizes E2EE before media resumes. Authentication/session-invalidating/terminal closures require fresh main-Gateway credentials. A retry budget does not become an unbounded reconnect storm, and ambiguous main-Gateway mutations are not replayed.
 
