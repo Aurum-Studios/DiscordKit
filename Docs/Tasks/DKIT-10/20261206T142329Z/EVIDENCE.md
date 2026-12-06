@@ -106,11 +106,45 @@ The standalone MLS++ initial-Welcome check, complete-client and live Discord
 qualification, hosted OS coverage, and independent cryptographic review
 remain separate checks.
 
-## Review handoff
+## Initial candidate handoff
 
-The case is ready for an independent review against the approved base
+The case entered independent review against the approved base
 `9abd9d2ee0aba8458e93eba67465ac93e869c185`. The Git-common
 `dkit-receipts/DKIT-10/20261206T142329Z/implementation-handoff.json`
 records the exact tested candidate, review ref, results, YouTrack read-back,
 and retained or retired workspace dispositions. The independent reviewer
 uses [the review prompt](../../../Air-Workflow/prompts/discordkit-review.md).
+
+## Review rework
+
+The independent review blocked `2f31a430bdac25dcf4ec2948108b2b41bc635a5a`
+against the approved base. The Git-common `independent-review-2f31a430bdac25dcf4ec2948108b2b41bc635a5a.json`
+receipt has SHA-256 `152af5915ab3df31dc41c7c794ffb191910306df387d7ebeb18ec4148b05de40`.
+The approved plan and original run identity carry through the repaired candidate.
+
+| Finding | Repair and verification | Acceptance |
+| --- | --- | --- |
+| P2 · Supervised bound checked after publication | The built-in adapter checks the complete opcode-28 frame against the smaller of Voice's configured cap and DAVE's one-MiB limit before MLS publishes. `boundedVoiceRefusesLargerCandidateBeforePublication` runs the real DAVE backend inside `VoiceSession` with scripted transport. It rejects a replacement that exceeds the configured cap, keeps media available, and selects and executes the earlier byte-identical candidate. Direct callers keep the DAVE default, and custom Voice backends keep their existing contract. | `DKIT-10-AC1`, `DKIT-10-AC2` |
+| P3 · Partial multi-revoke lacked a paired Swift case | `partialMultiRevokeReplacesCandidateAndSelectsSurvivor` revokes two of three refs, checks that the replacement contains exactly the surviving ref, and exercises selection and Execute on both peers followed by media. The pinned native scenario already covers this behavior. | `DKIT-10-AC1` |
+| P3 · Self-removal and empty queue shared the same MLS result | `selfRemovalAwaitsSelectedPeerCommit` distinguishes the package result for self-removal from the successful empty-queue result, verifies the encoder is uncalled, and selects the surviving peer's commit. DAVE returns zero commands and keeps the existing authenticated removal flow. | `DKIT-10-AC2` |
+
+The [DAVE guide](../../../DAVE.md),
+[DocC guide](../../../../Sources/DiscordDAVE/DiscordDAVE.docc/Guides/SignalingAndTransitions.md),
+[verification matrix](../../../Verification.md), and
+[dated parity record](../../../Parity/changes/2026-12-06-dave-proposal-batches.md)
+describe the effective bound, equivalent wire outcomes and paired evidence
+for `DKIT-10-AC3`.
+
+| Check | Rework result |
+| --- | --- |
+| Focused Swift suites | The pinned build and tests ran on Apple Swift 6.4.2 and macOS 27.2.1 arm64 using private scratch, `--jobs 4 --parallel --num-workers 3 --filter 'DiscordDAVETests\|DiscordMLSTests\|DiscordVoiceTests'`. Swift Testing reported 112 Voice, 83 MLS and 77 DAVE cases across 35 suites, with one opt-in standalone MLS++ skip. The three new regressions passed. |
+| Native reference and pinned inputs | Prior exact-pin libdave evidence remains applicable. All 16 reference cases passed, and the reference fixtures, root package manifest and resolved dependency pins match the rejected candidate. |
+| Offline example and bridge | Pinned VoiceBot build and run passed, including direct MLS/DAVE setup and media. The browser bridge passed 38 tests. |
+| Public reference and local repository checks | Strict DocC conversion and archive merge passed across 33 root modules. Inspected the rendered signaling guide and session API contract. The product graph, callable documentation audit, parity, generated output, 32 documentation examples, copyright, and Git whitespace checks passed. |
+
+The full Swift run above belongs to the initial candidate. Local rework
+validation covered the three affected targets and associated checks.
+Hosted and live qualification retain their separate gates. The Git-common
+`dkit-receipts/DKIT-10/20261206T142329Z/rework-handoff.json` records the sealed
+candidate, exact base and tested revision, current tracker and publication
+status, and the pinned workspace for fresh independent review.

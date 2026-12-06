@@ -96,10 +96,24 @@ public actor DAVEVoiceSession: VoiceSessionE2EE,
     /// - Returns: Bounded ordered commands; the adapter performs no socket writes.
     /// - Throws: Cancellation, closure, capacity, signaling, clock, or MLS failures.
     public func receive(_ frame: VoiceGatewayFrame, now: TimeInterval) async throws -> [VoiceGatewayFrame] {
+        try await receive(frame, now: now, maximumProposalOutputBytes: JSONLimits.default.maximumBytes)
+    }
+
+    /// Serializes a supervised control under the existing ticket and applicable proposal cap.
+    /// - Parameters:
+    ///   - frame: Authenticated control for this session.
+    ///   - now: Shared monotonic time in seconds.
+    ///   - maximumProposalOutputBytes: Supervisor's complete outbound frame cap. DAVE
+    ///     also enforces its own default cap before a batch publishes.
+    /// - Returns: Ordered commands within the proposal budget, or no command for a refusal.
+    /// - Throws: Cancellation, closure, capacity, signaling, clock, or MLS failures.
+    package func receive(_ frame: VoiceGatewayFrame, now: TimeInterval,
+                         maximumProposalOutputBytes: Int) async throws -> [VoiceGatewayFrame] {
         try await acquire(control: true)
         defer { release() }
         try validateAdmission()
-        return try await session.receive(frame, now: now)
+        let proposalOutputLimits = JSONLimits(maximumBytes: min(maximumProposalOutputBytes, JSONLimits.default.maximumBytes))
+        return try await session.receive(frame, now: now, proposalOutputLimits: proposalOutputLimits)
     }
 
     /// Reauthorizes the exact reducer only against the current owned DAVE epoch.
@@ -268,3 +282,6 @@ public actor DAVEVoiceSession: VoiceSessionE2EE,
         try? await session.close()
     }
 }
+
+// Supplies the supervisor limit without changing the public E2EE contract.
+extension DAVEVoiceSession: VoiceSessionBoundedProposalOutput {}

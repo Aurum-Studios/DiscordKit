@@ -15,8 +15,13 @@ candidate and a subsequent successful batch. The pinned libdave suite passed
 16 cases. The scoped DAVE, MLS and Voice run reported 269 tests across 34
 suites on macOS 27.2.1 arm64, including one opt-in MLS++ skip. The exact
 implementation source was committed at
-`0d781f8ba885c29fe834e2f13746afee6bbd58cf`. The run evidence records the final
-candidate, checks and remaining qualification.
+`0d781f8ba885c29fe834e2f13746afee6bbd58cf`. Those results cover the initial
+implementation. Independent review blocked candidate
+`2f31a430bdac25dcf4ec2948108b2b41bc635a5a` on the supervised Voice output limit.
+The repair adds a pre-publication check of that limit, a Swift partial
+multi-revoke test through commit selection, and coverage of the distinct
+self-removal result. The run evidence records the repair candidate, its
+checks and remaining qualification.
 [Parity record](Parity/changes/2026-12-06-dave-proposal-batches.md) ·
 [DKIT-10 evidence](Tasks/DKIT-10/20261206T142329Z/EVIDENCE.md)
 

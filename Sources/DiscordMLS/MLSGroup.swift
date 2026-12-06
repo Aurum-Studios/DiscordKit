@@ -254,8 +254,10 @@ package enum MLSProposalBatch: Sendable {
 
 /// Observable result of one all-or-nothing proposal operation.
 package enum MLSProposalBatchResult<Output: Sendable>: Sendable {
-    /// The queue is installed. Nil means no local candidate was needed.
+    /// The queue is installed. Nil means the accepted batch emptied the queue or left it empty.
     case applied(Output?)
+    /// The installed batch removes this actor's leaf. A surviving member must author the commit.
+    case awaitingPeerCommit
     /// The proposal or its bounded output was refused. Previously admitted state survives.
     case rejected
 }
@@ -401,7 +403,7 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
     ///   - batch: Ordered entries from the authenticated delivery service.
     ///   - encode: Synchronous, side-effect-free encoder. Use `MLSError.capacityExceeded`
     ///     to refuse a candidate exceeding the output budget.
-    /// - Returns: Encoded output, an accepted queue without output, or a refusal.
+    /// - Returns: Encoded output, an accepted empty queue, accepted self-removal awaiting a peer, or a refusal.
     /// - Throws: Cancellation, closure, or an unexpected internal failure. No failed
     ///   batch publishes its queue or candidate or advances the active epoch.
     package func applyProposalBatch<Output: Sendable>(_ batch: MLSProposalBatch,
@@ -434,12 +436,15 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
                 }
             }
             let candidate: LocalCandidate?
+            let awaitsPeerCommit: Bool
             if staged.order.isEmpty {
                 candidate = nil
+                awaitsPeerCommit = false
             } else {
                 guard current.context.epoch < .max else { throw MLSError.invalidCommit }
                 let applied = try applyProposals(staged.order, queue: staged, to: current, committer: nil)
-                if applied.removed.contains(current.ownLeaf) {
+                awaitsPeerCommit = applied.removed.contains(current.ownLeaf)
+                if awaitsPeerCommit {
                     // Only a surviving current member can author the selected peer commit.
                     guard current.tree.memberCount > applied.removed.count else { throw MLSError.invalidProposal }
                     candidate = nil
@@ -454,7 +459,7 @@ public actor MLSGroup: CustomStringConvertible, CustomDebugStringConvertible, Cu
             try Task.checkCancellation()
             proposalQueue = staged
             pending = candidate
-            return .applied(output)
+            return awaitsPeerCommit ? .awaitingPeerCommit : .applied(output)
         } catch let failure as MLSError where Self.isBatchRefusal(failure) {
             try Task.checkCancellation()
             return .rejected

@@ -30,11 +30,11 @@ and source pins.
 
 | Scenario | DiscordKit behavior |
 | --- | --- |
-| Valid multi-entry append or revoke | Apply the entire vector and publish a bounded candidate when the remaining queue permits a local commit. |
+| Valid multi-entry append or revoke | Apply the entire vector and publish a bounded candidate when the remaining queue permits a local commit. A partial multi-revocation preserves the order of the surviving proposals in the replacement candidate. |
 | Duplicate append, unknown or repeated revoke, invalid entry, stale queued proposal or expected candidate/output refusal | Return no commands and keep previously admitted proposals and the candidate available. Reject at the batch boundary even when a preceding entry was valid. |
 | Revocation empties the queue | Apply the complete revocation without producing a candidate. |
 | Empty operation with a nonempty queue | Emit a candidate that covers the queue. DiscordKit reuses the exact current candidate when available. libdave can emit a fresh candidate for its unchanged queue. |
-| Authenticated removal targets the local member | Stage the valid removal without a local candidate when another current member remains to commit it. Authenticate and verify the selected peer commit before removal and fresh-package recovery. The pinned libdave removed member rejects the proposal and the later selected peer commit. A surviving member can commit the removal. |
+| Authenticated removal targets the local member | Stage the valid removal when another current member remains to commit it. The batch reports that it is waiting for a peer commit and emits zero commands. Authenticate and verify the selected peer commit before removal and fresh-package recovery. The pinned libdave removed member rejects the proposal and the later selected peer commit. A surviving member can commit the removal. |
 | Trailing byte after the vector | Refuse the batch body because the vector must consume it completely. The pinned libdave fixture accepts the append vector and commits its expected references. |
 
 The wire decoder requires canonical full-vector consumption. Voice framing,
@@ -44,6 +44,11 @@ duplicate and unknown-reference behavior. DKIT-13 tracks separate changes to
 retention and selection among multiple local candidates.
 [MLS handshake methods](../../MLS.md#actor-api-and-lifecycle) ·
 [DKIT-13](https://issues.aurum-studios.com/issue/DKIT-13)
+
+For a supervised Voice session, serialization checks the smaller of its
+configured outbound frame limit and DAVE's one-MiB limit before publishing the
+queue or candidate. Direct DAVE calls use the one-MiB limit. Public custom Voice
+backends retain the existing interface.
 
 ## Offline verification
 
@@ -62,7 +67,11 @@ references to one KeyPackage and the earlier Commit remained selectable.
 The removed member then refused the selected peer commit because it had no
 staged proposal queue. Checks compare observable queue effects and exact candidate
 selection because both accepted and rejected batches can produce no
-commands. The task evidence records the Swift checks and tested candidate.
+commands. The Swift counterpart to the native partial multi-revoke checks the
+references in the replacement candidate and selects and executes it. Review
+rework also covers an oversized outbound candidate under supervised Voice and
+the distinct result when the local member awaits a peer commit. The task
+evidence records the results and tested candidate.
 [Approved fixture plan](../../Plans/DKIT-10.md#1-establish-the-reference-and-red-regressions) ·
 [Run evidence](../../Tasks/DKIT-10/20261206T142329Z/EVIDENCE.md)
 

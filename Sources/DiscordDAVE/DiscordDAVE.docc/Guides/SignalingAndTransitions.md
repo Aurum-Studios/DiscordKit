@@ -49,14 +49,21 @@ configured count and byte limits.
 
 A successful revocation can empty the queue and return zero commands. An empty
 batch with queued proposals reuses the current exact candidate when available.
-A valid batch that removes the local member can be staged without a local
-candidate when another current member remains to commit it. The authenticated
-delivery service must still select a peer commit that passes the existing
-coverage and acceptance checks.
+When a valid batch removes the local member and another current member remains,
+the transaction reports a distinct outcome while it awaits a peer commit. DAVE
+returns zero commands. The authenticated delivery service must still select a
+peer commit that passes the existing coverage and acceptance checks.
 
 ### Prefer the supervised Voice adapter
 
 ``DAVEVoiceSession`` implements the injected Voice E2EE contract while preserving the dependency direction from DAVE to Voice. Supply the same monotonic-seconds closure to the adapter and Voice supervisor. The adapter registers SSRC bindings only from authenticated Ready/Speaking controls. RTP cannot create membership or reassign another participant's source.
+
+The supervised adapter checks the size of the complete outbound Commit/Welcome
+frame before publishing the queue or tentative commit. It uses the smaller of
+the supervisor's configured `maximumFrameBytes` and DAVE's one-MiB limit. An
+oversized Commit/Welcome returns zero commands and preserves the active epoch
+and tentative state. Direct DAVE calls use the one-MiB limit. Custom Voice
+backends continue to use the public Voice E2EE interface.
 
 The protocol owner rejects overlapping operations. The adapter adds bounded serialization, prioritizes queued controls over media and reserves one queue position for control admission. Do not bypass its overlap gate or create a parallel protocol writer to work around overload. Stop/close must revoke admission and await cleanup.
 

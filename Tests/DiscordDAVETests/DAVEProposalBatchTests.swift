@@ -342,6 +342,39 @@ import Testing
         }
     }
 
+    /// Partial revocation replaces the tentative commit on each established peer.
+    /// Both peers select the same replacement and can exchange media after Execute.
+    @Test func partialMultiRevokeReplacesCandidateAndSelectsSurvivor() async throws {
+        try await withEstablishedPeers { fixture in
+            let third = try add(3, key: fixture.externalKey)
+            let fourth = try add(4, key: fixture.externalKey)
+            let fifth = try add(5, key: fixture.externalKey)
+            let thirdRef = try reference(third)
+            let fourthRef = try reference(fourth)
+            let fifthRef = try reference(fifth)
+
+            let additions = try append([third, fourth, fifth])
+            let original = try await candidate(fixture.first.receive(additions, now: 2))
+            #expect(try references(original) == [thirdRef, fourthRef, fifthRef])
+            _ = try await fixture.second.receive(additions, now: 2)
+
+            let revocations = try revoke([fourthRef, thirdRef])
+            let replacement = try await candidate(fixture.first.receive(revocations, now: 2))
+            let peerCandidate = try await candidate(fixture.second.receive(revocations, now: 2))
+            #expect(replacement.commit != original.commit)
+            #expect(try references(replacement) == [fifthRef])
+            #expect(try references(peerCandidate) == [fifthRef])
+
+            for peer in [fixture.first, fixture.second] {
+                try await select(29, replacement.commit, transition: 8, peer: peer, now: 2)
+                try await execute(8, peer: peer, now: 2)
+            }
+            let opus = Data([0xF8, 1, 2, 3])
+            let sealed = try await fixture.first.seal(opus, ssrc: 111)
+            #expect(try await fixture.second.open(sealed, ssrc: 111) == opus)
+        }
+    }
+
     /// A member fence invalidates a queued Add, and a refused batch preserves that queue
     /// so it can be revalidated or revoked after the authenticated membership changes.
     /// - Throws: Unexpected signaling, candidate, or MLS failures.

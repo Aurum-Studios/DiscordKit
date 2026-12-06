@@ -194,11 +194,73 @@ import Testing
         let removal = try MLSProposal.remove(0).externalMessage(groupID: groupID, epoch: 0, signaturePrivateKey: externalKey)
 
         let refused = try await group.applyProposalBatch(.append([removal, baseline.proposals[1]])) { $0.commit }
-        if case .applied = refused { Issue.record("No current member would remain to commit the removal.") }
+        guard case .rejected = refused else {
+            Issue.record("No current member would remain to commit the removal.")
+            await group.close()
+            return
+        }
         try await expectPreserved(group, snapshot: before, candidate: original)
         #expect(try await group.acceptCommit(original.commit) == .advanced)
         #expect(await group.snapshot().memberCount == 2)
         await group.close()
+    }
+
+    /// Stages authenticated self-removal as a distinct outcome without invoking its
+    /// encoder. The departing member accepts the surviving peer's selected commit.
+    @Test func selfRemovalAwaitsSelectedPeerCommit() async throws {
+        let baseline = try fixture()
+        let policy = try MLSGroupPolicy(externalSender: baseline.sender, expectedParticipants: [1, 2])
+        let survivingOwner = try MLSKeyPackageOwner(userID: 1)
+        let departingOwner = try MLSKeyPackageOwner(userID: 2)
+        let surviving = try await survivingOwner.createGroup(groupID: groupID, policy: policy)
+        let admission = try MLSProposal.add(departingOwner.keyPackage).externalMessage(
+            groupID: groupID, epoch: 0, signaturePrivateKey: externalKey
+        )
+        _ = try await surviving.cacheProposal(admission)
+        let initial = try await surviving.prepareCommit()
+        let departing = try await departingOwner.join(
+            welcome: #require(initial.welcome), expectedGroupID: groupID, policy: policy
+        )
+        try #require(try await surviving.acceptCommit(initial.commit) == .advanced)
+
+        let empty = try await departing.applyProposalBatch(.append([])) { $0.commit }
+        guard case .applied(nil) = empty else {
+            Issue.record("An empty queue must produce the ordinary no-candidate result.")
+            await departing.close()
+            await surviving.close()
+            return
+        }
+        let removal = try MLSProposal.remove(1).externalMessage(groupID: groupID, epoch: 1, signaturePrivateKey: externalKey)
+        let staged = try await departing.applyProposalBatch(.append([removal])) { candidate in
+            Issue.record("A departing member must not encode its own removal.")
+            return candidate.commit
+        }
+        guard case .awaitingPeerCommit = staged else {
+            Issue.record("Self-removal must produce the distinct staged outcome.")
+            await departing.close()
+            await surviving.close()
+            return
+        }
+        let snapshot = await departing.snapshot()
+        #expect(snapshot.epoch == 1)
+        #expect(snapshot.memberCount == 2)
+        #expect(snapshot.pendingProposalCount == 1)
+        #expect(snapshot.pendingProposalBytes == removal.count)
+        #expect(!snapshot.hasTentativeCommit)
+        #expect(!snapshot.isClosed)
+
+        let survivor = try await surviving.applyProposalBatch(.append([removal])) { $0.commit }
+        guard case .applied(let commit?) = survivor else {
+            Issue.record("The surviving peer must produce a selectable commit.")
+            await departing.close()
+            await surviving.close()
+            return
+        }
+        #expect(try await departing.acceptCommit(commit) == .removed)
+        #expect(await departing.snapshot().isClosed)
+        #expect(try await surviving.acceptCommit(commit) == .advanced)
+        #expect(await surviving.snapshot().memberCount == 1)
+        await surviving.close()
     }
 
     /// Rechecks proposals retained across authenticated membership changes.

@@ -129,13 +129,26 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
     ///   Rejected opcode-27 bodies or proposal transactions return no commands and
     ///   preserve the admitted queue, candidate and live epoch. An accepted transaction
     ///   can also return no command when the queue is empty or the local member must
-    ///   wait for a peer's commit of its own removal.
+    ///   wait for a peer's commit of its own removal. Direct calls use the
+    ///   default one-MiB proposal output limit.
     /// - Throws: Cancellation, overlap, clock/version/transition, other malformed
     ///   controls or unexpected internal failures. Invalid Commit/Welcome instead
     ///   resets secrets and returns recovery commands. Other admitted failures close
     ///   all secrets. Serialize calls and process each complete result before sending
     ///   another control. Lost results require a rejoin.
     public func receive(_ frame: VoiceGatewayFrame, now: TimeInterval) async throws -> [VoiceGatewayFrame] {
+        try await receive(frame, now: now, proposalOutputLimits: .default)
+    }
+
+    /// Processes one control under this owner's exclusive admission.
+    /// - Parameters:
+    ///   - frame: Authenticated control from the exact Voice socket.
+    ///   - now: Finite nondecreasing seconds in the connection's clock domain.
+    ///   - proposalOutputLimits: Effective outbound cap for a complete proposal command.
+    /// - Returns: Ordered commands. A refused batch consumes no proposal or candidate state.
+    /// - Throws: Closure, cancellation, phase, clock, or unexpected protocol failures.
+    func receive(_ frame: VoiceGatewayFrame, now: TimeInterval,
+                 proposalOutputLimits: JSONLimits) async throws -> [VoiceGatewayFrame] {
         try begin(); defer { busy = false }
         let logger = DiscordLog.makeLogger("dave.protocol")
         logger.trace("DAVE control admitted", metadata: ["dk.event": "dave.control.admitted"])
@@ -154,7 +167,7 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
                 logger.debug("DAVE proposal body refused", metadata: ["dk.event": "dave.proposals.body_refused"])
                 return []
             }
-            let commands = try await consume(message, now: now)
+            let commands = try await consume(message, now: now, proposalOutputLimits: proposalOutputLimits)
             logger.trace("DAVE control ownership effects completed", metadata: ["dk.event": "dave.control.completed",
                 "dk.commands": .stringConvertible(commands.count), "dk.active_epoch": .stringConvertible(active != nil),
                 "dk.pending_epoch": .stringConvertible(pending != nil)])
@@ -307,9 +320,11 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
     /// - Parameters:
     ///   - message: Parsed control from this authenticated Voice connection.
     ///   - now: Already checked monotonic seconds used for epoch expiry.
+    ///   - proposalOutputLimits: Complete outbound proposal-command limits.
     /// - Returns: Ordered client commands; invalid MLS selection produces fresh-package recovery.
     /// - Throws: Invalid transition, membership, version, signature or capacity errors.
-    private func consume(_ message: DAVESignaling, now: TimeInterval) async throws -> [VoiceGatewayFrame] {
+    private func consume(_ message: DAVESignaling, now: TimeInterval,
+                         proposalOutputLimits: JSONLimits) async throws -> [VoiceGatewayFrame] {
         switch message {
         case .connected(let ids):
             let next = expectedParticipants.union(ids)
@@ -351,9 +366,9 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
             guard transition == id else { throw DAVESessionError.invalidTransition }
             try await activate(now: now); return []
         case .appendProposals(let messages):
-            return try await applyProposalBatch(.append(messages))
+            return try await applyProposalBatch(.append(messages), outputLimits: proposalOutputLimits)
         case .revokeProposals(let references):
-            return try await applyProposalBatch(.revoke(references))
+            return try await applyProposalBatch(.revoke(references), outputLimits: proposalOutputLimits)
         case .commit(let id, let bytes):
             do {
                 guard transition == nil, let group else { throw DAVESessionError.invalidTransition }
@@ -393,16 +408,19 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
     }
 
     /// Applies one decoded proposal transaction and returns its preflighted command.
-    /// - Parameter batch: Bounded entries from the authenticated Voice frame.
+    /// - Parameters:
+    ///   - batch: Bounded entries from the authenticated Voice frame.
+    ///   - outputLimits: Limits for the complete opcode-28 frame, including its prefix.
     /// - Returns: Opcode 28 if produced, otherwise an empty array.
     /// - Throws: Closure, cancellation, or unexpected failures from the group or encoder.
-    private func applyProposalBatch(_ batch: MLSProposalBatch) async throws -> [VoiceGatewayFrame] {
+    private func applyProposalBatch(_ batch: MLSProposalBatch,
+                                    outputLimits: JSONLimits) async throws -> [VoiceGatewayFrame] {
         guard let group else { return [] }
         let result = try await group.applyProposalBatch(batch) { candidate in
             var bytes = candidate.commit
             if let welcome = candidate.welcome { bytes.append(welcome.dropFirst(4)) }
             do {
-                return try DAVESignaling.binaryCommand(opcode: 28, body: bytes)
+                return try DAVESignaling.binaryCommand(opcode: 28, body: bytes, limits: outputLimits)
             } catch JSONValueError.maximumBytesExceeded {
                 throw MLSError.capacityExceeded
             }
@@ -410,6 +428,8 @@ public actor DAVEProtocolSession: CustomStringConvertible, CustomDebugStringConv
         switch result {
         case .applied(let command):
             if let command { return [command] }
+            return []
+        case .awaitingPeerCommit:
             return []
         case .rejected:
             DiscordLog.makeLogger("dave.protocol").debug("DAVE proposal batch refused",

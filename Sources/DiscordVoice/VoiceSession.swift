@@ -46,6 +46,19 @@ public protocol VoiceSessionE2EE: VoiceFrameTransformer {
     func close() async
 }
 
+/// Lets a package backend apply the supervisor's proposal output bound before publishing state.
+package protocol VoiceSessionBoundedProposalOutput: VoiceSessionE2EE {
+    /// Processes one authenticated control in socket order with a proposal output budget.
+    /// - Parameters:
+    ///   - frame: Validated server control for this session.
+    ///   - now: Monotonic seconds in the injected clock domain.
+    ///   - maximumProposalOutputBytes: Complete outbound proposal-command byte cap, including the opcode.
+    /// - Returns: Ordered client controls. A candidate over this budget produces no command.
+    /// - Throws: Cancellation, admission, signaling, or other backend failures.
+    func receive(_ frame: VoiceGatewayFrame, now: TimeInterval,
+                 maximumProposalOutputBytes: Int) async throws -> [VoiceGatewayFrame]
+}
+
 /// Sanitized supervised-session errors; no token, endpoint, key or payload is retained.
 public enum VoiceSessionFailure: Error, Sendable, Equatable {
     case invalidEndpoint, alreadyRunning, unavailable, connectionLost, retryExhausted
@@ -581,7 +594,14 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         let logger = DiscordLog.makeLogger("voice.session")
         logger.trace("Voice E2EE control processing", metadata: ["dk.event": "voice.e2ee.control.started",
             "dk.opcode": .stringConvertible(frame.opcode)])
-        let commands = try await e2ee.receive(frame, now: now())
+        let receivedAt = now()
+        let commands: [VoiceGatewayFrame]
+        if let bounded = e2ee as? any VoiceSessionBoundedProposalOutput {
+            commands = try await bounded.receive(frame, now: receivedAt,
+                maximumProposalOutputBytes: configuration.maximumFrameBytes)
+        } else {
+            commands = try await e2ee.receive(frame, now: receivedAt)
+        }
         logger.trace("Voice E2EE control processed", metadata: ["dk.event": "voice.e2ee.control.completed",
             "dk.commands": .stringConvertible(commands.count)])
         for command in commands { try await send(command) }

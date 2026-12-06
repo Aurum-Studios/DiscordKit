@@ -79,9 +79,10 @@ versions fail closed. The caller delivers authenticated server controls in socke
 order through `receive(_:now:)` and sends returned commands once, in order.
 There is no automatic retry of an ambiguous KeyPackage, Commit or acknowledgement.
 A lost mutation result requires the surrounding connection owner to rejoin.
-Participant/proposal admission defaults to 256 members and permits 1–1,024;
-Voice frames retain their complete one-MiB envelope bound. Each admitted control
-returns a bounded command list, including at most recovery notification plus package.
+Participant and proposal admission defaults to 256 members and permits 1–1,024.
+DAVE's default outbound frame limit is one MiB. Each admitted control returns
+a bounded command list, including at most one recovery notification and one
+package.
 
 `DAVESignaling` parses opcodes 11/13 and 21–31 using bounded integer/MLS framing.
 The expected participant set comes from authenticated clients-connect/disconnect
@@ -113,15 +114,21 @@ readiness and a later valid batch can proceed. Ordinary epoch expiry still
 follows the supplied clock.
 
 An accepted batch emits a bounded opcode 28 Commit/Welcome when it leaves a
-queue that the local member can commit. Revoking the entire queue succeeds
-without output. An empty operation with queued proposals reuses the exact
-tentative candidate when one is already available. An authenticated removal
-of the local member can be staged without a local candidate when another
-current member remains to commit it. Selection of a peer's removal commit
-still requires exact proposal coverage and existing commit checks before
-fresh-package recovery. The public MLS single-proposal
-methods continue to treat a valid duplicate and a well-formed unknown
-revocation as harmless.
+queue that the local member can commit. DAVE checks the complete outbound frame
+before publishing the queue or candidate. In a supervised Voice session, this
+check uses the smaller of the session's configured `maximumFrameBytes` and
+DAVE's one-MiB limit. An oversized result follows the batch refusal path.
+Direct DAVE calls use the one-MiB limit. Custom Voice backends keep the public
+`VoiceSessionE2EE` contract.
+
+Revoking the entire queue succeeds without output. An empty operation with
+queued proposals reuses the exact tentative candidate when one is already
+available. An authenticated removal of the local member can be staged when
+another current member remains to commit it. The batch reports a distinct
+outcome while it awaits the peer's commit, and DAVE returns zero commands.
+Selection still requires exact proposal coverage and existing commit checks
+before fresh-package recovery. The public MLS single-proposal methods continue
+to treat a valid duplicate and a well-formed unknown revocation as harmless.
 [Proposal batch parity](Parity/changes/2026-12-06-dave-proposal-batches.md) ·
 [Public MLS handshake](MLS.md#actor-api-and-lifecycle)
 
