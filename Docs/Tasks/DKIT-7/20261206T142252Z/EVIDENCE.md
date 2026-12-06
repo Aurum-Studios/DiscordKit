@@ -103,3 +103,21 @@ checks passed for all three packages.
 
 The sealed candidate is subject to independent review. Hosted and live
 Discord qualification remain separate from these local checks.
+
+## Documentation checkpoint
+
+The [accepted implementation review](../../../Reviews/DKIT-7.md) identifies
+the two wording findings. The documentation checkpoint adds the owning
+application's bot and the selected or matched user's
+`application_identities.write` grant to the lookup guidance, public
+reference and external parity entry. It names `provider_issued_user_id`
+for a digit-only external account ID. The changelog and parity history
+reflect the clarified contract.
+
+The affected native catalogs are DiscordHTTP and DiscordSocial. DiscordModels
+provides the identity reference used alongside them. The source changes in
+Swift are declaration comments. Decoder behavior, callable signatures, fixtures
+and runnable examples carry forward from the accepted implementation revision.
+The documentation and parity checks and the independent exact-commit review
+are recorded after sealing in the local handoff for this run. The managed
+Project History receipt remains a separate task article publication prerequisite.

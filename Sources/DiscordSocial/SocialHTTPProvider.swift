@@ -131,9 +131,9 @@ public struct SocialHTTPApplicationProvider<C: Clock>: Sendable where C.Duration
         self.applicationID = applicationID; self.client = client
     }
 
-    /// Lists external application identities for an explicitly selected consenting Discord user.
+    /// Lists external application identities with the owning application's bot client.
     /// - Parameters:
-    ///   - userID: User granting application_identities.write; the supplied ID does not prove consent.
+    ///   - userID: Selected Discord user who granted this application `application_identities.write` through OAuth2.
     ///   - context: Cancellation and optional deadline in the HTTP clock domain.
     /// - Returns: Ordered identity records, possibly empty. Discord requires `user_id` as a snowflake
     ///   and permits omission of `provider_id`. An older result without `user_id` remains absent
@@ -144,13 +144,14 @@ public struct SocialHTTPApplicationProvider<C: Clock>: Sendable where C.Duration
         try await client.execute(ApplicationIdentityEndpoints.byUser(applicationID: applicationID, userID: userID), deadline: context.deadline)
     }
 
-    /// Resolves an exact external account key through the documented application identity route.
+    /// Resolves an exact external account key with the owning application's bot client.
+    /// Discord checks that the matched user granted `application_identities.write` to the application through OAuth2.
     /// - Parameters:
     ///   - key: Validated provider tuple; external identifiers never become inferred Discord identifiers.
     ///   - context: Cancellation and optional HTTP-clock deadline.
-    /// - Returns: Matching identity records, possibly empty. Resolve the Discord user from the supplied
-    ///   `user_id` snowflake field. Legacy omission stays absent, and the optional `provider_id`
-    ///   remains a separate external identifier. Deletion requires its own authorized call.
+    /// - Returns: Matching identity records, possibly empty. Discord requires a `user_id` snowflake
+    ///   in each record and permits omitting `provider_id`. Resolve the Discord user from a present
+    ///   `userID`. Legacy omission stays absent. Deletion requires its own authorized call.
     /// - Throws: Validation, bot ownership/consent, API, cancellation, deadline, transport or schema failures,
     ///   including an invalid supplied `user_id`.
     public func identities(key: ApplicationIdentityKey, context: TransportContext<C>) async throws -> ApplicationIdentityList {

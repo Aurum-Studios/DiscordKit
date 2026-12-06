@@ -11,6 +11,9 @@ Discord's current Application Identity object requires the Discord snowflake
 `user_id`. The by-user and by-external-account lookups both return an ordered
 `identities` list. The optional `provider_id` can be omitted when absent or
 empty. The documentation revision adds `user_id` to the object table.
+Both GETs use the owning application's bot token. The selected or matched user
+must have granted `application_identities.write` to that application through
+OAuth2.
 [Discord resource](https://docs.discord.com/developers/resources/application-identity-profile#application-identity-object) ·
 [Upstream change](https://github.com/discord/discord-api-docs/commit/6b99f0fe91fb1f4fa83e78b7d81bc0e42120730a)
 

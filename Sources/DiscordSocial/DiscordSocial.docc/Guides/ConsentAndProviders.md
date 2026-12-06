@@ -58,7 +58,7 @@ The providers retain their own typed extended operations and authoritative upstr
 
 ### Look up application identities
 
-Use ``SocialHTTPApplicationProvider`` with an application bot client. The `identities(userID:context:)` method lists external identities for a selected user. The `identities(key:context:)` method looks up the exact external provider tuple. Both methods return a list that can be empty.
+Use ``SocialHTTPApplicationProvider`` with the owning application's bot client. The `identities(userID:context:)` method lists external identities for a selected user. The `identities(key:context:)` method looks up the exact external provider tuple. Discord requires the selected or matched user, respectively, to grant `application_identities.write` to the application through OAuth2. Both methods return a list that can be empty.
 
 Discord requires each result's `user_id` as a snowflake string and permits omitting `provider_id`. Resolve the Discord user only from a present `userID` field. DiscordKit decodes older responses missing that field to `.absent`, even for a lookup by a known user. Keep the provider-issued account ID opaque. A supplied null or malformed Discord ID fails response validation.
 

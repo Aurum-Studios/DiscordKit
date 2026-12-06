@@ -60,14 +60,16 @@ Close permanently disables this coordinator. Replacing providers requires a new 
 | Provider | Owned behavior | Exact boundary |
 | --- | --- | --- |
 | `SocialHTTPProvider` | Consented current profile; create/join/leave lobby, link/unlink channel, send/history and linked-channel invite | Bearer-only endpoints; `identify` or `sdk.social_layer`; existing bounded REST/rate/retry policy. SDK lobby/network session methods remain distinct. |
-| `SocialHTTPApplicationProvider` | All public application identity/profile routes | Bot-only backend authority; user scopes never inferred from this credential. Stats updates replace the entire supplied stats value. |
+| `SocialHTTPApplicationProvider` | All public application identity/profile routes | Owning application bot plus the target user's `application_identities.write` grant. Stats updates replace the entire supplied stats value. |
 | `SocialRPCProvider` | Presence, guild channels, read/write desktop voice/device settings, per-user volume/pan/mute, select local text/voice channel, invite/reject join request | Explicit connected/authenticated approved desktop host and RPC scopes. Device settings control Discord's desktop devices, without opening app hardware. |
 | `SocialActivityProvider` | Presence/explicit clear, relationships, Activity participants, invite dialog and external-link prompt | Existing exact-source/origin bridge and authorized host; command-specific host/scope checks. Immutable application name must match common presence updates. |
 | `OAuthDeviceAuthorizationFlow` in OAuth | Published confidential console device authorization and explicit token polling | Application backend only, approved application configuration, published device grant. No SDK-managed public-client or console runtime integration. |
 
 For backend identity lookup, `SocialHTTPApplicationProvider.identities(userID:context:)`
 lists a selected Discord user's identities, and `identities(key:context:)`
-looks up an exact external account key. Discord requires a `user_id` snowflake
+looks up an exact external account key. Both GETs require the owning
+application's bot token and the selected or matched user's OAuth2 grant of
+`application_identities.write` to that application. Discord requires a `user_id` snowflake
 in each record and permits omitting `provider_id`. Use the returned
 `userID` when present and handle `.absent` for older records. Treat an
 external account ID as opaque. Deletion is an explicit call with a selected

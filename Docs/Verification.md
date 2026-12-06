@@ -15,7 +15,10 @@ run at `6326ef78cf73cd1d1db12ae7d7b74faff406c5ea` passed
 35 focused tests and reported 2,744 tests across 342 suites with one opt-in
 interoperability skip. Strict DocC conversion merged 36 public modules and
 verified nine affected rendered pages. The compiler API snapshot matched the
-approved base byte for byte. [DKIT-7 evidence](Tasks/DKIT-7/20261206T142252Z/EVIDENCE.md#phase-2--candidate-validation)
+approved base byte for byte. The documentation checkpoint clarifies owning
+bot and user consent for both lookup routes and uses the exact wire names for
+the two provider identifiers. [DKIT-7 evidence](Tasks/DKIT-7/20261206T142252Z/EVIDENCE.md#phase-2--candidate-validation) ·
+[Independent review](Reviews/DKIT-7.md)
 
 ## December 6 UTC upstream maintenance and compatibility
 

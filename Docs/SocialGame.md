@@ -85,6 +85,9 @@ the caller must establish the documented linked-channel and membership prerequis
 
 `ApplicationIdentityEndpoints.byUser` lists a Discord user's external
 identities. `byExternal` finds identities using an exact provider tuple.
+Both GETs require the owning application's bot token. The selected user for
+`byUser` or the matched user for `byExternal` must have granted
+`application_identities.write` to that application through OAuth2.
 Both routes return records in server order, with an empty list for no
 matches. Discord requires a snowflake string in each result's `user_id`
 and can omit the optional `provider_id` when absent or empty. Provider types
@@ -94,8 +97,8 @@ account ID. [Discord's identity contract](https://docs.discord.com/developers/re
 To resolve the Discord user from an external lookup, use a returned identity's
 `userID` when it is `.value(let userID)`. DiscordKit accepts older records that
 omit `user_id` and returns `.absent` for that field. Handle absence explicitly
-even when searching by a known Discord user or when the provider ID contains
-only digits. A supplied null or malformed Discord ID fails the response.
+even when searching by a known Discord user or when
+`provider_issued_user_id` contains only digits. A supplied null or malformed Discord ID fails the response.
 An optional `provider_id` disambiguates the external lookup and deletion.
 
 Profile snapshots include required nullable username, arbitrary metadata and data;

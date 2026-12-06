@@ -15,7 +15,7 @@ public enum ApplicationIdentityEndpoints {
     /// Discovers exact external account keys for one user without fetching profile data.
     /// - Parameters:
     ///   - applicationID: Application owned by the bot token; Discord checks ownership.
-    ///   - userID: Target Discord user whose consent must include application_identities.write.
+    ///   - userID: Selected Discord user who granted this application `application_identities.write` through OAuth2.
     ///   - readPolicy: Optional credential-scoped read reuse; default coalesces in flight without completed caching.
     /// - Returns: Safe bot-only GET /users/{user.id}/application-identities/{application.id}, returning a
     ///   wrapped list in server order. Discord requires `user_id` as a snowflake and permits omitting
@@ -33,12 +33,14 @@ public enum ApplicationIdentityEndpoints {
     }
 
     /// Resolves a caller-known external account key to its current Discord user/application identity records.
+    /// Discord checks the owning application's bot token and the matched user's OAuth2 grant of
+    /// `application_identities.write` to that application.
     /// - Parameters:
     ///   - applicationID: Owning application whose bot token executes the request.
     ///   - key: Validated open provider type, external account ID and optional exact provider_id query value.
     ///   - readPolicy: Optional credential-scoped read reuse; nil disables it, positive TTL may be stale.
     /// - Returns: Safe bot-only GET /applications/{application.id}/application-identities/{provider.type}/{provider.issued.user.id}.
-    ///   A matching record supplies the documented `user_id` snowflake and may omit `provider_id`.
+    ///   Discord requires a `user_id` snowflake in each matching record and permits omitting `provider_id`.
     ///   When an older record omits `user_id`, the field remains absent. Use the returned field to
     ///   resolve the user and keep the external account ID opaque. An empty list succeeds.
     /// - Throws: Descriptor or policy errors now. Execution can fail on authorization, API, transport,

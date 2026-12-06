@@ -54599,7 +54599,7 @@
       ],
       "notes": "REST v10 Application Identity lookup contract reviewed 2026-12-06 in Docs/Parity/changes/2026-12-06-application-identity-user-id.md. The reviewed-source refresh records the current field table. Historical discovery pins and field membership preserve the earlier source. OAuth consent acquisition, native Social SDK, live Discord and other-host qualification remain separate.",
       "manual": {
-        "behavior": "Bot-authenticated GET /applications/{application_id}/application-identities/{provider_type}/{provider_issued_user_id} with an optional provider_id query. A caller resolves the Discord user from a supplied user_id snowflake. Legacy omission remains absent, and the exact external account ID stays opaque. The ordered result may be empty, and a malformed supplied Discord ID fails validation. Uses scoped read reuse and shared bounded rate, retry and cancellation policies. Discord checks bot ownership and matched-user consent for the separately authorized delete."
+        "behavior": "Bot-authenticated GET /applications/{application_id}/application-identities/{provider_type}/{provider_issued_user_id} with an optional provider_id query. Discord requires the owning application's bot token and the matched user's OAuth2 application_identities.write grant to that application for this lookup. A caller resolves the Discord user from a supplied user_id snowflake. Legacy omission remains absent, and the exact external account ID stays opaque. The ordered result may be empty, and a malformed supplied Discord ID fails validation. Uses scoped read reuse and shared bounded rate, retry and cancellation policies. Deletion requires a separate authorized request."
       }
     },
     {
