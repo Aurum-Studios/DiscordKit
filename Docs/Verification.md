@@ -75,6 +75,14 @@ Strict DocC conversion and rendered navigation, the 32 example listings
 and the curated Knowledge Base check passed.
 [DKIT-1 evidence](Tasks/DKIT-1/20261205T172741Z/EVIDENCE.md)
 
+## Typed message audio previews
+
+DKIT-3's repaired product passed the full Swift suite, strict DocC conversion,
+and current-date parity checks on arm64 macOS. The NIO malformed-host regression
+passes after validating the decoded host before connection admission. The parity
+audit uses a verified refresh of the inherited source pins and a separate
+reviewed audio-preview pin. [DKIT-3 triage evidence](Tasks/DKIT-3/20261206T055046Z/EVIDENCE.md#triage-checkpoint)
+
 ## GitHub release preparation DNS failure
 
 On November 25, 2026, Prepare GitHub release #5 failed on a DNS lookup and the

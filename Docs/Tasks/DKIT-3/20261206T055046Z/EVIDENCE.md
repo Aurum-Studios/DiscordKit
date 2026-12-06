@@ -102,3 +102,41 @@ the rich-embed request regressions and the scoped parity evidence against the
 the inherited full-test and current-date parity results. The handoff is for
 local source review. Hosted CI, independent acceptance and release evidence
 remain separate gates.
+
+## Triage checkpoint
+
+The repaired product tree at `a45362b4170f03f265a16d2d9f17c461fd8beb9d` passed
+the local validation gates on arm64 macOS with Apple Swift 6.4.2 and Xcode
+27.2. This record supersedes the inherited check failures on the predecessor
+`8b112029cf60b5b4dcb1609949a232547db4dc33`. The approved DKIT-3 baseline is
+`34ec5a62c236b25cc9eefed0fc4218f5928181bb`.
+
+- Foundation can retain an encoded spelling in the host view. The shared NIO
+  request-target guard checks the decoded host for forbidden bytes before
+  connection admission. The HTTP and WebSocket validation fixtures and the
+  previously failing public HTTP case passed. The repair reuses the exact
+  transport change from `790c6c6aa2181b034dd07b6c9cd9e9eed8e11e59`.
+- The stale parity failures came from the inherited evidence dates. The
+  [source refresh ledger](../../../Parity/reviewed-source-refresh-2026-12-06.json)
+  matches all 57 inherited pins, and the audio preview now has its own reviewed
+  pin and response field mappings. The collector preserves the immutable
+  discovery bases when verification dates advance. The current-date and
+  recorded-date inventory, generation and parity commands passed under the
+  original 30-day policy. The shared refresh evidence comes from
+  `91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5`.
+
+| Check | Result |
+| --- | --- |
+| Pinned root Swift build | Passed. |
+| Focused Swift tests | 88 tests across eight suites passed, including the repaired NIO path and existing DKIT-3 fixtures. |
+| Full Swift suite | 2,735 tests reported across 342 suites with no failures. The opt-in external MLS++ fixture was skipped. |
+| Helpers and bridge | Python reported 705 tests with eight skips and no failures. All 38 browser tests passed. |
+| Documentation | All 32 example listings, the executed audio snippet and exact-revision local Knowledge Base verification passed. Strict DocC conversion and merge succeeded for 36 public modules using fresh verified library graphs. The rendered audio and NIO guides were inspected. |
+| Source API | The compatibility check passed and its public API delta matched the previously reviewed DKIT-3 product. |
+| Repository hygiene | Copyright, relative links and Git diff checks passed. |
+
+Independent read-only checks covered both repair diffs, source-pin provenance,
+collector baseline selection and the unchanged audio behavior. The approved
+plan remains readable after retirement of its checkout. The run's Git-common
+`triage/` directory holds the exact candidate, validation logs, worktree
+disposition and independent review handoff. All commits stay local.
