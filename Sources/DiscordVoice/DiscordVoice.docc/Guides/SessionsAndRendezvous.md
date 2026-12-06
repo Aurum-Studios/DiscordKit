@@ -71,6 +71,69 @@ Resumable socket replacement preserves the exact transport nonce authority and r
 
 DiscordDAVE's adapter implements ``VoiceSessionE2EE`` from a separate product. Share its monotonic-seconds closure with the supervisor and supply the trusted external sender, authenticated group ID and shared signing identity. See the [secure session composition guide](https://github.com/Aurum-Studios/DiscordKit/blob/main/Docs/VoiceSessions.md) for the complete boundary.
 
+### Select which streams to receive
+
+Pass the value returned by `VoiceManager.join` or `move` when your factory
+returns a `VoiceSession<ContinuousClock>`. On initial negotiation, the
+session snapshot enters `.awaitingProtocolSelection` after Voice Gateway
+Ready. On that socket, call ``VoiceSession/setMediaSinkWants(_:)`` during
+UDP discovery or DAVE media authorization if you already have current SSRCs.
+Waiting for `.ready` also waits for media authorization. Handle `unavailable`
+if the socket retires after you observe the phase.
+
+Incoming Voice Gateway Speaking controls supply remote user and SSRC
+bindings. In the session factory, wrap the real ``VoiceSessionE2EE`` backend
+and forward its calls. Update the current owner's caller-owned stream table
+after each successful `bindSSRC(_:userID:)` for a remote user. Drop entries
+on `removeParticipant(_:)` and clear them on `close()`. Give each replacement
+owner its own table and ignore late completions from closed owners.
+[Discord Speaking payloads](https://docs.discord.com/developers/topics/voice-connections#speaking)
+
+This example takes two SSRCs from that current table. It requests only
+the first stream, then replaces the map to request only the second. The
+manager owns the run task throughout.
+
+```swift
+import DiscordVoice
+
+/// Requests one remote stream, then replaces the map to request another in the managed session.
+/// - Parameters:
+///   - managed: Owner returned by the manager. Call after initial Ready or accepted Resumed.
+///   - firstSSRC: Current SSRC of the first requested stream.
+///   - secondSSRC: Current SSRC of the replacement stream.
+/// - Throws: `VoiceSessionFailure.unavailable` if the owner type or socket admission is
+///   unavailable. Selection validation and write errors propagate to the caller.
+func replaceReceivedStream(
+    in managed: any VoiceManagedSession,
+    firstSSRC: UInt32,
+    secondSSRC: UInt32
+) async throws {
+    guard let session = managed as? VoiceSession<ContinuousClock> else {
+        throw VoiceSessionFailure.unavailable
+    }
+
+    let initial = try VoiceMediaSinkWants(fallback: 0, overrides: [firstSSRC: 100])
+    try await session.setMediaSinkWants(initial)
+
+    let replacement = try VoiceMediaSinkWants(fallback: 0, overrides: [secondSSRC: 100])
+    try await session.setMediaSinkWants(replacement)
+}
+```
+
+``VoiceMediaSinkWants`` uses 0 to suppress delivery and 100 to request
+delivery. The fallback applies to omitted streams. An empty override map with
+fallback 0 requests no streams. An empty map with fallback 100 requests all
+streams. Discord sends every stream by default until a call changes the
+selection. Each successful call completes one local control write.
+
+Cancellation or deadline expiry during an admitted write can close the
+shared socket in the Foundation or NIO adapter. A failed dispatched write
+may already have changed the server's selection. If the socket closes,
+wait for accepted Resumed on a resumed socket or Ready on a fresh handshake.
+If the owner terminates, join again with fresh credentials and wait for
+Ready on the new owner. Rebuild and reapply the full map from the current
+SSRC table. Reapplication is caller-driven. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
+
 ### Verify supervision without credentials
 
 Use injected transports and clocks to test both event orders, null endpoint, replacement, stale generation, deadlines, ACK debt, resume, canceled factory, early E2EE controls and repeated cleanup. Scripted sockets cover explicit and omitted Hello versions, rejection before handshake traffic, redacted diagnostics and cleanup on both generations. Live Discord, physical route changes, independent crypto review and platform or device qualification require their own evidence.

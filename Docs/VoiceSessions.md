@@ -113,6 +113,67 @@ connects to the intended v8-capable endpoint. Once the endpoint and version
 are compatible, obtain fresh credentials through a main-Gateway voice join.
 The rejected session ends even when its reconnect budget has room.
 
+## Selecting received streams
+
+Call `setMediaSinkWants(_:)` on the concrete `VoiceSession`. With a
+`VoiceManager`, use the session returned by `join` or `move` when its
+factory supplies that concrete owner. The manager runs the session. Its
+return precedes some connection negotiation, so wait for a valid Voice
+Gateway Ready before submitting a selection. On initial negotiation,
+`snapshot().phase` enters `.awaitingProtocolSelection` as soon as Ready is
+accepted. A caller with current SSRCs can submit the map during UDP
+discovery or DAVE authorization. Waiting for `.ready` also waits for media
+authorization. A snapshot reports the phase at the time it was taken.
+Handle `unavailable` if the socket retires before the write starts. [Voice Gateway Media Sink Wants](https://docs.discord.com/developers/topics/voice-connections#media-sink-wants)
+
+`VoiceMediaSinkWants(fallback:overrides:)` validates integer levels
+from 0 through 100. The fallback applies to every SSRC absent from the
+map. For audio, use 0 to suppress and 100 to request delivery. Levels 1
+through 99 express video quality preferences. Each call replaces the
+entire map on the current socket. With no request Discord sends every
+stream by default.
+
+| Receive selection | Fallback | Overrides |
+| --- | --- | --- |
+| Only selected streams | 0 | Set each selected SSRC to 100 |
+| All streams except selected ones | 100 | Set each excluded SSRC to 0 |
+| No streams | 0 | Empty |
+| All streams | 100 | Empty |
+
+For per-user selection, keep a caller-owned `UserID` to `UInt32` SSRC
+table scoped to the current `VoiceConnectionIdentity`. Incoming Voice
+Gateway Speaking controls supply the remote user and SSRC. In the session
+factory, wrap the real `VoiceSessionE2EE` backend and forward every call.
+After a successful `bindSSRC(_:userID:)`, replace the remote user's entry.
+Exclude the local account's Ready binding. Drop departed users when
+forwarding `removeParticipant(_:)` and clear the table when closing the
+wrapper. Guard updates after suspension so late completions cannot restore
+a closed owner's entries. Give each replacement owner an empty table.
+Build the full selection from the current entries whenever you submit it.
+`snapshot().mappedSources` provides a count. [Discord Speaking payloads](https://docs.discord.com/developers/topics/voice-connections#speaking)
+
+The session permits one outstanding selection write and applies
+`operationTimeout` and the configured control frame limit. A call made
+before Ready, while reconnecting or awaiting Resumed, or during another
+selection write throws `VoiceSessionFailure.unavailable`. A closed
+session throws `VoiceControlFailure.closed`. A write that completes on
+an invalidated socket can throw `VoiceControlFailure.staleGeneration`.
+Invalid levels, oversized frames, cancellation, and transport failures
+surface to the caller. If a write fails after dispatch, Discord may have
+already applied the map. A successful return confirms local transport
+completion. Incoming Opcode 15 is opaque and conveys no typed
+acknowledgement.
+
+Cancellation or deadline expiry during an admitted write can close the
+shared Voice Gateway socket when using the Foundation or NIO adapter. If
+the socket closes, wait for accepted Resumed on a resumed socket or Ready
+on a fresh handshake before reapplying the full map. If the session
+terminates, join again with fresh credentials and wait for Ready on the
+new owner. Rebuild the map from the current owner's SSRCs before sending.
+Discord's documented Resume behavior leaves selection persistence
+unspecified. Reapplication is caller-driven, and a new session uses the
+receive-all default until its caller sets a selection.
+
 ## Sending, receiving and recording
 
 `mediaPipeline()` returns the owned pipeline only while the session is ready.
@@ -171,6 +232,9 @@ resume sequence wrap, peer-close policy, early DAVE, membership, cancellation,
 injected source disappearance and repeated cleanup. Scripted peers cover
 explicit and omitted v8 Hello on both socket generations, rejected versions,
 redacted diagnostics and terminal cleanup. [DKIT-8 test evidence](Tasks/DKIT-8/20261206T142317Z/EVIDENCE.md#acceptance-coverage)
+Scripted WebSockets also exercise Media Sink Wants frame maps, replacement,
+write failures and the selection lifecycle across Ready, Resume and fresh
+Identify.
 
 Real MLS/DAVE adapter tests
 exercise complete PCM/Opus/RTP/AEAD duplex, replay/tamper and bounded admission.

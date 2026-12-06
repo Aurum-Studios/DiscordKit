@@ -27,6 +27,7 @@ version stays retrievable. See [staging qualification](../Qualify/README.md) and
 - [DKIT-6 · Align OAuth token client authentication with Discord discovery](DKIT-6.md)
 - [DKIT-7 · Align Application Identity user IDs with the documented lookup contract](DKIT-7.md)
 - [DKIT-8 · Validate the negotiated Voice Gateway version from Hello](DKIT-8.md)
+- [DKIT-9 · Add Voice Gateway Media Sink Wants receive selection](DKIT-9.md)
 - [DKIT-12 · Refresh the upstream review ledger and compatibility fixtures](DKIT-12.md)
 
 The [repository initialization record](../Repository-Initialization.md)

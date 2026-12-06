@@ -14,6 +14,12 @@ copyright:end -->
   emits its `scopes` array. Raw requests validate the documented OAuth field
   types and values.
   [Desktop RPC authorization](RPC.md#catalog-authorization-and-compatibility)
+
+- Select incoming Discord voice streams through `VoiceSession.setMediaSinkWants(_:)`.
+  Send a complete replacement map after Voice Gateway Ready. After Resumed,
+  reapply it with current SSRCs when needed. Fresh sessions receive all
+  streams until the caller submits a selection.
+  [Supervised voice selection](VoiceSessions.md#selecting-received-streams)
 - Reject percent-encoded control bytes in NIO HTTP and WebSocket hosts
   before opening a connection.
 - Validate the Voice Gateway version advertised in Hello on initial connection

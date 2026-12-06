@@ -5,6 +5,7 @@
 
 import DiscordLogging
 import DiscordCore
+import DiscordModels
 import DiscordMedia
 import DiscordTestSupport
 import DiscordTransport
@@ -48,17 +49,24 @@ private actor SessionTestSocket: WebSocketSessionConnection {
     private var closes = 0
     private var reconnectCloses = 0
     private var receiveFailure: TransportFailure?
+    /// Optional one-shot completion of the next admitted Media Sink Wants write.
+    private var selectionWriteCompletion: (@Sendable () async throws -> Void)?
     private let acknowledge: Bool
     private let cancellationCloseCode: Int?
+    /// Optional barrier that holds reconnect teardown while sends can still reach this socket.
+    private let reconnectCloseGate: TestBarrier?
 
     /// Stores a finite server script without reading or creating background work.
     /// - Parameters:
     ///   - incoming: Initial complete messages in wire order.
     ///   - acknowledge: Whether to echo exact heartbeat nonces automatically.
     ///   - cancellationCloseCode: Optional native-style local cleanup status exposed on read cancellation.
-    init(_ incoming: [WebSocketMessage], acknowledge: Bool = true, cancellationCloseCode: Int? = nil) {
+    ///   - reconnectCloseGate: Optional gate keeping the retired socket physically open during cleanup.
+    init(_ incoming: [WebSocketMessage], acknowledge: Bool = true, cancellationCloseCode: Int? = nil,
+         reconnectCloseGate: TestBarrier? = nil) {
         self.incoming = incoming; self.acknowledge = acknowledge
         self.cancellationCloseCode = cancellationCloseCode
+        self.reconnectCloseGate = reconnectCloseGate
     }
 
     /// Records one bounded client frame and optionally queues a heartbeat ACK.
@@ -71,6 +79,10 @@ private actor SessionTestSocket: WebSocketSessionConnection {
         guard !closed else { throw TransportFailure.closed }
         let frame = try VoiceGatewayFrame(message, direction: .clientToServer)
         outgoing.append(frame); sendGates.removeValue(forKey: frame.opcode)?.open()
+        if frame.opcode == 15, let selectionWriteCompletion {
+            self.selectionWriteCompletion = nil
+            try await selectionWriteCompletion()
+        }
         if acknowledge, frame.opcode == 3, case .json(.object(let body)) = frame.payload, let nonce = body["t"] {
             enqueue(try sessionServerFrame(6, .object(["t": nonce])))
         }
@@ -135,12 +147,23 @@ private actor SessionTestSocket: WebSocketSessionConnection {
         let waiter = waiter; self.waiter = nil; waiter?.resume(returning: nil)
     }
 
-    /// Records resumable cleanup separately from terminal closure.
-    func closeForReconnect() async { reconnectCloses += 1; await close() }
+    /// Records resumable cleanup and optionally pauses before closing the write path.
+    /// Cancelling a parked close still lets the physical cleanup finish.
+    func closeForReconnect() async {
+        reconnectCloses += 1
+        if let reconnectCloseGate { try? await reconnectCloseGate.wait() }
+        await close()
+    }
 
     /// Reports only the numeric simulated peer close code.
     /// - Returns: Last configured close code, or nil for no peer close evidence.
     func peerCloseCode() async -> Int? { code }
+
+    /// Stalls or fails one selection write after its frame is recorded by the adapter.
+    /// - Parameter completion: Fixture action to run exactly once after admission.
+    func completeNextSelectionWrite(using completion: @escaping @Sendable () async throws -> Void) {
+        selectionWriteCompletion = completion
+    }
 
     /// Waits until a particular receive call begins, proving previous controls completed.
     /// - Parameter count: Positive exact read count in this finite script.
@@ -672,6 +695,318 @@ struct VoiceSessionTests {
         #expect(snapshot.phase == .closed && snapshot.isRunning == false)
         #expect(await backend.recorded().0)
         #expect(clock.base.pendingSleepCount == 0)
+    }
+
+    /// Sends entire replacement maps on one socket as soon as Gateway Ready is accepted.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func mediaSinkWantsReplacesWholeMapBeforeMediaAuthorization() async throws {
+        let pair = credentials(), frames = try initialFrames()
+        let socket = SessionTestSocket([frames[0]]), connector = SessionTestConnector([socket])
+        let discoveryEntered = TestBarrier(), finishDiscovery = TestBarrier()
+        let udp = SessionTestDatagram(discovery()), clock = SessionTestClock()
+        let owner = try VoiceSession(credentials: pair, webSocket: connector, makeDatagram: { _ in
+            discoveryEntered.open()
+            try await finishDiscovery.wait()
+            return udp
+        }, e2ee: SessionTestE2EE(pair.identity), clock: clock,
+            configuration: VoiceSessionConfiguration(maximumFrameBytes: 256))
+        let run = Task { try await owner.run() }
+        defer { finishDiscovery.open(); run.cancel() }
+
+        let none = try VoiceMediaSinkWants(fallback: 0)
+        try await socket.waitForRead(2)
+        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.setMediaSinkWants(none) }
+        #expect(await socket.recorded().0.map(\.opcode) == [0])
+
+        await socket.enqueue(frames[1])
+        try await discoveryEntered.wait()
+        #expect(await owner.snapshot().phase == .awaitingProtocolSelection)
+        #expect(await owner.mediaPipeline() == nil)
+        let oversized = try VoiceMediaSinkWants(fallback: 100, overrides: Dictionary(
+            uniqueKeysWithValues: (0..<100).map { (UInt32($0), 100) }))
+        await #expect(throws: JSONValueError.maximumBytesExceeded) { try await owner.setMediaSinkWants(oversized) }
+        #expect(await socket.recorded().0.map(\.opcode) == [0])
+
+        let allowOnly = try VoiceMediaSinkWants(fallback: 0, overrides: [2: 100, 42: 100])
+        let denyOne = try VoiceMediaSinkWants(fallback: 100, overrides: [7: 0])
+        let all = try VoiceMediaSinkWants(fallback: 100)
+        for selection in [allowOnly, denyOne, none, all, all] {
+            try await owner.setMediaSinkWants(selection)
+        }
+        let selections = await socket.recorded().0.dropFirst()
+        #expect(selections.map(\.opcode) == [15, 15, 15, 15, 15])
+        #expect(selections.map(\.payload) == [
+            .json(.object(["any": voiceControlNumber(0), "2": voiceControlNumber(100), "42": voiceControlNumber(100)])),
+            .json(.object(["any": voiceControlNumber(100), "7": voiceControlNumber(0)])),
+            .json(.object(["any": voiceControlNumber(0)])),
+            .json(.object(["any": voiceControlNumber(100)])),
+            .json(.object(["any": voiceControlNumber(100)])),
+        ])
+        #expect(await connector.recorded().count == 1)
+
+        await socket.enqueue(frames[2])
+        finishDiscovery.open()
+        try await socket.waitForRead(4)
+        #expect(await owner.mediaPipeline() != nil)
+        await owner.stop()
+        try await run.value
+    }
+
+    /// Rejects overlap and pre-cancellation, then releases admission after adapter cancellation or failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func mediaSinkWantsReleasesOneWriteReservation() async throws {
+        let pair = credentials(), socket = SessionTestSocket(try initialFrames())
+        let connector = SessionTestConnector([socket]), clock = SessionTestClock()
+        let udp = SessionTestDatagram(discovery())
+        let owner = try VoiceSession(credentials: pair, webSocket: connector, makeDatagram: { _ in udp },
+            e2ee: SessionTestE2EE(pair.identity), clock: clock)
+        let run = Task { try await owner.run() }
+        defer { run.cancel() }
+        try await socket.waitForRead(4)
+        let selection = try VoiceMediaSinkWants(fallback: 0)
+
+        let alreadyCancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await owner.setMediaSinkWants(selection)
+        }
+        await #expect(throws: CancellationError.self) { try await alreadyCancelled.value }
+        #expect(await socket.recorded().0.map(\.opcode) == [0, 1, 5])
+
+        let writeEntered = TestBarrier()
+        let finishWrite = TestBarrier(onWaitScheduled: { writeEntered.open() })
+        await socket.completeNextSelectionWrite { try await finishWrite.wait() }
+        let writing = Task { try await owner.setMediaSinkWants(selection) }
+        defer { writing.cancel(); finishWrite.open() }
+        try await writeEntered.wait()
+        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.setMediaSinkWants(selection) }
+        #expect(await socket.recorded().0.filter { $0.opcode == 15 }.count == 1)
+        writing.cancel()
+        await #expect(throws: CancellationError.self) { try await writing.value }
+
+        await socket.completeNextSelectionWrite { throw TransportFailure.deadlineExceeded }
+        await #expect(throws: TransportFailure.deadlineExceeded) { try await owner.setMediaSinkWants(selection) }
+        #expect(await socket.recorded().0.filter { $0.opcode == 15 }.count == 2)
+        try await owner.setMediaSinkWants(selection)
+        #expect(await socket.recorded().0.filter { $0.opcode == 15 }.count == 3)
+        #expect(await connector.recorded().count == 1)
+
+        let terminalEntered = TestBarrier()
+        let terminalGate = TestBarrier(onWaitScheduled: { terminalEntered.open() })
+        await socket.completeNextSelectionWrite { try await terminalGate.wait() }
+        let closing = Task { try await owner.setMediaSinkWants(selection) }
+        defer { closing.cancel(); terminalGate.open() }
+        try await terminalEntered.wait()
+        await owner.stop()
+        terminalGate.open()
+        await #expect(throws: VoiceControlFailure.closed) { try await closing.value }
+        try await run.value
+        await #expect(throws: VoiceControlFailure.closed) { try await owner.setMediaSinkWants(selection) }
+        #expect(await socket.recorded().0.filter { $0.opcode == 15 }.count == 4)
+    }
+
+    /// Rejects fresh selection during reconnect while the previous socket still accepts writes.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func mediaSinkWantsRejectsRetiringSocketWithNoWriteInFlight() async throws {
+        let closeEntered = TestBarrier()
+        let finishClose = TestBarrier(onWaitScheduled: { closeEntered.open() })
+        let pair = credentials(), frames = try initialFrames()
+        let first = SessionTestSocket(frames, reconnectCloseGate: finishClose)
+        let second = SessionTestSocket([frames[0], try sessionServerFrame(9, .null)])
+        let connector = SessionTestConnector([first, second]), clock = SessionTestClock()
+        let udp = SessionTestDatagram(discovery())
+        let owner = try VoiceSession(credentials: pair, webSocket: connector, makeDatagram: { _ in udp },
+            e2ee: SessionTestE2EE(pair.identity), clock: clock,
+            configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50)))
+        let run = Task { try await owner.run() }
+        defer { finishClose.open(); run.cancel() }
+        try await first.waitForRead(4)
+        let selection = try VoiceMediaSinkWants(fallback: 0)
+        try await owner.setMediaSinkWants(selection)
+
+        // The read path observes loss while the old send path stays open until the supervisor closes it.
+        await first.failReceive(.closed)
+        try await closeEntered.wait()
+        let (sentBefore, physicalCloses, reconnectCloses) = await first.recorded()
+        #expect(await owner.snapshot().phase == .reconnecting)
+        #expect(sentBefore.map(\.opcode) == [0, 1, 5, 15])
+        #expect(physicalCloses == 0 && reconnectCloses == 1)
+        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.setMediaSinkWants(selection) }
+        #expect(await first.recorded().0 == sentBefore)
+        #expect(await connector.recorded().count == 1)
+
+        finishClose.open()
+        try await clock.retry.wait()
+        try clock.base.advance(by: .milliseconds(50))
+        try await second.waitForRead(3)
+        #expect(await second.recorded().0.map(\.opcode) == [7, 5])
+        await owner.stop()
+        try await run.value
+    }
+
+    /// Fences a late old-socket completion and permits only caller-driven reapplication after Resumed.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func mediaSinkWantsResumeUsesOnlyTheCurrentSocket() async throws {
+        let pair = credentials(), frames = try initialFrames()
+        let first = SessionTestSocket(frames)
+        let second = SessionTestSocket([frames[0]])
+        let connector = SessionTestConnector([first, second]), clock = SessionTestClock()
+        let udp = SessionTestDatagram(discovery())
+        let owner = try VoiceSession(credentials: pair, webSocket: connector, makeDatagram: { _ in udp },
+            e2ee: SessionTestE2EE(pair.identity), clock: clock,
+            configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50)))
+        let run = Task { try await owner.run() }
+        defer { run.cancel() }
+        try await first.waitForRead(4)
+        let pipeline = try #require(await owner.mediaPipeline())
+        let selection = try VoiceMediaSinkWants(fallback: 0, overrides: [42: 100])
+        try await owner.setMediaSinkWants(selection)
+        await first.enqueue(try sessionServerFrame(15, .string("opaque fixture"), sequence: 37))
+        try await first.waitForRead(5)
+
+        let writeEntered = TestBarrier()
+        let releaseWrite = TestBarrier(onWaitScheduled: { writeEntered.open() })
+        await first.completeNextSelectionWrite {
+            // The admitted adapter write can complete successfully after its socket is retired.
+            try await releaseWrite.wait()
+        }
+        let oldWrite = Task { try await owner.setMediaSinkWants(selection) }
+        defer { oldWrite.cancel(); releaseWrite.open() }
+        try await writeEntered.wait()
+
+        await first.disconnect(code: 4015)
+        try await clock.retry.wait()
+        try clock.base.advance(by: .milliseconds(50))
+        try await second.waitForSend(7)
+        releaseWrite.open()
+        await #expect(throws: VoiceControlFailure.staleGeneration) { try await oldWrite.value }
+        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.setMediaSinkWants(selection) }
+        let resume = try #require(await second.recorded().0.first)
+        guard case .json(.object(let fields)) = resume.payload else {
+            Issue.record("Expected the normal JSON Resume payload"); return
+        }
+        #expect(fields["seq_ack"] == voiceControlNumber(37))
+        #expect(await second.recorded().0.map(\.opcode) == [7])
+
+        await second.enqueue(try sessionServerFrame(9, .null))
+        try await second.waitForRead(3)
+        #expect(await owner.mediaPipeline() === pipeline)
+        #expect(await second.recorded().0.map(\.opcode) == [7, 5])
+        try await owner.setMediaSinkWants(selection)
+        #expect(await first.recorded().0.map(\.opcode) == [0, 1, 5, 15, 15])
+        #expect(await second.recorded().0.map(\.opcode) == [7, 5, 15])
+        #expect(await second.recorded().0.last?.payload == .json(.object([
+            "any": voiceControlNumber(0), "42": voiceControlNumber(100),
+        ])))
+        #expect(await connector.recorded().count == 2)
+        await owner.stop()
+        try await run.value
+    }
+
+    /// Discards selection on a same-actor fresh Identify after ownership lost before Select Protocol.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func mediaSinkWantsFreshIdentifyStartsAtDefault() async throws {
+        let pair = credentials(), frames = try initialFrames()
+        let first = SessionTestSocket(Array(frames.prefix(2)), acknowledge: false)
+        let second = SessionTestSocket([frames[0]])
+        let connector = SessionTestConnector([first, second]), clock = SessionTestClock()
+        let discoveryEntered = TestBarrier(), finishDiscovery = TestBarrier()
+        let udp = SessionTestDatagram(discovery())
+        let owner = try VoiceSession(credentials: pair, webSocket: connector, makeDatagram: { _ in
+            discoveryEntered.open()
+            try await finishDiscovery.wait()
+            return udp
+        }, e2ee: SessionTestE2EE(pair.identity), clock: clock,
+            configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50)))
+        let run = Task { try await owner.run() }
+        defer { run.cancel(); finishDiscovery.open() }
+        try await discoveryEntered.wait()
+        try await clock.firstHeartbeat.wait()
+        let selection = try VoiceMediaSinkWants(fallback: 0)
+        try await owner.setMediaSinkWants(selection)
+        try clock.base.advance(by: .seconds(1))
+        try await first.waitForSend(3)
+        try await clock.secondHeartbeat.wait()
+        try clock.base.advance(by: .seconds(1))
+        try await clock.retry.wait()
+        finishDiscovery.open()
+        try clock.base.advance(by: .milliseconds(50))
+        try await second.waitForRead(2)
+
+        #expect(await first.recorded().0.map(\.opcode) == [0, 15, 3])
+        #expect(await second.recorded().0.map(\.opcode) == [0])
+        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.setMediaSinkWants(selection) }
+        await second.enqueue(frames[1])
+        await second.enqueue(frames[2])
+        try await second.waitForRead(4)
+        #expect(await second.recorded().0.map(\.opcode) == [0, 1, 5])
+        await owner.stop()
+        try await run.value
+    }
+
+    /// Routes one paired set of synthetic Gateway credentials to the manager's current routing fence.
+    /// - Parameters:
+    ///   - manager: Manager that emitted its join or move command for the fixture guild.
+    ///   - channel: Requested channel and suffix for this pair's session and token.
+    /// - Throws: Missing generation, invalid fixture data or failed manager routing.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func supplyManagedSelectionCredentials(_ manager: VoiceManager<SessionTestClock>,
+                                                    channel: UInt64) async throws {
+        let guild = GuildID(rawValue: 1)
+        let generation = try #require(await manager.generation(guildID: guild))
+        let state = try VoiceState(data: JSONValue.object([
+            "guild_id": .string("1"), "user_id": .string("2"), "channel_id": .string(String(channel)),
+            "session_id": .string("session-\(channel)"), "deaf": .bool(false), "mute": .bool(false),
+            "self_deaf": .bool(false), "self_mute": .bool(false), "self_video": .bool(false),
+            "suppress": .bool(false), "request_to_speak_timestamp": .null,
+        ]).serialized())
+        let server = try GatewayVoiceServerUpdate(data: JSONValue.object([
+            "guild_id": .string("1"), "token": .string("token-\(channel)"), "endpoint": .string("voice.discord.media"),
+        ]).serialized())
+        try await manager.route(server: server, generation: generation)
+        try await manager.route(state: state, generation: generation)
+    }
+
+    /// A real manager-owned concrete session exposes selection and releases it across a move.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func mediaSinkWantsUsesTheSupervisedJoinOwner() async throws {
+        let frames = try initialFrames(), clock = SessionTestClock()
+        let first = SessionTestSocket(frames), second = SessionTestSocket(frames)
+        let firstUDP = SessionTestDatagram(discovery()), secondUDP = SessionTestDatagram(discovery())
+        let initial = ChannelID(rawValue: 3), replacement = ChannelID(rawValue: 4)
+        let joinCommand = TestBarrier(), moveCommand = TestBarrier()
+        let manager = try VoiceManager(userID: UserID(rawValue: 2), clock: clock, maximumGuilds: 1,
+            sendCommand: { command in
+                if command.channelID == initial { joinCommand.open() }
+                if command.channelID == replacement { moveCommand.open() }
+            }, makeSession: { pair in
+                let isInitial = pair.channelID == initial
+                let socket = isInitial ? first : second, udp = isInitial ? firstUDP : secondUDP
+                return try VoiceSession(credentials: pair, webSocket: SessionTestConnector([socket]),
+                    makeDatagram: { _ in udp }, e2ee: SessionTestE2EE(pair.identity), clock: clock)
+            })
+        let guild = GuildID(rawValue: 1)
+        let joining = Task { try await manager.join(guildID: guild, channelID: initial) }
+        defer { joining.cancel() }
+        try await joinCommand.wait()
+        try await supplyManagedSelectionCredentials(manager, channel: 3)
+        let old = try #require(try await joining.value as? VoiceSession<SessionTestClock>)
+        try await first.waitForRead(4)
+        let selection = try VoiceMediaSinkWants(fallback: 0)
+        try await old.setMediaSinkWants(selection)
+
+        let moving = Task { try await manager.move(guildID: guild, channelID: replacement) }
+        defer { moving.cancel() }
+        try await moveCommand.wait()
+        try await supplyManagedSelectionCredentials(manager, channel: 4)
+        let new = try #require(try await moving.value as? VoiceSession<SessionTestClock>)
+        try await second.waitForRead(4)
+        #expect(old.identity != new.identity)
+        #expect(await old.snapshot().phase == .closed)
+        await #expect(throws: VoiceControlFailure.closed) { try await old.setMediaSinkWants(selection) }
+        #expect(await first.recorded().0.map(\.opcode) == [0, 1, 5, 15])
+        #expect(await second.recorded().0.map(\.opcode) == [0, 1, 5])
+        await manager.stop()
+        #expect(await manager.snapshot().completedSessionCount == 2)
     }
 
     /// Missing ACK exhausts the explicit retry budget; READY's bogus interval never drives timers.

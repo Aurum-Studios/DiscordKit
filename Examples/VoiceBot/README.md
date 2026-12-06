@@ -58,8 +58,10 @@ Crypto/CryptoExtras graph. See [Voice](../../Docs/Voice.md) for ownership and li
 
 This offline consumer does not start the separately implemented
 [supervised network session](../../Docs/VoiceSessions.md),
-microphone/playback adapter or perceptual/realtime qualification. Discord
-requires DAVE for eligible live sessions; this offline example cannot join one.
+microphone/playback adapter or perceptual/realtime qualification. For receive
+selection in an application using `VoiceManager`, see
+[selecting received streams](../../Docs/VoiceSessions.md#selecting-received-streams).
+Discord requires DAVE for eligible live sessions. This example uses offline fixtures.
 It is not the ten-minute duplex or authorized Discord smoke qualification.
 The [scripted session suite](../../Tests/DiscordVoiceTests/VoiceSessionTests.swift)
 exercises v8 Hello on initial and replacement sockets. [Voice Gateway version handling](../../Docs/VoiceSessions.md#session-supervision-and-secure-composition)

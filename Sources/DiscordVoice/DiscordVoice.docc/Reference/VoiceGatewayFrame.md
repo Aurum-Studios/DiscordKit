@@ -7,6 +7,7 @@
 ### Creating a value
 
 - ``DiscordVoice/VoiceGatewayFrame/init(_:direction:limits:)``
+- ``DiscordVoice/VoiceGatewayFrame/init(mediaSinkWants:limits:)``
 - ``DiscordVoice/VoiceGatewayFrame/init(opcode:data:limits:)``
 
 ### Nested enumerations
