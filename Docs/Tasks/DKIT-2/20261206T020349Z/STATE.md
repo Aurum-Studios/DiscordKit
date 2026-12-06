@@ -11,9 +11,9 @@ copyright:end -->
 
 - Run `20261206T020349Z`, branch `codex/DKIT-2-message-actor`.
 - Base `a63def878341ac6df6a5daba33d483857649dabb`, verified against GitHub `main`.
-- The [plan](PLAN.md) and [evidence](EVIDENCE.md) are ready for user review.
-  Approval and implementation are pending. The verified exact plan commit
-  and worktree disposition belong to the handoff receipt outside this commit.
+- Carson approved the [exact plan](PLAN.md) and both implementation phases, with Git commits
+  kept local through review handoff. Track validation in [evidence](EVIDENCE.md).
+- The implementation coordinator resumed the same clean attached checkout.
 
 ## Tracker synchronization
 
@@ -26,8 +26,9 @@ required project field and bundle value IDs. The transition is pending until
 those IDs are verified. Record the reconciliation in the external handoff receipt.
 [YouTrack DKIT-2](https://issues.aurum-studios.com/issue/DKIT-2)
 
-Knowledge Base publication awaits approval of the exact plan and verification
-of the issue article audience.
+Knowledge Base plan approval: 5967133077440404b8d96a49b9312557ffc1a773
+
+Knowledge Base publication awaits verification of the issue article audience.
 
 ## Ownership and handoff
 
