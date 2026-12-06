@@ -13,13 +13,13 @@ copyright:end -->
 | Organization and project | Aurum Studios · DiscordKit · YouTrack `DKIT` |
 | Run and workspace key | `20261206T142257Z` · `DKIT5` |
 | Base | `refs/heads/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
-| Active stage and phase ref | Plan approval gate · `refs/heads/plan/DKIT5` |
-| Planning workspace | `plan/DKIT5` within the Git phase layout |
-| Planning coordinator | Codex coordinator for this run. Delegated investigators were read-only. |
+| Active stage and phase ref | Implementation · `refs/heads/impl/DKIT5` |
+| Planning predecessor | `plan/DKIT5` at `5d9c0601d0d5460d106f7fc17b3ffb6a9f09c7e2` |
+| Implementation coordinator | Codex coordinator for this run. The verified human implementer account is `CarsonAurum`. |
 | Plan and evidence | [Plan](../../../Plans/DKIT-5.md) · [Evidence](EVIDENCE.md) |
-| Plan identity | The plan-only commit that introduces this run. The exact SHA is recorded in the Git-common handoff. |
-| Approval | Pending user approval of the exact plan SHA. |
-| Next phase | `impl/DKIT5` starts at the approved plan SHA after approval. |
+| Approved plan | `5d9c0601d0d5460d106f7fc17b3ffb6a9f09c7e2` |
+| Approval | User explicitly approved the exact plan and implementation through the review handoff. |
+| Active workspace and next action | `impl/DKIT5` at the approved plan lineage. Implement and validate Phase 1. |
 
 The remote symbolic HEAD and `refs/heads/main`, local main, and the local
 remote-tracking ref agreed at entry. The standard checkout was clean,
@@ -30,19 +30,21 @@ related DKIT planning chats own separate issues and phase refs.
 
 ## Tracker and approval handoff
 
-The YouTrack issue was unresolved and in Backlog at the initial read.
-The project schema exposes the unresolved Awaiting Approval choice. The
-verified repository mapping is State `186-37`, Backlog `162-15` and
-Awaiting Approval `162-17`. The connector's state and handoff-comment
-read-back is recorded after commit in the Git-common directory
-`dkit-receipts/DKIT-5/20261206T142257Z/`. Approval and the implementation-stage
-knowledge base checkpoint are pending.
+The plan approval handoff was verified against YouTrack State Awaiting
+Approval. Implementation uses State `186-37` value `162-18`; the Git-common
+entry receipt records the assignment and transition read-back.
+
+Knowledge Base plan approval: 5d9c0601d0d5460d106f7fc17b3ffb6a9f09c7e2 Docs/Plans/DKIT-5.md
+
+The Project History article has the configured DiscordKit Team audience.
+The canonical issue response omits issue audience fields. Task article
+publication is pending authoritative audience verification.
 
 ## Ownership and retention
 
-Retain the planning ref and its attached clean checkout for the approval
-gate. The planning coordinator owns that pair until the implementation
-coordinator verifies the exact approval, creates the successor, and checks
-inclusion and record readability after successor completion. Keep the
-standard checkout outside task writes. The local handoff preserves the exact
-tip, host path, approval instructions and tracker outcome.
+The implementation coordinator owns the attached `impl/DKIT5` checkout.
+Retain the planning predecessor through implementation completion, then
+verify inclusion and readable records before retiring it. Origin main
+still points to the approved base. The independently advanced local main
+contains three CI-only commits. This run remains on the approved plan
+lineage and will hand off the exact tested base and candidate.
