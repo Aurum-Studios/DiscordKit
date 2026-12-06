@@ -23,6 +23,7 @@ version stays retrievable. See [staging qualification](../Qualify/README.md) and
 - [DKIT-1 · Trusted Gateway busy response](../Tasks/DKIT-1/20261205T172741Z/PLAN.md) (original approved plan)
 - [DKIT-3 · Decode Discord audio link previews as typed message embeds](DKIT-3.md)
 - [DKIT-12 · Refresh the upstream review ledger and compatibility fixtures](DKIT-12.md)
+- [DKIT-13 · Preserve applicable same-epoch DAVE commit candidates for selection](DKIT-13.md)
 
 The [repository initialization record](../Repository-Initialization.md)
 describes the adopted SwiftPM baseline.
