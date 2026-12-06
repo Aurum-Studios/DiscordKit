@@ -62,3 +62,44 @@ comments. Its comparison after removing Swift documentation comment
 lines was identical to the base. Documentation rendering and the API
 comparison are Phase 2 gates (AC1 and AC5). Local focused logs are
 retained with the handoff.
+
+## Phase 2 · Candidate validation
+
+The product and documentation input revision is
+`6326ef78cf73cd1d1db12ae7d7b74faff406c5ea`. Its base is
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`. The full
+package, compiler API and DocC checks ran on macOS 27.2.1 arm64 with Swift
+6.4.2 and Xcode 27.2 (27B52). The final review checkpoint adds the verification
+summary and task receipts. It leaves all tested product, DocC catalog, parity,
+and build inputs identical. The review handoff records its exact SHA and
+post-seal verification.
+
+| Gate | Command and observed result |
+| --- | --- |
+| Root build and Swift tests | `swift build --jobs 4 --force-resolved-versions`, the focused Phase 1 command and `swift test --jobs 4 --force-resolved-versions --parallel --num-workers 3` passed. The focused run reported 35 tests in four suites. The full run reported 2,744 tests across 342 suites with one opt-in MLS++ interoperability test skipped. Existing compiler deprecation and unnecessary-effect warnings were visible on the baseline. |
+| Parity and generation | `swift run --jobs 2 --package-path Tools/DiscordKitTools DiscordKitTools` with `inventory validate`, `generate --check` and `parity check`, each with `--repository .`, passed on the current UTC audit date. All five generated artifacts were byte-identical to their committed content. |
+| CI helpers, browser and examples | `python3 -m unittest discover -s Tools/ci` completed 705 tests with eight skipped. `node --test Browser/DiscordActivityBridge/*.test.mjs` passed 38 tests. `python3 Tools/ci/documentation_examples.py` verified 32 listings. |
+| DocC and Markdown | `python3 Tools/ci/build_documentation_site.py --archive-only --skip-symbol-graphs --jobs 3` merged all 36 public module archives with strict diagnostics. Verified nine rendered guide or symbol pages and their links in Models, HTTP and Social. Markdown verification checked 65 local links and fragments from 13 changed pages before this evidence checkpoint. Copyright verification and `git diff --check` passed. |
+| Public source API | The 0.20.0 snapshot emitted from 35 compiler graphs for 33 public library modules is byte-identical to the exact approved base's snapshot under the same toolchain and architecture. Both snapshots have SHA-256 `b955f18bf4ee0c8c7f9b38341d85cac128a377bf290865a8e309216796b1c4b8`. `api_baseline.py check` against 0.19.0 passed with the same pre-1.0 comparison as the approved base. |
+| Knowledge Base inputs | `python3 Scripts/youtrack_knowledge_base.py verify --root . --revision` passed at the tested revision, with zero link warnings. Remote task publication remains pending the managed Project History receipt and issue audience verification. |
+
+The native graph exporter could not load the generated PackageTests wrapper
+for each authoring package. For each package the only exporter error concerned
+that wrapper. The established library-graph normalization validated the
+compiler-produced graph for every public product and supplied those graphs
+to the site builder. The root library graphs were extracted from the
+candidate's completed Swift build. Strict curation, conversion and render
+checks passed for all three packages.
+
+## Acceptance at implementation handoff
+
+| ID | Evidence |
+| --- | --- |
+| DKIT-7-AC1 | Model declaration comments and both HTTP and Social lookup guides explain required wire presence, optional provider disambiguation and legacy omission. Rendered navigation reached both HTTP lookups, both Social lookups, both deletion callables and `ApplicationIdentity.userID`. |
+| DKIT-7-AC2 | `typedLookupResults` passed for both descriptors with ordered current and legacy records, a full-width Discord ID, omitted and present provider IDs, and empty versus malformed wrappers. |
+| DKIT-7-AC3 | Model and both typed descriptor tests rejected null, numeric JSON, an empty or nondecimal string and overflow, including a malformed member after a valid row. The scripted REST path returned the sanitized error through both Social methods. |
+| DKIT-7-AC4 | The model and both typed and scripted Social/HTTP routes preserved legacy `.absent`. The numeric-looking external key and by-user request ID remained distinct from the response ID. The fixtures verified GET-only lookup and an explicitly invoked separate deletion POST. |
+| DKIT-7-AC5 | The four reviewed parity records link named tests and current upstream provenance. The dated history retains the historical discovery pins and field memberships. The source API had zero changes versus the approved base. [Parity history](../../../Parity/changes/2026-12-06-application-identity-user-id.md) |
+
+The sealed candidate is subject to independent review. Hosted and live
+Discord qualification remain separate from these local checks.
