@@ -321,12 +321,16 @@ def build_profile(component):
     commands = [list(command.arguments) for command in compile_commands(component, 1)]
     configurations = sorted({command[command.index("--configuration") + 1]
                              if "--configuration" in command else "debug" for command in commands})
+    test_exclusions = {".": {
+        "DiscordMLSTests.MLSNativeDAVEInteropTests/initialCandidateAcceptedByMLSpp(_:)":
+            "Opt-in MLS++ oracle requires DISCORDKIT_DAVE_INTEROP_EXECUTABLE; separate native qualification.",
+        "DiscordMLSTests.MLSLibDAVESelectionTests/selectsEitherApplicableCandidate(_:)":
+            "Opt-in libdave session oracle requires DISCORDKIT_LIBDAVE_SESSION_ORACLE and separate native qualification.",
+    }} if component == "root" else {}
     return {"component": component, "packages": sorted({command[command.index("--package-path") + 1]
                                                        for command in commands}),
             "testPackages": package_tests(component), "configurations": configurations, "commands": commands,
-            "testExclusions": {".": {"DiscordMLSTests.MLSNativeDAVEInteropTests/initialCandidateAcceptedByMLSpp(_:)":
-                "Opt-in MLS++ oracle requires DISCORDKIT_DAVE_INTEROP_EXECUTABLE; separate native qualification."}}
-                if component == "root" else {}}
+            "testExclusions": test_exclusions}
 
 
 def compatibility_identity(repository, component, native_platform, **options):

@@ -28,6 +28,7 @@ import workflow_coverage
 
 COMMIT = "a" * 40
 ORACLE = "DiscordMLSTests.MLSNativeDAVEInteropTests/initialCandidateAcceptedByMLSpp(_:)"
+LIBDAVE_ORACLE = "DiscordMLSTests.MLSLibDAVESelectionTests/selectsEitherApplicableCandidate(_:)"
 
 
 class NativeGroupOrchestrationTests(unittest.TestCase):
@@ -238,16 +239,20 @@ class NativeGroupOrchestrationTests(unittest.TestCase):
                 self.assertEqual(row["executedLeaves"], [])
 
     def test_declared_opt_in_oracle_exclusion_is_bound_before_execution_and_final_barrier(self):
+        """Seal both opt-in skips while still executing the ordinary MLS test."""
         declarations = jobs.build_profile("root")["testExclusions"]
-        self.configure({".": {"DiscordMLSTests": [
-            "DiscordMLSTests.MLSNativeDAVEInteropTests/goldenPayload()", ORACLE]}}, declarations)
+        ordinary_test = "DiscordMLSTests.MLSNativeDAVEInteropTests/goldenPayload()"
+        self.configure({".": {"DiscordMLSTests": sorted([ordinary_test, ORACLE, LIBDAVE_ORACLE])}}, declarations)
         self.suite, self.suites = "DiscordMLSTests", ["DiscordMLSTests"]
         self.run_group()
         coverage = self.validate_coverage()
-        self.assertEqual(coverage["excludedLeaves"], {".::" + ORACLE: declarations["."][ORACLE]})
-        self.assertEqual(coverage["suiteResults"][0]["result"]["counts"]["excluded"], 1)
-        self.assertEqual(len(coverage["expectedLeaves"]), 2)
-        self.assertEqual(len(coverage["executedLeaves"]), 1)
+        self.assertEqual(coverage["excludedLeaves"], {
+            ".::" + ORACLE: declarations["."][ORACLE],
+            ".::" + LIBDAVE_ORACLE: declarations["."][LIBDAVE_ORACLE],
+        })
+        self.assertEqual(coverage["suiteResults"][0]["result"]["counts"]["excluded"], 2)
+        self.assertEqual(len(coverage["expectedLeaves"]), 3)
+        self.assertEqual(coverage["executedLeaves"], [".::" + ordinary_test])
         # A postexecution forged exclusion is rejected against the producer declaration.
         forged = copy.deepcopy(self.metadata)
         forged["compatibility"]["build"]["testExclusions"] = {}

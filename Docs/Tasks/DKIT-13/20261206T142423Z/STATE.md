@@ -17,7 +17,7 @@ copyright:end -->
 | Workspace key | `DKIT13` |
 | Active branch and relative path | `impl/DKIT13` |
 | Approved plan | `1252f0fc1c41760557aff972d0e3162efe61209e`, [plan](../../../Plans/DKIT-13.md) |
-| Active milestone | Phase 1, reference fixture and baseline |
+| Active milestone | Phase 1 established the reference and red baseline. Next is bounded MLS retention. |
 | Planning predecessor | `plan/DKIT13` at the exact approved SHA, retained through implementation |
 | Entry and handoff | Git-common `dkit-receipts/DKIT-13/20261206T142423Z/` |
 
@@ -43,9 +43,10 @@ Git-common handoff files preserve exact transitions and assignment read-back.
 
 Knowledge Base plan approval: 1252f0fc1c41760557aff972d0e3162efe61209e Docs/Plans/DKIT-13.md
 
-The first publication is pending connector and Project History verification.
-Completion requires verified issue visibility, a managed parent and an issue
-backlink read-back.
+The first publication attempt paused at the missing verified Project History
+receipt. The issue read also omitted visibility fields. The local approval
+checkpoint rendered 36 pages with zero link warnings. Hosted publication and
+backlink read-back remain pending.
 
 ## Ownership and resources
 
@@ -62,6 +63,6 @@ Reuse only compatible locked inputs and verify actual footprint before growth.
 
 ## Handoff
 
-Complete the pinned reference and baseline phase, then implement MLS retention
-and validate DAVE delivery. Independent review waits for the tested implementation
+Implement bounded MLS retention against the reproduced earlier-selection
+failure, then validate DAVE delivery. Independent review waits for the tested implementation
 candidate. See [evidence](EVIDENCE.md).
