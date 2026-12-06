@@ -320,29 +320,26 @@ def stop_process_group(process):
     started = time.monotonic()
     cleanup = {"status": "running", "signals": [], "parentReaped": False,
                "allowanceSeconds": CLEANUP_ALLOWANCE_SECONDS}
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-        cleanup["signals"].append("SIGTERM")
-    except ProcessLookupError:
-        pass
-    # Waiting for the parent does not wait for orphaned descendants. KILL is
-    # always sent afterwards, even when SwiftPM has already exited successfully.
-    try:
-        process.wait(timeout=CLEANUP_GRACE_SECONDS)
-    except subprocess.TimeoutExpired:
-        pass
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-        cleanup["signals"].append("SIGKILL")
-    except ProcessLookupError:
-        pass
-    try:
-        process.wait(timeout=CLEANUP_REAP_SECONDS)
+    # The parent may exit before its descendants. Always follow TERM with KILL.
+    for signum, allowance in ((signal.SIGTERM, CLEANUP_GRACE_SECONDS), (signal.SIGKILL, CLEANUP_REAP_SECONDS)):
+        try:
+            os.killpg(process.pid, signum)
+        except ProcessLookupError:
+            pass
+        except PermissionError as error:
+            if sys.platform != "darwin" or error.errno != errno.EPERM:
+                raise
+            # Darwin can deny a signal to a group that contains only zombies.
+            # The caller must verify membership after the parent has been reaped.
+            cleanup.setdefault("deniedSignals", []).append(signum.name)
+        else:
+            cleanup["signals"].append(signum.name)
+        try:
+            process.wait(timeout=allowance)
+        except subprocess.TimeoutExpired:
+            continue
         cleanup["parentReaped"] = True
-    except subprocess.TimeoutExpired:
-        cleanup["status"] = "parent-reap-timeout"
-    if cleanup["status"] == "running":
-        cleanup["status"] = "group-signalled"
+    cleanup["status"] = "group-signalled" if cleanup["parentReaped"] else "parent-reap-timeout"
     cleanup["seconds"] = round(time.monotonic() - started, 3)
     return cleanup
 
@@ -460,13 +457,21 @@ def _probe(arguments, deadline):
         record.update(status="unavailable", reason=str(error))
     finally:
         if process is not None:
-            # A successful probe parent can also leave an inherited stdout pipe.
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            with suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=max(0.001, cutoff - time.monotonic()))
-            if process.stdout is not None:
-                process.stdout.close()
+            try:
+                # A successful probe parent can also leave an inherited stdout pipe.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except PermissionError as error:
+                    if sys.platform != "darwin" or error.errno != errno.EPERM:
+                        raise
+                    record.update(status="denied", reason=f"could not signal diagnostic process group: {error}")
+                with suppress(subprocess.TimeoutExpired):
+                    record["exitCode"] = process.wait(timeout=max(0.001, cutoff - time.monotonic()))
+            finally:
+                if process.stdout is not None:
+                    process.stdout.close()
     record["output"] = collected.decode("utf-8", errors="replace")
     record["truncated"] = observed > len(collected)
     record["seconds"] = round(time.monotonic() - started, 3)
@@ -492,7 +497,7 @@ def _process_tree(group, deadline):
                 continue
             fields = line.split(None, 7 if linux else 6)
             if len(fields) != (8 if linux else 7):
-                malformed += int(linux)
+                malformed += 1
                 continue
             try:
                 pid, parent, pgid = map(int, fields[:3])
@@ -509,7 +514,7 @@ def _process_tree(group, deadline):
                     if linux:
                         rows[-1]["session"] = session
             except ValueError:
-                malformed += int(linux)
+                malformed += 1
                 continue
     return {"status": "malformed" if malformed else probe["status"], "processes": rows[:64],
             "truncated": probe.get("truncated", False) or len(rows) > 64,
@@ -839,6 +844,8 @@ def execute(command, repository, log, *, stdout_log=None, deadline=None):
                                                         "admitted POSIX process group; escaped sessions cannot be guaranteed"))
                     if alive:
                         finalization_errors.append("command cleanup still contains live descendants")
+                    elif receipt["cleanup"].get("deniedSignals") and (not verified or not receipt["cleanup"]["parentReaped"]):
+                        finalization_errors.append("could not verify command cleanup after macOS group signal denial")
                     if sys.platform.startswith("linux") and not verified:
                         finalization_errors.append("could not verify admitted Linux session")
                 except BaseException as cleanup_error:

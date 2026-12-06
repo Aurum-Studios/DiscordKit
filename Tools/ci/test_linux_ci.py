@@ -6,6 +6,7 @@
 """Native offline gate contracts, durable failure reports and real process cleanup."""
 
 from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout, suppress
+import errno
 import io
 import json
 import os
@@ -768,6 +769,31 @@ class SupervisorEvidenceTests(unittest.TestCase):
             linux_ci._stacks(os.getpid(), time.monotonic() + 1)
         self.assertEqual(sample.call_args.args[0][-2:], ("-file", "/dev/stdout"))
 
+    @unittest.skipUnless(sys.platform == "darwin" and hasattr(os, "waitid"), "requires Darwin waitid")
+    def test_macos_probe_reaps_a_child_that_exits_before_group_cleanup(self):
+        """Exercise Darwin's actual EPERM when only the unreaped probe remains."""
+        killpg = os.killpg
+        with tempfile.TemporaryDirectory() as temporary:
+            release = Path(temporary) / "probe-exit"
+            code = ("import pathlib, sys, time\n"
+                    "path = pathlib.Path(sys.argv[1])\n"
+                    "end = time.monotonic() + 2\n"
+                    "while not path.exists() and time.monotonic() < end:\n"
+                    "    time.sleep(.01)\n")
+
+            def signal_exited_probe(pid, signum):
+                """Let the owned probe exit while retaining its zombie until the real signal."""
+                release.touch()
+                os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+                killpg(pid, signum)
+
+            with patch.object(linux_ci, "PROBE_SECONDS", .2), patch.object(os, "killpg", signal_exited_probe):
+                record = linux_ci._probe((sys.executable, "-c", code, str(release)), time.monotonic() + 1)
+
+        self.assertEqual(record["status"], "denied")
+        self.assertIn("diagnostic process group", record["reason"])
+        self.assertEqual(record["exitCode"], 0)
+
     def test_probe_deadline_kills_descendant_after_probe_parent_exit(self):
         with tempfile.TemporaryDirectory() as temporary:
             pid_file = Path(temporary) / "probe-child.pid"
@@ -908,6 +934,39 @@ class SupervisorEvidenceTests(unittest.TestCase):
                 self.assertEqual(receipt["cleanup"]["groupState"], "unknown")
                 self.assertEqual(receipt["cleanup"]["verification"], status)
                 self.assertTrue(receipt["finalizationErrors"])
+
+    @unittest.skipUnless(os.name == "posix", "process-group cleanup requires POSIX")
+    def test_macos_group_signal_denial_requires_verified_cleanup(self):
+        """Accept a denied signal only when the parent is reaped and no live group members remain."""
+        for status, processes, reason in (
+            ("available", [], None),
+            ("available", [{"state": "Z"}], None),
+            ("available", [{"state": "S"}], "live descendants"),
+            ("unavailable", [], "could not verify command cleanup"),
+            ("malformed", [], "could not verify command cleanup"),
+        ):
+            with self.subTest(status=status, processes=processes), tempfile.TemporaryDirectory() as temporary:
+                repository = Path(temporary)
+                log = repository / "cleanup.log"
+                command = linux_ci.Command("empty", (sys.executable, "-c", "pass"), 2)
+                tree = {"status": status, "processes": processes, "truncated": False}
+                with (
+                    redirect_stdout(io.StringIO()),
+                    patch.object(linux_ci.sys, "platform", "darwin"),
+                    patch.object(os, "killpg", side_effect=PermissionError(errno.EPERM, "Operation not permitted")),
+                    patch.object(linux_ci, "_process_tree", return_value=tree),
+                ):
+                    if reason:
+                        with self.assertRaisesRegex(OSError, reason):
+                            linux_ci.execute(command, repository, log)
+                    else:
+                        linux_ci.execute(command, repository, log)
+
+                receipt = json.loads(log.with_suffix(".receipt.json").read_text())
+                self.assertEqual(receipt["status"], "failed" if reason else "passed")
+                self.assertEqual(receipt["exitCode"], 0)
+                self.assertTrue(receipt["cleanup"]["parentReaped"])
+                self.assertEqual(receipt["cleanup"]["deniedSignals"], ["SIGTERM", "SIGKILL"])
 
     def test_cleanup_failure_still_closes_outputs_restores_signals_and_saves_receipt(self):
         with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
