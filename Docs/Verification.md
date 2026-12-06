@@ -16,11 +16,14 @@ merged 36 public module archives from verified library graphs. Both actor
 references rendered and resolved from their parent pages.
 
 The initial candidate reproduced the base's `hostNUL` failure and inherited
-parity expiry. The authorized repairs at
-`91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5` passed all 2,731 Swift tests,
-current-date inventory, generation and parity validation, and a new strict
-36-module archive. The repairs retain the 30-day policy and give all 57
-inherited sources individual verification evidence.
+parity expiry. The full Swift package run at
+`91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5` passed and reported 2,731 tests across
+342 suites. The opt-in native MLS++ interoperability test was skipped because
+`DISCORDKIT_DAVE_INTEROP_EXECUTABLE` was unset.
+
+Current-date inventory, generation and parity validation passed, and strict
+DocC conversion merged a new 36-module archive. The repairs retain the 30-day
+policy and give all 57 inherited sources individual verification evidence.
 [DKIT-2 evidence](Tasks/DKIT-2/20261206T020349Z/EVIDENCE.md#repair-validation)
 
 ## Blank guidance alignment

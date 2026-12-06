@@ -128,7 +128,7 @@ The review handoff after that source commit contains evidence Markdown.
 | Check | Result |
 | --- | --- |
 | Focused Swift validation | 71 tests passed across six suites, including the original hostNUL case, both direct validator cases, and the actor REST and Gateway fixtures. |
-| Full Swift package | The pinned build and all 2,731 tests passed. |
+| Full Swift package | The pinned build and full package run passed, reporting 2,731 tests across 342 suites. The opt-in native MLS++ interoperability test was skipped because `DISCORDKIT_DAVE_INTEROP_EXECUTABLE` was unset. |
 | Current inventory and parity | The stock inventory validator, generator write and check, and parity check passed at the standard UTC date. 952 reviewed definitions and five byte-identical generated artifacts. Three generated reports/fixtures carry the new review date. |
 | Public API | Fresh symbol extraction against the exact base found only the two additive actor properties, with zero changed or removed declarations. |
 | Native reference | Strict conversion and merge passed for all 36 public modules. Both actor references and the NIO hostname guide rendered. The first SwiftBuild graph set differed from committed Logging navigation; a native rebuild of that module's graph restored the expected curation. The archive used the validated library graphs. |
@@ -146,3 +146,19 @@ This receipt covers local execution and read-only public provenance. Hosted
 platform, live Discord and delivery qualification remain separate. The
 independent exact-candidate review and full command logs are retained in the
 Git common directory at `dkit-receipts/DKIT-2/20261206T020349Z/baseline-repair/`.
+
+## Documentation checkpoint
+
+The independent review accepted `129cbdba7037299771c7504af38efcf1d7eb00fc`
+against base `a63def878341ac6df6a5daba33d483857649dabb`. Its evidence finding
+was the omitted MLS++ skip, which is recorded above. The actor contract is
+documented in the [REST catalog](../../../RESTCatalog.md), the
+[Gateway guide](../../../Gateway.md), the
+[parity note](../../../Parity/changes/2026-12-05-message-actor.md), and the
+[unreleased changelog](../../../Changelog-Draft.md).
+
+The checkpoint changes only verification prose and task records. The Swift
+build, fixture, and strict DocC receipts still apply because their source,
+catalogs, examples, tooling, and configuration match the tested commit.
+The final documentation checks and independent receipt are stored outside the
+candidate history. See [the task state](STATE.md#ownership-and-resources).

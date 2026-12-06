@@ -9,7 +9,7 @@ copyright:end -->
 
 ## Identity and gate
 
-- Run `20261206T020349Z`, workspace key `DKIT2`, implementation branch `impl/DKIT2`.
+- Run `20261206T020349Z`, workspace key `DKIT2`, documentation branch `docs/DKIT2`.
 - Base `a63def878341ac6df6a5daba33d483857649dabb`. The
   [approved actor plan](PLAN.md) is
   `5967133077440404b8d96a49b9312557ffc1a773`.
@@ -18,8 +18,13 @@ copyright:end -->
   then authorized both local baseline repairs, with Git commits kept local.
 - The [repair evidence](EVIDENCE.md#authorized-baseline-repairs) records
   passing required local checks on tested source
-  `91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5`. The review workspace and exact
-  handoff SHA are bound to the receipt outside this commit.
+  `91a2269362e0f9e5db3e7cec5cce8b1e8822a7f5`.
+- Independent review accepted `129cbdba7037299771c7504af38efcf1d7eb00fc` at
+  `rev/DKIT2` for the documentation checkpoint. See the
+  [documentation evidence](EVIDENCE.md#documentation-checkpoint) for the
+  MLS++ finding and the validation carried forward.
+- Integration readiness requires an accepted independent receipt naming the
+  sealed documentation commit and the same base.
 
 ## Tracker synchronization
 
@@ -35,11 +40,12 @@ and issue visibility.
 
 ## Ownership and resources
 
-The coordinator reused `impl/DKIT2` and preserved the standard checkout.
-Keep the implementation predecessor through the review handoff. Reuse the
-locally attached `rev/DKIT2` at the review receipt's exact tip for the next
-stage. Hosted certification, integration and delivery require their own
-authorization and receipts.
+The coordinator opened `docs/DKIT2` at the accepted review tip and preserved
+the standard checkout. Predecessor retirement follows the final documentation
+review and the worktree inclusion checks. Hosted certification, integration
+and delivery require their own authorization and receipts.
 
-Compact evidence and the review-workspace disposition live under the Git
-common directory at `dkit-receipts/DKIT-2/20261206T020349Z/baseline-repair/`.
+The Git common directory holds the implementation evidence and accepted
+predecessor review in `dkit-receipts/DKIT-2/20261206T020349Z/baseline-repair/`.
+The sealed documentation SHA, exact independent receipt, and workspace
+handoff are recorded in `dkit-receipts/DKIT-2/20261206T020349Z/documentation/`.
