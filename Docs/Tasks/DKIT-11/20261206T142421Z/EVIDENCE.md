@@ -41,6 +41,40 @@ The phase 1 checkpoint passed a focused diff and content review for
 DKIT-11-AC-1 and DKIT-11-AC-2, including the delayed migration and
 ambiguous remote outcome distinctions. `git diff --check` passed and
 `python3 Tools/ci/documentation_examples.py` verified all 32 existing listings.
-The guide check compared both code listing sets with the approved plan
-parent's product guides and found no differences. Git identifies the exact
+The guide check compared both code listing sets with the pre-change product guides and found no differences. Git identifies the exact
 checkpoint that seals these edits and this record.
+
+## Implementation acceptance coverage
+
+| ID | Verified implementation evidence |
+| --- | --- |
+| DKIT-11-AC-1 | The backend guide covers the transfer prerequisites, pending-request directions, blocks and limits, deletion, ordinary Discord friendships and the temporary-ban exception. The coordinator checked the prose against the current [Discord changelog](https://docs.discord.com/developers/change-log#game-deauthorization-removes-game-relationships) and [unmerge migration guidance](https://docs.discord.com/developers/discord-social-sdk/development-guides/provisional-accounts/unmerging-accounts#data-migration-during-unmerging). |
+| DKIT-11-AC-2 | Both guides describe local invalidation, successful request acknowledgement, auth-side signals and Discord's asynchronous migration. The backend guide covers the unknown server outcome after ambiguous submission. The rendered backend reference resolves to `PartnerAccountAcknowledgement`. [Caller baseline](../../../Plans/DKIT-11.md#problem-and-baseline) |
+| DKIT-11-AC-3 | [Current parity coverage](../../../Parity/coverage.md#social-game-deauthorization) connects both guides and the dated review. [Unreleased changelog](../../../Changelog-Draft.md#unreleased) summarizes the clarification. The scoped diff contains the two guides, those two prose updates, and task records and navigation. |
+| DKIT-11-AC-4 | At product documentation checkpoint `58cd0bf4b97abbf1c6649cabef20d825badc90be`, 36 native DocC archives passed strict conversion. Chromium rendered both module-to-guide links, the relevant headings, the backend symbol link and the official links. The existing 32 listings, exact-revision Knowledge Base mapping, scoped Markdown links and fragments, copyright and whitespace checks passed. The Git-common handoff binds the repeated checks to the exact sealed review SHA. |
+
+### Strict DocC and rendered inspection
+
+The local environment was macOS 27.2.1 arm64, Apple Swift 6.4.2 and Xcode
+27.2. SwiftPM compiled the root, macros and extensions packages from the
+pinned inputs in the implementation checkout. Each default export reported a
+symbol graph error for its generated PackageTests wrapper. The coordinator
+verified and retained all public library graphs for those packages, covering
+33 root modules, one macros module and two extensions modules. The exact
+compiler graph checksums survived cleanup of the disposable package outputs.
+
+The repository site builder ran strict conversion with
+`--archive-only --skip-symbol-graphs` against those verified native graphs.
+The converter applies `--warnings-as-errors`. The archive was transformed for
+a loopback-only Chromium preview. Both module landing pages exposed working
+guide links, and the target articles rendered the expected headings and
+destinations. The preview initially blocked its own loopback route with the
+browser host filter. The successful retry admitted that explicit loopback
+address.
+
+The candidate scope and validation receipts are under
+`dkit-receipts/DKIT-11/20261206T142421Z/implementation/` in the Git common
+directory. Strict conversion and rendered inspection use the exact candidate
+source; the only product change across the phase checkpoints is Markdown.
+Runtime suites, hosted certification and live Discord behavior have separate
+evidence boundaries. Independent review begins at the prepared review tip.
