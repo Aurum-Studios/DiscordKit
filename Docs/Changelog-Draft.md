@@ -9,6 +9,9 @@ copyright:end -->
 
 ## Unreleased
 
+- Expose the optional message actor in REST messages, Gateway message creation
+  and sparse Gateway message updates. For bot joins, it identifies the user who
+  added the bot. [Message actor coverage](Parity/changes/2026-12-05-message-actor.md)
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.
 - Define TeamCity certification for Linux x64 and macOS ARM64, with independent
   build and test jobs, a manual GitHub Release deployment and a retained DocC

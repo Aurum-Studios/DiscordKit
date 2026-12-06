@@ -11,6 +11,7 @@
 ### Instance properties
 
 - ``DiscordModels/Message/activity``
+- ``DiscordModels/Message/actor``
 - ``DiscordModels/Message/application``
 - ``DiscordModels/Message/applicationID``
 - ``DiscordModels/Message/attachments``

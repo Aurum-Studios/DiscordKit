@@ -188,6 +188,13 @@ status and start time are ephemeral event data, separate from persistent Channel
 fields. Existing nested resources may remain partial typed projections; their exact
 raw values are still available and no cache merge policy is invented here.
 
+`MESSAGE_CREATE` exposes the optional user as `GatewayMessageCreate.message.actor`,
+the same property used by REST messages. A sparse `MESSAGE_UPDATE` exposes it
+as `GatewayMessageUpdate.actor` when the payload supplies it. The update decodes
+the actor even when the author and message type are omitted. Omission yields
+`.absent`, and the original actor object remains available in `rawFields`.
+[Discord Message Update](https://docs.discord.com/developers/events/gateway-events#message-update)
+
 `GatewayIntents` and `GatewayCapabilities` are distinct bitfields. Privileged member,
 presence and message-content intents still require the documented Developer Portal
 configuration/approval. Setting a bit cannot obtain permission or guarantee delivery.

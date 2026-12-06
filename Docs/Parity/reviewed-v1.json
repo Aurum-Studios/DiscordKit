@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-11-05",
+  "verifiedOn": "2026-12-05",
   "maxAgeDays": 30,
   "sources": [
     {
@@ -287,6 +287,11 @@
       "id": "current/2026-11-05/developers/topics/permissions",
       "revision": "da52492ced82d375981c46618cc3e182daada9a2",
       "sha256": "0f8b3a3ca850d25793b0eac96e45a5a594e12be5cb46e148fc1647868ae4d1a8"
+    },
+    {
+      "id": "current/2026-12-05/developers/resources/message",
+      "revision": "0a2391b708a3fc52440c0410ef9b884aa1d9baf8",
+      "sha256": "efd95e495d69c68f0a2e90813f341487de598ddf4949b72f9dd61e0ca3c5f50e"
     }
   ],
   "definitions": [
@@ -3740,15 +3745,19 @@
         "symbol.5a.model.Message.call",
         "symbol.5a.model.Message.sharedClientTheme",
         "symbol.5a.model.Message.nonce",
-        "symbol.5a.model.Message.referencedMessage"
+        "symbol.5a.model.Message.referencedMessage",
+        "symbol.dkit2.Message.actor"
       ],
       "evidenceIDs": [
         "evidence.5a.model.Message.1",
-        "evidence.5a.model.Message.2"
+        "evidence.5a.model.Message.2",
+        "evidence.dkit2.MessageEndpointTests.messageActorRESTAndGatewayCreate",
+        "evidence.dkit2.MessageTests.messageActorField",
+        "evidence.dkit2.MessageTests.malformedMessageActor"
       ],
       "notes": "API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown.",
       "manual": {
-        "behavior": "Presence, null, default, type, bounds, access and unknown-value rules are explicit below. Source is handwritten and these contracts never emit generated Swift. Validation is synchronous and bounded; transport, permission and rate admission belong to endpoint execution.",
+        "behavior": "Presence, null, default, type, bounds, access and unknown-value rules are explicit below. Source is handwritten and these contracts never emit generated Swift. Validation is synchronous and bounded; transport, permission and rate admission belong to endpoint execution. The optional actor is a User under the supplemental manual.dkit2.messageActor contract.",
         "fields": [
           {
             "wireName": "id",
@@ -60055,7 +60064,8 @@
       "symbolIDs": [
         "symbol.6.GatewayDispatchName.messageCreate",
         "symbol.6.GatewayDispatch.decode",
-        "symbol.6.GatewayDispatch.messageCreate"
+        "symbol.6.GatewayDispatch.messageCreate",
+        "symbol.dkit2.Message.actor"
       ],
       "evidenceIDs": [
         "evidence.6.GatewayDispatchTests.allDispatchFixtures",
@@ -60065,13 +60075,14 @@
         "evidence.6.GatewayDispatchTests.presenceAndSparseUpdates",
         "evidence.6.GatewayDispatchTests.guildAvailability",
         "evidence.6.GatewayDispatchTests.voiceEffectsRateLimitsAndActivities",
-        "evidence.6.GatewayDispatchTests.shardChunkAndIntegerBoundaries"
+        "evidence.6.GatewayDispatchTests.shardChunkAndIntegerBoundaries",
+        "evidence.dkit2.MessageEndpointTests.messageActorRESTAndGatewayCreate"
       ],
       "notes": "Gateway API v10 verified 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate.",
       "event": {
         "payloadModelID": "none",
         "variantIDs": [],
-        "behavior": "Typed named dispatch with exact raw payload preservation and explicit sparse/nullable semantics. The handwritten payload and related resources are not a claim of exhaustive reviewed typed child-field coverage. Gateway API v10 verified and locally added 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate."
+        "behavior": "Typed named dispatch with exact raw payload preservation and explicit sparse/nullable semantics. The handwritten payload and related resources are not a claim of exhaustive reviewed typed child-field coverage. Gateway API v10 verified and locally added 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate. The shared Message projects the optional actor under the supplemental manual.dkit2.messageActor contract."
       }
     },
     {
@@ -60090,7 +60101,8 @@
       "symbolIDs": [
         "symbol.6.GatewayDispatchName.messageUpdate",
         "symbol.6.GatewayDispatch.decode",
-        "symbol.6.GatewayDispatch.messageUpdate"
+        "symbol.6.GatewayDispatch.messageUpdate",
+        "symbol.dkit2.GatewayMessageUpdate.actor"
       ],
       "evidenceIDs": [
         "evidence.6.GatewayDispatchTests.allDispatchFixtures",
@@ -60100,13 +60112,15 @@
         "evidence.6.GatewayDispatchTests.presenceAndSparseUpdates",
         "evidence.6.GatewayDispatchTests.guildAvailability",
         "evidence.6.GatewayDispatchTests.voiceEffectsRateLimitsAndActivities",
-        "evidence.6.GatewayDispatchTests.shardChunkAndIntegerBoundaries"
+        "evidence.6.GatewayDispatchTests.shardChunkAndIntegerBoundaries",
+        "evidence.dkit2.GatewayDispatchTests.sparseMessageUpdateActor",
+        "evidence.dkit2.MessageTests.malformedMessageActor"
       ],
       "notes": "Gateway API v10 verified 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate.",
       "event": {
         "payloadModelID": "none",
         "variantIDs": [],
-        "behavior": "Typed named dispatch with exact raw payload preservation and explicit sparse/nullable semantics. The handwritten payload and related resources are not a claim of exhaustive reviewed typed child-field coverage. Gateway API v10 verified and locally added 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate."
+        "behavior": "Typed named dispatch with exact raw payload preservation and explicit sparse/nullable semantics. The handwritten payload and related resources are not a claim of exhaustive reviewed typed child-field coverage. Gateway API v10 verified and locally added 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate. The sparse payload projects the optional actor under the Message resource contract in manual.dkit2.messageActor."
       }
     },
     {
@@ -64525,7 +64539,8 @@
         "symbol.6.GatewayMessageCreate.channelType",
         "symbol.6.GatewayMessageCreate.rawFields",
         "symbol.6.GatewayMessageCreate.decl19",
-        "symbol.6.GatewayMessageCreate.decl29"
+        "symbol.6.GatewayMessageCreate.decl29",
+        "symbol.dkit2.Message.actor"
       ],
       "evidenceIDs": [
         "evidence.6.GatewayDispatchTests.allDispatchFixtures",
@@ -64535,11 +64550,12 @@
         "evidence.6.GatewayDispatchTests.presenceAndSparseUpdates",
         "evidence.6.GatewayDispatchTests.guildAvailability",
         "evidence.6.GatewayDispatchTests.voiceEffectsRateLimitsAndActivities",
-        "evidence.6.GatewayDispatchTests.shardChunkAndIntegerBoundaries"
+        "evidence.6.GatewayDispatchTests.shardChunkAndIntegerBoundaries",
+        "evidence.dkit2.MessageEndpointTests.messageActorRESTAndGatewayCreate"
       ],
       "notes": "Gateway API v10 verified 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate.",
       "manual": {
-        "behavior": "Complete message and Gateway-owned context. Ephemeral messages use DIRECT_MESSAGES and omit guild/member; MESSAGE_CONTENT can redact text/media. Existing related-resource projections remain explicitly partial. Owned fields are linked where present in this written event source; borrowed resource fields remain covered by their existing resource contracts, not invented discovery membership. Gateway API v10 verified and locally added 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate.",
+        "behavior": "Complete message and Gateway-owned context. Ephemeral messages use DIRECT_MESSAGES and omit guild/member; MESSAGE_CONTENT can redact text/media. Existing related-resource projections remain explicitly partial. Owned fields are linked where present in this written event source; borrowed resource fields remain covered by their existing resource contracts, not invented discovery membership. Gateway API v10 verified and locally added 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate. The shared Message projects the optional actor under the supplemental manual.dkit2.messageActor contract.",
         "fields": [
           {
             "wireName": "guild_id",
@@ -67787,7 +67803,8 @@
         "symbol.6.GatewayMessageUpdate.channelType",
         "symbol.6.GatewayMessageUpdate.rawFields",
         "symbol.6.GatewayMessageUpdate.decl89",
-        "symbol.6.GatewayMessageUpdate.decl99"
+        "symbol.6.GatewayMessageUpdate.decl99",
+        "symbol.dkit2.GatewayMessageUpdate.actor"
       ],
       "evidenceIDs": [
         "evidence.6.GatewayDispatchTests.allDispatchFixtures",
@@ -67797,11 +67814,13 @@
         "evidence.6.GatewayDispatchTests.presenceAndSparseUpdates",
         "evidence.6.GatewayDispatchTests.guildAvailability",
         "evidence.6.GatewayDispatchTests.voiceEffectsRateLimitsAndActivities",
-        "evidence.6.GatewayDispatchTests.shardChunkAndIntegerBoundaries"
+        "evidence.6.GatewayDispatchTests.shardChunkAndIntegerBoundaries",
+        "evidence.dkit2.GatewayDispatchTests.sparseMessageUpdateActor",
+        "evidence.dkit2.MessageTests.malformedMessageActor"
       ],
       "notes": "Gateway API v10 verified 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate.",
       "manual": {
-        "behavior": "Sparse MESSAGE_UPDATE. Only identity and channel are required; missing fields preserve prior state, while permitted explicit null clears it. tts from Discord is always false. The model never turns a patch into a full Message or invents omitted content. Owned fields are linked where present in this written event source; borrowed resource fields remain covered by their existing resource contracts, not invented discovery membership. Gateway API v10 verified and locally added 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate."
+        "behavior": "Sparse MESSAGE_UPDATE. Only identity and channel are required; missing fields preserve prior state, while permitted explicit null clears it. tts from Discord is always false. The model never turns a patch into a full Message or invents omitted content. Owned fields are linked where present in this written event source; borrowed resource fields remain covered by their existing resource contracts, not invented discovery membership. Gateway API v10 verified and locally added 2026-10-16. Current written source hashes are recorded in Docs/Parity/gateway-current-sources.json separately from unchanged original discovery provenance. JSON/uncompressed transport remains explicit. Named event coverage is separate from complete typed child-resource schemas. Privileged intent approval, live Discord, other-host/device, distributed storage adapters and sustained-capacity qualification remain separate. The sparse actor borrows the Message resource contract in manual.dkit2.messageActor. Omission remains absent."
       }
     },
     {
@@ -71215,6 +71234,54 @@
       "notes": "Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification.",
       "manual": {
         "behavior": "Existing connect-denial masking already preserves SET_VOICE_CHANNEL_STATUS for connected users. Endpoint still requires that permission and additionally MANAGE_CHANNELS when disconnected. Cached calculations do not establish current server authority."
+      }
+    },
+    {
+      "id": "manual.dkit2.messageActor",
+      "kind": "manual",
+      "name": "Message actor",
+      "sourceID": "current/2026-12-05/developers/resources/message",
+      "upstreamIDs": [
+        "d-500c6322647dc40627f7b0df",
+        "d-a7068242642bf60f938ed34c"
+      ],
+      "status": "supported",
+      "supportSince": "2026-12-05",
+      "announcementDate": "2026-11-30",
+      "effectiveDate": "unknown",
+      "symbolIDs": [
+        "symbol.dkit2.Message.actor",
+        "symbol.dkit2.GatewayMessageUpdate.actor"
+      ],
+      "evidenceIDs": [
+        "evidence.dkit2.MessageEndpointTests.messageActorRESTAndGatewayCreate",
+        "evidence.dkit2.GatewayDispatchTests.sparseMessageUpdateActor",
+        "evidence.dkit2.MessageTests.messageActorField",
+        "evidence.dkit2.MessageTests.malformedMessageActor"
+      ],
+      "notes": "The pinned Message Structure table defines the field. Gateway Create and Update use the shared Message resource contract. See Docs/Parity/changes/2026-12-05-message-actor.md for scope and compatibility.",
+      "manual": {
+        "behavior": "The optional nonnull response actor uses the existing bounded User decoder independently of the message type and author. The documented USER_JOIN case supplies the user who added the bot. Omission stays absent on full and sparse payloads. Invalid supplied values fail with the sanitized invalid-response policy, and valid payloads preserve raw fields.",
+        "fields": [
+          {
+            "wireName": "actor",
+            "swiftName": "actor",
+            "valueType": "User",
+            "optional": true,
+            "nullable": false,
+            "defaultBehavior": "absent",
+            "constraints": [
+              "boundedExactJSON",
+              "responseOnly"
+            ],
+            "access": "Discord-provided user on a visible message payload",
+            "unknownValueBehavior": "preserveUnknownUserAndMessageFieldsAndAcceptUnknownMessageTypes",
+            "upstreamIDs": [
+              "d-a7068242642bf60f938ed34c"
+            ],
+            "symbolID": "symbol.dkit2.Message.actor"
+          }
+        ]
       }
     }
   ],
@@ -91813,6 +91880,16 @@
       "id": "symbol.6.GatewayShardConfiguration.reconnectBudgetPolicy",
       "path": "Sources/DiscordGateway/GatewayShard.swift",
       "declaration": "    public let reconnectBudgetPolicy: GatewayReconnectBudgetPolicy"
+    },
+    {
+      "id": "symbol.dkit2.Message.actor",
+      "path": "Sources/DiscordModels/Message.swift",
+      "declaration": "public let actor: Field<User>"
+    },
+    {
+      "id": "symbol.dkit2.GatewayMessageUpdate.actor",
+      "path": "Sources/DiscordModels/GatewayPayloads.swift",
+      "declaration": "public let actor: Field<User>"
     }
   ],
   "evidence": [
@@ -98420,6 +98497,26 @@
       "id": "evidence.6.GatewayReconnectBudgetTests.healthySessionCannotRetryLostAuthority",
       "path": "Tests/DiscordGatewayTests/GatewayReconnectBudgetTests.swift",
       "anchor": "healthySessionCannotRetryLostAuthority"
+    },
+    {
+      "id": "evidence.dkit2.MessageEndpointTests.messageActorRESTAndGatewayCreate",
+      "path": "Tests/DiscordHTTPTests/MessageEndpointTests.swift",
+      "anchor": "messageActorRESTAndGatewayCreate"
+    },
+    {
+      "id": "evidence.dkit2.GatewayDispatchTests.sparseMessageUpdateActor",
+      "path": "Tests/DiscordModelsTests/GatewayDispatchTests.swift",
+      "anchor": "sparseMessageUpdateActor"
+    },
+    {
+      "id": "evidence.dkit2.MessageTests.messageActorField",
+      "path": "Tests/DiscordModelsTests/MessageTests.swift",
+      "anchor": "messageActorField"
+    },
+    {
+      "id": "evidence.dkit2.MessageTests.malformedMessageActor",
+      "path": "Tests/DiscordModelsTests/MessageTests.swift",
+      "anchor": "malformedMessageActor"
     }
   ]
 }
