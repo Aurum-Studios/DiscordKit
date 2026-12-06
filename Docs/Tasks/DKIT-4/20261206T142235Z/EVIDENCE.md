@@ -83,3 +83,42 @@ the scripted transport ran, then sent the exact 4,000-scalar payload through
 its ordinary serializer. The immediate and deferred DSL tests compare
 model JSON after escaping in a typed display and combining a raw display from a
 separate declaration. No new caller-side validation was needed.
+
+## Phase 3 · Local qualification
+
+The code and documentation candidate `687b38c77dfa802edc08ece211b99e4c4474e373` was tested against
+`9abd9d2ee0aba8458e93eba67465ac93e869c185` on arm64 macOS 27.2.1 with Apple Swift 6.4.2 and Xcode
+27.2 (27B52). The review seal adds these two run records to that candidate.
+The final handoff verifies the evidence-only diff and records the exact
+review SHA.
+
+| Check | Result |
+| --- | --- |
+| Swift build and tests | `swift build --force-resolved-versions -j 2` and `swift test --force-resolved-versions -j 2` passed. Swift Testing reported 2,749 tests in 343 suites across 34 test products. The optional MLS++ interoperability case was skipped. |
+| Python and browser | `python3 -m unittest discover -s Tools/ci` completed 705 tests with eight skips. `node --test Browser/DiscordActivityBridge/*.test.mjs` passed all 38 tests. |
+| Documentation examples and links | `python3 Tools/ci/documentation_examples.py` verified 32 listings. Copyright, Git whitespace and 11 added repository Markdown links passed, including the heading fragment used by the parity record. |
+| Curated guides | `python3 Scripts/youtrack_knowledge_base.py verify --root . --revision <tested-sha>` passed with 30 sources, 36 pages and zero link warnings. |
+| Native DocC | The configured archive command encountered SwiftPM's missing synthesized test module after the compiler emitted its graphs. Verified all 38 public graph shards for 36 modules across the root and both authoring packages and reran archive conversion with `--skip-symbol-graphs`. Strict conversion and merge passed. |
+| Rendered references | Verified the rendered message validator, modal initializer, DSL Text Display declaration and both authoring guides. All five pages show the shared budget and resolve through their parent topic links. |
+
+AC-01 and AC-02 pass the inclusive message and modal boundaries. AC-03
+passes all 12 scripted routes and immediate/deferred builder coverage. AC-04
+passes scalar counting, unchanged wire text, parser and inbound behavior, and
+independent Text Input and Component Embed checks. AC-05 is covered by the
+updated declarations and guides, changelog, linked [parity evidence](../../../Parity/changes/2026-12-06-text-display-budget.md)
+and rendered references. Live Discord Unicode counting and hosted qualification
+remain separate.
+
+The logs and rendered-content hashes are under
+`dkit-receipts/DKIT-4/20261206T142235Z/checks/` in Git-common storage. The
+coordinator used one two-job lane for root build/test and DocC. The bounded
+Models comparison used a separate temporary package and one compiler job.
+Shared SwiftPM and identified DiscordKit scratch measured about 13.9 GiB
+before DocC admission. The coordinator reclaimed the Swift Build products
+before the native archive build, then removed the owned root and two nested
+build directories after collecting evidence. The read-only workers completed.
+
+The advertised default ref stayed at the approved base. During this run the
+standard checkout's local `main` advanced to
+`d1b1b67bd1d5233a80607a893f23424feeb5c36f` with separate CI changes.
+The implementation remained on the approved lineage and was tested there.
