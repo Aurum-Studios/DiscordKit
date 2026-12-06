@@ -22,6 +22,9 @@ copyright:end -->
   message events. `MessageEmbed.audio` exposes optional metadata, including
   URL strings, content type, and `mediaDescription`. Handle `.audio` in
   exhaustive switches on `MessageEmbedType`. [Audio preview behavior and compatibility](Parity/changes/2026-12-06-audio-link-previews.md)
+- Reject Text Displays that exceed 4,000 Unicode scalars across an outgoing
+  Components V2 message or modal. Typed requests and DSL responses report the
+  error during construction. [Text Display validation](Parity/changes/2026-12-06-text-display-budget.md)
 - Adopt Aurum Studios' Air and YouTrack project conventions from Blank.
 - Define TeamCity certification for Linux x64 and macOS ARM64, with independent
   build and test jobs, a manual GitHub Release deployment and a retained DocC
