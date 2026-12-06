@@ -5,7 +5,7 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 copyright:end -->
 
-# DKIT-5 planning evidence
+# DKIT-5 evidence
 
 ## Acceptance coverage at entry
 
@@ -76,3 +76,60 @@ responses, consent choices and effective-token restrictions. AC-03 has
 catalog evidence for JSON bounds, unknown keys and descriptor/options
 diagnostics. The peer logs and frame correlation, rendered documentation,
 parity, and public API comparison remain Phase 2 checks.
+
+## Phase 2 · Client execution and adoption
+
+The tested product and documentation candidate is
+`34428fa8b4a8c2b364b6e59036fd33c2b232303a` against approved base
+`9abd9d2ee0aba8458e93eba67465ac93e869c185`. The implementation coordinator
+compared the complete staged Swift diff with the recorded test inputs.
+The review tip adds only run state and evidence. The exact tip and the
+intervening diff verification are in the Git-common handoff.
+
+| ID | Evidence |
+| --- | --- |
+| AC-01 | Catalog fixtures cover four nonnull wire forms, omitted and null aliases, malformed IDs and scopes, legacy precedence and the unqualified legacy method reference. |
+| AC-02 | Catalog fixtures cover nullable OAuth options, both consent prompts, explicit S256, code-only responses, and the effective-scope token rules. |
+| AC-03 | Catalog fixtures cover default and explicit JSON bounds, unknown key preservation, reflection and sanitized errors. The scripted client verified sentinel-free request and response logs. |
+| AC-04 | The scripted peer observed legacy, canonical and raw alias frames. Reversed replies with the same OAuth argument nonce returned the correct distinct codes using the independent frame nonces. An invalid descriptor failed before request admission. |
+| AC-05 | The guide example type-checked as a public consumer. Source, guide, generated DocC and parity references agree. Exact-base API fingerprints preserve the legacy symbol and all other public declarations. |
+
+### Checks
+
+- On arm64 macOS with Apple Swift 6.4.2 and Xcode 27.2, the pinned root
+  build passed with two compiler jobs. The focused
+  `RPCCatalogTests|RPCClientTests` run passed 29 tests. The full
+  `swift test --skip-build --force-resolved-versions --jobs 2` run passed
+  2,746 tests across 342 suite executions on the same freshly built graph.
+- Parity inventory validation passed, all five generated artifacts matched,
+  and the parity check passed. Two generated views changed for
+  `manual.10.LocalAuthorization`. The separate source review dated
+  December 6 and the partial classification were preserved.
+- MacOS product symbol graphs cover 33 root modules. The 0.20.0 candidate
+  passed the repository version rule against the sealed 0.19.0 baseline.
+  The exact-base comparison confirmed 17 additions in DiscordRPC with
+  zero removed or changed declarations or removed relationships. It also
+  matched the unchanged legacy factory's precise identifier and signature.
+- Strict DocC converted and merged 36 public modules. SwiftPM reported
+  the known synthetic test-wrapper symbol errors for the two authoring
+  packages. The run checked each isolated error and used the validated
+  compiler-generated graphs for all three authoring library modules.
+  Render inspection verified Desktop Sessions, its Swift example,
+  both factory links and the scope/options reference pages.
+- DocC's example checker passed 32 listings. A separate Swift type-check
+  passed for the Desktop Sessions example. Markdown verification resolved
+  38 links and fragments. Copyright and `git diff --check` passed.
+  Knowledge Base rendering at the tested commit verified 30 sources and
+  36 planned pages with zero link warnings.
+- The Python CI suite completed 705 tests with eight skips and no failures.
+  All 38 browser-bridge unit tests passed. Native platforms outside this
+  macOS run, hosted candidate certification and live Discord acceptance
+  remain separate qualification.
+
+### Handoff
+
+The Git-common `dkit-receipts/DKIT-5/20261206T142257Z/implementation/`
+directory holds the commands, exit statuses, API comparison, hashes of
+the inspected render nodes, and cleanup measurements. The review handoff
+records the exact successor and tracker read-back. Independent review of
+that candidate remains pending.

@@ -13,13 +13,16 @@ copyright:end -->
 | Organization and project | Aurum Studios · DiscordKit · YouTrack `DKIT` |
 | Run and workspace key | `20261206T142257Z` · `DKIT5` |
 | Base | `refs/heads/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
-| Active stage and phase ref | Implementation · `refs/heads/impl/DKIT5` |
+| Current gate | Independent review · `refs/heads/rev/DKIT5` |
+| Implementation predecessor | `refs/heads/impl/DKIT5`, retained through review |
 | Planning predecessor | `plan/DKIT5` at `5d9c0601d0d5460d106f7fc17b3ffb6a9f09c7e2` |
 | Implementation coordinator | Codex coordinator for this run. The verified human implementer account is `CarsonAurum`. |
 | Plan and evidence | [Plan](../../../Plans/DKIT-5.md) · [Evidence](EVIDENCE.md) |
 | Approved plan | `5d9c0601d0d5460d106f7fc17b3ffb6a9f09c7e2` |
 | Approval | User explicitly approved the exact plan and implementation through the review handoff. |
-| Active workspace and next action | `impl/DKIT5` at the approved plan lineage. Implement and validate Phase 1. |
+| Tested product and documentation | `34428fa8b4a8c2b364b6e59036fd33c2b232303a` |
+| Review identity | This evidence-only descendant of the tested candidate. The exact review SHA is recorded in the Git-common handoff. |
+| Next action | Run `discordkit-review` independently on the pinned review ref against the recorded base. |
 
 The remote symbolic HEAD and `refs/heads/main`, local main, and the local
 remote-tracking ref agreed at entry. The standard checkout was clean,
@@ -30,21 +33,29 @@ related DKIT planning chats own separate issues and phase refs.
 
 ## Tracker and approval handoff
 
-The plan approval handoff was verified against YouTrack State Awaiting
-Approval. Implementation uses State `186-37` value `162-18`; the Git-common
-entry receipt records the assignment and transition read-back.
+YouTrack verified the implementer assignment to `CarsonAurum` and the
+Implementation and Testing states. The exact Review checkpoint and its
+read-back are recorded in `dkit-receipts/DKIT-5/20261206T142257Z/` in the Git
+common directory.
 
 Knowledge Base plan approval: 5d9c0601d0d5460d106f7fc17b3ffb6a9f09c7e2 Docs/Plans/DKIT-5.md
 
-The Project History article has the configured DiscordKit Team audience.
-The canonical issue response omits issue audience fields. Task article
-publication is pending authoritative audience verification.
+Project History `DKIT-A-4` has the configured DiscordKit Team audience.
+The issue response omits its audience fields. The Git-common bootstrap receipt
+for the existing library is missing. Task article publication awaits both
+inputs. Local rendering passed with no link warnings.
 
 ## Ownership and retention
 
-The implementation coordinator owns the attached `impl/DKIT5` checkout.
-Retain the planning predecessor through implementation completion, then
-verify inclusion and readable records before retiring it. Origin main
-still points to the approved base. The independently advanced local main
-contains three CI-only commits. This run remains on the approved plan
-lineage and will hand off the exact tested base and candidate.
+Phase 1 is `31c6df2f8e0ec08ddcaad2fa0abefaeeb79e7944`. Phase 2 and the
+tested product and documentation commit are `34428fa8b4a8c2b364b6e59036fd33c2b232303a`.
+Implementation uses the approved base. Local main contained separately owned
+CI-only commits at entry. Reconfirm the integration target after review.
+
+All owned build and DocC output was released after validation. The
+implementation coordinator retains `impl/DKIT5` for review and possible
+rework while the review workspace pins the handoff. The planning ref and
+checkout are eligible for retirement after verifying plan inclusion and
+record readability on the successor. The Git-common receipt records the
+verified resource disposition. The independent reviewer owns the verdict
+and receives the exact review and base SHAs.
