@@ -1,0 +1,577 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-12-06",
+  "scope": "Reverify the 57 inherited reviewed sources and compare their existing contracts against current official sources.",
+  "sources": [
+    {
+      "sourceId": "current/2026-11-05/developers/components/reference",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "193faf3b0c57f4eabcb7a07382af92f2a3de8a13a73daa86ea319ee7511c12df",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/components/reference.mdx",
+      "currentSHA256": "9fba56601e15518e936352214243270e150db3e9d693abed73a687d984dff15f",
+      "byteIdentical": false,
+      "review": "The reviewed unfurled media scan metadata field and bit values are unchanged. The separate Text Display aggregate 4000-character requirement is outside this reviewed scope."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/events/gateway-events",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "bca290a9ea7f7f49232a61f8e3ab5c48089cd613396e5d6ec08fd61a6eacc9cd",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/gateway-events.mdx",
+      "currentSHA256": "abfc812b40ef724e473e7d3b5c981f4127f73608f849eb4676d88c9c8d6a8fd7",
+      "byteIdentical": false,
+      "review": "Reviewed sparse guild-unavailable dispatch is unchanged. Capability documentation removes the staged channel obfuscation opt-in which DiscordKit already accounted for in its November 21 review. Rate-limit heading anchors are added without payload-shape changes."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/events/webhook-events",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "cbcc8aaa48aecaade6d6616947514bf1c50bdb97877940181e24837e67206d21",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/webhook-events.mdx",
+      "currentSHA256": "ed9a58d03f3104d49788ca610615ba492cf424b8702482531d8a5c91e28ac770",
+      "byteIdentical": false,
+      "review": "The reviewed Ping headers and handling remain intact. A Discord Social SDK hyperlink in separate deauthorization guidance changed."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/resources/audit-log",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "4b4c3556ce4e880598c95bd184f181083967f951a8437db0567f0dc4b7ab5fa7",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/audit-log.mdx",
+      "currentSHA256": "4b4c3556ce4e880598c95bd184f181083967f951a8437db0567f0dc4b7ab5fa7",
+      "byteIdentical": true,
+      "review": "Document bytes are unchanged. The existing audit log merge and reorder action contract anchors remain identical."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/resources/channel",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "5f71708ea0de97b63d8ad2f1f62d0275ef97f736f955c5e5aee9a6564514a908",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/channel.mdx",
+      "currentSHA256": "d054735e1501727bc34c8f79fe426f8087a33472f052579d3a4c745acd15a74d",
+      "byteIdentical": false,
+      "review": "Reviewed member and role effective-permission endpoints and forum thread flag stay intact. Upstream removed the staged obfuscation opt-in note and added Channel Delete to documented dispatches. The November 21 DiscordKit review already covers the rollout."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/resources/guild",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "fbd13144dda0541f0f80a9a286b8c1947b8d7b0a33d0aca45468a86ff4cfaf70",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/guild.mdx",
+      "currentSHA256": "87fc0879134c9b027d5dfb6da0dc461d838e888a00140fc07ead0fb82c5d4a04",
+      "byteIdentical": false,
+      "review": "Reviewed effective-permissions fields and channel-order request shape stay intact. New note clarifies parent_id moves emit CHANNEL_UPDATE, and CHANNEL_POSITION_UPDATE additionally requires a position change. GuildChannelPosition remains partial and does not predict service audit events. See DKIT-12."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/resources/message",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "e4e2f2abb242096896b152e9c9d0d7e8b19e9ff07d4c337f0af580bd2d6d9a71",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/message.mdx",
+      "currentSHA256": "efd95e495d69c68f0a2e90813f341487de598ddf4949b72f9dd61e0ca3c5f50e",
+      "byteIdentical": false,
+      "review": "Reviewed scan flag values and Delete Message audit-reason contract stay intact. The separately captured addition of actor is implemented by DKIT-2. Audio link embeds and unavailable thread starter references remain independent upstream changes, with the latter already representable in the model."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/resources/user",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "13cb7d08e88c573aca182b640d052fea715842b174c0dfa3148b99fb1d59a4c9",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/user.mdx",
+      "currentSHA256": "13cb7d08e88c573aca182b640d052fea715842b174c0dfa3148b99fb1d59a4c9",
+      "byteIdentical": true,
+      "review": "Document bytes are unchanged. The existing application role connection contract anchors remain identical."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/topics/oauth2",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "4019da739dcd4361f9bb95b167b0d268351cd4e34404a81dd54b31b897e7de4b",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/oauth2.mdx",
+      "currentSHA256": "b5d32f7ac8a25735f7cda23af09c127197a2edc59fe70d9017b0952943cdbb3e",
+      "byteIdentical": false,
+      "review": "Reviewed issuer identification is unchanged. Added token endpoint-authentication-method disclosure and bot-only grant scope clarification are separate from this contract. The latter is tracked by DKIT-12."
+    },
+    {
+      "sourceId": "current/2026-11-05/developers/topics/permissions",
+      "previousVerification": "2026-11-05",
+      "pinnedRevision": "da52492ced82d375981c46618cc3e182daada9a2",
+      "pinnedSHA256": "0f8b3a3ca850d25793b0eac96e45a5a594e12be5cb46e148fc1647868ae4d1a8",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/permissions.mdx",
+      "currentSHA256": "742f196ffe8c9f191ad50ffe2a22637a50af37e29c90881a6b90c5c6a111caf2",
+      "byteIdentical": false,
+      "review": "Reviewed Voice Status implicit permission behavior is unchanged. A 2FA link anchor was corrected, and the existing channel obfuscation rollout now points to effective guidance."
+    },
+    {
+      "sourceId": "developers/activities/building-an-activity",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "11b4110d1544dcecfd3a57aac1f1ba4ff0c41c2a9441a3c92ae2cfcbdbfb739f",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/activities/building-an-activity.mdx",
+      "currentSHA256": "11b4110d1544dcecfd3a57aac1f1ba4ff0c41c2a9441a3c92ae2cfcbdbfb739f",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/components/reference",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "ae1dfe6095de9c7ab00e9e04cf46d4e42dad5e02280dcdbea375f63a3fa91a66",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/components/reference.mdx",
+      "currentSHA256": "9fba56601e15518e936352214243270e150db3e9d693abed73a687d984dff15f",
+      "byteIdentical": false,
+      "review": "November content-scan response fields and delayed scan behavior have typed metadata and fixture coverage. The current text-display guidance adds a 4,000-character aggregate limit across all text displays in a message or modal. The existing component records are partial and this refresh claims no aggregate validation."
+    },
+    {
+      "sourceId": "developers/developer-tools/embedded-app-sdk",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "1e3976682703260539653e363c0c511b3e8d3dd9d10212d69c2ac8655499a2b7",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/developer-tools/embedded-app-sdk.mdx",
+      "currentSHA256": "2632be73ffe86058bb57e941d86c050de3e29374fb9f20a0205b7269068b509c",
+      "byteIdentical": false,
+      "review": "Event-table and example links now use the actual underscored anchors, with table and example indentation updates. Event names and payload guidance are unchanged. Existing Activity host and event qualifications stay partial."
+    },
+    {
+      "sourceId": "developers/discord-social-sdk/development-guides/provisional-accounts/bot-token-endpoint",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "0f77004a2d220c5df17617645017b4331a034eeb1354af97f65e940cced84a02",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/provisional-accounts/bot-token-endpoint.mdx",
+      "currentSHA256": "f3a37ce231017d05656033eaccbdcd56cba43160e9c32eeac26dddff40b8c17e",
+      "byteIdentical": false,
+      "review": "The reference target for the native UpdateToken symbol changed. The backend token route, credentials and request/response scope used by the Swift wrapper are unchanged."
+    },
+    {
+      "sourceId": "developers/discord-social-sdk/development-guides/provisional-accounts/external-credentials-exchange",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "10143a625a6f30b32999232dcb77c7480643f9b86d66f307d4a530a7b4522b46",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/provisional-accounts/external-credentials-exchange.mdx",
+      "currentSHA256": "10143a625a6f30b32999232dcb77c7480643f9b86d66f307d4a530a7b4522b46",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/discord-social-sdk/development-guides/provisional-accounts/merging-accounts",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "bf4a933142aa3526510e679a2c4a69da9d4d6c08d7c6e2e60b6e40ef61c0193d",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/provisional-accounts/merging-accounts.mdx",
+      "currentSHA256": "433c7ec7db54d7d579203647e96ca1c9901e79b356b472432a173692d466cf81",
+      "byteIdentical": false,
+      "review": "Native SDK symbol hrefs were regenerated; merge request flow and the separately qualified backend behavior are unchanged."
+    },
+    {
+      "sourceId": "developers/discord-social-sdk/development-guides/provisional-accounts/unmerging-accounts",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "fa151ba94cdb6a6ddf541a7312249f2aee5fc6b8d320fb8e074ac62329cb478d",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/provisional-accounts/unmerging-accounts.mdx",
+      "currentSHA256": "3624e0c716eea59f71c168d789208a456df789257419d96be1d4ff451d73640e",
+      "byteIdentical": false,
+      "review": "Discord added relationship-transfer eligibility, block/cap rules, and deletion or temporary-ban treatment after unmerge. The Swift contract stays a partial bounded backend acknowledgement, with no promised relationship migration, native operation, or live behavior."
+    },
+    {
+      "sourceId": "developers/discord-social-sdk/development-guides/publisher-level-account-linking",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "e6a38c1aea9ba0ac74b2a661b78b6461346d5e6adc0d5df71e0a08f82012201d",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/discord-social-sdk/development-guides/publisher-level-account-linking.mdx",
+      "currentSHA256": "846a28bfe81e7c9ae72591083d4b496c53c1b0b1350e02107de8bd28ed08895b",
+      "byteIdentical": false,
+      "review": "The parent/child token comparison table changed alignment. Token roles, grants and authentication semantics are unchanged."
+    },
+    {
+      "sourceId": "developers/events/gateway",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "6f54f5a3ddfdeb44c9ac32498ccfd9db904652f35b05c7d9f6a36b2802e18592",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/gateway.mdx",
+      "currentSHA256": "6f54f5a3ddfdeb44c9ac32498ccfd9db904652f35b05c7d9f6a36b2802e18592",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/events/gateway-events",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "5daa3d532045c8e5365cf8ac97e60d2f79f76acc31132107b8f97f694f6711fd",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/gateway-events.mdx",
+      "currentSHA256": "abfc812b40ef724e473e7d3b5c981f4127f73608f849eb4676d88c9c8d6a8fd7",
+      "byteIdentical": false,
+      "review": "Gateway Identify no longer advertises the temporary obfuscation capability. The November 21 release review and Gateway guide already retire the bit and document the rollout. Guild Delete availability remains presence-aware. The Rate Limited additions are anchors only."
+    },
+    {
+      "sourceId": "developers/events/webhook-events",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "c691bb026b03480ff4b406258d2ac7fa9129f2a3150692bb449bb40719c02fc0",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/events/webhook-events.mdx",
+      "currentSHA256": "ed9a58d03f3104d49788ca610615ba492cf424b8702482531d8a5c91e28ac770",
+      "byteIdentical": false,
+      "review": "Social SDK guide links were updated and the separate Content-Type reminder for PING replies was removed. No event shape changed. The existing partial HTTP webhook contract and explicit valid content type behavior remain bounded to documented ingress and connector evidence."
+    },
+    {
+      "sourceId": "developers/interactions/application-commands",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "0edb6e1ab81f4313780d514206510ff1e065578d2f17c1273d16a0fac62edff8",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/interactions/application-commands.mdx",
+      "currentSHA256": "05477984133db5214e44e03740f639065f45d031b1041ba8e38ed2d915ac90bd",
+      "byteIdentical": false,
+      "review": "The command-permission constants gained an explicit anchor and the Launch entry-point cross-link was corrected. No command options, permission values or endpoint behavior changed."
+    },
+    {
+      "sourceId": "developers/interactions/receiving-and-responding",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "f9c9efe2d882830ae14649f22ee1e33a156ac789eeba5174ca9fb72d34c99a13",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/interactions/receiving-and-responding.mdx",
+      "currentSHA256": "3e0b42d8561e7067fae4f958e066683ea080a4b0d0ac8ab507bcc6f040428f31",
+      "byteIdentical": false,
+      "review": "Callback-table formatting and the existing premium-button deprecation link changed. All callback values and response contracts in the affected table retained their previous meaning."
+    },
+    {
+      "sourceId": "developers/link-previews/component-embeds",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "c949708581566a22e02d6d3ce2d4308e952daf92c8bf695046363a3e69ab5377",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/link-previews/component-embeds.mdx",
+      "currentSHA256": "c949708581566a22e02d6d3ce2d4308e952daf92c8bf695046363a3e69ab5377",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/link-previews/overview",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "145d6784efb22eedf28bcc4035390c82d6a9dd39b4a11591e71168bb32a2b341",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/link-previews/overview.mdx",
+      "currentSHA256": "2291fd0b1b3c17bfb12fdbc3fc49c67de395bc622deb59adf5a4131dcbadefca",
+      "byteIdentical": false,
+      "review": "Discord now produces an inline audio player for direct media links without HTML metadata. The SDK's existing link-preview metadata contract remains partial and makes no typed inline audio claim."
+    },
+    {
+      "sourceId": "developers/resources/application",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "f1a815e6372f723578c8ce6e83c9c8c0da5effb9a97dbb8bacc9050fbbbb6fa7",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/application.mdx",
+      "currentSHA256": "f1a815e6372f723578c8ce6e83c9c8c0da5effb9a97dbb8bacc9050fbbbb6fa7",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/application-identity-profile",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "ee7f01e1edb931b0f864c3774b92b1c14d1e5aa110f6ee4db52f154056fe3013",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/application-identity-profile.mdx",
+      "currentSHA256": "bd2c487b0dc94b5de8b4f317284559d1abeaa4cf65ea734b628ccd721ff35ad4",
+      "byteIdentical": false,
+      "review": "The identity field table now documents user_id. ApplicationIdentity already decodes an exact typed user ID from the previous lookup examples and keeps legacy omission compatible. No new write behavior is claimed."
+    },
+    {
+      "sourceId": "developers/resources/application-role-connection-metadata",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "1f1594a55f7a0ea4bd50a14479c2e77d9b6decdb7eb69f6a88b3ab2aeb004e16",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/application-role-connection-metadata.mdx",
+      "currentSHA256": "1f1594a55f7a0ea4bd50a14479c2e77d9b6decdb7eb69f6a88b3ab2aeb004e16",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/audit-log",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "ee3cae1712ca09878e302a29141862f84a263b1b87072ec8cbebc609172a6609",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/audit-log.mdx",
+      "currentSHA256": "4b4c3556ce4e880598c95bd184f181083967f951a8437db0567f0dc4b7ab5fa7",
+      "byteIdentical": false,
+      "review": "Positions event values 16 and 33 and optional count are already typed. Discord added the server-side merging and Gateway delivery distinction, which the decoder does not infer. Existing partial related resources and delivery coverage stay bounded."
+    },
+    {
+      "sourceId": "developers/resources/auto-moderation",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "45d434e45dcf78260eb085ba64a5ac1e1e49f09f44707d5048effd1aeb9e8d18",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/auto-moderation.mdx",
+      "currentSHA256": "45d434e45dcf78260eb085ba64a5ac1e1e49f09f44707d5048effd1aeb9e8d18",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/channel",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "13adf0e407678d5bdc76d4c9dc7e28bde382021d07f1bd3cfef5cbe74a7abfb1",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/channel.mdx",
+      "currentSHA256": "d054735e1501727bc34c8f79fe426f8087a33472f052579d3a4c745acd15a74d",
+      "byteIdentical": false,
+      "review": "Obfuscation and computed permission routes are covered by existing review/transition evidence. Current thread edit docs mark flags and applied_tags required in the parameter table, and connected voice status and message draft flags were clarified. Channel records remain partial; prior caller compatibility and access-gate limits are preserved."
+    },
+    {
+      "sourceId": "developers/resources/emoji",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "2f4bea385a19b7095a880dde0c4dd37a412c2559d3ea652ad8e5077924f57aab",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/emoji.mdx",
+      "currentSHA256": "2f4bea385a19b7095a880dde0c4dd37a412c2559d3ea652ad8e5077924f57aab",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/entitlement",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "4792d07ce9a8f31420b59f95379066a17cc95c7f847685f50055ec1cd94f6093",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/entitlement.mdx",
+      "currentSHA256": "4792d07ce9a8f31420b59f95379066a17cc95c7f847685f50055ec1cd94f6093",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/guild",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "717f014c15333e6d73d763abc665393b20cc77572fd8161475cda916acf5396f",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/guild.mdx",
+      "currentSHA256": "87fc0879134c9b027d5dfb6da0dc461d838e888a00140fc07ead0fb82c5d4a04",
+      "byteIdentical": false,
+      "review": "Get Guild Channels obfuscation, member/role computed permission APIs, and unsupported position flags have existing coverage. Reorder audit semantics distinguish a category move from an actual position change; Discord owns audit side effects and the existing record remains partial."
+    },
+    {
+      "sourceId": "developers/resources/guild-scheduled-event",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "3a19869d184d1b41b0a7728ea7cc536fb74ab9f28abe6431b76d2b74277694df",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/guild-scheduled-event.mdx",
+      "currentSHA256": "3a19869d184d1b41b0a7728ea7cc536fb74ab9f28abe6431b76d2b74277694df",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/guild-template",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "3dffc11132091982fe41ed521681b63dbe092e3dce504b2e7251a2c9ef76a8f0",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/guild-template.mdx",
+      "currentSHA256": "3dffc11132091982fe41ed521681b63dbe092e3dce504b2e7251a2c9ef76a8f0",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/invite",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "23008ab3a65b4df2ca3f255491efe2e9d0bf8e400b818ebdfa6e607b7afac535",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/invite.mdx",
+      "currentSHA256": "23008ab3a65b4df2ca3f255491efe2e9d0bf8e400b818ebdfa6e607b7afac535",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/lobby",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "05693b5970cc934e1c7172d7bf6fc7b3ea8c0bedaaab055827d5d72e669a4f2b",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/lobby.mdx",
+      "currentSHA256": "d1d07718904b1e2f38cfc59350c8f65cef7069556a67bd84b5cb724b1dffa9c2",
+      "byteIdentical": false,
+      "review": "Discord clarified rejection rather than truncation above 25 members and retained the 1,000-member lobby ceiling. Existing bounded create, modify and bulk requests and exact HTTP error decoding cover the SDK contract, while service capacity remains upstream-owned."
+    },
+    {
+      "sourceId": "developers/resources/message",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "c296fe9263b887f0f3cf840927466826cd4e5c9182aebe6613decc28e5d80611",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/message.mdx",
+      "currentSHA256": "efd95e495d69c68f0a2e90813f341487de598ddf4949b72f9dd61e0ca3c5f50e",
+      "byteIdentical": false,
+      "review": "Actor is covered by the current supplemental DKIT-2 record and content-scan flags by earlier supplemental records. Null thread-starter references already decode separately from omission, and message delete already omits the removed audit header. Inline audio resource typing is outside the existing partial embed coverage."
+    },
+    {
+      "sourceId": "developers/resources/poll",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "d39eb2ecf11fc5f781f417bdd59f32e3dc800f7c8f570c41383e68039725e308",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/poll.mdx",
+      "currentSHA256": "d39eb2ecf11fc5f781f417bdd59f32e3dc800f7c8f570c41383e68039725e308",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/sku",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "c29bdcc5393e94bc245c8e3a1258822ba3ef90399c369aba2e3f72a7520163a5",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/sku.mdx",
+      "currentSHA256": "c29bdcc5393e94bc245c8e3a1258822ba3ef90399c369aba2e3f72a7520163a5",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/soundboard",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "bed639533a7f24e4051e4e5a234e04cde61e7aee78128c2840c42e74a4608b41",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/soundboard.mdx",
+      "currentSHA256": "bed639533a7f24e4051e4e5a234e04cde61e7aee78128c2840c42e74a4608b41",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/stage-instance",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "2a7d5bdc80fd5718ab6643bc08a077d82a6ada12475b7d2a816273b0a148d67f",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/stage-instance.mdx",
+      "currentSHA256": "2a7d5bdc80fd5718ab6643bc08a077d82a6ada12475b7d2a816273b0a148d67f",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/sticker",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "56c931725100d28f085a36a0f66d32ebfb4e939ae9048daf993c1daeae2b1b18",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/sticker.mdx",
+      "currentSHA256": "56c931725100d28f085a36a0f66d32ebfb4e939ae9048daf993c1daeae2b1b18",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/subscription",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "241c83988dd060d7573b8dc1c111502556a5d8bf0d79ebfd21d6f23724cb7b91",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/subscription.mdx",
+      "currentSHA256": "241c83988dd060d7573b8dc1c111502556a5d8bf0d79ebfd21d6f23724cb7b91",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/user",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "665ca2b14af4a94fcec2b44424a4bb0ab68951e72ea22d360f76e83ebb63eb36",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/user.mdx",
+      "currentSHA256": "13cb7d08e88c573aca182b640d052fea715842b174c0dfa3148b99fb1d59a4c9",
+      "byteIdentical": false,
+      "review": "The role-connection table gained optional nullable platform_username and marks platform_name and metadata optional. The existing decoder projects those exact known fields with documented presence and nullability."
+    },
+    {
+      "sourceId": "developers/resources/voice",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "8f24cd1d7ae7d1bd0b035bc3a15165810b260fc884e27174b477a8da36e55645",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/voice.mdx",
+      "currentSHA256": "8f24cd1d7ae7d1bd0b035bc3a15165810b260fc884e27174b477a8da36e55645",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/resources/webhook",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "aa4cfc343f0bf3ac13db12e679eadbcb57451fe4cfd75edfc0a5087fe51c94b1",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/resources/webhook.mdx",
+      "currentSHA256": "aa4cfc343f0bf3ac13db12e679eadbcb57451fe4cfd75edfc0a5087fe51c94b1",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/topics/certified-devices",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "021d66d2dfbb1fc9dc8f4d6d3fc6606a9f8b41d6b3831d5e15377f8a949b644c",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/certified-devices.mdx",
+      "currentSHA256": "021d66d2dfbb1fc9dc8f4d6d3fc6606a9f8b41d6b3831d5e15377f8a949b644c",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/topics/oauth2",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "c1ad4fe2ee08895034185dd5b52c93f775b6745c634aae9e0218455affc5c57b",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/oauth2.mdx",
+      "currentSHA256": "b5d32f7ac8a25735f7cda23af09c127197a2edc59fe70d9017b0952943cdbb3e",
+      "byteIdentical": false,
+      "review": "Confirmed advertised metadata and token auth methods, authorization issuer checks and PKCE guidance against existing OAuth support. Bot-only installation returns an empty scope field, already representable by the token decoder. The partial token and authorization surfaces remain partial and this review does not exercise live flows."
+    },
+    {
+      "sourceId": "developers/topics/opcodes-and-status-codes",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "1eb069a0b5b8cece37de1d840be90432328ce91eaa617813cfe1b456cdbdf50f",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/opcodes-and-status-codes.mdx",
+      "currentSHA256": "54202e23f50e971fd2a3091669117daa570cbf7b76dd292f49f43e143cc59c0e",
+      "byteIdentical": false,
+      "review": "Listed Voice opcode 15, repeat Select Protocol close reason 4006, and expired-invite error 50270. The existing Gateway opcode/close review stays on its named scope. Voice subscription typing remains open and the REST decoder retains the unknown numeric error."
+    },
+    {
+      "sourceId": "developers/topics/permissions",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "43341f3622ce5e163f29c59235400efa666884132cced689a2adbd654c0fa0dd",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/permissions.mdx",
+      "currentSHA256": "742f196ffe8c9f191ad50ffe2a22637a50af37e29c90881a6b90c5c6a111caf2",
+      "byteIdentical": false,
+      "review": "Added the connected voice status exception to CONNECT masking, completed the obfuscation rollout wording and corrected the 2FA anchor. Existing written predicate notes and November review apply. No live permission or authorization qualification was added."
+    },
+    {
+      "sourceId": "developers/topics/rpc",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "314090470c24f0d5f80d82dde063516f2e4561b275ffbfd0e3aa201901a24c89",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/rpc.mdx",
+      "currentSHA256": "bb23690a6d58f75fde8137fbd3d3633da12e677b3f9c1b593726416879aacbf0",
+      "byteIdentical": false,
+      "review": "The current desktop AUTHORIZE reference permits singular scope, the legacy plural alias, and additional OAuth fields. The existing partial RPC encoder continues the legacy scopes representation and does not claim coverage for the added options."
+    },
+    {
+      "sourceId": "developers/topics/teams",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "a81e88eb7a61e4cace43f7a63e8e282d55fb762c5af82cba8ca4d4cc217bd3b4",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/teams.mdx",
+      "currentSHA256": "a81e88eb7a61e4cace43f7a63e8e282d55fb762c5af82cba8ca4d4cc217bd3b4",
+      "byteIdentical": true,
+      "review": "Pinned and current official documents are byte-identical."
+    },
+    {
+      "sourceId": "developers/topics/voice-connections",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "37148620d2324292b76047541d5f8331f81ea77a",
+      "pinnedSHA256": "02d901d73c3ec60236ec030bcf0b8e326fe0b7ab0ed7ab1203e3beb0593d8a79",
+      "currentSource": "https://github.com/discord/discord-api-docs/blob/bb6484953b729f0ce67e80caa5509e9ec25796ae/developers/topics/voice-connections.mdx",
+      "currentSHA256": "704f42cad22a278c9ff508c73eb10f438090d9778c42f4d5ec6b8787ae6e418c",
+      "byteIdentical": false,
+      "review": "Current docs clarify negotiated Hello version, modern modes, one-shot Select Protocol, inbound Speaking and Media Sink Wants. The November reviews document maintained behavior, raw opcode retention and open typed filtering and version negotiation. Voice parity remains partial."
+    },
+    {
+      "sourceId": "spec/openapi.json",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "ed014089afa986f2b532ae081c456a85de074d0c",
+      "pinnedSHA256": "79e3faff046cd35e432e4cbaacd457c5f4b0e01149c541c010366191e38bc18a",
+      "currentSource": "https://github.com/discord/discord-api-spec/blob/654230017d4f5ee3e6a59a769ffc40cf61001e3f/specs/openapi.json",
+      "currentSHA256": "33be28e715283003426be4666c0b558a53ce2e9a54f13217666304a2865048ba",
+      "byteIdentical": false,
+      "review": "The only changed directly reviewed or transitively referenced contract is AuditLogActionTypes. Current spec adds CHANNEL_POSITION_UPDATE (16) and ROLE_POSITION_UPDATE (33) without altering or removing any prior action. The November 5 written audit review and existing AuditLogEvent model already cover both actions. Other whole-spec changes fall outside the reviewed reference set."
+    },
+    {
+      "sourceId": "spec/openapi_preview.json",
+      "previousVerification": "2026-10-15",
+      "pinnedRevision": "ed014089afa986f2b532ae081c456a85de074d0c",
+      "pinnedSHA256": "271baba37496876fc603f951ceeb2895de6290102d7d10642d69ec869b4283c9",
+      "currentSource": "https://github.com/discord/discord-api-spec/blob/654230017d4f5ee3e6a59a769ffc40cf61001e3f/specs/openapi_preview.json",
+      "currentSHA256": "ef1e865cacb7d0e5690bde8a7ac101e57396acd12942e8be503c44488e138495",
+      "byteIdentical": false,
+      "review": "All reviewed and transitively referenced OpenAPI pointers are equal after decoding JSON, including enclosing schema owners for reviewed properties. Other whole-spec changes fall outside the reviewed reference set."
+    }
+  ]
+}

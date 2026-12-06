@@ -1,8 +1,13 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-11-05",
+  "verifiedOn": "2026-12-06",
   "maxAgeDays": 30,
   "sources": [
+    {
+      "id": "current/2026-11-23/developers/resources/message",
+      "revision": "288cc894e2488b0af25242bfd92fe6fa9c2e855d",
+      "sha256": "f45fb10b18dfa1a6190c97bfbc4d3a88eedf2f9539e9cb2821fdb539eefd5259"
+    },
     {
       "id": "developers/events/gateway",
       "revision": "37148620d2324292b76047541d5f8331f81ea77a",
@@ -290,6 +295,132 @@
     }
   ],
   "definitions": [
+    {
+      "id": "manual.api20261123.MessageEmbed.audioPreview",
+      "kind": "manual",
+      "name": "MessageEmbed.audioPreview",
+      "sourceID": "current/2026-11-23/developers/resources/message",
+      "upstreamIDs": [
+        "d-1f2b48b4c6480cf3506e8020",
+        "d-bbd4a1fc3c93d8d5c874c246",
+        "d-7a9da1ca8a74453be4a15d45",
+        "d-04a43c946c8cb8743c6e2303",
+        "d-239b272cf74a5c1ddeccd262",
+        "d-2e042a1ee8010a0b0a325aa6",
+        "d-0d39e6fd13d25b0a4f81ea60"
+      ],
+      "status": "supported",
+      "supportSince": "2026-12-06",
+      "announcementDate": "2026-11-23",
+      "effectiveDate": "2026-11-23",
+      "symbolIDs": [
+        "symbol.dkit3.MessageEmbed.audio",
+        "symbol.dkit3.MessageEmbedAudio",
+        "symbol.dkit3.MessageEmbedAudio.url",
+        "symbol.dkit3.MessageEmbedAudio.proxyURL",
+        "symbol.dkit3.MessageEmbedAudio.contentType",
+        "symbol.dkit3.MessageEmbedAudio.mediaDescription",
+        "symbol.dkit3.MessageEmbedType.audio"
+      ],
+      "evidenceIDs": [
+        "evidence.dkit3.audioLinkPreviews.model",
+        "evidence.dkit3.audioLinkPreviews.rest",
+        "evidence.dkit3.audioLinkPreviews.gateway",
+        "evidence.dkit3.audioLinkPreviews.gatewayPresence",
+        "evidence.dkit3.audioLinkPreviews.request"
+      ],
+      "notes": "Written response contract for Discord-generated audio previews in REST messages and Gateway message dispatches. The same projection handles both paths. The pinned source and fixture scope are recorded in Docs/Parity/changes/2026-12-06-audio-link-previews.md.",
+      "manual": {
+        "behavior": "MessageEmbedType.audio recognizes the wire discriminator audio. A present audio object projects the four optional members. URL metadata remains textual and decoding performs no media requests. The rich-embed request allowlist rejects audio metadata and its discriminator.",
+        "fields": [
+          {
+            "wireName": "audio",
+            "swiftName": "audio",
+            "valueType": "Field<MessageEmbedAudio>",
+            "optional": true,
+            "nullable": false,
+            "defaultBehavior": "Absent when omitted. An empty object projects all four members as absent.",
+            "constraints": [
+              "A present value must be an object."
+            ],
+            "access": "response",
+            "unknownValueBehavior": "Unknown members and exact field values remain in rawFields.",
+            "upstreamIDs": [
+              "d-1f2b48b4c6480cf3506e8020"
+            ],
+            "symbolID": "symbol.dkit3.MessageEmbed.audio"
+          },
+          {
+            "wireName": "url",
+            "swiftName": "url",
+            "valueType": "Field<String>",
+            "optional": true,
+            "nullable": false,
+            "defaultBehavior": "Absent when omitted. A present value keeps its exact string.",
+            "constraints": [
+              "A present value must be a string."
+            ],
+            "access": "response",
+            "unknownValueBehavior": "Unknown members and exact field values remain in rawFields.",
+            "upstreamIDs": [
+              "d-04a43c946c8cb8743c6e2303"
+            ],
+            "symbolID": "symbol.dkit3.MessageEmbedAudio.url"
+          },
+          {
+            "wireName": "proxy_url",
+            "swiftName": "proxyURL",
+            "valueType": "Field<String>",
+            "optional": true,
+            "nullable": false,
+            "defaultBehavior": "Absent when omitted. A present value keeps its exact string.",
+            "constraints": [
+              "A present value must be a string."
+            ],
+            "access": "response",
+            "unknownValueBehavior": "Unknown members and exact field values remain in rawFields.",
+            "upstreamIDs": [
+              "d-239b272cf74a5c1ddeccd262"
+            ],
+            "symbolID": "symbol.dkit3.MessageEmbedAudio.proxyURL"
+          },
+          {
+            "wireName": "content_type",
+            "swiftName": "contentType",
+            "valueType": "Field<String>",
+            "optional": true,
+            "nullable": false,
+            "defaultBehavior": "Absent when omitted. A present value keeps its exact string.",
+            "constraints": [
+              "A present value must be a string."
+            ],
+            "access": "response",
+            "unknownValueBehavior": "Unknown members and exact field values remain in rawFields.",
+            "upstreamIDs": [
+              "d-2e042a1ee8010a0b0a325aa6"
+            ],
+            "symbolID": "symbol.dkit3.MessageEmbedAudio.contentType"
+          },
+          {
+            "wireName": "description",
+            "swiftName": "mediaDescription",
+            "valueType": "Field<String>",
+            "optional": true,
+            "nullable": false,
+            "defaultBehavior": "Absent when omitted. A present value keeps its exact string.",
+            "constraints": [
+              "A present value must be a string."
+            ],
+            "access": "response",
+            "unknownValueBehavior": "Unknown members and exact field values remain in rawFields.",
+            "upstreamIDs": [
+              "d-0d39e6fd13d25b0a4f81ea60"
+            ],
+            "symbolID": "symbol.dkit3.MessageEmbedAudio.mediaDescription"
+          }
+        ]
+      }
+    },
     {
       "id": "endpoint.currentApplication",
       "kind": "manual",

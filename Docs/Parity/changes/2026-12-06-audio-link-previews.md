@@ -17,10 +17,10 @@ making media requests. [Discord changelog](https://docs.discord.com/developers/c
 The [source catalog](../sources-2026-10-15.json) records the exact written
 source and seven audio-related discovery entries for
 `current/2026-11-23/developers/resources/message`. The
-[reviewed inventory](../reviewed-v1.json) links the affected declarations and
-fixtures from its MessageEmbed and MessageEmbedType records. It keeps their
-historical source memberships and cites this scoped review for the supplemental
-audio contract. [Pinned written source](https://github.com/discord/discord-api-docs/blob/288cc894e2488b0af25242bfd92fe6fa9c2e855d/developers/resources/message.mdx)
+[reviewed inventory](../reviewed-v1.json) pins this supplemental source and
+checks the audio discriminator, field mappings, declarations and fixture
+references. The earlier MessageEmbed and MessageEmbedType records retain
+their historical source memberships. [Pinned written source](https://github.com/discord/discord-api-docs/blob/288cc894e2488b0af25242bfd92fe6fa9c2e855d/developers/resources/message.mdx)
 
 | Wire key or value | Swift projection |
 | --- | --- |
