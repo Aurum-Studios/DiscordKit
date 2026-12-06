@@ -292,6 +292,21 @@
       "id": "current/2026-12-05/developers/resources/message",
       "revision": "0a2391b708a3fc52440c0410ef9b884aa1d9baf8",
       "sha256": "efd95e495d69c68f0a2e90813f341487de598ddf4949b72f9dd61e0ca3c5f50e"
+    },
+    {
+      "id": "current/2026-12-06/developers/resources/message",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "sha256": "efd95e495d69c68f0a2e90813f341487de598ddf4949b72f9dd61e0ca3c5f50e"
+    },
+    {
+      "id": "current/2026-12-06/developers/resources/guild",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "sha256": "87fc0879134c9b027d5dfb6da0dc461d838e888a00140fc07ead0fb82c5d4a04"
+    },
+    {
+      "id": "current/2026-12-06/developers/topics/oauth2",
+      "revision": "bb6484953b729f0ce67e80caa5509e9ec25796ae",
+      "sha256": "b5d32f7ac8a25735f7cda23af09c127197a2edc59fe70d9017b0952943cdbb3e"
     }
   ],
   "definitions": [
@@ -3755,9 +3770,9 @@
         "evidence.dkit2.MessageTests.messageActorField",
         "evidence.dkit2.MessageTests.malformedMessageActor"
       ],
-      "notes": "API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown.",
+      "notes": "API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown. The thread-starter clarification is pinned under manual.dkit12.threadStarterReference.",
       "manual": {
-        "behavior": "Presence, null, default, type, bounds, access and unknown-value rules are explicit below. Source is handwritten and these contracts never emit generated Swift. Validation is synchronous and bounded; transport, permission and rate admission belong to endpoint execution. The optional actor is a User under the supplemental manual.dkit2.messageActor contract.",
+        "behavior": "Presence, null, default, type, bounds, access and unknown-value rules are explicit below. Source is handwritten and these contracts never emit generated Swift. Validation is synchronous and bounded; transport, permission and rate admission belong to endpoint execution. The optional actor is a User under the supplemental manual.dkit2.messageActor contract. The existing referenced_message projection preserves omission, explicit null and fetched values for thread starters.",
         "fields": [
           {
             "wireName": "id",
@@ -15731,11 +15746,12 @@
         "evidence.5c.GuildCatalogIntegrationTests.memberJoinSuccessShapes",
         "evidence.5c.GuildCatalogIntegrationTests.visibilityInvalidation",
         "evidence.5c.GuildCatalogIntegrationTests.cancellationDuringExchange",
-        "evidence.5c.GuildCatalogIntegrationTests.membersCoalesce"
+        "evidence.5c.GuildCatalogIntegrationTests.membersCoalesce",
+        "evidence.dkit12.AuditLogValueTests.channelCategoryMoveAuditEntries"
       ],
-      "notes": "API v10 verified 2026-10-16. Current official hashes in Docs/Parity/guild-current-sources.json are separate from original discovery pins. Guild-owned written-reference contracts and explicit preview compatibility are implemented; related User/Application/Emoji/Sticker families retain partial projections. No live API or cross-platform qualification claim. Upstream dates are unknown except where the chronological Guild change record records an announcement.",
+      "notes": "API v10 verified 2026-10-16. Current official hashes in Docs/Parity/guild-current-sources.json are separate from original discovery pins. Guild-owned written-reference contracts and explicit preview compatibility are implemented; related User/Application/Emoji/Sticker families retain partial projections. No live API or cross-platform qualification claim. Upstream dates are unknown except where the chronological Guild change record records an announcement. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.",
       "manual": {
-        "behavior": "PATCH /guilds/{guild.id}/channels; Modify Guild Channel Positions. Exact status, authentication, audit, rate-major, conservative mutation replay, response codec and eligible read metadata are tested. Public widget descriptors omit credentials; add-member accepts 201 Member or empty204; bulk ban retains partial results. Shared bounds/deadlines/cancellation and scoped reuse remain in the existing pipeline. API v10 verified and locally added 2026-10-16. Current official hashes in Docs/Parity/guild-current-sources.json are separate from original discovery pins. Guild-owned written-reference contracts and explicit preview compatibility are implemented; related User/Application/Emoji/Sticker families retain partial projections. No live API or cross-platform qualification claim. Upstream dates are unknown except where the chronological Guild change record records an announcement."
+        "behavior": "PATCH /guilds/{guild.id}/channels; Modify Guild Channel Positions. Exact status, authentication, audit, rate-major, conservative mutation replay, response codec and eligible read metadata are tested. Public widget descriptors omit credentials; add-member accepts 201 Member or empty204; bulk ban retains partial results. Shared bounds/deadlines/cancellation and scoped reuse remain in the existing pipeline. API v10 verified and locally added 2026-10-16. Current official hashes in Docs/Parity/guild-current-sources.json are separate from original discovery pins. Guild-owned written-reference contracts and explicit preview compatibility are implemented; related User/Application/Emoji/Sticker families retain partial projections. No live API or cross-platform qualification claim. Upstream dates are unknown except where the chronological Guild change record records an announcement. A changed parent_id records CHANNEL_UPDATE. Discord records CHANNEL_POSITION_UPDATE only when the request also changes a position."
       }
     },
     {
@@ -69120,9 +69136,9 @@
         "evidence.9.OAuthClientTests.facadeExecutesBoundedGrantSequence",
         "evidence.9.OAuthClientTests.tokenResponseVariants"
       ],
-      "notes": "Verified 2026-10-17. REST v10; browser OAuth unversioned. Current source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity.",
+      "notes": "Verified 2026-10-17. REST v10; browser OAuth unversioned. Current source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.",
       "manual": {
-        "behavior": "Bounded form code/refresh/client-credential grants, typed redacted tokens/advanced bot guild/incoming webhook responses and unsafe replay semantics. Full generic device authorization acquisition/polling and native-only provisional grants remain separate. Verified/local support 2026-10-17. REST v10; browser OAuth unversioned. Current source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity."
+        "behavior": "Bounded form code/refresh/client-credential grants, typed redacted tokens/advanced bot guild/incoming webhook responses and unsafe replay semantics. Full generic device authorization acquisition/polling and native-only provisional grants remain separate. Verified/local support 2026-10-17. REST v10; browser OAuth unversioned. Current source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity. An advanced bot-only code exchange returns an empty token scope. Exchange and refresh return the granted access-token scopes; bot is an installation scope. Alternate token endpoint authentication and discovery remain tracked under DKIT-6."
       }
     },
     {
@@ -71082,9 +71098,9 @@
         "evidence.api20261105.GuildRequestTests.orderingEntries",
         "evidence.api20261105.GuildEndpointTests.positionArrayRules"
       ],
-      "notes": "Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification.",
+      "notes": "Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.",
       "manual": {
-        "behavior": "Channel-position requests encode only id, position, lock_permissions and parent_id. Preferred initializer omits flags; deprecated explicit-flags initializer accepts only absent and rejects null/value locally. Reordering accepts a bounded audit reason and remains unsafe to replay ambiguously. Discord merges qualifying reorder audit entries; the first reason survives."
+        "behavior": "Channel-position requests encode only id, position, lock_permissions and parent_id. Preferred initializer omits flags; deprecated explicit-flags initializer accepts only absent and rejects null/value locally. Reordering accepts a bounded audit reason and remains unsafe to replay ambiguously. Discord merges qualifying reorder audit entries; the first reason survives. Position and parent fields are encoded independently. A supplied position field alone does not establish a service-side audit action."
       }
     },
     {
@@ -71107,11 +71123,12 @@
       ],
       "evidenceIDs": [
         "evidence.api20261105.AuditLogValueTests.knownEvents",
-        "evidence.api20261105.AuditLogValueTests.positionUpdateCounts"
+        "evidence.api20261105.AuditLogValueTests.positionUpdateCounts",
+        "evidence.dkit12.AuditLogValueTests.channelCategoryMoveAuditEntries"
       ],
-      "notes": "Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification.",
+      "notes": "Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.",
       "manual": {
-        "behavior": "Recognize CHANNEL_POSITION_UPDATE = 16 and ROLE_POSITION_UPDATE = 33. Merged-entry count remains an exact decimal string, including values beyond UInt64. Later merged changes neither create a new audit entry nor emit another Guild Audit Log Entry Create event."
+        "behavior": "Recognize CHANNEL_POSITION_UPDATE = 16 and ROLE_POSITION_UPDATE = 33. Merged-entry count remains an exact decimal string, including values beyond UInt64. Later merged changes neither create a new audit entry nor emit another Guild Audit Log Entry Create event. Discord records CHANNEL_UPDATE for a changed parent category and emits CHANNEL_POSITION_UPDATE only when the request changes a position."
       }
     },
     {
@@ -71282,6 +71299,84 @@
             "symbolID": "symbol.dkit2.Message.actor"
           }
         ]
+      }
+    },
+    {
+      "id": "manual.dkit12.threadStarterReference",
+      "kind": "manual",
+      "name": "Thread starter message reference",
+      "sourceID": "current/2026-12-06/developers/resources/message",
+      "upstreamIDs": [
+        "d-b46a65b510ed9b377259af38",
+        "d-5f2a552bb778eb2d912341fa"
+      ],
+      "status": "supported",
+      "supportSince": "2026-10-16",
+      "announcementDate": "unknown",
+      "effectiveDate": "unknown",
+      "symbolIDs": [
+        "symbol.5a.model.Message.referencedMessage",
+        "symbol.6.GatewayMessageUpdate.referencedMessage"
+      ],
+      "evidenceIDs": [
+        "evidence.dkit12.MessageTests.messageValuesAndReferenceStates",
+        "evidence.6.GatewayDispatchTests.presenceAndSparseUpdates"
+      ],
+      "notes": "The pinned Message Structure footnote explains requester visibility. Related resource hydration remains separate. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.",
+      "manual": {
+        "behavior": "For a thread starter, omitted referenced_message means unfetched and explicit null can mean deleted or unavailable to the requester. The existing bounded projection preserves the fetched object and raw shape. Sparse Gateway updates also preserve omission and explicit null."
+      }
+    },
+    {
+      "id": "manual.dkit12.guildCategoryMove",
+      "kind": "manual",
+      "name": "Guild channel category move",
+      "sourceID": "current/2026-12-06/developers/resources/guild",
+      "upstreamIDs": [
+        "d-fe584e5384c8dcfdb6d97205",
+        "d-71f93e8b1e667103fc6a5f76",
+        "d-d95149b34349ccd4289237e8"
+      ],
+      "status": "partial",
+      "supportSince": "2026-10-16",
+      "announcementDate": "unknown",
+      "effectiveDate": "unknown",
+      "symbolIDs": [
+        "symbol.5c.GuildEndpoints.modifyChannelPositions"
+      ],
+      "evidenceIDs": [
+        "evidence.5c.GuildEndpointTests.positionArrayRules",
+        "evidence.dkit12.AuditLogValueTests.channelCategoryMoveAuditEntries"
+      ],
+      "notes": "The pinned Guild resource documents the audit actions for a category move. The fixtures cover independent request fields and decoding each supplied wire action. Live event emission is qualified separately.",
+      "manual": {
+        "behavior": "A changed parent_id records CHANNEL_UPDATE. Discord records CHANNEL_POSITION_UPDATE only when the request also changes a position. Guild position requests encode the supplied parent and position independently."
+      }
+    },
+    {
+      "id": "manual.dkit12.botInstallTokenScopes",
+      "kind": "manual",
+      "name": "Advanced bot installation token scopes",
+      "sourceID": "current/2026-12-06/developers/topics/oauth2",
+      "upstreamIDs": [
+        "d-c2a1cecc6f3dfe71562dc533",
+        "d-c66b084376308c7e3753e670",
+        "d-1533d4aefc11915a749298d3"
+      ],
+      "status": "partial",
+      "supportSince": "2026-10-17",
+      "announcementDate": "unknown",
+      "effectiveDate": "unknown",
+      "symbolIDs": [
+        "symbol.9.TokenGrants"
+      ],
+      "evidenceIDs": [
+        "evidence.9.OAuthClientTests.facadeExecutesBoundedGrantSequence",
+        "evidence.9.OAuthClientTests.tokenResponseVariants"
+      ],
+      "notes": "Pinned authorization-code, refresh and advanced bot documentation distinguish granted token scopes from the installation scope. Fixture evidence is offline.",
+      "manual": {
+        "behavior": "The advanced bot-only code response grants no access-token scopes. Exchange and refresh project the granted scopes returned by Discord, including valid future scope tokens. Discord omits the bot installation scope from those response scopes."
       }
     }
   ],
@@ -98517,6 +98612,16 @@
       "id": "evidence.dkit2.MessageTests.malformedMessageActor",
       "path": "Tests/DiscordModelsTests/MessageTests.swift",
       "anchor": "malformedMessageActor"
+    },
+    {
+      "id": "evidence.dkit12.MessageTests.messageValuesAndReferenceStates",
+      "path": "Tests/DiscordModelsTests/MessageTests.swift",
+      "anchor": "messageValuesAndReferenceStates"
+    },
+    {
+      "id": "evidence.dkit12.AuditLogValueTests.channelCategoryMoveAuditEntries",
+      "path": "Tests/DiscordModelsTests/AuditLogValueTests.swift",
+      "anchor": "channelCategoryMoveAuditEntries"
     }
   ]
 }

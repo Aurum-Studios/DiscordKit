@@ -44,6 +44,12 @@ Application description writes use the written string form; a separate mutually
 exclusive localizedDescription exposes the explicit preview form. Outgoing install
 permission digits follow the written string contract despite preview integers.
 
+The [December 6 OpenAPI review](Parity/changes/2026-12-06-upstream-review.md)
+found that the upstream schema rename to `ApplicationUpdateFormPartial` only
+changes its name and the two PATCH references. `ApplicationModify` describes
+the supported current-application request at `PATCH /applications/@me`. The
+application-ID PATCH remains outside the typed endpoint catalog.
+
 ApplicationOperations.modifyIfChanged uses caller-supplied snapshots for zero/one
 request reconciliation. Nonnull icon/cover uploads always remain mutations: a
 response hash cannot prove equality with image data. User profile reconciliation

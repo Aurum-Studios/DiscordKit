@@ -110,10 +110,21 @@ import Testing
         #expect(try GuildEndpoints.pruneCount(guildID: guild, includeRoles: Array(roles.prefix(100))).query.count == 1)
     }
 
-    /// Position arrays preserve explicit nulls and order while rejecting duplicates and multiple parent moves.
+    /// Position arrays preserve independent parent and position fields, explicit nulls and array order.
+    /// Duplicate IDs and multiple parent moves are rejected locally.
     /// - Throws: Unexpected request/descriptor/JSON errors fail the test.
     @Test func positionArrayRules() throws {
         let guild = GuildID(rawValue: 1), channel = ChannelID(rawValue: UInt64.max), role = RoleID(rawValue: UInt64.max)
+        let movedChannel = ChannelID(rawValue: 12), destination = ChannelID(rawValue: 14)
+        let moveOnly = try GuildChannelPosition(id: movedChannel, parentID: .value(destination))
+        let moveAndReorder = try GuildChannelPosition(id: movedChannel, position: .value(2), parentID: .value(destination))
+        let parentOnlyRequest = try GuildEndpoints.modifyChannelPositions(guildID: guild, positions: [moveOnly])
+        let combinedRequest = try GuildEndpoints.modifyChannelPositions(guildID: guild, positions: [moveAndReorder])
+        let expectedParentOnly = try JSONValue.parse(#"[{"id":"12","parent_id":"14"}]"#)
+        let expectedCombined = try JSONValue.parse(#"[{"id":"12","parent_id":"14","position":2}]"#)
+        #expect(try JSONValue.parse(#require(parentOnlyRequest.body?.storedBodyBytes)) == expectedParentOnly)
+        #expect(try JSONValue.parse(#require(combinedRequest.body?.storedBodyBytes)) == expectedCombined)
+
         let first = try GuildChannelPosition(id: channel, position: .null, lockPermissions: .value(true), parentID: .null)
         let second = try GuildChannelPosition(id: .init(rawValue: 2), position: .value(Int.min))
         let endpoint = try GuildEndpoints.modifyChannelPositions(guildID: guild, positions: [first, second])

@@ -1728,7 +1728,7 @@ Evidence: evidence.5a.model.MediaGalleryItem.1, evidence.5a.model.MediaGalleryIt
 
 ## Message
 
-API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown.
+API v10 semantic model, verified 2026-10-16. Structured fields link actual declarations to the original pinned discovery tables; current source verification hashes are recorded separately in Docs/Parity/message-poll-current-sources.json. Parent classification remains partial: typed message-owned projections do not establish full referenced resource-family or modal request parity. Unknown fields remain exact in response rawFields; outgoing request builders apply independent stricter validation. Upstream announcement/effective dates are unknown. The thread-starter clarification is pinned under manual.dkit12.threadStarterReference.
 
 Status: partial. Support since: 2026-10-16. Source: developers/resources/message. Upstream announcement: unknown; effective: unknown.
 
@@ -2832,11 +2832,11 @@ Evidence: evidence.5c.GuildCatalogIntegrationTests.authenticationMismatch, evide
 
 ## GuildEndpoints.modifyChannelPositions
 
-API v10 verified 2026-10-16. Current official hashes in Docs/Parity/guild-current-sources.json are separate from original discovery pins. Guild-owned written-reference contracts and explicit preview compatibility are implemented; related User/Application/Emoji/Sticker families retain partial projections. No live API or cross-platform qualification claim. Upstream dates are unknown except where the chronological Guild change record records an announcement.
+API v10 verified 2026-10-16. Current official hashes in Docs/Parity/guild-current-sources.json are separate from original discovery pins. Guild-owned written-reference contracts and explicit preview compatibility are implemented; related User/Application/Emoji/Sticker families retain partial projections. No live API or cross-platform qualification claim. Upstream dates are unknown except where the chronological Guild change record records an announcement. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.
 
 Status: partial. Support since: 2026-10-16. Source: developers/resources/guild. Upstream announcement: unknown; effective: unknown.
 
-Evidence: evidence.5c.GuildCatalogIntegrationTests.authenticationMismatch, evidence.5c.GuildCatalogIntegrationTests.cancellationDuringExchange, evidence.5c.GuildCatalogIntegrationTests.cancelledBeforeSend, evidence.5c.GuildCatalogIntegrationTests.failures, evidence.5c.GuildCatalogIntegrationTests.memberJoinSuccessShapes, evidence.5c.GuildCatalogIntegrationTests.membersCoalesce, evidence.5c.GuildCatalogIntegrationTests.success, evidence.5c.GuildCatalogIntegrationTests.transportFailure, evidence.5c.GuildCatalogIntegrationTests.visibilityInvalidation, evidence.5c.GuildEndpointTests.collectionShapeRejection, evidence.5c.GuildEndpointTests.completeCatalog, evidence.5c.GuildEndpointTests.invalidPagination, evidence.5c.GuildEndpointTests.memberJoinAndPayloads, evidence.5c.GuildEndpointTests.positionArrayRules, evidence.5c.GuildEndpointTests.pruneBoundaries, evidence.5c.GuildEndpointTests.publicWidget, evidence.5c.GuildEndpointTests.queryContracts, evidence.5c.GuildEndpointTests.scopedPolicyAndBulkMetadata.
+Evidence: evidence.5c.GuildCatalogIntegrationTests.authenticationMismatch, evidence.5c.GuildCatalogIntegrationTests.cancellationDuringExchange, evidence.5c.GuildCatalogIntegrationTests.cancelledBeforeSend, evidence.5c.GuildCatalogIntegrationTests.failures, evidence.5c.GuildCatalogIntegrationTests.memberJoinSuccessShapes, evidence.5c.GuildCatalogIntegrationTests.membersCoalesce, evidence.5c.GuildCatalogIntegrationTests.success, evidence.5c.GuildCatalogIntegrationTests.transportFailure, evidence.5c.GuildCatalogIntegrationTests.visibilityInvalidation, evidence.5c.GuildEndpointTests.collectionShapeRejection, evidence.5c.GuildEndpointTests.completeCatalog, evidence.5c.GuildEndpointTests.invalidPagination, evidence.5c.GuildEndpointTests.memberJoinAndPayloads, evidence.5c.GuildEndpointTests.positionArrayRules, evidence.5c.GuildEndpointTests.pruneBoundaries, evidence.5c.GuildEndpointTests.publicWidget, evidence.5c.GuildEndpointTests.queryContracts, evidence.5c.GuildEndpointTests.scopedPolicyAndBulkMetadata, evidence.dkit12.AuditLogValueTests.channelCategoryMoveAuditEntries.
 
 ## GuildEndpoints.modifyCurrentMember
 
@@ -7672,7 +7672,7 @@ Evidence: evidence.9.PartnerAccountTests.externalPublisherAndUnmergeContracts, e
 
 ## TokenGrants
 
-Verified 2026-10-17. REST v10; browser OAuth unversioned. Current source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity.
+Verified 2026-10-17. REST v10; browser OAuth unversioned. Current source hashes: Docs/Parity/oauth-game-commerce-current-sources.json. Historical pins preserved. Local deterministic evidence does not qualify live Discord, OS browser UI, secure distributed storage, approved publisher access or fleet capacity. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.
 
 Status: partial. Support since: 2026-10-17. Source: developers/topics/oauth2. Upstream announcement: unknown; effective: unknown.
 
@@ -7696,11 +7696,11 @@ Evidence: evidence.api20261105.UserCatalogModelTests.guildsConnectionsAndMetadat
 
 ## AuditLogEvent.positionUpdates
 
-Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification.
+Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.
 
 Status: supported. Support since: 2026-11-05. Source: current/2026-11-05/developers/resources/audit-log. Upstream announcement: 2026-10-29; effective: unknown.
 
-Evidence: evidence.api20261105.AuditLogValueTests.knownEvents, evidence.api20261105.AuditLogValueTests.positionUpdateCounts.
+Evidence: evidence.api20261105.AuditLogValueTests.knownEvents, evidence.api20261105.AuditLogValueTests.positionUpdateCounts, evidence.dkit12.AuditLogValueTests.channelCategoryMoveAuditEntries.
 
 ## ChannelEndpoints.memberPermissions
 
@@ -7744,7 +7744,7 @@ Evidence: evidence.api20261105.GatewayDispatchTests.guildAvailability.
 
 ## GuildChannelPosition.currentContract
 
-Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification.
+Reviewed against official main revision da52492ced82d375981c46618cc3e182daada9a2 on 2026-11-05. See Docs/Parity/changes/2026-11-05-api-docs.md for migration and review scope. Historical pins and original support dates are retained separately. No live-service or other-platform qualification. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.
 
 Status: partial. Support since: 2026-11-05. Source: current/2026-11-05/developers/resources/guild. Upstream announcement: unknown; effective: unknown.
 
@@ -7853,6 +7853,30 @@ DAVE negotiated wire version 1, Voice Gateway v8, whitepaper revision 1.1.4 veri
 Status: partial. Support since: 2026-10-18. Source: developers/topics/voice-connections. Upstream announcement: unknown; effective: unknown.
 
 Evidence: evidence.dave.DAVECodecTransformTests.annexBMalformed, evidence.dave.DAVECodecTransformTests.av1Malformed, evidence.dave.DAVECodecTransformTests.av1Normalization, evidence.dave.DAVECodecTransformTests.av1SizeBoundaries, evidence.dave.DAVECodecTransformTests.codecMediaCipherComposition, evidence.dave.DAVECodecTransformTests.commonBounds, evidence.dave.DAVECodecTransformTests.fullEncryption, evidence.dave.DAVECodecTransformTests.h264CanonicalNALs, evidence.dave.DAVECodecTransformTests.h264ExpGolombBoundariesAndEscapes, evidence.dave.DAVECodecTransformTests.h265CanonicalNALs, evidence.dave.DAVECodecTransformTests.rangeAndPreparedFrameValidation, evidence.dave.DAVECodecTransformTests.unexpectedCiphertextStartCodes, evidence.dave.DAVECodecTransformTests.vp8HeaderBoundaries, evidence.dave.DAVEFrameCipherTests.boundedReplayWindow, evidence.dave.DAVEFrameCipherTests.concurrentNoncesAndCancellation, evidence.dave.DAVEFrameCipherTests.exactWireAndClearRangeAuthentication, evidence.dave.DAVEFrameCipherTests.footerRoundTripsAndReinterleaving, evidence.dave.DAVEFrameCipherTests.generationRotationAndExpiry, evidence.dave.DAVEFrameCipherTests.h265TenAttemptLimitAndNonceConsumption, evidence.dave.DAVEFrameCipherTests.invalidSecurityConfiguration, evidence.dave.DAVEFrameCipherTests.malformedFooterAndConfiguration, evidence.dave.DAVEFrameCipherTests.receiveBoundsAndMetadataOnlyFrames, evidence.dave.DAVEFrameCipherTests.silenceClocksBoundsAndClose, evidence.dave.DAVEFrameCipherTests.tamperDoesNotCommitState, evidence.dave.DAVEFrameCipherTests.verificationLimits, evidence.dave.DAVEProtocolSessionTests.authenticatedWelcomeGroupAndSenderMismatchRecover, evidence.dave.DAVEProtocolSessionTests.concurrentAdmissionsCancellationAndCleanup, evidence.dave.DAVEProtocolSessionTests.epochResetSelfDisconnectAndClockFailure, evidence.dave.DAVEProtocolSessionTests.invalidSelectionsRecoverWithFreshPackagesAndNoOldMedia, evidence.dave.DAVEProtocolSessionTests.membershipBoundsAndUnauthorizedProposalsClose, evidence.dave.DAVEProtocolSessionTests.missingAndWrongExternalSenderFailClosed, evidence.dave.DAVEProtocolSessionTests.pendingReplayAndBudgetDoNotBlockIndependentActiveEpoch, evidence.dave.DAVEProtocolSessionTests.readinessMatchesExactCurrentReducerAndRemainsOwned, evidence.dave.DAVEProtocolSessionTests.staleTransitionsDowngradesAndUnsupportedVersionsClose, evidence.dave.DAVERatchetTests.boundedForwardWorkAndCache, evidence.dave.DAVERatchetTests.independentKnownAnswersAndErasure, evidence.dave.DAVERatchetTests.invalidConstruction, evidence.dave.DAVESessionLifecycleTests.constructorBoundsAccountAndOwnedSliceAdmission, evidence.dave.DAVESessionLifecycleTests.membershipConcurrentCommitEpochExpiryAndRemoval, evidence.dave.DAVESignalingTests.clientCommandsAndDirection, evidence.dave.DAVESignalingTests.externalSenderWireValidation, evidence.dave.DAVESignalingTests.participantShapesAndExtremeIDs, evidence.dave.DAVESignalingTests.proposalAppendAndRevocationVectors, evidence.dave.DAVESignalingTests.transitionAndEpochIntegerBoundaries, evidence.dave.DAVESignalingTests.transitionPayloadAndBareWelcomeWrapping, evidence.dave.DAVESignalingTests.wholeFrameByteAndParserLimits, evidence.dave.DAVEVerificationTests.boundedAdmissionAndAtomicValidation, evidence.dave.DAVEVerificationTests.cancellationAndConcurrentQueries, evidence.dave.DAVEVerificationTests.crossSessionIdentityConflictsAndRecovery, evidence.dave.DAVEVerificationTests.displayCodeBoundsAndPadding, evidence.dave.DAVEVerificationTests.explicitConfirmationEpochStabilityAndReplacement, evidence.dave.DAVEVerificationTests.fingerprintMatchesIndependentReferenceAndReverses, evidence.dave.DAVEVerificationTests.fingerprintsRejectInvalidIdentities, evidence.dave.DAVEVerificationTests.slicedAdmissionOwnsOnlyVisibleBytes.
+
+## Advanced bot installation token scopes
+
+Pinned authorization-code, refresh and advanced bot documentation distinguish granted token scopes from the installation scope. Fixture evidence is offline.
+
+Status: partial. Support since: 2026-10-17. Source: current/2026-12-06/developers/topics/oauth2. Upstream announcement: unknown; effective: unknown.
+
+Evidence: evidence.9.OAuthClientTests.facadeExecutesBoundedGrantSequence, evidence.9.OAuthClientTests.tokenResponseVariants.
+
+## Guild channel category move
+
+The pinned Guild resource documents the audit actions for a category move. The fixtures cover independent request fields and decoding each supplied wire action. Live event emission is qualified separately.
+
+Status: partial. Support since: 2026-10-16. Source: current/2026-12-06/developers/resources/guild. Upstream announcement: unknown; effective: unknown.
+
+Evidence: evidence.5c.GuildEndpointTests.positionArrayRules, evidence.dkit12.AuditLogValueTests.channelCategoryMoveAuditEntries.
+
+## Thread starter message reference
+
+The pinned Message Structure footnote explains requester visibility. Related resource hydration remains separate. See Docs/Parity/changes/2026-12-06-upstream-review.md for current provenance and scope.
+
+Status: supported. Support since: 2026-10-16. Source: current/2026-12-06/developers/resources/message. Upstream announcement: unknown; effective: unknown.
+
+Evidence: evidence.6.GatewayDispatchTests.presenceAndSparseUpdates, evidence.dkit12.MessageTests.messageValuesAndReferenceStates.
 
 ## Message actor
 

@@ -79,3 +79,35 @@ renamed component and two changed references. Both sets matched. The written
 review records outcomes and gaps against the approved base. The two Python
 upstream collector tests passed. The November ledger continues to pass its
 historical deadline check while the current weekly ledger awaits phase 3.
+
+## Phase 2 · Compatibility fixtures and parity
+
+- AC-02 added five supplemental pins, 14 discovery entries and three narrowly
+  scoped reviewed records. All historical discovery and history records compare
+  equal to the approved base. Inventory and parity passed with 18,262 discovery
+  entries, 296 sources, 955 reviewed definitions and zero unclassified discovery
+  IDs. The generator wrote two Markdown outputs and then matched all five
+  expected artifacts byte for byte. Both generated Swift files are unchanged.
+- AC-03 passed `MessageTests.messageValuesAndReferenceStates` and
+  `GatewayDispatchTests.presenceAndSparseUpdates`. Type 21 fixtures verify
+  absent, null and fetched-object references with exact raw-field preservation.
+- AC-04 passed both cases in `AuditLogValueTests.channelCategoryMoveAuditEntries`,
+  the position-update count cases, and `GuildEndpointTests.positionArrayRules`.
+  These test exact request fields and decoding supplied action 11 and 16
+  entries. The fixtures make no claim about live event emission.
+- AC-05 passed `OAuthClientTests.tokenResponseVariants` and
+  `facadeExecutesBoundedGrantSequence`. The scripted exchange and refresh
+  fixtures preserve each exact returned grant, including an empty bot-only
+  scope and open token names in authorized responses.
+- The initial Swift command built successfully, but the anchored selector in
+  the plan matched no tests on this SwiftPM toolchain. The rerun reused that
+  exact build with `--skip-build --filter 'MessageTests|GatewayDispatchTests|AuditLogValueTests|GuildEndpointTests|OAuthClientTests'`.
+  All 53 tests in five suites passed. The native flags were
+  `--build-system native --disable-experimental-prebuilts --disable-sandbox --force-resolved-versions --jobs 1 --no-parallel`.
+- All 236 Python release tooling tests and two focused upstream collector tests
+  passed. Configured CI Python validation reported 705 tests with eight skips.
+  All 38 browser bridge tests passed. The callable documentation audit
+  found zero missing comments across 10,740 explicit callables, all 32
+  documentation examples matched, and the curated guide renderer reported zero
+  link warnings. The five production Swift diffs contain declaration comment
+  changes only.

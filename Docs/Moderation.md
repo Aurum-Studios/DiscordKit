@@ -90,6 +90,11 @@ later merged updates currently emit no audit-log Gateway event. Consumers needin
 updated counts must explicitly retrieve the entry again; event delivery is not a
 complete stream of entry revisions.
 
+A channel's parent-category change is recorded as `CHANNEL_UPDATE` (11) for
+that channel. Discord records `CHANNEL_POSITION_UPDATE` (16) for such a request
+only when it also changes a position.
+[Discord's guild position clarification](https://github.com/discord/discord-api-docs/commit/e263d3821525d6dbf78091577238db53ba6c141d)
+
 The [ambiguity register](Parity/ambiguities.json) records written/preview differences:
 nullable audit change keys and referenced rule elements, partial integration
 nullability, preview-only action codes, nullable request fields and conflicting

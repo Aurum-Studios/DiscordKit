@@ -15,7 +15,8 @@ import Testing
 
 /// Offline OAuth form/execution/response tests. All secrets are synthetic and no Discord or browser requests occur.
 @Suite(.timeLimit(.minutes(1))) struct OAuthClientTests {
-    /// Preserves omitted refresh tokens, scopes, typed webhook/guild variants and redacted token diagnostics.
+    /// Preserves omitted refresh tokens, granted scopes, typed webhook/guild variants and redacted diagnostics.
+    /// - Throws: Unexpected decoding errors from the complete synthetic responses.
     @Test func tokenResponseVariants() throws {
         let basic = try OAuthTokenResponse(data: Data(tokenJSON.utf8))
         #expect(basic.accessToken.withUnsafeValue { $0 } == "access_secret")
@@ -27,9 +28,14 @@ import Testing
         let clientCredentials = try OAuthTokenResponse(data: Data("{\"access_token\":\"application_secret\",\"token_type\":\"bearer\",\"expires_in\":1,\"scope\":\"\",\"future\":\"unknown_secret\"}".utf8))
         #expect(clientCredentials.refreshToken == nil)
         #expect(clientCredentials.scopes.isEmpty)
+        let botOnly = try OAuthTokenResponse(data: Data(botOnlyTokenJSON.utf8))
+        #expect(botOnly.scopes.isEmpty)
+        #expect(botOnly.guild?.id.rawValue == 1)
+        #expect(botOnly.webhook == nil)
         let enriched = try OAuthTokenResponse(data: Data("""
-        {"access_token":"access_secret","token_type":"Bearer","expires_in":60,"scope":"bot webhook.incoming", "guild":{"id":"18446744073709551615","name":"Synthetic guild","future":"unknown_secret"}, "webhook":{"id":"18446744073709551615","type":1,"channel_id":"2","name":"Synthetic","avatar":null,"application_id":"1","token":"webhook_secret","url":"https://discord.com/api/webhooks/1/webhook_secret"}}
+        {"access_token":"access_secret","token_type":"Bearer","expires_in":60,"scope":"webhook.incoming", "guild":{"id":"18446744073709551615","name":"Synthetic guild","future":"unknown_secret"}, "webhook":{"id":"18446744073709551615","type":1,"channel_id":"2","name":"Synthetic","avatar":null,"application_id":"1","token":"webhook_secret","url":"https://discord.com/api/webhooks/1/webhook_secret"}}
         """.utf8))
+        #expect(enriched.scopes == ["webhook.incoming"])
         #expect(enriched.guild?.id.rawValue == .max)
         #expect(enriched.guild?.name == "Synthetic guild")
         #expect(enriched.guild?.withUnsafeFields { $0["future"] } == .string("unknown_secret"))
@@ -139,15 +145,18 @@ import Testing
         #expect(throws: OAuthError.malformedResponse) { try access.decode(Data("{\"token\":\"unexpected_secret\"}".utf8)) }
     }
 
-    /// Executes every grant facade and revocation through a finite scripted REST pipeline without extra I/O or credential headers.
+    /// Exercises the grant facades and revocation through a finite scripted REST pipeline.
+    /// Checks the scopes returned by bot-only and mixed code exchanges and by refresh.
+    /// - Throws: Unexpected flow validation, scripted response or clock errors.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func facadeExecutesBoundedGrantSequence() async throws {
         let transport = try ScriptedHTTPTransport(steps: [
             { request in
                 #expect(request.url.path == "/api/v10/oauth2/token")
                 #expect(!request.headers.contains { $0.name == "Authorization" })
-                return try oauthResponse(tokenJSON)
+                return try oauthResponse(botOnlyTokenJSON)
             }, { _ in try oauthResponse(tokenJSON) }, { _ in try oauthResponse(tokenJSON) },
+            { _ in try oauthResponse(tokenJSON) },
             { _ in HTTPResponse(status: 200) }, { _ in try oauthResponse("{}") }
         ])
         let clock = ManualClock()
@@ -155,15 +164,23 @@ import Testing
         let rest = RESTClient(credential: .none, identity: RateLimitIdentity(), transport: transport, coordinator: rate, clock: clock)
         let client = OAuthClient(rest: rest, authentication: .confidential(clientID: .init(rawValue: 1), secret: try ClientSecret("secret")))
         #expect(await transport.executionCount == 0)
-        #expect(try await client.exchange(codeResult()).expiresIn == 60)
+        let botOnly = try await client.exchange(codeResult(scopes: ["bot"], encodedCode: "synthetic%2Bbot%2Bcode"))
+        #expect(botOnly.scopes.isEmpty)
+        #expect(botOnly.guild?.id.rawValue == 1)
         try clock.advance(by: .seconds(1))
-        #expect(try await client.refresh(refreshToken: OAuthRefreshToken("refresh")).scopes.contains("identify"))
+        let mixed = try await client.exchange(codeResult(scopes: ["bot", "identify", "future.scope"]))
+        #expect(mixed.expiresIn == 60)
+        #expect(mixed.scopes == ["identify", "future.scope"])
+        try clock.advance(by: .seconds(1))
+        let refreshToken = try #require(mixed.refreshToken)
+        let refreshed = try await client.refresh(refreshToken: refreshToken)
+        #expect(refreshed.scopes == ["identify", "future.scope"])
         try clock.advance(by: .seconds(1))
         #expect(try await client.clientCredentials(scopes: ["identify"]).refreshToken != nil)
         try await client.revoke(accessToken: BearerToken("access"))
         try clock.advance(by: .seconds(1))
         try await client.revoke(refreshToken: OAuthRefreshToken("refresh"))
-        #expect(await transport.executionCount == 5)
+        #expect(await transport.executionCount == 6)
         #expect(await rate.snapshot().activeCount == 0)
         #expect(client.description == "OAuthClient(redacted)")
         #expect(client.debugDescription == client.description)
@@ -314,13 +331,21 @@ import Testing
 /// Fixed redacted token payload shared by scripted successful grant responses.
 private let tokenJSON = "{\"access_token\":\"access_secret\",\"refresh_token\":\"refresh_secret\",\"token_type\":\"Bearer\",\"expires_in\":60,\"scope\":\"identify future.scope\"}"
 
-/// Produces one real flow-validated synthetic authorization code, including percent-encoded literal plus handling.
+/// Synthetic advanced bot authorization response with guild data and no access-token scopes.
+private let botOnlyTokenJSON = """
+{"access_token":"access_secret","refresh_token":"refresh_secret","token_type":"Bearer","expires_in":60,"scope":"","guild":{"id":"1","name":"Synthetic guild"}}
+"""
+
+/// Produces one flow-validated synthetic authorization code, including percent-encoded literal plus handling.
+/// - Parameters:
+///   - scopes: Scope tokens requested in the synthetic browser authorization.
+///   - encodedCode: Synthetic callback code, already percent-encoded for a query value.
 /// - Returns: Bound code for application 1 with a fresh generated verifier.
-/// - Throws: Unexpected validation errors from the fixed valid test flow and callback.
-private func codeResult() async throws -> OAuthAuthorizationCode {
+/// - Throws: Unexpected validation errors from the requested test flow and callback.
+private func codeResult(scopes: Set<String> = ["identify"], encodedCode: String = "synthetic%2Bcode") async throws -> OAuthAuthorizationCode {
     let state = "0123456789abcdefghijklmnopqrstuv"
-    let flow = try OAuthAuthorizationFlow(clientID: .init(rawValue: 1), redirectURI: URL(string: "https://example.com/callback")!, scopes: ["identify"], state: state)
-    let result = try await flow.consumeCallback(URL(string: "https://example.com/callback?code=synthetic%2Bcode&state=\(state)&iss=https%3A%2F%2Fdiscord.com")!)
+    let flow = try OAuthAuthorizationFlow(clientID: .init(rawValue: 1), redirectURI: URL(string: "https://example.com/callback")!, scopes: scopes, state: state)
+    let result = try await flow.consumeCallback(URL(string: "https://example.com/callback?code=\(encodedCode)&state=\(state)&iss=https%3A%2F%2Fdiscord.com")!)
     guard case .code(let code) = result else { throw OAuthError.malformedResponse }
     return code
 }

@@ -121,6 +121,15 @@ do not create new upstream quotas. The injected REST pipeline bounds queues, byt
 response bodies and exchange lifetimes. Use a header-free REST client for form-authenticated
 token operations; bearer reads and bot reads use their own credential categories.
 
+For authorization-code exchanges and refreshes, `OAuthTokenResponse.scopes`
+contains the access-token scopes returned by Discord. The `bot` scope controls
+installation and is omitted from those responses. An advanced authorization-code
+exchange that requests only `bot` can include guild details and returns
+`scope: ""`, which decodes to an empty set. With additional scopes such as
+`identify`, exchange and refresh return the scopes granted to the access token.
+A callbackless installation uses a permission URL and produces no token response.
+[Discord OAuth2 scope clarification](https://github.com/discord/discord-api-docs/commit/b0f2bab73c0be99cf9d6840a8e449ba4213cc787)
+
 Token/revocation requests use `application/x-www-form-urlencoded`, fixed versioned
 Discord origin, bounded bodies, no response caching/coalescing and unsafe replay
 semantics. Explicit rejected 429 handling retains the REST client's finite policy;

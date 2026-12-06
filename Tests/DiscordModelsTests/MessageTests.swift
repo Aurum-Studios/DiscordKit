@@ -64,7 +64,8 @@ import Testing
         #expect(throws: JSONValueError.self) { try fixture.decode(Data("{".utf8)) }
     }
 
-    /// Asserts concrete typed values, webhook-compatible author state and all referenced-message presence alternatives.
+    /// Checks typed values, webhook-compatible authors and each referenced-message state on unknown and thread-starter types.
+    /// - Throws: Unexpected fixture parsing, serialization or message decoding failures.
     @Test func messageValuesAndReferenceStates() throws {
         var fields = try MessageFixture.named("Message").fields()
         fields["id"] = .string("18446744073709551615")
@@ -93,6 +94,35 @@ import Testing
         #expect(reference.content == "referenced")
         #expect(reference.referencedMessage == .absent)
         #expect(populated == (try Message(data: JSONValue.object(fields).serialized())))
+
+        let parent = try JSONValue.parse("""
+        {"id":"21","channel_id":"20","author":{"id":"5","username":"starter","avatar":null},
+         "content":"Start of the discussion","timestamp":"2026-10-16T17:00:00Z","edited_timestamp":null,
+         "tts":false,"mention_everyone":false,"mentions":[],"mention_roles":[],"attachments":[],
+         "embeds":[],"pinned":false,"type":0}
+        """)
+        guard case .object(var starterFields) = parent else {
+            Issue.record("Expected a parent message object")
+            return
+        }
+        starterFields["id"] = .string("22")
+        starterFields["channel_id"] = .string("21")
+        starterFields["content"] = .string("")
+        starterFields["type"] = .number(try JSONNumber(rawValue: "21"))
+        starterFields["message_reference"] = .object(["message_id": .string("21"), "channel_id": .string("20")])
+        let parentMessage = try Message(data: parent.serialized())
+        let referenceStates: [(wire: JSONValue?, projection: Field<Message>)] = [
+            (nil, .absent),
+            (.null, .null),
+            (parent, .value(parentMessage)),
+        ]
+        for state in referenceStates {
+            starterFields["referenced_message"] = state.wire
+            let starter = try Message(data: JSONValue.object(starterFields).serialized())
+            #expect(starter.type.knownValue == .threadStarterMessage)
+            #expect(starter.referencedMessage == state.projection)
+            #expect(starter.rawFields == starterFields)
+        }
     }
 
     /// Preserves omission on an earlier message and decodes the actor on an unknown message type.

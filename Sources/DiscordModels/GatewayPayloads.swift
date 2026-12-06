@@ -2631,7 +2631,9 @@ public struct GatewayMessageUpdate: MessageResponseValue, MessageTreeProjectable
     public let sharedClientTheme: Field<MessageSharedClientTheme>
     /// Optional nonnull `nonce` wire value; unknown siblings remain in rawFields.
     public let nonce: Field<MessageNonceValue>
-    /// Optional nullable `referenced_message` wire value; unknown siblings remain in rawFields.
+    /// Optional `referenced_message` from the sparse update. Omission carries no reference update.
+    /// Null means the referenced message was deleted or, for a thread starter, is unavailable to the requester.
+    /// A value contains the fetched message snapshot.
     public let referencedMessage: Field<Message>
     /// Optional nonnull `guild_id` wire value; unknown siblings remain in rawFields.
     public let guildID: Field<GuildID>

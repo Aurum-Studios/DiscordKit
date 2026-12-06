@@ -83,6 +83,12 @@ only ID, position, lock-permissions and parent ID. The former initializer with
 or supplied flag values throw before submission. Move flag changes to
 `ChannelModify` through `ChannelEndpoints.modify`.
 
+The descriptor sends `parent_id` and `position` independently. Discord records
+a changed parent as `CHANNEL_UPDATE` (11) for that channel. For a parent move,
+Discord records `CHANNEL_POSITION_UPDATE` (16) only when the request also
+changes a position.
+[Discord's guild position clarification](https://github.com/discord/discord-api-docs/commit/e263d3821525d6dbf78091577238db53ba6c141d)
+
 ## Models and validation
 
 Guild, unavailable/preview, member, role/colors/tags/counts, ban/bulk result, prune,

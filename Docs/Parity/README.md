@@ -36,6 +36,9 @@ operation counts.
   update. Freshness checks use the review date on each source pin.
   The [December 6 UTC source review](changes/2026-12-06-reviewed-source-refresh.md)
   refreshes the 57 inherited pins with a comparison to immutable current source bytes.
+  The [December 6 weekly maintenance review](changes/2026-12-06-upstream-review.md)
+  records the written and dual OpenAPI changes, scoped discovery additions,
+  offline compatibility fixtures and open follow-ups.
 - [Ambiguities](ambiguities.json) names contradictions, adopted precedence and missing
   contracts. Unresolved schemas or access requirements remain explicit blockers.
 - [History](history.json) and the [change records](changes/) preserve dated support
