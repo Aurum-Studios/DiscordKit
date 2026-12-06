@@ -66,11 +66,15 @@ requires TeamCity 2026.2 or newer. Check the server version before importing.
    existing IDs. [Versioned settings layout](CI.md#versioned-settings-layout)
    [Versioned settings](https://www.jetbrains.com/help/teamcity/storing-project-settings-in-version-control.html)
 3. In the project, use **Actions → Generate token for a secure value** to store
-   a YouTrack permanent token scoped to reading the DiscordKit project. In
-   **Versioned Settings → Context Parameters**, set `youtrack.projectIds` to
-   the verified project key and `youtrack.tokenRef` to the complete generated
-   `credentialsJSON:` reference. Save them together. Verify that a real issue
-   ID in a commit message links to YouTrack from the build's **Changes** tab.
+   a YouTrack permanent token scoped to reading the DiscordKit project. Set
+   `youtrack.tokenRef` in **Versioned Settings → Context Parameters** to the
+   complete generated `credentialsJSON:` reference. The Kotlin DSL sets the
+   issue prefix to `DKIT`. After import, verify the active connection prefix and
+   confirm that a `DKIT-<number>` reference in a commit links to its YouTrack
+   issue in the build's **Changes** tab. Remove the obsolete
+   `youtrack.projectIds` context parameter after confirming the imported prefix.
+   Air coordinators handle issue State transitions using the
+   [tracker lifecycle](Air-Workflow/state-transitions.md).
    [TeamCity YouTrack integration](https://www.jetbrains.com/help/teamcity/youtrack.html)
 
 ## Configure R2 artifact storage

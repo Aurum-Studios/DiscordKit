@@ -42,7 +42,80 @@
   "tracker": {
     "mode": "youtrack",
     "project_key": "DKIT",
-    "state_mapping": {}
+    "state_mapping": {
+      "Backlog": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Backlog",
+        "value_id": "162-15"
+      },
+      "Planning": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Planning",
+        "value_id": "162-16"
+      },
+      "Awaiting Approval": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Awaiting Approval",
+        "value_id": "162-17"
+      },
+      "Implementation": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Implementation",
+        "value_id": "162-18"
+      },
+      "Testing": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Testing",
+        "value_id": "162-19"
+      },
+      "Review": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Review",
+        "value_id": "162-20"
+      },
+      "Documentation": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Documentation",
+        "value_id": "162-21"
+      },
+      "Ready to Integrate": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Ready to Integrate",
+        "value_id": "162-22"
+      },
+      "Integration": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Integration",
+        "value_id": "162-23"
+      },
+      "Deployment": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Deployment",
+        "value_id": "162-24"
+      },
+      "Verification": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Verification",
+        "value_id": "162-25"
+      },
+      "Done": {
+        "field_name": "State",
+        "field_id": "186-37",
+        "value_name": "Done",
+        "value_id": "162-26"
+      }
+    }
   },
   "knowledge_base": {
     "enabled": true,

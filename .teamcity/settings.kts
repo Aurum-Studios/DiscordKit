@@ -27,9 +27,7 @@ private fun releasePublisher(): Publisher? {
         DslContext.getParameter("github.releaseAgentName", "").trim())
 }
 
-val youTrackIds = DslContext.getParameter("youtrack.projectIds", "").trim()
 val youTrackToken = credential("youtrack.tokenRef")
-require(youTrackIds.isEmpty() == youTrackToken.isEmpty()) { "Set both YouTrack project IDs and the token reference." }
 val statusToken = credential("github.statusTokenRef")
 val watchPullRequests = DslContext.getParameter("github.pullRequests", "false") == "true"
 require(!watchPullRequests || statusToken.isNotEmpty()) { "Set github.statusTokenRef before enabling pull request discovery." }
@@ -69,12 +67,12 @@ project {
             activeStorageID = artifactStorageId
         }
     }
-    if (youTrackIds.isNotEmpty()) features {
+    if (youTrackToken.isNotEmpty()) features {
         youtrack {
             id = "AurumYouTrack"
             displayName = "Aurum Studios YouTrack"
             host = "https://issues.aurum-studios.com"
-            projectExtIds = youTrackIds
+            projectExtIds = "DKIT"
             accessToken = youTrackToken
         }
     }
