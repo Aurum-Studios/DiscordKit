@@ -13,9 +13,10 @@ copyright:end -->
 | Repository | [Aurum-Studios/DiscordKit](https://github.com/Aurum-Studios/DiscordKit) |
 | Workspace key | `DKIT8` |
 | Verified base | `origin/main` at `9abd9d2ee0aba8458e93eba67465ac93e869c185` |
-| Plan ref and checkout | `plan/DKIT8`, retained for review |
-| Logical stage after commit | Awaiting plan approval |
-| Approval and candidate | Approval pending for the exact commit in the post-commit handoff. Implementation entry depends on approval. |
+| Predecessor | `plan/DKIT8` at `170e7140049c09a79fa707184e879c0e73172bc4` |
+| Implementation checkout | `impl/DKIT8`, opened at the exact plan SHA |
+| Active phase | Implementation, Phase 1 baseline |
+| Approval and candidate | User approved `170e7140049c09a79fa707184e879c0e73172bc4` in the DKIT-8 chat. |
 | Coordinator | DKIT-8 planning chat `01a24bbb-98df-74b3-a2da-3d7bd0728bd2` |
 
 The canonical [plan](../../../Plans/DKIT-8.md) contains five acceptance IDs and
@@ -31,8 +32,14 @@ YouTrack project `DKIT` identified DKIT-8 as an unresolved Backlog task at
 displayed issue revision `2026-12-06 02:04:07`. The verified project mapping
 and live state names identify State field `186-37`, Backlog `162-15` and
 Awaiting Approval `162-17`. The transition and read-back belong in the
-post-commit handoff. Knowledge Base publication requires approval of the
-exact plan SHA at the [approval checkpoint](../../../YouTrack/Knowledge-Base.md#publish-an-approved-task).
+post-commit handoff. The user approved publication of the exact plan at the
+[approval checkpoint](../../../YouTrack/Knowledge-Base.md#publish-an-approved-task).
+
+Knowledge Base plan approval: 170e7140049c09a79fa707184e879c0e73172bc4 Docs/Plans/DKIT-8.md
+
+The project and Project History parent were resolved. The issue connector
+omits audience fields, so publication and the backlink remain pending
+verification of effective issue visibility.
 
 ## Ownership and handoff
 
@@ -44,7 +51,8 @@ DocC scratch. Concurrent build demand was outside its ownership.
 The Git-common receipt at `dkit-receipts/DKIT-8/20261206T142317Z/plan-handoff.json`
 records the resulting SHA, retained checkout, tracker read-back and approval
 gate. Retain `plan/DKIT8` through successor completion and verified
-preservation of the plan and run records. After approval, reverify the base
-and initialize `impl/DKIT8` at the exact approved SHA using
-`discordkit-implement`. Release the planning checkout when eligible under
+preservation of the plan and run records. The implementation checkout starts from the approved SHA. Its base still
+matches GitHub default `main`. The standard checkout was three commits ahead
+at implementation entry with unrelated CI changes. Release the planning
+checkout when eligible under
 the [worktree lifecycle](../../../Air-Workflow/worktree-lifecycle.md#open-and-complete-a-successor).
