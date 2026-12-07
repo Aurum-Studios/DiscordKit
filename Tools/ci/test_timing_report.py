@@ -21,6 +21,7 @@ def common_report():
     unavailable = {"unavailable": {"_0": "insufficientTailData"}}
     return {
         "format": "DiscordBenchmarkReport", "schemaVersion": 1, "status": "completed",
+        "adapter": "scripted-json-websocket",
         "identity": {"scenario": "gateway.burst", "profile": "smoke", "seed": 1, "concurrency": 2,
                      "measuredNanoseconds": 10_000},
         "counts": {"offered": 4, "admitted": 3, "completed": 4, "deadlineMisses": 0,
@@ -50,6 +51,8 @@ class TimingReportTests(unittest.TestCase):
             projection = timing_report.validated_metrics(path)
         self.assertEqual(projection["counts"], report["counts"])
         self.assertEqual(projection["throughputPerSecond"], 0.0)
+        self.assertEqual(projection["countUnit"], "dispatches")
+        self.assertEqual(projection["throughputUnit"], "dispatches/second")
         self.assertEqual(projection["measuredNanoseconds"], 10_000)
         population = projection["metrics"][0]
         for field in ("p50", "p95", "p99", "maximum"):
@@ -57,6 +60,57 @@ class TimingReportTests(unittest.TestCase):
         self.assertEqual(population["unit"], "nanoseconds")
         self.assertEqual(population["observedCount"], 3)
         self.assertEqual(population["overflowCount"], 1)
+
+    def test_batched_adapters_distinguish_counts_from_call_rate(self):
+        """Keep the native batch population and individual call rate in both artifacts."""
+        cases = (
+            ("DiscordFoundationBenchmarks.v1", "json.parse.1024.depth1.ascii", "pure.batch"),
+            ("DiscordMediaBenchmarks.v1", "rtp.packetize.roundtrip", "media.batch"),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            path = output / "report.json"
+            for adapter, scenario, metric in cases:
+                with self.subTest(adapter=adapter):
+                    report = common_report()
+                    report.update(adapter=adapter, throughputPerSecond=12.5)
+                    report["identity"]["scenario"] = scenario
+                    report["metrics"][0]["id"] = metric
+                    path.write_text(json.dumps(report), encoding="utf-8")
+                    projection = timing_report.validated_metrics(path)
+                    self.assertEqual(projection["countUnit"], "batches")
+                    self.assertEqual(projection["throughputUnit"], "calls/second")
+                    timing_report.checkpoint(output, {
+                        "status": "completed", "platform": "linux-x64", "profile": "default",
+                        "rows": [{"id": scenario, "suite": "batch", "status": "completed",
+                                  "measurements": [projection]}],
+                    })
+                    summary = (output / "summary.md").read_text(encoding="utf-8")
+                    self.assertIn("Population unit batches", summary)
+                    self.assertIn("throughput 12.5 calls/second", summary)
+                    self.assertNotIn("batches/second", summary)
+                    measurement = json.loads((output / "manifest.json").read_text())["rows"][0]["measurements"][0]
+                    self.assertEqual(measurement["countUnit"], "batches")
+                    self.assertEqual(measurement["throughputUnit"], "calls/second")
+
+    def test_unknown_or_missing_rate_units_remain_unavailable(self):
+        """Keep valid numeric evidence without assigning an unsupported population unit."""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "report.json"
+            report = common_report()
+            report["adapter"] = "other-numeric-producer"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            projection = timing_report.validated_metrics(path)
+            self.assertIsNone(projection["countUnit"])
+            self.assertEqual(projection["throughputPerSecond"], 0.0)
+            self.assertIsNone(projection["throughputUnit"])
+            report = common_report()
+            del report["throughputPerSecond"]
+            path.write_text(json.dumps(report), encoding="utf-8")
+            projection = timing_report.validated_metrics(path)
+            self.assertEqual(projection["countUnit"], "dispatches")
+            self.assertIsNone(projection["throughputPerSecond"])
+            self.assertIsNone(projection["throughputUnit"])
 
     def test_terminal_failure_or_missing_measurements_cannot_pass(self):
         """Reject failure, incomplete counts, dirty teardown, repeated populations and aggregate loss."""
@@ -96,6 +150,8 @@ class TimingReportTests(unittest.TestCase):
             self.assertIsNone(projection["counts"])
             self.assertEqual(projection["metrics"], [])
             self.assertIsNone(projection["throughputPerSecond"])
+            self.assertIsNone(projection["countUnit"])
+            self.assertIsNone(projection["throughputUnit"])
             self.assertEqual(projection["legacyFormat"], "DiscordKitLoadTests.unversioned")
             report["status"] = "interrupted"
             path.write_text(json.dumps(report), encoding="utf-8")
@@ -178,7 +234,8 @@ class TimingReportTests(unittest.TestCase):
             self.assertIn("suites/gateway/common%20%28report%29.json", summary)
             self.assertIn("../native%20platform/probe.json", summary)
             self.assertIn("rejected 1", summary)
-            self.assertIn("throughput 0.0 per second", summary)
+            self.assertIn("Population unit dispatches", summary)
+            self.assertIn("throughput 0.0 dispatches/second", summary)
             self.assertIn("&gt;100 (censored)", summary)
             self.assertIn("unavailable (insufficientTailData)", summary)
             self.assertNotIn("pending", summary)

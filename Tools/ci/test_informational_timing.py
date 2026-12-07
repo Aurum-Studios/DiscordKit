@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -36,7 +37,7 @@ class InformationalTimingTests(unittest.TestCase):
         self.output = self.root / "timing"
         self.platform_output = self.root / "platform"
         self.enterContext(patch.dict(os.environ))
-        for name in ("DISCORDKIT_VCS_REVISION", "DISCORDKIT_CI_BUILD_ID", "DISCORDKIT_TIMING_CONFIGURATION"):
+        for name in (*jobs.CI_VARIABLES.values(), jobs.STARTED_AT_ENV):
             os.environ.pop(name, None)
         self.checkout = self.enterContext(patch.object(jobs, "verify_checkout", return_value="a" * 40))
         self.preflight = self.enterContext(patch.object(jobs, "preflight", side_effect=self._probe_platform))
@@ -158,6 +159,129 @@ class InformationalTimingTests(unittest.TestCase):
         logged = {row["id"]: row["status"] for row in manifest["rows"]}
         self.assertIn(logged["integration.smoke"], ("cancelled", "blocked"))
 
+    def test_signal_during_final_verification_does_not_report_success(self):
+        """SIGTERM during receipt hashing changes the terminal result despite complete rows."""
+        def interrupt(_products):
+            """Deliver the operating-system signal while the real job handler owns it."""
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        with patch.object(jobs, "verify_builds", side_effect=interrupt):
+            self.assertEqual(130, self._run_job())
+        self.assertEqual("cancelled", self._manifest()["status"])
+        self.assertEqual("reconcile", self._manifest()["stage"])
+        self.assertIn("**cancelled**", (self.output / "summary.md").read_text())
+
+    def test_deadline_during_final_verification_does_not_report_success(self):
+        """A deadline crossing during rehashing must be present in the terminal ledger."""
+        clock = [0]
+
+        def expire(_products):
+            """Advance the fake monotonic clock across the job's deadline."""
+            clock[0] = jobs.JOB_SECONDS + 1
+
+        with patch.object(jobs.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(jobs, "verify_builds", side_effect=expire):
+            self.assertEqual(1, self._run_job())
+        self.assertEqual("timed_out", self._manifest()["status"])
+        self.assertEqual("reconcile", self._manifest()["stage"])
+
+    def test_expired_setup_is_reported_before_preflight(self):
+        """Preserve terminal evidence when early setup used the full elapsed budget."""
+        now = 1_800_000_000
+        os.environ[jobs.STARTED_AT_ENV] = str(now - jobs.JOB_SECONDS - 1)
+        with patch.object(jobs.time, "time", return_value=now):
+            self.assertEqual(1, self._run_job())
+        self.preflight.assert_not_called()
+        self.assertEqual("timed_out", self._manifest()["status"])
+        self.assertEqual(jobs.JOB_SECONDS + 1, self._manifest()["setupSeconds"])
+
+    def test_teamcity_identity_requires_valid_setup_stamp(self):
+        """Reject a missing, malformed or future agent launch stamp before admitting work."""
+        now = 1_800_000_000
+        with patch.object(jobs.time, "time", return_value=now):
+            for stamp in (None, "agent", "0", str(now + 1), "9" * 32):
+                with self.subTest(stamp=stamp), patch.dict(os.environ):
+                    if stamp is not None:
+                        os.environ[jobs.STARTED_AT_ENV] = stamp
+                    with self.assertRaisesRegex(ValueError, jobs.STARTED_AT_ENV):
+                        jobs.apply_setup_budget({"buildId": "17"}, jobs.JobCancellation(jobs.JOB_SECONDS))
+            os.environ[jobs.STARTED_AT_ENV] = str(now - 120)
+            cancellation = jobs.JobCancellation(jobs.JOB_SECONDS)
+            initial = cancellation.deadline
+            ledger = {"buildId": "17"}
+            jobs.apply_setup_budget(ledger, cancellation)
+            self.assertEqual(initial - 120, cancellation.deadline)
+            self.assertEqual(120, ledger["setupSeconds"])
+
+    def test_unjoined_measurement_evidence_never_enters_the_upload_root(self):
+        """Keep unsafe raw data private and publish the failure plus earlier evidence."""
+        def fail_after_writing(repository, directory, row, executable, receipt, validator, cancellation):
+            """Stage excess raw bytes and simulate a supervisor without a join receipt."""
+            (directory / "raw.bin").write_bytes(b"x" * 2048)
+            raise jobs.ProcessFailure(row.id, "cleanup_failed")
+
+        self.measure.side_effect = fail_after_writing
+        with patch.object(jobs, "MAX_ARTIFACT_BYTES", 1024):
+            self.assertEqual(1, self._run_job())
+        manifest = self._manifest()
+        self.assertEqual("failed", manifest["status"])
+        disposition = manifest["withheldArtifacts"]
+        self.assertEqual("suites/instrumentation.disabled", disposition["stage"])
+        self.assertFalse((self.output / disposition["stage"]).exists())
+        raw = self.repository / ".build" / disposition["scratchDirectory"] / "timing" / disposition["stage"]
+        self.assertEqual(2048, (raw / "raw.bin").stat().st_size)
+        self.assertTrue((self.output / "builds" / "validator" / "release.json").is_file())
+        self.assertIn("cleanup_failed", manifest["reason"])
+        self.assertIn("**failed**", (self.output / "summary.md").read_text())
+
+    def test_closed_oversized_stage_is_discarded(self):
+        """A closed stage that exceeds its artifact budget leaves no raw scratch or upload."""
+        def oversized(repository, directory, row, executable, receipt, validator, cancellation):
+            """Model a completed stage with more raw output than the retention limit."""
+            results = self._measure_row(repository, directory, row, executable, receipt, validator, cancellation)
+            (directory / "raw.bin").write_bytes(b"x" * 2048)
+            return results
+
+        self.measure.side_effect = oversized
+        with patch.object(jobs, "MAX_ARTIFACT_BYTES", 1024):
+            self.assertEqual(1, self._run_job())
+        manifest = self._manifest()
+        self.assertIn("exceed the aggregate", manifest["reason"])
+        self.assertNotIn("withheldArtifacts", manifest)
+        self.assertFalse((self.output / "suites" / "instrumentation.disabled").exists())
+        self.assertEqual([], list((self.repository / ".build").glob("timing-work-*")))
+
+    def test_unjoined_preflight_never_publishes_raw_evidence(self):
+        """Withhold the entire unchecked platform scope while preserving terminal status."""
+        def failed_probe(repository, output, platform_output, platform, cancellation):
+            """Write both preflight scopes privately and simulate unconfirmed cleanup."""
+            platform_output.mkdir()
+            (platform_output / "probe.json").write_text("{}")
+            (output / "preflight").mkdir()
+            raise jobs.ProcessFailure("platform check", "cleanup_failed")
+
+        self.preflight.side_effect = failed_probe
+        self.assertEqual(1, self._run_job())
+        self.build.assert_not_called()
+        manifest = self._manifest()
+        self.assertEqual("preflight", manifest["withheldArtifacts"]["stage"])
+        self.assertFalse(self.platform_output.exists())
+        self.assertFalse((self.output / "preflight").exists())
+
+    def test_unjoined_build_never_publishes_raw_evidence(self):
+        """Do not publish a compiler subtree when its teardown could not be verified."""
+        def failed_build(repository, directory, product, platform, workers, cancellation):
+            """Create an unclosed synthetic compiler output tree."""
+            directory.mkdir(parents=True)
+            (directory / "build.log").write_text("partial")
+            raise jobs.ProcessFailure(product, "cleanup_failed")
+
+        self.build.side_effect = failed_build
+        self.assertEqual(1, self._run_job())
+        self.measure.assert_not_called()
+        self.assertEqual("builds/validator", self._manifest()["withheldArtifacts"]["stage"])
+        self.assertFalse((self.output / "builds" / "validator").exists())
+
     def test_existing_output_is_preserved(self):
         """Repeated output paths cannot erase the manifest from an earlier build."""
         self.output.mkdir()
@@ -171,22 +295,30 @@ class InformationalTimingTests(unittest.TestCase):
 class CheckoutTests(unittest.TestCase):
     """Bind production preflight source checks to a real, isolated Git checkout."""
 
-    def test_rejects_stale_ref_and_tracked_modification(self):
-        """Only an exact revision with pristine tracked inputs can qualify."""
+    def test_rejects_stale_ref_and_dirty_source(self):
+        """Require a clean assigned revision and allow ignored private build output."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             subprocess.run(["git", "init", "--quiet", "--template=", str(root)], check=True)
             tracked = root / "fixture.txt"
             tracked.write_text("original\n")
-            subprocess.run(["git", "add", "fixture.txt"], cwd=root, check=True)
+            (root / ".gitignore").write_text("/.build/\n")
+            subprocess.run(["git", "add", "fixture.txt", ".gitignore"], cwd=root, check=True)
             subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
                             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "Tracked input"],
                            cwd=root, check=True)
             head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
             self.assertTrue(re.fullmatch(r"[a-f0-9]{40}", head))
+            (root / ".build").mkdir()
+            (root / ".build" / "receipt.json").write_text("{}")
             self.assertEqual(head, jobs.verify_checkout(root, head))
             with self.assertRaises(ValueError):
                 jobs.verify_checkout(root, "0" * 40)
+            untracked = root / "Extra.swift"
+            untracked.write_text("let extra = 1\n")
+            with self.assertRaises(ValueError):
+                jobs.verify_checkout(root, head)
+            untracked.unlink()
             tracked.write_text("changed\n")
             with self.assertRaises(ValueError):
                 jobs.verify_checkout(root, head)
@@ -249,7 +381,10 @@ class MeasurementEvidenceTests(unittest.TestCase):
         ):
             common = {
                 "format": "DiscordBenchmarkReport", "schemaVersion": 1, "status": "completed",
-                "identity": {"scenario": row.scenario, "profile": profile, "instrumentation": mode},
+                "identity": {"scenario": row.scenario, "profile": profile, "instrumentation": mode,
+                             "seed": 1, "concurrency": 2, "requestedWarmupNanoseconds": 1_000_000_000,
+                             "inputSizes": {"durationCapSeconds": 3, "iterationsPerWorkerCap": 128,
+                                            "warmupIterationsPerWorkerCap": 16}},
                 "counts": {"offered": 1, "admitted": 1, "completed": 1, "deadlineMisses": 0,
                            "outcomes": {"success": 1, "failure": 0, "cancelled": 0, "timedOut": 0,
                                         "rejected": 0, "uncertain": 0}},
@@ -279,6 +414,19 @@ class MeasurementEvidenceTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, failure):
                         jobs.native_measurement(*arguments)
                     process.assert_called_once()
+
+    def test_native_gateway_identity_rejects_substituted_seed_cohort_or_count(self):
+        """A coherent report still fails when the sealed request dimensions differ."""
+        row = next(row for row in inventory() if row.id == "gateway.burst")
+        identity = {"seed": 1, "concurrency": 2, "requestedWarmupNanoseconds": 1_000_000_000,
+                    "inputSizes": {"durationCapSeconds": 3, "requests": 16, "warmupRequests": 2,
+                                   "configuredConcurrency": 2}}
+        jobs.verify_native_workload(row, {}, identity)
+        for overridden in ({"seed": 99}, {"concurrency": 7}, {"inputSizes": None},
+                           {"inputSizes": {**identity["inputSizes"], "requests": 99}},
+                           {"inputSizes": {**identity["inputSizes"], "configuredConcurrency": 7}}):
+            with self.subTest(overridden=overridden), self.assertRaisesRegex(ValueError, "workload dimensions"):
+                jobs.verify_native_workload(row, {}, {**identity, **overridden})
 
     def test_legacy_validator_status_stays_unqualified(self):
         """The existing validator's legacy verdict preserves unavailable populations."""

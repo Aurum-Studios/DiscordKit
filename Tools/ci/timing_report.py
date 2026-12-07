@@ -29,6 +29,24 @@ OUTCOMES = ("success", "failure", "cancelled", "timedOut", "rejected", "uncertai
 LEGACY_FORMATS = {"DiscordKitLoadTests.unversioned", "DiscordDSLBenchmarks.v1", "VoiceSessionQualification.v2"}
 POPULATION_FIELDS = ("observedCount", "inRangeCount", "underflowCount", "overflowCount", "droppedCount")
 
+# Each producer owns its population and its rate numerator. Batch adapters
+# count outcomes in batches while computing throughput from individual calls.
+MEASUREMENT_UNITS = {
+    "DiscordFoundationBenchmarks.v1": ("batches", "calls/second"),
+    "DiscordMediaBenchmarks.v1": ("batches", "calls/second"),
+    "DiscordTimingBenchmarks.v1": ("operations", "operations/second"),
+    "offline-equivalent-command-authoring": ("invocations", "invocations/second"),
+    "scripted-rest": ("requests", "requests/second"),
+    "nio": ("requests", "requests/second"),
+    "scripted-json-websocket": ("dispatches", "dispatches/second"),
+    "synthetic-command-router": ("invocations", "invocations/second"),
+    "local-cache-broadcast": ("calls", "calls/second"),
+    "injected-local-client": ("workflows", "workflows/second"),
+    "injected-oauth-storage-backend": ("OAuth workflows", "OAuth workflows/second"),
+    "injected-voice-session": ("voice workflows", "voice workflows/second"),
+    "injected-rest-cache-gateway": ("operations", "operations/second"),
+}
+
 
 def collect_artifacts(root: Path, directory: Path) -> list[dict]:
     """Return sorted relative size/digest receipts for one closed output subtree.
@@ -115,8 +133,9 @@ def validated_metrics(path: Path, *, allow_legacy: bool = False) -> dict:
     Require completed, observed, cleaned-up modern evidence. A caller may
     explicitly admit a recognized legacy adapter after its native workload
     passes the separate legacy integrity checks. Legacy missing counts and
-    metrics stay unavailable. Percents, throughput and expected workload
-    outcomes remain observations without numerical performance thresholds.
+    metrics stay unavailable. Preserve declared count and rate units for
+    known producers. Unknown units stay unavailable, and the observed
+    outcomes and throughput retain no numerical performance thresholds.
     """
     if not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError("common timing report must be a regular file")
@@ -147,8 +166,12 @@ def validated_metrics(path: Path, *, allow_legacy: bool = False) -> dict:
     metrics = [_project_metric(metric) for metric in populations]
     if len({(metric["id"], metric["version"], metric["outcome"]) for metric in metrics}) != len(metrics):
         raise ValueError("common timing report repeats a metric population")
+    adapter = report.get("adapter")
+    count_unit, rate_unit = MEASUREMENT_UNITS.get(adapter, (None, None)) if isinstance(adapter, str) else (None, None)
+    throughput = report.get("throughputPerSecond") if counts is not None else None
     return {"status": status, "legacyFormat": legacy_format, "counts": counts,
-            "throughputPerSecond": report.get("throughputPerSecond") if counts is not None else None,
+            "countUnit": count_unit if counts is not None else None,
+            "throughputPerSecond": throughput, "throughputUnit": rate_unit if throughput is not None else None,
             "metrics": metrics, **{key: identity.get(key) for key in (
                 "scenario", "profile", "concurrency", "seed", "scheduler", "requestedWarmupNanoseconds",
                 "warmupNanoseconds", "measuredNanoseconds")}}
@@ -192,13 +215,19 @@ def _estimate(value: dict) -> str:
 
 
 def _measurement_lines(measurement: dict) -> list[str]:
-    """Describe one finite observation, with separate outcome and metric populations."""
+    """Describe one finite observation with explicit outcome and rate units."""
+    rate = measurement["throughputPerSecond"]
+    throughput = "unavailable"
+    if rate is not None:
+        rate_unit = measurement.get("throughputUnit")
+        label = _field(rate_unit) if rate_unit is not None else "per second (population unit unavailable)"
+        throughput = f"{_field(rate)} {label}"
     lines = [
         f"Scenario **{_field(measurement['scenario'])}** · profile {_field(measurement['profile'])} · "
         f"status {_field(measurement['status'])} · concurrency {_field(measurement.get('concurrency'))}",
         "",
         f"Measured interval {_field(measurement.get('measuredNanoseconds'))} ns · "
-        f"throughput {_field(measurement['throughputPerSecond'])} per second",
+        f"throughput {throughput}",
         "",
     ]
     counts = measurement["counts"]
@@ -206,6 +235,8 @@ def _measurement_lines(measurement: dict) -> list[str]:
         lines += [f"Common outcome counts unavailable for {_field(measurement['legacyFormat'])}.", ""]
     else:
         lines += [
+            f"Population unit {_field(measurement.get('countUnit'))}",
+            "",
             f"Offered {counts['offered']} · admitted {counts['admitted']} · completed {counts['completed']} · "
             f"deadline misses {counts['deadlineMisses']}",
             "",

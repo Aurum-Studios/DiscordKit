@@ -176,8 +176,10 @@ across the timing suites. Each deeper profile selects its own workload.
 | `integration` | 1,800 measured seconds in the existing integrated recovery soak |
 
 Measured durations constrain the workloads. Actual build elapsed time also
-includes queueing, preflight, package builds, validation and artifact upload.
-Each job runs its preflight, builds each required release product once, then
+includes queueing, agent setup, preflight, package builds, validation and artifact
+upload. The 215-minute runner budget starts before agent setup to reserve time
+for publication within TeamCity's 230-minute limit. Each job runs its preflight,
+builds each required release product once, then
 measures the selected workloads serially. Rows outside the selected profile
 appear as skipped with their reason. Full platform-specific codec, physical
 audio, browser embedding and live Discord workloads use separate qualification
@@ -193,7 +195,7 @@ at 07:41 Sunday in TeamCity's schedule timezone. Scheduled runs formerly selecte
 Open the completed or failed build's **Artifacts** tab.
 
 - `timing/summary.md` shows the overall outcome, each workload's status, timing
-  populations, counts, units and available percentile or throughput estimates.
+  populations, count and throughput units, and available percentile or rate estimates.
 - `timing/manifest.json` records the exact source, observed platform and
   toolchain, planned rows and artifact links with byte counts and digests. It
   is the authoritative checkpoint if an interruption stops the summary update.
@@ -202,7 +204,9 @@ Open the completed or failed build's **Artifacts** tab.
   receipts. `platform/probe.json` records the native platform check. The
   macOS job also publishes `platform/swift-toolchain.json` when available.
 
-A failed or cancelled agent-side run can still publish partial evidence. When
+A failed or cancelled agent-side run can still publish bounded evidence from
+closed stages. If cleanup is unconfirmed, the failure checkpoint remains
+available and the affected raw files stay outside the artifact roots. When
 setup stops before the Python runner starts, use `timing/launch.txt` and
 **Build Log** to identify the stage. When the agent cannot start or publish
 artifacts, use the TeamCity status and logs. Valid numerical measurements are

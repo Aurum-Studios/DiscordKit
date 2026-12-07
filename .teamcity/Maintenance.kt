@@ -13,7 +13,8 @@ import jetbrains.buildServer.configs.kotlin.triggers.schedule
  * Register both manual benchmark jobs under their existing IDs so saved build links stay valid.
  *
  * [scheduleEnabled] enables only the macOS default profile on the default branch.
- * Each native agent runs the selected inventory with time reserved for evidence publication.
+ * Each native agent starts the shared execution budget before toolchain setup
+ * so the runner can leave time for evidence publication.
  */
 internal fun informationalTiming(scheduleEnabled: Boolean): List<BuildType> = listOf(
     Triple("TimingStress", "macos-arm64", Agent.Mac),
@@ -22,6 +23,7 @@ internal fun informationalTiming(scheduleEnabled: Boolean): List<BuildType> = li
     val launchMarker = "$output/timing-launch/launch.txt"
     val start = """
         mkdir -p '$output/timing-launch'
+        DISCORDKIT_TIMING_STARTED_AT=''
         record_timing_launch() {
             {
                 echo "stage=${'$'}1"
@@ -29,9 +31,13 @@ internal fun informationalTiming(scheduleEnabled: Boolean): List<BuildType> = li
                 echo "buildId=${'$'}{DISCORDKIT_CI_BUILD_ID:-unavailable}"
                 echo "configurationId=${'$'}{DISCORDKIT_TIMING_CONFIGURATION:-unavailable}"
                 echo "assignedRevision=${'$'}{DISCORDKIT_VCS_REVISION:-unavailable}"
+                echo "startedAtEpoch=${'$'}{DISCORDKIT_TIMING_STARTED_AT:-unavailable}"
             } > '$launchMarker.tmp'
             mv '$launchMarker.tmp' '$launchMarker'
         }
+        record_timing_launch agent-setup
+        DISCORDKIT_TIMING_STARTED_AT="${'$'}(date +%%s)"
+        export DISCORDKIT_TIMING_STARTED_AT
         record_timing_launch agent-setup
     """.trimIndent()
     agentBuild(id, "Benchmarks — ${agent.platformLabel}", """

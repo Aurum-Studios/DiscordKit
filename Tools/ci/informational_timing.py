@@ -7,6 +7,7 @@
 
 from dataclasses import asdict
 from pathlib import Path
+import errno
 import os
 import platform as host
 import re
@@ -35,6 +36,7 @@ BUILD_SECONDS = 1800
 LINUX_LOAD_BUILD_SECONDS = 2400
 VALIDATION_SECONDS = 30
 MAX_ARTIFACT_BYTES = 512 * runner.MIB
+STARTED_AT_ENV = "DISCORDKIT_TIMING_STARTED_AT"
 CI_VARIABLES = {
     "assignedRevision": "DISCORDKIT_VCS_REVISION",
     "buildId": "DISCORDKIT_CI_BUILD_ID",
@@ -85,7 +87,7 @@ def verify_checkout(repository, assigned_revision):
     revision = runner.capture(["git", "rev-parse", "HEAD"], repository)
     if (not re.fullmatch(r"[0-9a-f]{40}", revision)
             or (assigned_revision is not None and assigned_revision != revision)
-            or runner.capture(["git", "status", "--porcelain", "--untracked-files=no"], repository)):
+            or runner.capture(["git", "status", "--porcelain", "--untracked-files=all"], repository)):
         raise ValueError("clean checkout must match the assigned benchmark revision")
     return revision
 
@@ -138,6 +140,20 @@ def preflight(repository, output, platform_output, platform, cancellation):
         raise ProcessFailure("platform check", "cancelled") from error
     except subprocess.TimeoutExpired as error:
         raise ProcessFailure("platform check", "timed_out") from error
+    finally:
+        receipt_path = diagnostics / "probe.receipt.json"
+        if receipt_path.exists():
+            try:
+                receipt = read_object(receipt_path)
+                cleanup = receipt.get("cleanup", {})
+                closed = (receipt.get("status") != "running"
+                          and (receipt.get("pid") is None
+                               or (cleanup.get("parentReaped") is True
+                                   and cleanup.get("groupState") in {"gone", "zombies-only"})))
+            except FAILURES:
+                closed = False
+            if not closed:
+                raise ProcessFailure("platform check", "cleanup_failed")
     probe = read_object(platform_output / "probe.json")
     if (probe.get("status") != "passed" or probe.get("platform") != platform
             or not isinstance(probe.get("buildCompatibility"), dict)):
@@ -192,6 +208,38 @@ def verify_report_receipts(receipts, paths):
             raise ValueError(f"report changed after supervised collection: {path.name}")
 
 
+def verify_native_workload(row, native, identity):
+    """Match sealed CLI inputs with the dimensions reported by their Swift producers."""
+    arguments = row.arguments[1:] if row.product == "load" else row.arguments
+    options = dict(zip(arguments[::2], arguments[1::2], strict=True))
+    dimensions = {"--duration-seconds": "durationCapSeconds"}
+    if row.product == "load":
+        dimensions.update({"--requests": "requests", "--warmup-requests": "warmupRequests",
+                           "--concurrency": "configuredConcurrency", "--working-set": "workingSet",
+                           "--identities": "identities", "--hit-percent": "hitPercent"})
+        cohort = min(int(options["--concurrency"]), int(options["--requests"]))
+    elif row.product == "timing":
+        dimensions.update({"--iterations": "iterationsPerWorkerCap",
+                           "--warmup-iterations": "warmupIterationsPerWorkerCap"})
+        cohort = int(options["--concurrency"])
+    else:
+        dimensions.update({"--batch-size": "batchSize", "--batches": "batchesCap",
+                           "--warmup-batches": "warmupBatchesCap"})
+        cohort = 1
+
+    sizes = identity.get("inputSizes", {})
+    expected = {"seed": int(options["--seed"]), "concurrency": cohort,
+                "requestedWarmupNanoseconds": int(options["--warmup-seconds"]) * 1_000_000_000}
+    configuration = native.get("configuration", {})
+    if (not isinstance(sizes, dict)
+            or any(type(identity.get(key)) is not int or identity[key] != value for key, value in expected.items())
+            or any(type(sizes.get(key)) is not int or sizes[key] != int(options[option])
+                   for option, key in dimensions.items() if option in options)
+            or ("--adapter" in options and (not isinstance(configuration, dict)
+                                           or configuration.get("adapter") != options["--adapter"]))):
+        raise ValueError(f"reported workload dimensions do not match {row.id}")
+
+
 def native_measurement(repository, directory, row, executable, validator, cancellation):
     """Run one finite Swift case and verify the native/common pair belongs to it."""
     capture = directory / "capture"
@@ -204,7 +252,8 @@ def native_measurement(repository, directory, row, executable, validator, cancel
     verify_report_receipts(result["reports"], (native_path, common_path))
     native, common = read_object(native_path), read_object(common_path)
     identity = common.get("identity", {})
-    if (native.get("common") != common or identity.get("scenario") != row.scenario
+    if (native.get("common") != common or not isinstance(identity, dict)
+            or identity.get("scenario") != row.scenario
             or identity.get("profile") != "smoke"
             or (row.native_format is not None and
                 (native.get("format") != row.native_format or type(native.get("schemaVersion")) is not int
@@ -212,6 +261,7 @@ def native_measurement(repository, directory, row, executable, validator, cancel
         raise ValueError(f"native/common evidence does not match {row.id}")
     if row.product == "timing" and identity.get("instrumentation") != row.arguments[1]:
         raise ValueError("instrumentation report used a different mode")
+    verify_native_workload(row, native, identity)
     return checked_measurement(directory / "validation", common_path, validator, cancellation)
 
 
@@ -339,31 +389,77 @@ def result_status(error, cancellation):
     return "failed"
 
 
-def retain_artifacts(output, directory, previous):
-    """Index this owned stage and enforce the aggregate byte ceiling before publication."""
+def apply_setup_budget(manifest, cancellation):
+    """Charge shell setup once, then continue with the monotonic deadline."""
+    started = os.environ.get(STARTED_AT_ENV)
+    if started is None and manifest["buildId"] is None:
+        return
+    now = int(time.time())
+    if not re.fullmatch(r"[1-9][0-9]{0,11}", started or "") or int(started) > now:
+        raise ValueError(f"missing or invalid {STARTED_AT_ENV}")
+    elapsed = now - int(started)
+    cancellation.deadline -= elapsed
+    manifest["setupSeconds"] = elapsed
+    cancellation.check()
+
+
+def publish_artifacts(raw_root, source, publish_root, previous):
+    """Validate and atomically promote one closed subtree from outside upload roots."""
+    artifacts = timing_report.collect_artifacts(raw_root, source)
+    if sum(item["bytes"] for item in [*previous, *artifacts]) > MAX_ARTIFACT_BYTES:
+        raise ValueError("benchmark artifacts exceed the aggregate 512 MiB ceiling")
+    destination = publish_root / source.relative_to(raw_root)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        raise FileExistsError(f"publication scope already exists: {destination.name}")
     try:
-        artifacts = timing_report.collect_artifacts(output, directory)
-        if sum(item["bytes"] for item in [*previous, *artifacts]) > MAX_ARTIFACT_BYTES:
-            raise ValueError("benchmark artifacts exceed the aggregate 512 MiB ceiling")
-    except (OSError, ValueError):
-        # The run owns this fresh, joined stage. Remove rejected bytes from
-        # the upload root while keeping previous checkpoints and their evidence.
-        with tempfile.TemporaryDirectory(prefix="timing-rejected-", dir=output.parent) as holding:
-            directory.rename(Path(holding) / "stage")
-        raise
+        source.rename(destination)
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        # Keep partially copied bytes outside the publish root on a second volume.
+        with tempfile.TemporaryDirectory(prefix=".timing-publish-", dir=publish_root.parent) as temporary:
+            staged = Path(temporary) / "stage"
+            shutil.copytree(source, staged)
+            staged.rename(destination)
+        shutil.rmtree(source)
     return artifacts
 
 
-def run(repository, output, platform_output, platform, profile):
-    """Execute a fresh informational job and leave observable partial evidence on failure.
+def unconfirmed_cleanup(error):
+    """Recognize failures whose raw workspace may still have active writers."""
+    return isinstance(error, ProcessFailure) and error.status == "cleanup_failed"
 
-    Local invocations may omit TeamCity identity. Any supplied TeamCity identity
-    must bind to the actual clean source. Each selected product builds once
-    before measurements, and each selected row reaches a visible terminal state.
+
+def finalize(output, manifest, selected, cancellation):
+    """Publish a terminal result with the job signal handler still installed."""
+    if manifest["status"] == "completed" and cancellation.requested:
+        manifest.update(status=result_status(None, cancellation), stage="reconcile",
+                        reason="job stopped before the terminal checkpoint")
+    for _, entry in selected:
+        if entry["status"] in ("pending", "running"):
+            terminal = manifest["status"]
+            entry.update(status=terminal if terminal in ("cancelled", "timed_out") else "blocked",
+                         reason=f"job stopped during {manifest['stage']}")
+    timing_report.checkpoint(output, manifest)
+    if manifest["status"] == "completed" and cancellation.requested:
+        manifest.update(status=result_status(None, cancellation), stage="reconcile",
+                        reason="job stopped during the terminal checkpoint")
+        timing_report.checkpoint(output, manifest)
+
+
+def run(repository, output, platform_output, platform, profile):
+    """Run a fresh informational job and retain bounded, closed evidence on failure.
+
+    TeamCity identity binds to the actual clean source. Each selected product
+    builds once before measurement. Agents write each stage outside the
+    publish roots and expose it only after teardown and budget verification.
     """
+    scratch_parent = (repository / ".build").resolve()
+    publish_roots = (output, platform_output)
     if (platform not in timing_inventory.PLATFORMS or profile not in timing_inventory.PROFILES
-            or output == platform_output or output.is_relative_to(platform_output)
-            or platform_output.is_relative_to(output) or output.exists() or platform_output.exists()):
+            or output.is_relative_to(platform_output) or platform_output.is_relative_to(output)
+            or any(root.exists() or scratch_parent.is_relative_to(root) for root in publish_roots)):
         print("Informational timing requires a known profile and platform and two distinct fresh output directories.",
               file=sys.stderr)
         return 1
@@ -374,25 +470,44 @@ def run(repository, output, platform_output, platform, profile):
     previous_handlers = {value: signal.signal(value, cancellation.request) for value in (signal.SIGINT, signal.SIGTERM)}
     artifacts = []
     owned_output = False
+    scratch = None
+    unsafe_scope = None
     try:
         output.mkdir(parents=True, exist_ok=False)
         owned_output = True
         timing_report.checkpoint(output, manifest)
         check_identity(manifest)
+        apply_setup_budget(manifest, cancellation)
         if not selected or len({row.id for row in rows}) != len(rows):
             raise ValueError("benchmark plan contains no applicable rows or duplicate identities")
         manifest["sourceRevision"] = verify_checkout(repository, manifest["assignedRevision"])
+
+        scratch_parent.mkdir(parents=True, exist_ok=True)
+        scratch = Path(tempfile.mkdtemp(prefix="timing-work-", dir=scratch_parent))
+        raw_timing = scratch / "timing"
+        raw_timing.mkdir()
+        raw_platform = scratch / "platform"
         try:
-            probe = preflight(repository, output, platform_output, platform, cancellation)
+            probe = preflight(repository, raw_timing, raw_platform, platform, cancellation)
             manifest["toolchain"] = probe.get("buildCompatibility", {})
+        except FAILURES as error:
+            if unconfirmed_cleanup(error):
+                unsafe_scope = "preflight"
+            raise
         finally:
-            probe_path = platform_output / "probe.json"
-            if probe_path.is_file():
-                manifest["platformEvidence"] = os.path.relpath(probe_path, output)
-            if (output / "preflight").is_dir():
-                items = retain_artifacts(output, output / "preflight", artifacts)
-                manifest["artifacts"].extend(items)
-                artifacts.extend(items)
+            if unsafe_scope is None:
+                diagnostics = raw_timing / "preflight"
+                if diagnostics.is_dir():
+                    items = publish_artifacts(raw_timing, diagnostics, output, artifacts)
+                    manifest["artifacts"].extend(items)
+                    artifacts.extend(items)
+                if raw_platform.is_dir():
+                    items = publish_artifacts(raw_platform, raw_platform, platform_output, artifacts)
+                    manifest["platformArtifacts"] = items
+                    artifacts.extend(items)
+                    probe_path = platform_output / "probe.json"
+                    if probe_path.is_file():
+                        manifest["platformEvidence"] = os.path.relpath(probe_path, output)
 
         manifest["stage"] = "build"
         jobs = native_jobs.bounded_jobs(4)
@@ -404,12 +519,17 @@ def run(repository, output, platform_output, platform, profile):
         products = {}
         for product_id in dict.fromkeys(("validator", *(row.product for row, _ in selected))):
             cancellation.check()
-            directory = output / "builds" / product_id
+            directory = raw_timing / "builds" / product_id
             try:
-                products[product_id] = build(repository, directory, product_id, platform, jobs, cancellation)
+                executable, receipt = build(repository, directory, product_id, platform, jobs, cancellation)
+                products[product_id] = executable, output / receipt.relative_to(raw_timing)
+            except FAILURES as error:
+                if unconfirmed_cleanup(error):
+                    unsafe_scope = f"builds/{product_id}"
+                raise
             finally:
-                if directory.is_dir():
-                    items = retain_artifacts(output, directory, artifacts)
+                if unsafe_scope is None and directory.is_dir():
+                    items = publish_artifacts(raw_timing, directory, output, artifacts)
                     artifacts.extend(items)
                     manifest["artifacts"].extend(items)
                 timing_report.checkpoint(output, manifest)
@@ -418,12 +538,11 @@ def run(repository, output, platform_output, platform, profile):
         manifest["stage"] = "measure"
         for row, entry in selected:
             cancellation.check()
-            directory = output / "suites" / row.id
+            directory = raw_timing / "suites" / row.id
             directory.mkdir(parents=True, exist_ok=False)
             entry["status"] = "running"
             timing_report.checkpoint(output, manifest)
             executable, receipt = products[row.product]
-            unsafe_cleanup = False
             try:
                 if row.fixture is not None:
                     entry["fixture"] = {"path": row.fixture, "sha256": runner.sha256_file(repository / row.fixture)}
@@ -433,11 +552,11 @@ def run(repository, output, platform_output, platform, profile):
                 entry.update(status="completed", measurements=measurements)
             except FAILURES as error:
                 entry.update(status=result_status(error, cancellation), reason=str(error)[:512])
-                unsafe_cleanup = isinstance(error, ProcessFailure) and error.status == "cleanup_failed"
-            if unsafe_cleanup:
-                raise ValueError(f"{row.id} could not confirm process ownership cleanup")
+                if unconfirmed_cleanup(error):
+                    unsafe_scope = f"suites/{row.id}"
+                    raise
             try:
-                entry["artifacts"] = retain_artifacts(output, directory, artifacts)
+                entry["artifacts"] = publish_artifacts(raw_timing, directory, output, artifacts)
                 artifacts.extend(entry["artifacts"])
             except FAILURES as error:
                 entry.update(status="failed", reason=str(error)[:512])
@@ -452,6 +571,7 @@ def run(repository, output, platform_output, platform, profile):
         verify_builds(products)
         if verify_checkout(repository, manifest["assignedRevision"]) != manifest["sourceRevision"]:
             raise ValueError("benchmark source changed during the run")
+        cancellation.check()
         failures = [entry for _, entry in selected if entry["status"] != "completed"]
         if failures:
             manifest.update(status="failed", reason=f"{len(failures)} required benchmark row(s) failed")
@@ -460,15 +580,22 @@ def run(repository, output, platform_output, platform, profile):
     except FAILURES as error:
         manifest.update(status=result_status(error, cancellation), reason=str(error)[:512])
     finally:
-        for _, entry in selected:
-            if entry["status"] in ("pending", "running"):
-                terminal = manifest["status"]
-                entry.update(status=terminal if terminal in ("cancelled", "timed_out") else "blocked",
-                             reason=f"job stopped during {manifest['stage']}")
-        for value, handler in previous_handlers.items():
-            signal.signal(value, handler)
-        if owned_output:
-            timing_report.checkpoint(output, manifest)
+        try:
+            if scratch is not None:
+                if unsafe_scope is None:
+                    try:
+                        shutil.rmtree(scratch)
+                    except OSError as error:
+                        manifest.update(status=result_status(error, cancellation), reason="could not remove timing scratch")
+                        unsafe_scope = "scratch cleanup"
+                if unsafe_scope is not None:
+                    manifest["withheldArtifacts"] = {"stage": unsafe_scope, "scratchDirectory": scratch.name,
+                                                     "cleanup": "agent cleanup after checking process ownership"}
+            if owned_output:
+                finalize(output, manifest, selected, cancellation)
+        finally:
+            for value, handler in previous_handlers.items():
+                signal.signal(value, handler)
     if manifest["status"] != "completed":
         print(f"Informational timing ended during {manifest['stage']}: {manifest.get('reason', manifest['status'])}",
               file=sys.stderr)

@@ -5,7 +5,7 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 copyright:end -->
 
-# DKIT-14 · Planning evidence
+# DKIT-14 · Run evidence
 
 ## Source and hosted baseline
 
@@ -97,10 +97,41 @@ hosts. No TeamCity configuration was imported or benchmark queued.
 | AC-02 | The sealed inventory and suite selection tests cover both host contracts. | Full default execution, complete suite entries and measured clean/warm costs on both hosts. |
 | AC-03 | Ledger, artifact digest, failure, partial result and cancellation tests passed. Generated job retains the early shell marker. | Retrievable artifacts on both hosts and a failed/partial hosted witness. |
 | AC-04 | Valid timings are informational. Integrity and comparison regressions and generated certification graph checks passed. | Assert the imported graph and compare actual outcomes. |
-| AC-05 | Existing macOS failure remains unattributed after hosted history read-back. | Paired exact-source pilot defaults, retirement and final paired acceptance. | The committed plan enumerates exact source and hosted verification, documentation and rollout gates. The plan and initial records remain readable from the implementation lineage.
+| AC-05 | Existing macOS failure remains unattributed after hosted history read-back. | Paired exact-source pilot defaults, retirement and final paired acceptance. |
+
+The committed plan enumerates source and hosted verification, documentation
+and rollout gates. The plan and initial records remain readable from the
+implementation lineage.
 The implementation ref stays through review. Release the included clean
 planning predecessor at handoff and record the verified disposition with
 the exact review tip. Owned native compiler, Maven and fixture scratch was
 released. Existing shared SwiftPM and Maven caches stay under their owners'
 retention policies. Publication is pending a verified managed Project History
 receipt in this clone.
+
+## Rework after the blocked initial review
+
+Reused the same issue, run and implementation ref from
+`8db030f40e484ae2656ecbba345897038ab33039` against
+`ab2d7e16f97b4fb5599b4f592aa110df84d3bd67`. The rejected commit, blocked
+verdict and original receipt are preserved. The accepted plan and hosted
+acceptance scope continue to apply. [Independent review](../../../Reviews/DKIT-14.md)
+
+| Finding | Rework and regression evidence |
+| --- | --- |
+| DKIT-14-R1 | Recheck cancellation and the deadline after final release receipt and source verification. Keep the handler installed while checkpointing the terminal result. Deterministic SIGTERM and elapsed deadline tests keep completed rows but produce a failed or interrupted run. |
+| DKIT-14-R2 | Check Git for both tracked and non-ignored untracked inputs at admission and reconciliation. A temporary Git fixture permits ignored build output and rejects an untracked Swift source file. |
+| DKIT-14-R3 | Match producer seed, measured cohort, requested warmup and each selected producer's declared workload dimensions, including REST adapter and applicable load and batch caps. Gateway fixtures reject wrong seed, cohort, request count and malformed dimensions. |
+| DKIT-14-R4 | Run probe, build and observation stages outside the upload roots. Promote closed evidence after size and digest checks, including platform artifacts in the aggregate budget. Tests cover confirmed failure, over-budget closed evidence, and unconfirmed probe, build and row teardown. Unconfirmed scratch stays outside the upload roots for agent cleanup and the manifest names the withheld stage. |
+| DKIT-14-R5 | Preserve `countUnit` and `throughputUnit` in the manifest and summary. Foundation and media tests show batch counts and calls per second. Legacy or unknown units remain unavailable. |
+
+The TeamCity shell now captures the launch epoch before setup. The runner
+charges setup against its 215-minute budget and records terminal evidence when
+setup exhausts it. The 230-minute TeamCity limit leaves time for publication.
+The AC-05 evidence row and the operator documentation were corrected.
+
+Local focused checks passed 39 timing CI tests, 29 shared benchmark runner
+tests, 36 load timing wrapper tests and 33 DSL script tests. The live pilot,
+successful defaults on the pinned hosts and retirement of the remaining
+legacy configuration still require their delivery and verification gates.
+The exact successor and read-back are recorded in the rework handoff.

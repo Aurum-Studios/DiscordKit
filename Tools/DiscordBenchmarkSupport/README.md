@@ -173,35 +173,51 @@ python3 Tools/ci/timing_jobs.py informational --platform macos-arm64 --profile d
   --output .build/informational/timing --platform-output .build/informational/platform
 ```
 
-TeamCity passes the assigned revision, build ID and configuration ID using
-`DISCORDKIT_VCS_REVISION`, `DISCORDKIT_CI_BUILD_ID` and
-`DISCORDKIT_TIMING_CONFIGURATION`. Omit all three variables for a local run. `default` selects the portable
-smoke inventory. `stress`, `soak` and `integration` each select one longer
-workload from the [inventory](../ci/timing_inventory.py). Release products and
-the common validator build once on the reporting host with the admitted SwiftPM
-width. All required build receipts must pass before measurements start.
+TeamCity provides `DISCORDKIT_VCS_REVISION`, `DISCORDKIT_CI_BUILD_ID` and
+`DISCORDKIT_TIMING_CONFIGURATION`, plus `DISCORDKIT_TIMING_STARTED_AT` as whole
+Unix epoch seconds captured before agent setup. The 215-minute execution
+budget includes setup. TeamCity's 230-minute limit provides the remaining
+publication margin. Omit the CI variables for a local run. The local budget
+starts when the runner starts.
+
+`default` selects the portable smoke inventory. `stress`, `soak` and
+`integration` each select one longer workload. Release products and the common
+validator build once on the reporting host with the admitted SwiftPM width.
+The checkout must match its assigned revision and have clean tracked and
+non-ignored untracked status. Ignored build output may remain. All required
+build receipts must pass before measurements start. Producer reports must
+match the planned workload dimensions declared for the row.
+[Timing inventory](../ci/timing_inventory.py)
 
 Open `timing/summary.md` for the run status, suite rows and printable
 measurements. Download `timing/manifest.json` for the complete ledger. Its
 `format` is `DiscordKitInformationalTiming`, with integer `schemaVersion` 1.
 It records source and assigned revisions, platform, architecture, toolchain,
 profile, product, workload options and optional fixture digests. Each row
-records its status, reason, metric populations and artifact index. The
-artifact entries give relative `path`, `bytes` and `sha256`. The timing
-evidence index has a 512 MiB job ceiling and a 32 MiB per-file ceiling. Native reports,
-common envelopes, release receipts and bounded logs are original evidence.
-The platform probe supplies native compiler and runtime evidence.
+records its status, reason, metric populations and artifact index. Artifact
+entries give relative `path`, `bytes` and `sha256`. The timing evidence index
+has a 512 MiB job ceiling and a 32 MiB per-file ceiling. Native reports, common
+envelopes, release receipts and bounded logs are original evidence. The
+platform probe supplies native compiler and runtime evidence.
 
-Each population retains exact counts, the reported units and the original
-percentile estimate or reason it is unavailable. Legacy cache soak reports
-retain their raw resource and continuity evidence. Their unqualified common
-envelope may have unavailable measurements. The manifest reports schema and
-workload integrity failures and includes published partial evidence. Its
-status is authoritative if an interruption leaves the Markdown one checkpoint
-behind. Rows also distinguish skipped profiles and work blocked by an earlier
-stage. Exit `0` means all selected work completed, `1` means the job failed
-or timed out, and `130` means the job was interrupted. The result applies no
-numerical regression policy. Use the [reviewed comparison workflow](#paired-capture-and-reviewed-regression-policies) for comparison policy and baseline work.
+The runner collects stage output outside the published artifact roots and
+promotes it after the stage closes and its retained files pass the evidence
+bounds. Unconfirmed process cleanup leaves a failure checkpoint and excludes
+the affected raw output from publication. Earlier closed-stage artifacts
+remain readable.
+
+Each measurement includes `countUnit` and `throughputUnit` when the producer
+defines those populations. Foundation and media count batches and report
+throughput in calls per second. Histogram estimates use nanoseconds and keep
+their original values, bounds or reasons for unavailability. Legacy cache soak
+reports retain their raw resource and continuity evidence. Their common
+envelope may have unavailable units and measurements. The manifest reports
+schema and workload integrity failures. Its status is authoritative if an
+interruption stops the Markdown update. Rows also distinguish skipped
+profiles and work blocked by an earlier stage. Exit `0` means all selected
+work completed, `1` means the job failed or timed out, and `130` means it was
+interrupted. Measurements remain informational.
+[Reviewed comparisons and baseline policy](#paired-capture-and-reviewed-regression-policies)
 
 ## Release preparation and fresh processes
 
