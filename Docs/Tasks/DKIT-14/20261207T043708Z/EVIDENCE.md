@@ -68,6 +68,27 @@ navigation and anchor checks and the offline render of the YouTrack guide
 inventory passed without link warnings. The installed Xcode Swift 6.4.2 ran
 68 DiscordBenchmarkSupport tests as a local compatibility check.
 
+## Exact source and settings checkpoint
+
+The implementation and settings checkpoint was
+`12d8adc2f6864780dd866c73c7f94e4cb12f5d48` against base
+`ab2d7e16f97b4fb5599b4f592aa110df84d3bd67`. Full Python CI passed 724 tests
+with eight skips (732 total). Shared driver, load timing and DSL script checks
+passed 29, 36 and 33 respectively. Source preflight, 32 DocC example snapshots,
+copyright and whitespace checks passed. Exact-revision local Knowledge Base
+verification read 30 sources and planned 36 pages with zero link warnings.
+The browser suite passed 38 tests at the runner checkpoint. The sealed review
+candidate adds only this evidence and state record to the source/settings
+checkpoint.
+
+A real local macOS informational launch on the checkpoint exited 1 at native
+preflight, retaining `timing/manifest.json`, `timing/summary.md` and
+`platform/probe.json`. The probe identified the toolchain mismatch
+(available Swift 6.4.2, required Swift 6.4.1). All selected rows were blocked
+before builds. This established launch and failure evidence locally. Successful
+same-revision default rows and timings still require qualified macOS and Linux
+hosts. No TeamCity configuration was imported or benchmark queued.
+
 ## Acceptance coverage and retention
 
 | Criterion | Source and local coverage | Hosted evidence still required |
@@ -76,4 +97,10 @@ inventory passed without link warnings. The installed Xcode Swift 6.4.2 ran
 | AC-02 | The sealed inventory and suite selection tests cover both host contracts. | Full default execution, complete suite entries and measured clean/warm costs on both hosts. |
 | AC-03 | Ledger, artifact digest, failure, partial result and cancellation tests passed. Generated job retains the early shell marker. | Retrievable artifacts on both hosts and a failed/partial hosted witness. |
 | AC-04 | Valid timings are informational. Integrity and comparison regressions and generated certification graph checks passed. | Assert the imported graph and compare actual outcomes. |
-| AC-05 | Existing macOS failure remains unattributed after hosted history read-back. | Paired exact-source pilot defaults, retirement and final paired acceptance. | The committed plan enumerates exact source and hosted verification, documentation and rollout gates. Planning state and checks remain readable on the retained `plan/DKIT14` ref. The attached checkout is retained for exact-SHA approval and successor handoff. No temporary platform builds, output bundles or hosted jobs need cleanup from planning.
+| AC-05 | Existing macOS failure remains unattributed after hosted history read-back. | Paired exact-source pilot defaults, retirement and final paired acceptance. | The committed plan enumerates exact source and hosted verification, documentation and rollout gates. The plan and initial records remain readable from the implementation lineage.
+The implementation ref stays through review. Release the included clean
+planning predecessor at handoff and record the verified disposition with
+the exact review tip. Owned native compiler, Maven and fixture scratch was
+released. Existing shared SwiftPM and Maven caches stay under their owners'
+retention policies. Publication is pending a verified managed Project History
+receipt in this clone.
