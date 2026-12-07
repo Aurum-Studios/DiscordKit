@@ -30,6 +30,12 @@ The following ran against the exact verified plan base on macOS ARM64 27.2.1 wit
 
 Local filesystem reported approximately 308 GiB available before the plan edits. This is a filesystem observation only. No heavy cache allocation was requested or admitted.
 
+## Phase 1 inventory
+
+The approved timing suites now have 19 stable rows in source. Both hosts share 16 default rows. The separate stress, soak and integration selections each choose one bounded wrapper with the existing measured duration. The DSL row preserves one fresh-process pair. Direct load commands use exact cases and avoid unrelated wrapper expansion. The inventory binds row labels, platform, required product, expected scenario/schema and fixture paths when an external descriptor is used.
+
+The four inventory unit tests passed on macOS ARM64. The active TeamCity settings still match the verified base. No matching original macOS failure receipt was visible and no hosted build was started. [Sealed inventory](../../../../Tools/ci/timing_inventory.py)
+
 ## Acceptance coverage and retention
 
-AC-01–05 are planned. Existing checks establish baseline helper behavior and no implementation evidence for the new jobs. The committed plan enumerates exact source and hosted verification, documentation and rollout gates. Planning state and checks remain readable on the retained `plan/DKIT14` ref. The attached checkout is retained for exact-SHA approval and successor handoff. No temporary platform builds, output bundles or hosted jobs need cleanup from planning.
+AC-02 has local inventory coverage. AC-05 retains the hosted history diagnostic limit. AC-01, AC-03 and AC-04 still require the runner and settings candidate. The committed plan enumerates exact source and hosted verification, documentation and rollout gates. Planning state and checks remain readable on the retained `plan/DKIT14` ref. The attached checkout is retained for exact-SHA approval and successor handoff. No temporary platform builds, output bundles or hosted jobs need cleanup from planning.
