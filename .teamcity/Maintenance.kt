@@ -9,34 +9,54 @@ import jetbrains.buildServer.configs.kotlin.*
 import jetbrains.buildServer.configs.kotlin.triggers.ScheduleTrigger
 import jetbrains.buildServer.configs.kotlin.triggers.schedule
 
-/** Run the selected informational profiles sequentially and retain each profile's evidence. */
-internal fun periodicTiming(scheduleEnabled: Boolean): BuildType =
-    agentBuild("TimingStress", "Qualification — Informational Timing (macOS ARM64)", """
-        case "${'$'}TIMING_PROFILE" in
-            all) set -- stress soak integration ;;
-            stress|soak|integration) set -- "${'$'}TIMING_PROFILE" ;;
-            *) echo 'Select all, stress, soak, or integration' >&2; exit 2 ;;
-        esac
-        python3 Tools/ci/platform_probe.py --platform macos-arm64 --output $output/platform
-        status=0
-        for profile in "${'$'}@"; do
-            if ! python3 Tools/ci/timing_jobs.py periodic --profile "${'$'}profile" --output "$output/timing/${'$'}profile"; then
-                status=1
-            fi
-        done
-        git diff --exit-code
-        exit "${'$'}status"
-    """.trimIndent(), 45 + 65 + 120, Agent.Mac, native = true) {
-        vcs { branchFilter = defaultBranch }
+/**
+ * Register both manual benchmark jobs under their existing IDs so saved build links stay valid.
+ *
+ * [scheduleEnabled] enables only the macOS default profile on the default branch.
+ * Each native agent runs the selected inventory with time reserved for evidence publication.
+ */
+internal fun informationalTiming(scheduleEnabled: Boolean): List<BuildType> = listOf(
+    Triple("TimingStress", "macos-arm64", Agent.Mac),
+    Triple("LinuxTimingComparison", "linux-x64", Agent.Linux),
+).map { (id, platform, agent) ->
+    val launchMarker = "$output/timing-launch/launch.txt"
+    val start = """
+        mkdir -p '$output/timing-launch'
+        record_timing_launch() {
+            {
+                echo "stage=${'$'}1"
+                echo 'platform=$platform'
+                echo "buildId=${'$'}{DISCORDKIT_CI_BUILD_ID:-unavailable}"
+                echo "configurationId=${'$'}{DISCORDKIT_TIMING_CONFIGURATION:-unavailable}"
+                echo "assignedRevision=${'$'}{DISCORDKIT_VCS_REVISION:-unavailable}"
+            } > '$launchMarker.tmp'
+            mv '$launchMarker.tmp' '$launchMarker'
+        }
+        record_timing_launch agent-setup
+    """.trimIndent()
+    agentBuild(id, "Benchmarks — ${agent.platformLabel}", """
+        record_timing_launch runner
+        exec python3 Tools/ci/timing_jobs.py informational --platform $platform --profile "${'$'}TIMING_PROFILE" \
+            --output '$output/timing' --platform-output '$output/platform'
+    """.trimIndent(), 230, agent, native = true, beforeSetup = start) {
+        description = "Run the default offline benchmarks or choose another profile in Run Custom Build."
         maxRunningBuilds = 1
         publishArtifacts = PublishMode.ALWAYS
-        artifactRules = "+:$output/platform/** => platform\n+:$output/timing/** => timing"
+        val artifacts = listOf(
+            "+:$launchMarker => timing",
+            "+:$output/timing/** => timing",
+            "+:$output/platform/** => platform",
+        )
+        artifactRules = (if (agent == Agent.Mac)
+            artifacts + "+:$output/evidence/swift-toolchain.json => platform" else artifacts).joinToString("\n")
         params {
-            select("timing.profile", "all", label = "Informational timing profile", display = ParameterDisplay.PROMPT,
-                options = listOf("all", "stress", "soak", "integration"))
+            select("timing.profile", "default", label = "Benchmark profile",
+                description = "Default runs the short suite. Stress, soak, and integration select longer workloads.",
+                display = ParameterDisplay.NORMAL, options = listOf("default", "stress", "soak", "integration"))
             param("env.TIMING_PROFILE", "%timing.profile%")
+            param("env.DISCORDKIT_TIMING_CONFIGURATION", "%system.teamcity.buildType.id%")
         }
-        if (scheduleEnabled) triggers {
+        if (scheduleEnabled && agent == Agent.Mac) triggers {
             schedule {
                 schedulingPolicy = weekly { dayOfWeek = ScheduleTrigger.DAY.Sunday; hour = 7; minute = 41 }
                 branchFilter = defaultBranch
@@ -45,13 +65,12 @@ internal fun periodicTiming(scheduleEnabled: Boolean): BuildType =
             }
         }
     }
+}
 
-/** Capture or evaluate an explicitly selected comparison on one compatible host. */
-internal fun controlledTiming(): List<BuildType> = listOf(
-    Triple("Linux", "linux-x64", Agent.Linux), Triple("Mac", "macos-arm64", Agent.Mac),
-).map { (id, platform, agent) ->
-    agentBuild("${id}TimingComparison", "Qualification — Controlled Timing Comparison (${agent.platformLabel})", """
-        python3 Tools/ci/platform_probe.py --platform $platform --output $output/platform
+/** Preserve the macOS controlled comparison configuration during the hosted pilot. */
+internal val legacyMacControlledTiming =
+    agentBuild("MacTimingComparison", "Qualification — Controlled Timing Comparison (${Agent.Mac.platformLabel})", """
+        python3 Tools/ci/platform_probe.py --platform macos-arm64 --output $output/platform
         case "${'$'}TIMING_STAGE" in
             capture)
                 python3 Tools/ci/timing_jobs.py controlled --stage capture --spec "${'$'}TIMING_SPEC" \
@@ -64,7 +83,7 @@ internal fun controlledTiming(): List<BuildType> = listOf(
             *) exit 2 ;;
         esac
         git diff --exit-code
-    """.trimIndent(), 110, agent, native = true) {
+    """.trimIndent(), 110, Agent.Mac, native = true) {
         maxRunningBuilds = 1
         publishArtifacts = PublishMode.ALWAYS
         artifactRules = "+:$output/platform/** => platform\n+:$output/timing/** => timing"
@@ -81,7 +100,6 @@ internal fun controlledTiming(): List<BuildType> = listOf(
             param("env.TIMING_POLICY", "%timing.policy%")
         }
     }
-}
 
 /** Collect weekly upstream review inputs separately from the human maintenance gate. */
 internal val UpstreamReview = agentBuild("UpstreamReview", "Qualification — Upstream Review Evidence", """

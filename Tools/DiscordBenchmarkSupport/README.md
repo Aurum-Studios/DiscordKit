@@ -173,8 +173,9 @@ python3 Tools/ci/timing_jobs.py informational --platform macos-arm64 --profile d
   --output .build/informational/timing --platform-output .build/informational/platform
 ```
 
-TeamCity passes the assigned revision, build ID and configuration ID. Omit all
-three CI identity variables for a local run. `default` selects the portable
+TeamCity passes the assigned revision, build ID and configuration ID using
+`DISCORDKIT_VCS_REVISION`, `DISCORDKIT_CI_BUILD_ID` and
+`DISCORDKIT_TIMING_CONFIGURATION`. Omit all three variables for a local run. `default` selects the portable
 smoke inventory. `stress`, `soak` and `integration` each select one longer
 workload from the [inventory](../ci/timing_inventory.py). Release products and
 the common validator build once on the reporting host with the admitted SwiftPM
@@ -186,7 +187,8 @@ measurements. Download `timing/manifest.json` for the complete ledger. Its
 It records source and assigned revisions, platform, architecture, toolchain,
 profile, product, workload options and optional fixture digests. Each row
 records its status, reason, metric populations and artifact index. The
-artifact entries give relative `path`, `bytes` and `sha256`. Native reports,
+artifact entries give relative `path`, `bytes` and `sha256`. The timing
+evidence index has a 512 MiB job ceiling and a 32 MiB per-file ceiling. Native reports,
 common envelopes, release receipts and bounded logs are original evidence.
 The platform probe supplies native compiler and runtime evidence.
 
@@ -196,7 +198,8 @@ retain their raw resource and continuity evidence. Their unqualified common
 envelope may have unavailable measurements. The manifest reports schema and
 workload integrity failures and includes published partial evidence. Its
 status is authoritative if an interruption leaves the Markdown one checkpoint
-behind. Exit `0` means all selected work completed, `1` means the job failed
+behind. Rows also distinguish skipped profiles and work blocked by an earlier
+stage. Exit `0` means all selected work completed, `1` means the job failed
 or timed out, and `130` means the job was interrupted. The result applies no
 numerical regression policy. Use the [reviewed comparison workflow](#paired-capture-and-reviewed-regression-policies) for comparison policy and baseline work.
 

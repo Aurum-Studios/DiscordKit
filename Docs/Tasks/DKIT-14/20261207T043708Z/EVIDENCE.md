@@ -51,6 +51,29 @@ and 33 DSL script checks. The installed Xcode Swift 6.4.2 is newer than the
 job's exact Swift 6.4.1 pin. Native checks distinguishing that setup limit from
 the local producer check are recorded at the candidate checkpoint.
 
+## Phase 3 TeamCity settings
+
+Offline TeamCity 2026.2 DSL generation passed using Maven 3.9.11 and Java
+21.0.11 for default and synthetic release-enabled macOS schedule-on settings.
+There were 15 and 17 classic configurations respectively, with four product
+pipelines unchanged. Only TimingStress and LinuxTimingComparison class
+configurations differed from generated base settings. The two native shell
+scripts parsed with bash and sh. Stubbed Linux agent setup and runner failures
+retained the early launch marker and propagated their respective exit codes.
+The old macOS controlled comparison remains registered for the hosted pilot.
+
+The CI and TeamCity guides cover profiles, outputs, exact settings and source
+identity, specialist comparisons, pilot, retirement and rollback. Scoped
+navigation and anchor checks and the offline render of the YouTrack guide
+inventory passed without link warnings. The installed Xcode Swift 6.4.2 ran
+68 DiscordBenchmarkSupport tests as a local compatibility check.
+
 ## Acceptance coverage and retention
 
-AC-02–04 have local inventory, runner and artifact contract coverage. AC-05 retains the hosted history diagnostic limit. The TeamCity settings and all hosted acceptance are pending. The committed plan enumerates exact source and hosted verification, documentation and rollout gates. Planning state and checks remain readable on the retained `plan/DKIT14` ref. The attached checkout is retained for exact-SHA approval and successor handoff. No temporary platform builds, output bundles or hosted jobs need cleanup from planning.
+| Criterion | Source and local coverage | Hosted evidence still required |
+| --- | --- | --- |
+| AC-01 | Both replacement configurations generate with one optional profile and compatible native requirements. | Imported settings read-back and ordinary manual Run on both hosts. |
+| AC-02 | The sealed inventory and suite selection tests cover both host contracts. | Full default execution, complete suite entries and measured clean/warm costs on both hosts. |
+| AC-03 | Ledger, artifact digest, failure, partial result and cancellation tests passed. Generated job retains the early shell marker. | Retrievable artifacts on both hosts and a failed/partial hosted witness. |
+| AC-04 | Valid timings are informational. Integrity and comparison regressions and generated certification graph checks passed. | Assert the imported graph and compare actual outcomes. |
+| AC-05 | Existing macOS failure remains unattributed after hosted history read-back. | Paired exact-source pilot defaults, retirement and final paired acceptance. | The committed plan enumerates exact source and hosted verification, documentation and rollout gates. Planning state and checks remain readable on the retained `plan/DKIT14` ref. The attached checkout is retained for exact-SHA approval and successor handoff. No temporary platform builds, output bundles or hosted jobs need cleanup from planning.

@@ -229,13 +229,14 @@ def _measurement_lines(measurement: dict) -> list[str]:
     return lines
 
 
-def _summary(manifest: dict, has_probe: bool) -> str:
+def _summary(manifest: dict) -> str:
     """Render the current ledger, including partial results and stable artifact links."""
     toolchain = manifest.get("toolchain") or {}
     exact = toolchain.get("exact", toolchain)
     links = "[Machine-readable manifest](manifest.json)"
-    if has_probe:
-        links += " · [Platform probe](../platform/probe.json)"
+    if manifest.get("platformEvidence"):
+        relative_probe = quote(manifest["platformEvidence"], safe="/")
+        links += f" · [Platform probe]({relative_probe})"
     lines = [
         "# DiscordKit informational benchmarks", "",
         f"Status **{_field(manifest['status'])}** · stage {_field(manifest.get('stage', manifest.get('phase')))}", "",
@@ -274,8 +275,7 @@ def checkpoint(output: Path, manifest: dict) -> None:
     Writers use a fresh output root and stop owned measurement processes before
     checkpointing their closed artifact scopes.
     """
-    has_probe = (output.parent / "platform" / "probe.json").is_file()
-    summary = _summary(manifest, has_probe)
+    summary = _summary(manifest)
     runner.atomic_json(output / "manifest.json", manifest)
     temporary = output / "summary.md.partial"
     temporary.write_text(summary, encoding="utf-8")

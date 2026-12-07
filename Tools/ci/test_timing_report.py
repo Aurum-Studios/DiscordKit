@@ -160,13 +160,13 @@ class TimingReportTests(unittest.TestCase):
             self.assertIn("**running**", summary)
             self.assertNotIn("../platform/probe.json", summary)
 
-            platform = root / "platform"
+            platform = root / "native platform"
             platform.mkdir()
             (platform / "probe.json").write_text("{}", encoding="utf-8")
             result = output / "suites" / "gateway" / "common (report).json"
             result.parent.mkdir(parents=True)
             result.write_text(json.dumps(common_report()), encoding="utf-8")
-            ledger.update(status="failed", phase="measurements")
+            ledger.update(status="failed", phase="measurements", platformEvidence="../native platform/probe.json")
             ledger["rows"][0].update(status="completed", artifacts=timing_report.collect_artifacts(output, result.parent),
                                      measurements=[timing_report.validated_metrics(result)])
             ledger["rows"][1].update(status="blocked", reason="setup <failed>\n| malformed")
@@ -176,7 +176,7 @@ class TimingReportTests(unittest.TestCase):
             self.assertIn("**failed**", summary)
             self.assertIn("blocked | setup &lt;failed&gt; \\| malformed", summary)
             self.assertIn("suites/gateway/common%20%28report%29.json", summary)
-            self.assertIn("../platform/probe.json", summary)
+            self.assertIn("../native%20platform/probe.json", summary)
             self.assertIn("rejected 1", summary)
             self.assertIn("throughput 0.0 per second", summary)
             self.assertIn("&gt;100 (censored)", summary)

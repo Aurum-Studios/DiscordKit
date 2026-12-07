@@ -80,8 +80,8 @@ project {
     buildType(offlineCertification)
     VerificationPipelines.forEach { pipeline(it) }
     buildType(UpstreamReview)
-    buildType(periodicTiming(DslContext.getParameter("ci.periodicTiming", "false") == "true"))
-    controlledTiming().forEach { buildType(it) }
+    informationalTiming(DslContext.getParameter("ci.periodicTiming", "false") == "true").forEach { buildType(it) }
+    buildType(legacyMacControlledTiming)
     releasePublisher()?.let {
         releaseBuilds(offlineCertification, it, credential("github.readTokenRef"))
             .forEach { buildType(it) }

@@ -129,8 +129,10 @@ post-upload integrity checks. [TeamCity S3-compatible storage](https://www.jetbr
    [TeamCity licensing data](https://www.jetbrains.com/help/teamcity/rest/licensingdata.html)
 2. Once the new revision is available, verify **Versioned Settings** reports a
    successful import of that revision. Check that DiscordKit has four
-   pipelines and 15 classic configurations, or 17 if release publishing is
-   enabled. Check the retired classic IDs and the server license counters.
+   pipelines and the expected configuration count for the imported topology.
+   The benchmark pilot defines 15 classic configurations, or 17 with release
+   publishing enabled. Check the retired classic IDs and server license counters.
+   [Benchmark rollout and retirement](#roll-out-the-benchmark-jobs)
    Archived configurations continue to count toward the license limit. TeamCity
    can remove the history of deleted configurations after its cleanup grace
    period, so preserve needed evidence before removing a leftover configuration.
@@ -148,6 +150,47 @@ post-upload integrity checks. [TeamCity S3-compatible storage](https://www.jetbr
    first because the older topology requires more of them. Verify the reverted
    settings import and run **Offline certification** on the rollback revision.
    Preserve the failed run and import diagnostics for comparison.
+
+## Roll out the benchmark jobs
+
+Treat the pilot and the retirement as separate settings changes. TeamCity
+uses the currently imported versioned settings (`alwaysUseCurrent`). Selecting
+a source branch changes the checkout. Import the approved settings revision
+through the normal delivery route to change the job definitions, then record
+the settings commit and the build source commit separately.
+
+1. Inventory active configuration IDs, triggers, compatible agents, dependency
+   links, artifact retention and license counters. Retain historical results
+   that must survive retirement. The pilot reuses `DiscordKit_TimingStress`
+   for macOS ARM64 and `DiscordKit_LinuxTimingComparison` for Linux x64.
+   It retains `DiscordKit_MacTimingComparison` for the controlled comparison.
+2. After importing the pilot, verify the two new labels and `timing.profile`
+   defaults, native agent routing and failed-run artifact publication. Confirm
+   that the scheduled macOS build remains off unless `ci.periodicTiming` is
+   explicitly enabled. Check four certification pipelines and 15 classic
+   configurations, or 17 with release publishing enabled. Verify the timing
+   jobs are outside the certification dependency chain.
+3. Manually run both benchmark jobs with defaults on the same exact source
+   revision. Record the settings revision, source revision, IDs, agents and
+   timelines. Open the summary, manifest and original artifacts on both runs.
+   Exercise a deterministic failed or incomplete workload on an authorized
+   disposable source revision using the same pilot settings. Check that
+   TeamCity marks it failed and publishes the available partial evidence.
+   [Operator steps and artifact paths](CI.md#run-benchmarks)
+4. After both defaults pass and required history is preserved, remove the
+   `DiscordKit_MacTimingComparison` registration through a reviewed retirement
+   change. The expected counts are four pipelines and 14 classic
+   configurations, or 16 with release publishing enabled. Read back active
+   configurations and license counters. Run both defaults against the same
+   exact retirement source revision and verify the artifacts again.
+   [Controlled CLI workflow](CI.md#run-a-controlled-comparison)
+5. If either pilot fails, preserve the remaining controlled configuration and
+   the failed receipts. If rollback is required, restore the settings revision
+   that preceded the pilot through the approved settings route. A retirement
+   rollback restores the previous verified pilot settings. Check license
+   headroom first, then verify the imported revision, the intended entries and
+   agent routing, and retained artifact readability. For a retirement rollback,
+   repeat both default benchmarks against the same source revision.
 
 ## Qualify the three build agents
 

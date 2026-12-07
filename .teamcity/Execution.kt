@@ -120,14 +120,16 @@ private class AgentExecution(private val agent: Agent, native: Boolean, wsl: Boo
             export PATH="${'$'}swift_bin:${'$'}PATH"
         fi
     """.trimIndent() + "\n" else ""
-    /** Format a fail-fast script and retain diagnostics when a native command fails. */
-    fun body(command: String, bridge: Boolean, bundleEvidence: Boolean, receipt: String? = null): String {
+    /** Format a fail-fast script with an optional shell-only action before Python and toolchain setup. */
+    fun body(command: String, bridge: Boolean, bundleEvidence: Boolean, receipt: String? = null,
+             beforeSetup: String? = null): String {
+        val start = beforeSetup?.let { "$it\n" }.orEmpty()
         val toolchain = if (bridge) "" else linuxToolchain + macToolchain
         val pack = "$artifactTransport pack $output/evidence $output/${archiveParts(evidenceArchive)}"
         val preserve = if (bundleEvidence) "trap 'status=${'$'}?; $pack || :; exit \"${'$'}status\"' EXIT\n" else ""
         val finish = if (bundleEvidence) "\ntrap - EXIT\n$pack" else ""
         val record = receipt?.let { "\npython3 Tools/ci/teamcity_gate.py record $it" }.orEmpty()
-        return "set -eu\n$pythonSetup$preserve$toolchain$command$finish$record"
+        return "set -eu\n$start$pythonSetup$preserve$toolchain$command$finish$record"
     }
 
     /** Run a pipeline job under a bounded supervisor in the selected agent's Linux or macOS checkout. */
@@ -166,7 +168,12 @@ private class AgentExecution(private val agent: Agent, native: Boolean, wsl: Boo
     }
 }
 
-/** Define one clean, agent-side job using the source root connected by TeamCity. */
+/**
+ * Define one clean, agent-side job using the source root connected by TeamCity.
+ *
+ * [beforeSetup] is an optional fail-fast shell fragment for evidence that must survive
+ * interpreter or native-toolchain failures. It runs in the same script as [command].
+ */
 internal fun agentBuild(
     buildId: String,
     displayName: String,
@@ -177,6 +184,7 @@ internal fun agentBuild(
     receipt: Boolean = false,
     bundleEvidence: Boolean = false,
     wsl: Boolean = false,
+    beforeSetup: String? = null,
     configure: BuildType.() -> Unit = {},
 ): BuildType = BuildType {
     val execution = AgentExecution(agent, native, wsl)
@@ -192,7 +200,7 @@ internal fun agentBuild(
         if (native) checkoutDir = "discordkit-native"
     }
     requirements { execution.requireAgent(this) }
-    params { execution.parameters(this, execution.body(command, true, bundleEvidence, receiptName)) }
+    params { execution.parameters(this, execution.body(command, true, bundleEvidence, receiptName, beforeSetup)) }
     failureConditions { executionTimeoutMin = minutes }
     if (receipt) {
         artifactRules = "+:$output/receipts/$buildId.json => receipts"
@@ -201,7 +209,10 @@ internal fun agentBuild(
             param(receiptBuildId, currentBuildId)
         }
     }
-    steps { execution.steps(buildId, displayName, execution.body(command, false, bundleEvidence, receiptName)).forEach(::step) }
+    steps {
+        val script = execution.body(command, false, bundleEvidence, receiptName, beforeSetup)
+        execution.steps(buildId, displayName, script).forEach(::step)
+    }
     configure()
 }
 

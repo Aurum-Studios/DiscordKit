@@ -46,13 +46,14 @@ discovered revision is eligible for validation or publication.
 | Export | **Subtask — Candidate Exports** (`CandidateExports`) packages a SwiftPM source archive on each platform and assembles the macOS DocC archive | All native tests and repository checks pass |
 | Certify | Classic **Offline certification** checks the required job receipts and reconstructs and hashes the DocC archive | All prerequisites and artifacts come from the same candidate chain |
 
-These four pipelines use four pipeline slots. The project defines 15 classic
-configurations by default, down from 26. Release preparation and approved
-publication add two, for 17 instead of 28. The classic configuration count
-includes six native build configurations, four native test configurations,
-the certification gate, upstream review and three timing configurations.
-TeamCity Professional accounts for pipeline slots separately.
-[TeamCity licensing](https://www.jetbrains.com/help/teamcity/licensing-policy.html)
+These four pipelines use four pipeline slots. The benchmark pilot defines 15
+classic configurations by default, or 17 with release publishing enabled.
+That count includes six native build configurations, four native test
+configurations, the certification gate, upstream review, both benchmark jobs
+and the retained macOS controlled comparison. After the comparison is retired,
+the expected configuration counts are 14 and 16 respectively. Verify licensing
+and the active configuration counts separately after import.
+[TeamCity licensing](https://www.jetbrains.com/help/teamcity/licensing-policy.html) · [Benchmark rollout](TeamCitySetup.md#roll-out-the-benchmark-jobs)
 
 The native configurations use the existing SwiftPM graphs for the root package,
 macros, extensions, tooling, load tests, benchmarks, timing support and timing
@@ -150,17 +151,82 @@ can also run manually. A maintainer reviews the evidence and updates the committ
 reports an expired review and keeps the candidate uncertified until the record
 is current. [Upstream review procedure](ReleaseTooling.md#upstream-review-and-dated-transitions)
 
-Start **Qualification — Controlled Timing Comparison** for Linux x64 or macOS
-ARM64 to capture a frozen pair or evaluate a recorded series against its
-reviewed policy. To run periodic timing manually, open
-**Qualification — Informational Timing (macOS ARM64)**
-(`DiscordKit_TimingStress`) and set `timing.profile` to `all` (default),
-`stress`, `soak` or `integration`. The run retains artifacts under
-`timing/<profile>`. The `all` selection runs the profiles sequentially and
-records a failure if any profile fails. Set `ci.periodicTiming=true` to schedule
-`all` on Sundays at 07:41 in TeamCity's schedule timezone. Timing runs
-independently of Offline certification.
-[Benchmark capture and comparison](../Tools/DiscordBenchmarkSupport/README.md)
+### Run benchmarks
+
+After TeamCity imports the benchmark settings, open the configuration for your
+platform. Select **Run** for the default profile. Use **Run Custom Build**
+to choose a different value for `timing.profile`. The job builds its own
+executables from the selected source revision and uses offline fixtures or
+loopback. It needs no operator-supplied credentials, executable paths or
+comparison files. Benchmark jobs run independently of Offline certification.
+
+| Configuration | Execution contract |
+| --- | --- |
+| [Benchmarks — macOS ARM64](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_TimingStress?mode=builds) | Native macOS ARM64 with the qualified Apple SDK and pinned Swift toolchain |
+| [Benchmarks — Linux x64](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_LinuxTimingComparison?mode=builds) | Native Ubuntu 24.04 x64 on the pinned Swift agent image |
+
+Both platforms offer the same four profiles. The default uses small workloads
+across the timing suites. Each deeper profile selects its own workload.
+
+| Profile | Workloads on both native hosts |
+| --- | --- |
+| `default` | Instrumentation, foundation JSON parsing, paired direct/DSL authoring, scripted REST and NIO loopback, scripted Gateway and synthetic commands, cache and client operations, in-memory OAuth, RTP and scripted voice lifecycle, and an eight-second recovery smoke |
+| `stress` | Three instrumentation contention observations at different cohort sizes with up to 60 measured seconds each |
+| `soak` | 600 measured seconds in the existing cache and broadcast continuity workload |
+| `integration` | 1,800 measured seconds in the existing integrated recovery soak |
+
+Measured durations constrain the workloads. Actual build elapsed time also
+includes queueing, preflight, package builds, validation and artifact upload.
+Each job runs its preflight, builds each required release product once, then
+measures the selected workloads serially. Rows outside the selected profile
+appear as skipped with their reason. Full platform-specific codec, physical
+audio, browser embedding and live Discord workloads use separate qualification
+procedures. [Workload inventory](../Tools/ci/timing_inventory.py) · [Timing workload guide](Tasks/latency-timing/INVENTORY.md)
+
+The macOS weekly schedule is disabled by default. Setting the versioned settings
+context parameter `ci.periodicTiming=true` runs `default` on the default branch
+at 07:41 Sunday in TeamCity's schedule timezone. Scheduled runs formerly selected
+`all`. Use the three individual profiles for manually requesting longer runs.
+
+### Read benchmark results
+
+Open the completed or failed build's **Artifacts** tab.
+
+- `timing/summary.md` shows the overall outcome, each workload's status, timing
+  populations, counts, units and available percentile or throughput estimates.
+- `timing/manifest.json` records the exact source, observed platform and
+  toolchain, planned rows and artifact links with byte counts and digests. It
+  is the authoritative checkpoint if an interruption stops the summary update.
+- `timing/suites/` retains original native and common reports, supervised
+  process evidence and diagnostic logs. `timing/builds/` retains release build
+  receipts. `platform/probe.json` records the native platform check. The
+  macOS job also publishes `platform/swift-toolchain.json` when available.
+
+A failed or cancelled agent-side run can still publish partial evidence. When
+setup stops before the Python runner starts, use `timing/launch.txt` and
+**Build Log** to identify the stage. When the agent cannot start or publish
+artifacts, use the TeamCity status and logs. Valid numerical measurements are
+informational. A failed workload, missing required evidence, resource limit
+or incomplete cleanup fails the benchmark run.
+[Local invocation and report fields](../Tools/DiscordBenchmarkSupport/README.md#informational-job-reports)
+
+### Run a controlled comparison
+
+On a controlled host, prepare the baseline and candidate release receipts, a
+capture specification and an independent no-change series. Run capture from
+the repository root. Review the captured series and its hashes, then evaluate
+that same series with the reviewed policy. Use a new output directory for
+each invocation. [Preparation, capture and policy review](../Tools/DiscordBenchmarkSupport/README.md#paired-capture-and-reviewed-regression-policies)
+
+```sh
+python3 Tools/ci/timing_jobs.py controlled --stage capture \
+  --spec comparison-spec.json --noise-series no-change-series.json \
+  --output .build/controlled-capture
+
+python3 Tools/ci/timing_jobs.py controlled --stage evaluate \
+  --series .build/controlled-capture/capture/series.json --policy reviewed-policy.json \
+  --output .build/controlled-evaluation
+```
 
 ## Local validation and historical evidence
 

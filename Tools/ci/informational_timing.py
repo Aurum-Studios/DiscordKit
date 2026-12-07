@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 
+import linux_ci
 import native_jobs
 import timing_inventory
 import timing_report
@@ -125,9 +126,18 @@ def preflight(repository, output, platform_output, platform, cancellation):
     platform_output.mkdir(parents=True, exist_ok=False)
     command = [sys.executable, str(repository / "Tools/ci/platform_probe.py"), "--repository", str(repository),
                "--platform", platform, "--output", str(platform_output)]
-    result = runner.run_process(command, output / "preflight", runner.ProcessLimits(PREFLIGHT_SECONDS),
-                                cancellation, cwd=repository)
-    check_process("platform check", result)
+    diagnostics = output / "preflight"
+    diagnostics.mkdir()
+    # The native CI supervisor tracks descendant groups spawned by the probe's
+    # compiler and metadata checks and joins them within its own cleanup margin.
+    try:
+        linux_ci.execute(linux_ci.Command("timing-platform", tuple(command), PREFLIGHT_SECONDS),
+                         repository, diagnostics / "probe.log", deadline=cancellation.deadline)
+    except linux_ci.CommandInterrupted as error:
+        cancellation.request()
+        raise ProcessFailure("platform check", "cancelled") from error
+    except subprocess.TimeoutExpired as error:
+        raise ProcessFailure("platform check", "timed_out") from error
     probe = read_object(platform_output / "probe.json")
     if (probe.get("status") != "passed" or probe.get("platform") != platform
             or not isinstance(probe.get("buildCompatibility"), dict)):
