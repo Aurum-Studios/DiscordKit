@@ -3,18 +3,23 @@
 # Copyright (c) 2026 Aurum Studios.
 # https://aurum-studios.com
 
-"""Validate the same-chain TeamCity certification used for a DiscordKit release."""
+"""Read TeamCity certification and preparation evidence for a DiscordKit release."""
 
+from base64 import b64encode
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
-from urllib.request import HTTPRedirectHandler
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 TEAMCITY_URL = "https://ci.aurum-studios.com"
 CERTIFICATION_ID = "DiscordKit_Certification"
+PREPARATION_ID = "DiscordKit_PrepareRelease"
 CERTIFICATION_RECEIPT = ".build/teamcity/in/certification/certification.json"
 BUILD_NUMBER_PATTERN = r"[1-9][0-9]*"
 
@@ -25,6 +30,16 @@ class RejectRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         """Reject redirected requests so the original credential stays on its origin."""
         return None
+
+
+class ArtifactRedirects(HTTPRedirectHandler):
+    """Allow HTTPS redirects to TeamCity's artifact storage."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Follow only HTTPS redirects. The unredirected auth header stays on TeamCity."""
+        if urlsplit(newurl).scheme != "https":
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class TeamCityCertification:
@@ -85,3 +100,31 @@ class TeamCityCertification:
             "html_url": f"{TEAMCITY_URL}/build/{build_id}",
             "head_sha": revision,
         }
+
+    def download_prepared_assets(self, assets):
+        """Stream each expected release file from the completed Prepare snapshot dependency.
+
+        Asset paths are derived from the validated release version. TeamCity's temporary
+        build credentials provide read access, and a missing asset aborts publication.
+        """
+        build_id = os.environ.get("TEAMCITY_PREPARE_BUILD_ID", "")
+        if not re.fullmatch(BUILD_NUMBER_PATTERN, build_id):
+            raise ValueError("Invalid TeamCity release preparation build ID")
+        user = os.environ.get("TEAMCITY_ARTIFACT_USER", "")
+        password = os.environ.get("TEAMCITY_ARTIFACT_PASSWORD", "")
+        if not user or not password:
+            raise ValueError("TeamCity build credentials are required to download release assets")
+        authorization = b64encode(f"{user}:{password}".encode()).decode("ascii")
+        opener = build_opener(ArtifactRedirects())
+        source = f"{TEAMCITY_URL}/httpAuth/repository/download/{PREPARATION_ID}/{build_id}:id/release"
+        for asset in assets:
+            request = Request(f"{source}/{asset.name}")
+            request.add_unredirected_header("Authorization", f"Basic {authorization}")
+            try:
+                with opener.open(request, timeout=60) as response, asset.open("wb") as output:
+                    shutil.copyfileobj(response, output)
+            except HTTPError as error:
+                error.close()
+                raise RuntimeError(f"TeamCity preparation build {build_id} could not supply "
+                                   f"{asset.name} (HTTP {error.code})") from None
+        print(f"Downloaded {len(assets)} release assets from TeamCity preparation build {build_id}")

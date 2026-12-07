@@ -237,12 +237,15 @@ def prepare(repository, output, base_version, api, teamcity):
     return assets
 
 
+def release_asset_paths(output, version):
+    """Locate the archive, SHA-256 sidecar and provenance manifest for a release version."""
+    name = release_asset_name(version)
+    return tuple(output / f"{name}{suffix}" for suffix in (".tar.gz", ".tar.gz.sha256", ".json"))
+
+
 def verify_assets(output, version, revision):
     """Recheck downloaded bytes and metadata before granting them a release tag."""
-    name = release_asset_name(version)
-    archive = output / f"{name}.tar.gz"
-    checksum = output / f"{name}.tar.gz.sha256"
-    manifest = output / f"{name}.json"
+    archive, checksum, manifest = release_asset_paths(output, version)
     metadata = json.loads(manifest.read_text())
     evidence = metadata["ciRun"]
     with archive.open("rb") as source:
@@ -264,6 +267,8 @@ def publish(repository, output, base_version, api, teamcity):
     revision = run["head_sha"]
     require_commit(repository, revision)
     require_github_default_branch(api, teamcity.branch, revision)
+    output.mkdir(parents=True, exist_ok=True)
+    teamcity.download_prepared_assets(release_asset_paths(output, version))
     assets, evidence = verify_assets(output, version, revision)
     if evidence != run:
         raise ValueError("Recorded TeamCity certification is no longer valid")

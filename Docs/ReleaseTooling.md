@@ -42,9 +42,10 @@ default branch. TeamCity transfers the selected build's `certification.json`
 as a same-chain artifact and supplies its build metadata through the native
 dependency. **Subtask — Prepare GitHub Release** validates the receipt against that
 metadata, runs the release tool tests, and archives the exact certified Git
-tree. The deployment receives all three assets from that preparation build and
-rechecks the recorded certification and default-branch membership before making
-GitHub writes.
+tree. After the preparation dependency finishes, the deployment downloads all
+three assets using its exact TeamCity build ID and temporary TeamCity build
+credentials. It rechecks the assets, recorded certification and default-branch
+membership before making GitHub writes.
 
 The `v1.2+1` release contains the following files. Asset names spell the build
 suffix as `-build.1` so GitHub preserves the filenames used in the checksum

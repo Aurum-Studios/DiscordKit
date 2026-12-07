@@ -99,11 +99,14 @@ internal fun releaseBuilds(
                 regex = """v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?""",
                 validationMessage = "Enter a release version such as 1.2 or 1.2.3.")
             param("override.dep.${prepare.id!!.value}.release.version", "%release.version%")
+            param("env.TEAMCITY_PREPARE_BUILD_ID", prepare.depParamRefs["env.DISCORDKIT_CI_BUILD_ID"].toString())
+            param("env.TEAMCITY_ARTIFACT_USER", "%system.teamcity.auth.userId%")
+            password("env.TEAMCITY_ARTIFACT_PASSWORD", "%system.teamcity.auth.password%")
         }
         dependencies {
             promotedCertification(certification)
+            // Fetch artifacts by the completed snapshot build ID even if artifact selection lags.
             passed(listOf(prepare))
-            sameChainArtifact(prepare, "release/* => $incoming/release")
         }
     }
     return listOf(prepare, publish)

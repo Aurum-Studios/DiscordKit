@@ -13,6 +13,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 from urllib.parse import quote
 
 import github_release
@@ -87,6 +88,50 @@ class TeamCityCertificationTests(unittest.TestCase):
         })
         with patch.dict(os.environ, {"TEAMCITY_BUILD_TYPE_ID": PUBLISH_CONFIG}):
             self.assertEqual(self.promoted(PUBLISH_CONFIG), evidence)
+
+    def test_download_uses_exact_preparation_id_for_all_release_assets(self):
+        """Refresh the archive, checksum and manifest from the snapshot build, even with stale local files."""
+        paths = github_release.release_asset_paths(self.repository, VERSION)
+        for path in paths:
+            path.write_bytes(b"stale artifacts")
+        settings = {"TEAMCITY_PREPARE_BUILD_ID": "7068", "TEAMCITY_ARTIFACT_USER": "agent",
+                    "TEAMCITY_ARTIFACT_PASSWORD": "test-password"}
+        with (patch.dict(os.environ, settings), patch.object(teamcity_release, "build_opener") as opener):
+            download = opener.return_value.open
+            download.side_effect = [io.BytesIO(path.name.encode()) for path in paths]
+            teamcity_release.TeamCityCertification().download_prepared_assets(paths)
+        prefix = f"{teamcity_release.TEAMCITY_URL}/httpAuth/repository/download/{PREPARE_CONFIG}/7068:id/release"
+        for call, path in zip(download.call_args_list, paths, strict=True):
+            request = call.args[0]
+            self.assertEqual(request.full_url, f"{prefix}/{path.name}")
+            self.assertEqual(request.get_header("Authorization"), "Basic YWdlbnQ6dGVzdC1wYXNzd29yZA==")
+            self.assertEqual(path.read_bytes(), path.name.encode())
+
+    def test_download_cannot_fall_back_when_selected_preparation_asset_is_missing(self):
+        """Report the exact missing asset and keep any later files out of a failed transfer."""
+        paths = github_release.release_asset_paths(self.repository, VERSION)
+        settings = {"TEAMCITY_PREPARE_BUILD_ID": "7068", "TEAMCITY_ARTIFACT_USER": "agent",
+                    "TEAMCITY_ARTIFACT_PASSWORD": "test-password"}
+        failure = HTTPError("https://ci.aurum-studios.com", 404, "missing", {}, None)
+        with (patch.dict(os.environ, settings), patch.object(teamcity_release, "build_opener") as opener):
+            download = opener.return_value.open
+            download.side_effect = [io.BytesIO(b"archive"), failure]
+            with self.assertRaisesRegex(RuntimeError, r"7068.*\.tar\.gz\.sha256.*HTTP 404"):
+                teamcity_release.TeamCityCertification().download_prepared_assets(paths)
+        self.assertEqual(download.call_count, 2)
+        self.assertFalse(paths[2].exists())
+
+    def test_artifact_redirect_keeps_teamcity_authorization_on_the_origin(self):
+        """Allow HTTPS artifact storage to serve the file without receiving build credentials."""
+        request = teamcity_release.Request(teamcity_release.TEAMCITY_URL)
+        request.add_unredirected_header("Authorization", "Basic encoded-test-credential")
+        handler = teamcity_release.ArtifactRedirects()
+        location = "https://artifacts.example.test/archive"
+        redirected = handler.redirect_request(request, None, 302, "Found", {}, location)
+        self.assertEqual(redirected.full_url, location)
+        self.assertIsNone(redirected.get_header("Authorization"))
+        self.assertIsNone(handler.redirect_request(request, None, 302, "Found", {},
+                                                   "http://artifacts.example.test/archive"))
 
     def test_promoted_dependency_requires_canonical_identity_and_default_branch(self):
         """Reject invalid, absent or unresolved values for TeamCity's selected dependency."""
@@ -314,8 +359,20 @@ class TeamCityPublicationTests(unittest.TestCase):
         with patch.object(github_release, "require_commit"):
             github_release.publish(self.output, self.output, BASE_VERSION, self.api, teamcity)
         teamcity.promoted.assert_called_once_with(self.output, PUBLISH_CONFIG)
+        teamcity.download_prepared_assets.assert_called_once_with(self.assets)
         self.assertFalse(self.api.draft["draft"])
         self.assertEqual(self.api.draft["tag_name"], TAG)
+
+    def test_publish_stops_before_github_writes_when_the_selected_download_fails(self):
+        """Refuse to publish existing local files after a failed preparation transfer."""
+        self.write_manifest()
+        teamcity = Mock(branch="main")
+        teamcity.promoted.return_value = self.evidence
+        teamcity.download_prepared_assets.side_effect = RuntimeError("selected preparation asset missing")
+        with (patch.object(github_release, "require_commit"),
+              self.assertRaisesRegex(RuntimeError, "selected preparation asset missing")):
+            github_release.publish(self.output, self.output, BASE_VERSION, self.api, teamcity)
+        self.assertEqual(self.api.writes, [])
 
     def test_manifest_with_teamcity_evidence_uses_version_two(self):
         """Preserve the version suffix in the release manifest and read sanitized asset names."""
