@@ -32,6 +32,7 @@ version stays retrievable. See [staging qualification](../Qualify/README.md) and
 - [DKIT-11 · Document the effect of game deauthorization on relationships](DKIT-11.md)
 - [DKIT-12 · Refresh the upstream review ledger and compatibility fixtures](DKIT-12.md)
 - [DKIT-13 · Preserve applicable same-epoch DAVE commit candidates for selection](DKIT-13.md)
+- [DKIT-14 · On-demand macOS and Linux benchmarks](DKIT-14.md)
 
 The [repository initialization record](../Repository-Initialization.md)
 describes the adopted SwiftPM baseline.
