@@ -12,7 +12,7 @@ copyright:end -->
 | Issue and run | [DKIT-14](https://issues.aurum-studios.com/issue/DKIT-14), `20261207T043708Z` |
 | Repository, target and base | `Aurum-Studios/DiscordKit`, `main`, `ab2d7e16f97b4fb5599b4f592aa110df84d3bd67` |
 | Workspace | `DKIT14` on `impl/DKIT14`, attached checkout at `impl/DKIT14/DiscordKit` relative to the Codex Git worktree root |
-| Active workflow | Testing rework for fresh independent review |
+| Active workflow | Testing wrapper cleanup rework |
 | Plan and evidence | [Canonical plan](../../../Plans/DKIT-14.md), [evidence](EVIDENCE.md) and [independent review](../../../Reviews/DKIT-14.md) |
 | Exact plan receipt | `a4860740466a36064f3ac55e46c1f4d6f916b6cf` on `plan/DKIT14` |
 | Approval and implementation | User approved the exact plan and requested implementation through the review handoff. Implementation started from the approved commit. |
@@ -25,6 +25,8 @@ At implementation entry, YouTrack returned DKIT-14 in Awaiting Approval and unas
 
 For rework, YouTrack read-back confirmed Implementation and Assignee `CarsonAurum` at issue revision `2026-12-06 23:04:04`.
 
+Wrapper cleanup rework read-back confirmed Implementation and Assignee `CarsonAurum` at issue revision `2026-12-06 23:16:49`.
+
 Knowledge Base plan approval: a4860740466a36064f3ac55e46c1f4d6f916b6cf Docs/Plans/DKIT-14.md
 
 The approved plan publication runner reported a missing verified Project History receipt. Restore or reconcile the existing library receipt before publishing the approved article or backlink.
@@ -33,4 +35,11 @@ The approved plan publication runner reported a missing verified Project History
 
 Planning predecessor `plan/DKIT14` at `a4860740466a36064f3ac55e46c1f4d6f916b6cf` is retained through implementation completion. Standard `main` and remote `main` matched the base and the standard checkout was clean at entry. The filesystem had approximately 303 GiB available. Initially only source and lightweight test work is admitted. Intensive compiler work is serialized and measured separately before allocation.
 
-Independent review blocked `8db030f40e484ae2656ecbba345897038ab33039` against the recorded base. Both Git phase refs pointed to that SHA at rework entry. The coordinator reused `impl/DKIT14` and kept the rejected review checkout pinned. Rework addresses R1–R5 and the two recorded follow-ups. The successor handoff records the candidate that passed local checks, advances the clean review workspace and requests fresh independent review. Hosted pilot and retirement follow separate delivery authorization. [Worktree lifecycle](../../../Air-Workflow/worktree-lifecycle.md)
+Independent review blocked `8db030f40e484ae2656ecbba345897038ab33039`
+against the recorded base. A fresh review of
+`0cefc82679004cf76200358b95603afaee3c1ee2` verified R1–R3 and R5, and
+kept R4 open for wrapper cleanup. The coordinator reused `impl/DKIT14`
+at that second rejected SHA, which remains in its history. Both independent
+receipts are preserved. The next handoff pins the successor for fresh
+independent review. Hosted pilot and retirement follow separate delivery
+authorization. [Worktree lifecycle](../../../Air-Workflow/worktree-lifecycle.md)

@@ -6,7 +6,7 @@
 """Exercise the informational job orchestration with deterministic child outcomes."""
 
 from collections import Counter
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -19,6 +19,7 @@ import unittest
 from unittest.mock import patch
 
 import informational_timing as jobs
+from test_integration_timing_suites import fixture as integration_fixture
 from timing_inventory import inventory
 
 
@@ -46,6 +47,7 @@ class InformationalTimingTests(unittest.TestCase):
         self.enterContext(redirect_stderr(io.StringIO()))
         self.events = []
         self.build = self.enterContext(patch.object(jobs, "build", side_effect=self._build_product))
+        self.measure_wrapped_row = jobs.measure
         self.measure = self.enterContext(patch.object(jobs, "measure", side_effect=self._measure_row))
 
     def _probe_platform(self, repository, output, platform_output, platform, cancellation):
@@ -79,6 +81,123 @@ class InformationalTimingTests(unittest.TestCase):
     def _manifest(self):
         """Read the machine-readable run checkpoint from the published artifact path."""
         return json.loads((self.output / "manifest.json").read_text())
+
+    def _run_wrapped_row(self, identifier, run_process):
+        """Run the actual selected wrapper with only its external children replaced."""
+        row = next(row for row in inventory() if row.id == identifier)
+        self.measure.side_effect = self.measure_wrapped_row
+        with patch.object(jobs.timing_inventory, "inventory", return_value=(row,)), \
+                patch.object(jobs.runner, "validate_receipt", return_value={}), \
+                patch.object(jobs.runner, "environment", return_value={}), \
+                patch.object(jobs.runner, "host_observation", return_value={}), \
+                patch.object(jobs.runner, "run_process", side_effect=run_process), redirect_stdout(io.StringIO()):
+            return self._run_job(row.profile)
+
+    def _process_receipt(self, pid, status, *, live_group=False):
+        """Return the wrapper-visible receipt fields for one spawned process."""
+        return {
+            "pid": pid, "status": status, "exit_code": 0 if status == "completed" else 1,
+            "cleanup": {"owner_reaped": True, "unexpected_descendants": live_group,
+                        "group_has_live_members_after_cleanup": live_group},
+            "dropped_bytes": {"stdout": 0, "stderr": 0, "report_files": 0},
+            "elapsed_ns": 9_000_000_000, "reports": [],
+        }
+
+    def _withheld_capture(self, identifier):
+        """Confirm the upload exclusion and locate the retained private capture."""
+        stage = f"suites/{identifier}"
+        self.assertFalse((self.output / stage).exists())
+        manifest = self._manifest()
+        self.assertEqual("failed", manifest["status"])
+        self.assertIn("cleanup_failed", manifest["reason"])
+        disposition = manifest["withheldArtifacts"]
+        self.assertEqual(stage, disposition["stage"])
+        scratch = self.repository / ".build" / disposition["scratchDirectory"]
+        return scratch / "timing" / stage / "capture"
+
+    def test_later_unjoined_participant_overrides_earlier_closed_failure(self):
+        """Run the paired authoring schedule and withhold it for the second child's cleanup failure."""
+        receipts = [self._process_receipt(101, "process_failed"),
+                    self._process_receipt(102, "cleanup_failed", live_group=True)]
+        participant_directories = []
+
+        def run_participant(command, directory, *_args, **_kwargs):
+            """Mirror the supervisor's per-child receipt before returning to the shared runner."""
+            result = receipts[len(participant_directories)]
+            participant_directories.append(directory.name)
+            directory.mkdir(parents=True)
+            jobs.runner.atomic_json(directory / "process.json", result)
+            return result
+
+        self.assertEqual(1, self._run_wrapped_row("dsl.authoring", run_participant))
+        self.assertEqual(2, len(participant_directories))
+        self.assertTrue(participant_directories[0].startswith("00-"))
+        self.assertTrue(participant_directories[1].startswith("01-"))
+        raw = self._withheld_capture("dsl.authoring")
+        processes = json.loads((raw / "orchestration.json").read_text())["processes"]
+        self.assertEqual(["process_failed", "cleanup_failed"], [process["status"] for process in processes])
+        later = json.loads((raw / participant_directories[1] / "process.json").read_text())
+        self.assertTrue(later["cleanup"]["group_has_live_members_after_cleanup"])
+
+    def _run_embedded_validator(self, receipt_state):
+        """Produce a valid smoke measurement and then fail inside its embedded validator."""
+        validator_directories = []
+
+        def run_child(command, directory, *_args, **kwargs):
+            """Write real wrapper inputs and simulate the validator's terminal cleanup evidence."""
+            directory.mkdir(parents=True)
+            if command[1] == "validate":
+                validator_directories.append(directory.name)
+                live_group = receipt_state == "unjoined"
+                result = self._process_receipt(102, "cleanup_failed" if live_group else "process_failed",
+                                               live_group=live_group)
+                (directory / "stderr.log").write_text("schema validator failed\n")
+                if receipt_state == "malformed":
+                    (directory / "process.json").write_text('{"status":')
+                elif receipt_state != "missing":
+                    jobs.runner.atomic_json(directory / "process.json", result)
+                return result
+
+            _configuration, native = integration_fixture()
+            seed = int(kwargs["env"]["DK_BENCHMARK_SEED"])
+            native["configuration"]["seed"] = native["common"]["identity"]["seed"] = seed
+            native_path, envelope_path = kwargs["report_paths"]
+            jobs.runner.atomic_json(native_path, native)
+            jobs.runner.atomic_json(envelope_path, native["common"])
+            result = self._process_receipt(101, "completed")
+            result["reports"] = [jobs.runner.artifact(path) for path in (native_path, envelope_path)]
+            jobs.runner.atomic_json(directory / "process.json", result)
+            return result
+
+        self.assertEqual(1, self._run_wrapped_row("integration.smoke", run_child))
+        self.assertEqual(["validation-00"], validator_directories)
+
+    def test_embedded_unjoined_validator_withholds_the_whole_row(self):
+        """An otherwise complete primary cannot admit a validator with live group members."""
+        self._run_embedded_validator("unjoined")
+        raw = self._withheld_capture("integration.smoke")
+        summary = json.loads((raw / "integration-summary.json").read_text())
+        self.assertEqual("shared schema validator failed", summary["failures"][0]["reason"])
+        self.assertTrue((raw / "validation-00" / "process.json").is_file())
+
+    def test_embedded_closed_validator_failure_remains_publishable(self):
+        """Ordinary validator failure retains diagnostic evidence after known closure."""
+        self._run_embedded_validator("closed")
+        manifest = self._manifest()
+        self.assertEqual("failed", manifest["status"])
+        self.assertNotIn("withheldArtifacts", manifest)
+        diagnostic = self.output / "suites/integration.smoke/capture/validation-00/stderr.log"
+        self.assertEqual("schema validator failed\n", diagnostic.read_text())
+
+    def test_embedded_validator_requires_readable_persisted_cleanup(self):
+        """A started validator without a readable receipt cannot publish any row bytes."""
+        for state in ("missing", "malformed"):
+            with self.subTest(state=state):
+                self.output = self.root / f"timing-{state}"
+                self.platform_output = self.root / f"platform-{state}"
+                self._run_embedded_validator(state)
+                raw = self._withheld_capture("integration.smoke")
+                self.assertTrue((raw / "validation-00" / "stderr.log").is_file())
 
     def test_defaults_build_each_product_once_before_measuring(self):
         """Every planned default runs once and other profiles appear as skipped."""
@@ -334,7 +453,7 @@ class MeasurementEvidenceTests(unittest.TestCase):
     def _completed_process(self):
         """Model the real supervisor's fields for a clean exit and reaped owners."""
         return {
-            "status": "completed", "exit_code": 0,
+            "status": "completed", "pid": 101, "exit_code": 0,
             "cleanup": {"owner_reaped": True, "unexpected_descendants": False,
                         "group_has_live_members_after_cleanup": False},
             "dropped_bytes": {"stdout": 0, "stderr": 0, "report_files": 0},

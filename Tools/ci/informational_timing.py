@@ -102,21 +102,35 @@ def read_object(path):
     return value
 
 
+def check_process_cleanup(label, process):
+    """Require terminal evidence of a joined process group or an explicit non-launch."""
+    if not isinstance(process, dict) or "pid" not in process:
+        raise ProcessFailure(label, "cleanup_failed")
+    status, pid, cleanup = process.get("status"), process["pid"], process.get("cleanup")
+    if (not isinstance(cleanup, dict) or "group_cleanup_error_errno" in cleanup
+            or not isinstance(status, str) or status in {"", "running", "cleanup_failed"}):
+        raise ProcessFailure(label, "cleanup_failed")
+    if pid is None:
+        if (status in {"cancelled", "launch_or_collection_failed"}
+                and cleanup.get("owner_reaped") is False
+                and "group_has_live_members_after_cleanup" in cleanup
+                and cleanup["group_has_live_members_after_cleanup"] is None):
+            return
+    elif (type(pid) is int and pid > 0 and cleanup.get("owner_reaped") is True
+          and cleanup.get("group_has_live_members_after_cleanup") is False):
+        return
+    raise ProcessFailure(label, "cleanup_failed")
+
+
 def check_process(label, process):
-    """Require a successful exit, finite retained evidence and confirmed teardown."""
-    status = process.get("status", "unknown")
-    cleanup = process.get("cleanup", {})
-    dropped = process.get("dropped_bytes", {})
-    if (process.get("pid") is not None and (cleanup.get("owner_reaped") is not True
-            or cleanup.get("group_has_live_members_after_cleanup") is not False
-            or "group_cleanup_error_errno" in cleanup)):
-        raise ProcessFailure(f"{label} ({status})", "cleanup_failed")
+    """Require a successful exit and finite retained evidence after verified teardown."""
+    check_process_cleanup(label, process)
+    status = process["status"]
     if status != "completed":
         raise ProcessFailure(label, status)
+    dropped = process.get("dropped_bytes", {})
     if (type(process.get("exit_code")) is not int or process["exit_code"] != 0
-            or cleanup.get("owner_reaped") is not True
-            or cleanup.get("unexpected_descendants") is not False
-            or cleanup.get("group_has_live_members_after_cleanup") is not False
+            or process["cleanup"].get("unexpected_descendants") is not False
             or set(dropped) != {"stdout", "stderr", "report_files"}
             or any(type(value) is not int or value != 0 for value in dropped.values())):
         raise ProcessFailure(label, "invalid_process_evidence")
@@ -353,6 +367,43 @@ def measure(repository, directory, row, executable, receipt, validator, cancella
     return wrapper_measurements(directory, row, validator, cancellation)
 
 
+def verify_measurement_cleanup(directory, row):
+    """Verify every recorded child before classifying failures or publishing a row.
+
+    Wrapper primaries appear in orchestration.json and in their own receipt
+    directories. Embedded validators appear only as capture child directories.
+    Direct and post-wrapper validators keep their receipts beside capture.
+    A created process scope without a terminal receipt leaves ownership unknown.
+    """
+    capture = directory / "capture"
+    try:
+        scopes = [item for item in directory.iterdir() if re.fullmatch(r"validation(?:-[0-9]+)?", item.name)]
+        if capture.is_symlink() or (capture.exists() and not capture.is_dir()):
+            raise ValueError("invalid capture scope")
+        if capture.is_dir():
+            if row.kind == "native":
+                scopes.append(capture)
+            else:
+                manifest = capture / "orchestration.json"
+                if manifest.exists() or manifest.is_symlink():
+                    processes = read_object(manifest)["processes"]
+                    if not isinstance(processes, list):
+                        raise ValueError("invalid orchestration process list")
+                    for index, process in enumerate(processes):
+                        check_process_cleanup(f"{row.id} observation {index}", process)
+                scopes.extend(item for item in capture.iterdir() if item.is_symlink() or item.is_dir())
+
+        for scope in scopes:
+            if scope.is_symlink() or not scope.is_dir():
+                raise ValueError("invalid process scope")
+            check_process_cleanup(f"{row.id}/{scope.relative_to(directory)}",
+                                  read_object(scope / "process.json"))
+    except ProcessFailure:
+        raise
+    except (OSError, ValueError, KeyError) as error:
+        raise ProcessFailure(f"{row.id} without complete cleanup evidence", "cleanup_failed") from error
+
+
 def manifest_for(platform, profile, rows):
     """Create the complete row ledger before work, with an explicit skip reason."""
     identity = {name: os.environ.get(variable) for name, variable in CI_VARIABLES.items()}
@@ -546,7 +597,10 @@ def run(repository, output, platform_output, platform, profile):
             try:
                 if row.fixture is not None:
                     entry["fixture"] = {"path": row.fixture, "sha256": runner.sha256_file(repository / row.fixture)}
-                measurements = measure(repository, directory, row, executable, receipt, validator, cancellation)
+                try:
+                    measurements = measure(repository, directory, row, executable, receipt, validator, cancellation)
+                finally:
+                    verify_measurement_cleanup(directory, row)
                 if not measurements:
                     raise ValueError("required benchmark row has no accepted observations")
                 entry.update(status="completed", measurements=measurements)

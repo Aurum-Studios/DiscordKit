@@ -200,11 +200,12 @@ has a 512 MiB job ceiling and a 32 MiB per-file ceiling. Native reports, common
 envelopes, release receipts and bounded logs are original evidence. The
 platform probe supplies native compiler and runtime evidence.
 
-The runner collects stage output outside the published artifact roots and
-promotes it after the stage closes and its retained files pass the evidence
-bounds. Unconfirmed process cleanup leaves a failure checkpoint and excludes
-the affected raw output from publication. Earlier closed-stage artifacts
-remain readable.
+The runner collects stage output outside the published artifact roots. It
+checks terminal cleanup for every process scope before promoting the row,
+including wrapper observations and nested schema validators. A closed process
+failure can retain bounded diagnostics. Unconfirmed cleanup or a missing
+terminal process receipt leaves a failure checkpoint and keeps the affected
+row outside the upload roots. Earlier closed-stage artifacts remain readable.
 
 Each measurement includes `countUnit` and `throughputUnit` when the producer
 defines those populations. Foundation and media count batches and report

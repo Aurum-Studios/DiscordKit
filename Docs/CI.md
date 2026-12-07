@@ -205,8 +205,10 @@ Open the completed or failed build's **Artifacts** tab.
   macOS job also publishes `platform/swift-toolchain.json` when available.
 
 A failed or cancelled agent-side run can still publish bounded evidence from
-closed stages. If cleanup is unconfirmed, the failure checkpoint remains
-available and the affected raw files stay outside the artifact roots. When
+closed stages. Each row requires terminal cleanup evidence for its primary
+observations and any nested validators before it can publish. If cleanup is
+unconfirmed, the failure checkpoint remains available and the affected raw
+files stay outside the artifact roots. When
 setup stops before the Python runner starts, use `timing/launch.txt` and
 **Build Log** to identify the stage. When the agent cannot start or publish
 artifacts, use the TeamCity status and logs. Valid numerical measurements are

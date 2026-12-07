@@ -135,3 +135,23 @@ tests, 36 load timing wrapper tests and 33 DSL script tests. The live pilot,
 successful defaults on the pinned hosts and retirement of the remaining
 legacy configuration still require their delivery and verification gates.
 The exact successor and read-back are recorded in the rework handoff.
+
+## Wrapper cleanup rework
+
+Resumed the existing implementation lineage from the second rejected candidate
+`0cefc82679004cf76200358b95603afaee3c1ee2` against base
+`ab2d7e16f97b4fb5599b4f592aa110df84d3bd67`. Its independent verdict remains
+blocked on R4. The two rejected candidates and their original receipt hashes
+are recorded independently in the [review handoff](../../../Reviews/DKIT-14.md).
+
+| Remaining finding | Repair and baseline proof |
+| --- | --- |
+| Embedded integration validator lost its cleanup classification. | Reconcile the terminal receipts for actual wrapper process scopes before the row can publish, including nested validator directories outside the primary orchestration list. The rejected runner promoted rows with unjoined, missing or malformed validator receipts. The reworked runner withholds their raw output and retains terminal failure evidence. |
+| A closed first failure masked an unjoined later observation. | Check ownership across the full primary list and the separate process receipts before preserving an ordinary failure. The real authoring wrapper fixture now withholds a later unjoined arm even when the first arm failed after confirmed teardown. |
+| Preserve closed failure diagnostics. | A validator that fails after confirmed closure still publishes its bounded diagnostics. Real local supervisor probes for pre-launch cancellation and a failed executable launch also confirmed valid no-child receipts. |
+
+The focused checks passed 43 timing CI tests, 29 shared benchmark runner tests,
+36 load timing wrapper tests and 33 DSL script tests. The same tests verified
+the rejected SHA's four unsafe publication cases before checking their repaired
+outcomes. The rework handoff binds the exact tested successor, remaining
+qualification boundaries and tracker receipt to the fresh review request.

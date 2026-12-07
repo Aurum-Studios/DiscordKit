@@ -39,3 +39,24 @@ trailing prose inside the AC-05 evidence row. Hosted settings still matched
 the base and no visible timing build established the original macOS failure.
 The blocked verdict is specific to the exact candidate above. The run and both
 phase refs retain its commit lineage through rework.
+
+## Fresh independent review on December 6, 2026
+
+| Record | Value |
+| --- | --- |
+| Candidate | `0cefc82679004cf76200358b95603afaee3c1ee2` |
+| Base | `ab2d7e16f97b4fb5599b4f592aa110df84d3bd67` |
+| Previous checkpoint | `8db030f40e484ae2656ecbba345897038ab33039` |
+| Verdict | Blocked on R4 |
+| Original receipt | Git-common `air-workflow/handoffs/DKIT-14/20261207T043708Z-independent-review-0cefc82.md` |
+| Receipt SHA-256 | `b3062625b7999511b60733fc35c8f363eef820b3d28d38cf863a0140c11d8305` |
+
+Independent review verified R1, R2, R3 and R5. The direct probe, build and
+measurement paths withheld unconfirmed cleanup evidence. R4 remained open
+because the integration wrapper's nested validator failure lost its cleanup
+classification, and a closed first authoring failure masked an unjoined
+later child. Both fixtures reproduced publication of the affected row. Python
+CI passed 735 tests with eight skipped, the reviewer-rerun timing and wrapper
+checks passed, and the exact guide verification reported zero link warnings.
+The verdict applies to this candidate. Hosted paired runs and retirement
+remain delivery gates.
