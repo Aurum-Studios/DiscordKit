@@ -165,13 +165,17 @@ contracts; the package is not a dependency of runtime products.
 ## Informational job reports
 
 Run the same bounded job locally from the repository root with the pinned
-native toolchain, a clean checkout and fresh output directories. Select
-`linux-x64` on the qualified Ubuntu 24.04 x64 contract.
+native toolchain and a clean checkout. Choose two distinct, fresh output
+directories that neither overlap nor contain the checkout's `.build` directory.
+Select `linux-x64` on qualified Ubuntu 24.04 x64.
 
 ```sh
 python3 Tools/ci/timing_jobs.py informational --platform macos-arm64 --profile default \
   --output .build/informational/timing --platform-output .build/informational/platform
 ```
+
+If the run created a manifest, inspect its checkpoint with
+`python3 -m json.tool .build/informational/timing/manifest.json`.
 
 TeamCity provides `DISCORDKIT_VCS_REVISION`, `DISCORDKIT_CI_BUILD_ID` and
 `DISCORDKIT_TIMING_CONFIGURATION`, plus `DISCORDKIT_TIMING_STARTED_AT` as whole
@@ -205,7 +209,10 @@ checks terminal cleanup for every process scope before promoting the row,
 including wrapper observations and nested schema validators. A closed process
 failure can retain bounded diagnostics. Unconfirmed cleanup or a missing
 terminal process receipt leaves a failure checkpoint and keeps the affected
-row outside the upload roots. Earlier closed-stage artifacts remain readable.
+row outside the upload roots. The manifest's `withheldArtifacts` records the
+affected `stage`, `scratchDirectory` basename under the checkout's `.build`,
+and `cleanup` guidance. Check process ownership on the agent before removing
+that scratch. Earlier closed-stage artifacts remain readable.
 
 Each measurement includes `countUnit` and `throughputUnit` when the producer
 defines those populations. Foundation and media count batches and report

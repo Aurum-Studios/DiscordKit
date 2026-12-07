@@ -9,6 +9,12 @@ copyright:end -->
 
 ## Unreleased
 
+- Define one on-demand TeamCity benchmark job each for macOS ARM64 and Linux
+  x64. Each offers a short default suite, optional stress, soak and recovery
+  profiles, and a Markdown summary with a machine-readable manifest. Controlled
+  comparisons remain available through the specialist CLI. Hosted rollout is
+  pending. [Run benchmarks](CI.md#run-benchmarks)
+
 - Support canonical Desktop RPC `AUTHORIZE` scope strings and arrays, nullable
   OAuth arguments, and canonical S256 PKCE challenges. The legacy factory
   emits its `scopes` array. Raw requests validate the documented OAuth field

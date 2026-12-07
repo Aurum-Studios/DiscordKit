@@ -175,7 +175,10 @@ the settings commit and the build source commit separately.
    timelines. Open the summary, manifest and original artifacts on both runs.
    Exercise a deterministic failed or incomplete workload on an authorized
    disposable source revision using the same pilot settings. Check that
-   TeamCity marks it failed and publishes the available partial evidence.
+   TeamCity marks it failed and publishes the bounded evidence it can retain.
+   Record the failed stage, affected rows and the artifact links with the
+   build ID. If a manifest names `withheldArtifacts`, confirm that the
+   affected scope is absent from the published artifacts.
    [Operator steps and artifact paths](CI.md#run-benchmarks)
 4. After both defaults pass and required history is preserved, remove the
    `DiscordKit_MacTimingComparison` registration through a reviewed retirement

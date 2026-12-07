@@ -175,12 +175,12 @@ across the timing suites. Each deeper profile selects its own workload.
 | `soak` | 600 measured seconds in the existing cache and broadcast continuity workload |
 | `integration` | 1,800 measured seconds in the existing integrated recovery soak |
 
-Measured durations constrain the workloads. Actual build elapsed time also
-includes queueing, agent setup, preflight, package builds, validation and artifact
-upload. The 215-minute runner budget starts before agent setup to reserve time
-for publication within TeamCity's 230-minute limit. Each job runs its preflight,
-builds each required release product once, then
-measures the selected workloads serially. Rows outside the selected profile
+Measured durations constrain the workloads. Time from **Run** to available
+artifacts includes queueing, agent setup, preflight, package builds, validation
+and upload. The 215-minute runner budget starts on the agent before setup,
+after queueing. TeamCity's 230-minute limit leaves time for publication. Each
+job runs preflight, builds each required release product once, then measures
+the selected workloads serially. Rows outside the selected profile
 appear as skipped with their reason. Full platform-specific codec, physical
 audio, browser embedding and live Discord workloads use separate qualification
 procedures. [Workload inventory](../Tools/ci/timing_inventory.py) · [Timing workload guide](Tasks/latency-timing/INVENTORY.md)
@@ -204,16 +204,20 @@ Open the completed or failed build's **Artifacts** tab.
   receipts. `platform/probe.json` records the native platform check. The
   macOS job also publishes `platform/swift-toolchain.json` when available.
 
-A failed or cancelled agent-side run can still publish bounded evidence from
-closed stages. Each row requires terminal cleanup evidence for its primary
-observations and any nested validators before it can publish. If cleanup is
-unconfirmed, the failure checkpoint remains available and the affected raw
-files stay outside the artifact roots. When
-setup stops before the Python runner starts, use `timing/launch.txt` and
-**Build Log** to identify the stage. When the agent cannot start or publish
-artifacts, use the TeamCity status and logs. Valid numerical measurements are
-informational. A failed workload, missing required evidence, resource limit
-or incomplete cleanup fails the benchmark run.
+A failed or cancelled run can publish bounded evidence from closed stages.
+Start with the failed stage and reason in the summary or manifest. For a
+preflight failure, check `platform/probe.json` and the retained
+`timing/preflight/probe.log`. Each row requires terminal cleanup evidence
+for its observations and nested validators. If the manifest includes
+`withheldArtifacts`, its `stage` identifies the stage that needs attention.
+Any withheld raw output stays in agent scratch, outside the artifact roots.
+
+If the manifest is absent, open `timing/launch.txt` and **Build Log**. A launch
+marker of `stage=agent-setup` locates the failure before the runner was invoked.
+`stage=runner` means the shell reached the Python entry point. If the agent
+could not start or publish artifacts, use TeamCity's status and build log.
+Numerical measurements are informational. A failed workload, missing required
+evidence, resource limit or incomplete cleanup fails the benchmark run.
 [Local invocation and report fields](../Tools/DiscordBenchmarkSupport/README.md#informational-job-reports)
 
 ### Run a controlled comparison

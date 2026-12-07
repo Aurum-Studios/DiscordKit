@@ -155,3 +155,22 @@ The focused checks passed 43 timing CI tests, 29 shared benchmark runner tests,
 the rejected SHA's four unsafe publication cases before checking their repaired
 outcomes. The rework handoff binds the exact tested successor, remaining
 qualification boundaries and tracker receipt to the fresh review request.
+
+## Documentation checkpoint
+
+The [accepted source review](../../../Reviews/DKIT-14.md#accepted-source-review)
+verified the remaining R4 cases on `4346f963ab89aadae1d7df4f984571a8f488c09d`.
+The documentation checkpoint explains how operators find launch, preflight
+and withheld-output evidence, how to use fresh local output paths, and what
+the pilot failed-run witness must record. The changelog, verification record
+and roadmap reflect the accepted source and the pending hosted rollout.
+Internal Python docstrings describe cleanup evidence and the timing runner's
+output path and exit contracts. Swift API, DocC inputs and TeamCity settings
+match the accepted source.
+
+The sealed commit and independent documentation review are recorded in
+the Git-common `air-workflow/handoffs/DKIT-14/20261207T043708Z-documentation.md`
+handoff. The hosted pilot and retirement retain the approved AC-05 sequence.
+[Operator guide](../../../CI.md#read-benchmark-results) ·
+[Pilot procedure](../../../TeamCitySetup.md#roll-out-the-benchmark-jobs) ·
+[Verification record](../../../Verification.md#native-teamcity-benchmarks)

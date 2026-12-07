@@ -103,7 +103,13 @@ def read_object(path):
 
 
 def check_process_cleanup(label, process):
-    """Require terminal evidence of a joined process group or an explicit non-launch."""
+    """Require terminal evidence of a joined process group or an explicit non-launch.
+
+    A started owner must be reaped with no live group members. A cancellation
+    before launch or a failed launch can instead record that no owner started.
+    Raise ProcessFailure with cleanup_failed when the evidence leaves ownership
+    unconfirmed. The child's workload result is checked separately.
+    """
     if not isinstance(process, dict) or "pid" not in process:
         raise ProcessFailure(label, "cleanup_failed")
     status, pid, cleanup = process.get("status"), process["pid"], process.get("cleanup")
@@ -373,7 +379,9 @@ def verify_measurement_cleanup(directory, row):
     Wrapper primaries appear in orchestration.json and in their own receipt
     directories. Embedded validators appear only as capture child directories.
     Direct and post-wrapper validators keep their receipts beside capture.
-    A created process scope without a terminal receipt leaves ownership unknown.
+    A created process scope without a readable terminal receipt leaves
+    ownership unknown. Raise ProcessFailure with cleanup_failed so the job
+    preserves the private row for agent inspection instead of promoting it.
     """
     capture = directory / "capture"
     try:
@@ -502,9 +510,12 @@ def finalize(output, manifest, selected, cancellation):
 def run(repository, output, platform_output, platform, profile):
     """Run a fresh informational job and retain bounded, closed evidence on failure.
 
-    TeamCity identity binds to the actual clean source. Each selected product
-    builds once before measurement. Agents write each stage outside the
-    publish roots and expose it only after teardown and budget verification.
+    The timing and platform output paths must be distinct, absent and outside
+    each other. Their paths may sit under the checkout's .build, which must
+    remain available for private scratch. TeamCity identity binds to the
+    actual clean source. Each selected product builds once before measurement.
+    The job exposes stage output only after teardown and budget verification.
+    Return 0 for complete work, 1 for a failure or timeout, or 130 for interruption.
     """
     scratch_parent = (repository / ".build").resolve()
     publish_roots = (output, platform_output)

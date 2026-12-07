@@ -60,3 +60,22 @@ CI passed 735 tests with eight skipped, the reviewer-rerun timing and wrapper
 checks passed, and the exact guide verification reported zero link warnings.
 The verdict applies to this candidate. Hosted paired runs and retirement
 remain delivery gates.
+
+## Accepted source review
+
+| Record | Value |
+| --- | --- |
+| Candidate | `4346f963ab89aadae1d7df4f984571a8f488c09d` |
+| Base | `ab2d7e16f97b4fb5599b4f592aa110df84d3bd67` |
+| Previous checkpoint | `0cefc82679004cf76200358b95603afaee3c1ee2` |
+| Verdict | Pass for source review |
+| Original receipt | Git-common `air-workflow/handoffs/DKIT-14/20261207T043708Z-independent-review-4346f96.md` |
+| Receipt SHA-256 | `a5440d52d113d0cd2e945b90025ad2d82710435ceb1f1dcc89a5b446f771423d` |
+
+Independent replay reproduced the later unjoined observation and the nested
+validator's unjoined, missing and malformed receipts on the previous
+checkpoint. The accepted candidate withheld the affected rows in all four
+cases. Confirmed-closed failures retained bounded diagnostics. R1, R2, R3
+and R5 remained covered and no blocking finding was identified. Hosted
+defaults, artifact access, the failed-run witness and retirement remain
+delivery gates. [Run evidence](../Tasks/DKIT-14/20261207T043708Z/EVIDENCE.md)

@@ -10,6 +10,9 @@ copyright:end -->
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,
   YouTrack and GitHub delivery against the actual projects and agents.
+- Qualify the [TeamCity benchmark pilot](TeamCitySetup.md#roll-out-the-benchmark-jobs)
+  on both native hosts and verify its artifacts before retiring the remaining
+  legacy timing job.
 - The [OAuth client](OAuth.md#token-operations-and-request-policy) implements
   Basic opt-in, confidential form credentials and no-secret S256 exchange.
   The [OAuth parity record](Parity/changes/2026-12-06-oauth-client-authentication.md)

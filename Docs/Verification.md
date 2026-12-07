@@ -7,6 +7,25 @@ copyright:end -->
 
 # Verification record
 
+## Native TeamCity benchmarks
+
+Independent source review accepted DKIT-14 candidate
+`4346f963ab89aadae1d7df4f984571a8f488c09d` against
+`ab2d7e16f97b4fb5599b4f592aa110df84d3bd67`. On macOS ARM64, the exact candidate
+passed 739 CI tooling tests with eight skipped, 98 wrapper tests, source
+preflight and documentation checks. Cleanup regressions verified that unsafe
+rows are withheld and confirmed-closed failures retain bounded diagnostics.
+The local macOS launch retained failure artifacts when native preflight found
+Swift 6.4.2 and required 6.4.1. All 16 default rows stopped before measurement.
+
+During source review, TeamCity still reported settings from the base. The
+original macOS failure remains unattributed. The hosted pilot still needs
+paired default runs on the same source revision, retrievable artifacts and
+a hosted failure witness before the final legacy job is retired.
+[Run evidence](Tasks/DKIT-14/20261207T043708Z/EVIDENCE.md) ·
+[Independent source review](Reviews/DKIT-14.md#accepted-source-review) ·
+[Hosted rollout](TeamCitySetup.md#roll-out-the-benchmark-jobs)
+
 ## Voice Gateway Hello version
 
 DKIT-8's focused offline suites passed 85 tests on macOS with Swift 6.4.2.
