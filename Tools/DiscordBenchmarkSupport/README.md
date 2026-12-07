@@ -162,6 +162,44 @@ its display ceilings are in
 [main.swift](Sources/DiscordBenchmarkReports/main.swift). These are development
 contracts; the package is not a dependency of runtime products.
 
+## Informational job reports
+
+Run the same bounded job locally from the repository root with the pinned
+native toolchain, a clean checkout and fresh output directories. Select
+`linux-x64` on the qualified Ubuntu 24.04 x64 contract.
+
+```sh
+python3 Tools/ci/timing_jobs.py informational --platform macos-arm64 --profile default \
+  --output .build/informational/timing --platform-output .build/informational/platform
+```
+
+TeamCity passes the assigned revision, build ID and configuration ID. Omit all
+three CI identity variables for a local run. `default` selects the portable
+smoke inventory. `stress`, `soak` and `integration` each select one longer
+workload from the [inventory](../ci/timing_inventory.py). Release products and
+the common validator build once on the reporting host with the admitted SwiftPM
+width. All required build receipts must pass before measurements start.
+
+Open `timing/summary.md` for the run status, suite rows and printable
+measurements. Download `timing/manifest.json` for the complete ledger. Its
+`format` is `DiscordKitInformationalTiming`, with integer `schemaVersion` 1.
+It records source and assigned revisions, platform, architecture, toolchain,
+profile, product, workload options and optional fixture digests. Each row
+records its status, reason, metric populations and artifact index. The
+artifact entries give relative `path`, `bytes` and `sha256`. Native reports,
+common envelopes, release receipts and bounded logs are original evidence.
+The platform probe supplies native compiler and runtime evidence.
+
+Each population retains exact counts, the reported units and the original
+percentile estimate or reason it is unavailable. Legacy cache soak reports
+retain their raw resource and continuity evidence. Their unqualified common
+envelope may have unavailable measurements. The manifest reports schema and
+workload integrity failures and includes published partial evidence. Its
+status is authoritative if an interruption leaves the Markdown one checkpoint
+behind. Exit `0` means all selected work completed, `1` means the job failed
+or timed out, and `130` means the job was interrupted. The result applies no
+numerical regression policy. Use the [reviewed comparison workflow](#paired-capture-and-reviewed-regression-policies) for comparison policy and baseline work.
+
 ## Release preparation and fresh processes
 
 The [foundation CPU suite](../DiscordFoundationBenchmarks/README.md) directly

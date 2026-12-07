@@ -12,7 +12,7 @@ copyright:end -->
 | Issue and run | [DKIT-14](https://issues.aurum-studios.com/issue/DKIT-14), `20261207T043708Z` |
 | Repository, target and base | `Aurum-Studios/DiscordKit`, `main`, `ab2d7e16f97b4fb5599b4f592aa110df84d3bd67` |
 | Workspace | `DKIT14` on `impl/DKIT14`, attached checkout at `impl/DKIT14/DiscordKit` relative to the Codex Git worktree root |
-| Active workflow | Implementation, Phase 2 runner and reports |
+| Active workflow | Implementation, Phase 3 TeamCity entry points |
 | Plan and evidence | [Canonical plan](../../../Plans/DKIT-14.md) and [evidence](EVIDENCE.md) |
 | Exact plan receipt | `a4860740466a36064f3ac55e46c1f4d6f916b6cf` on `plan/DKIT14` |
 | Approval and implementation | User approved the exact plan and requested implementation through the review handoff. Implementation started from the approved commit. |

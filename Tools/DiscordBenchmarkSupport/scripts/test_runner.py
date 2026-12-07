@@ -193,7 +193,7 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(result["cleanup"]["term_sent"])
         self.assertTrue(result["cleanup"]["owner_reaped"])
         if not platform_is_linux():
-            self.assertFalse(result["cleanup"]["group_has_live_members_after_cleanup"])
+            self.assertIs(result["cleanup"]["group_has_live_members_after_cleanup"], False)
 
     def test_live_group_permission_error_is_cleanup_failure(self):
         """An unconfirmed live EPERM group is a cleanup failure with errno evidence."""

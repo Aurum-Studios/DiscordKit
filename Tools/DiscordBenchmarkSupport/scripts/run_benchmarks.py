@@ -633,7 +633,13 @@ def run_process(command: list[str], directory: Path, limits: ProcessLimits,
                 process.kill()
             process.wait()
             termination["owner_reaped"] = True
-            termination["group_has_live_members_after_cleanup"] = group_has_live_members(process.pid)
+            try:
+                live = group_exists(process.pid) and group_has_live_members(process.pid) is not False
+                termination["group_has_live_members_after_cleanup"] = live
+            except OSError as error:
+                termination["group_cleanup_error_errno"] = error.errno
+            if termination["group_has_live_members_after_cleanup"] is not False and status == "completed":
+                status = "cleanup_failed"
         selector.close()
         for pipe in (process.stdout, process.stderr) if process is not None else ():
             if pipe is not None:
@@ -684,8 +690,16 @@ def run_process(command: list[str], directory: Path, limits: ProcessLimits,
 
 
 def release_build(package: Path, product: str, receipt_path: Path, swift: str,
-                  repository: Path, cancellation: Cancellation, timeout: float = 1800) -> dict[str, Any]:
-    """Build an optimized product and bind its binary to stable source/compiler evidence."""
+                  repository: Path, cancellation: Cancellation, timeout: float = 1800, *,
+                  jobs: int = 4) -> dict[str, Any]:
+    """Build a pinned release product with an admitted width and deadline.
+
+    Local callers keep four SwiftPM jobs and a 30-minute process limit unless
+    they supply a narrower host width or an explicitly budgeted CI timeout.
+    The receipt records the actual flags and binds the binary to the source.
+    """
+    if type(jobs) is not int or not 1 <= jobs <= 4:
+        raise ValueError("release build jobs must be between one and four")
     package, repository, receipt_path = package.resolve(), repository.resolve(), receipt_path.resolve()
     if receipt_path.exists():
         raise ValueError("release receipt already exists; select a new artifact path")
@@ -694,7 +708,7 @@ def release_build(package: Path, product: str, receipt_path: Path, swift: str,
     before = source_identity(repository)
     compiler = capture([swift, "--version"])
     target = json.loads(capture([swift, "-print-target-info"]))
-    flags = ["-c", "release", "--product", product, "--force-resolved-versions", "-j", "4",
+    flags = ["-c", "release", "--product", product, "--force-resolved-versions", "-j", str(jobs),
              "--build-system", "native", "--disable-experimental-prebuilts"]
     command = [swift, "build", "--package-path", str(package), *flags]
     sdk = {"version": optional_capture(["xcrun", "--show-sdk-version"]) if platform.system() == "Darwin" else None,
@@ -866,7 +880,8 @@ def run_suite(args: argparse.Namespace, cancellation: Cancellation) -> dict[str,
         validate_receipt(Path(receipt_path), command)
         if any(sha256_file(Path(path)) != digest for path, digest in fixtures.items()):
             raise ValueError("fixture changed during observation")
-        if result["status"] == "cancelled":
+        if (result["status"] in {"cancelled", "cleanup_failed"}
+                or result["cleanup"]["group_has_live_members_after_cleanup"] is not False):
             break
     manifest["status"] = ("cancelled" if cancellation.requested else
                           "completed" if len(manifest["processes"]) == len(rows)
@@ -876,8 +891,12 @@ def run_suite(args: argparse.Namespace, cancellation: Cancellation) -> dict[str,
     return manifest
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Expose separate release preparation and bounded measurement entry points."""
+def main(argv: list[str] | None = None, *, cancellation: Cancellation | None = None) -> int:
+    """Run the release or timing command with standalone or caller-owned signals.
+
+    An embedding timing job supplies its cancellation scope to keep nested
+    benchmark processes under the same job deadline and teardown ownership.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="operation", required=True)
     build = subparsers.add_parser("build", help="create a verified Swift release-build receipt")
@@ -905,8 +924,10 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--concurrency", type=int, required=True, help="actual native cohort declared by operator")
     run.add_argument("--scheduler-policy", required=True, help="actual native scheduler declared by operator")
     args = parser.parse_args(argv)
-    cancellation = Cancellation()
-    previous = {value: signal.signal(value, cancellation.request) for value in (signal.SIGINT, signal.SIGTERM)}
+    previous = {}
+    if cancellation is None:
+        cancellation = Cancellation()
+        previous = {value: signal.signal(value, cancellation.request) for value in (signal.SIGINT, signal.SIGTERM)}
     try:
         if args.operation == "build":
             result = release_build(args.package, args.product, args.receipt, args.swift, args.repository, cancellation)

@@ -306,8 +306,12 @@ def inspect_process(output: Path, process: dict, row: dict) -> dict:
     return captured
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Persist a truthful summary even when the shared driver retains a failed capture."""
+def main(argv: list[str] | None = None, *, cancellation: driver.Cancellation | None = None) -> int:
+    """Persist the integration summary and honor an embedding job's cancellation.
+
+    Standalone execution owns its own signals. Embedded execution shares the
+    caller's deadline and waits for each supervised workload before returning.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("smoke", "standard", "soak"), default="smoke")
     parser.add_argument("--executable", type=Path)
@@ -357,8 +361,10 @@ def main(argv: list[str] | None = None) -> int:
         candidate_receipt=arguments.candidate_receipt, output_dir=arguments.output_dir,
         warmup_seconds=0, warmup_policy="cold-process-no-in-process-warmup", duration_seconds=duration,
         concurrency=8, scheduler_policy=SCHEDULER)
-    cancellation = driver.Cancellation()
-    previous = {value: signal.signal(value, cancellation.request) for value in (signal.SIGINT, signal.SIGTERM)}
+    previous = {}
+    if cancellation is None:
+        cancellation = driver.Cancellation()
+        previous = {value: signal.signal(value, cancellation.request) for value in (signal.SIGINT, signal.SIGTERM)}
     summary = dict(format=FORMAT, schemaVersion=1, status="failed", informationalOnly=True, policyMode="reporting-only",
                    profile=arguments.profile, durationSeconds=duration, cycleSeconds=cycle,
                    sharedSchemaValidation="unavailable", cases=[], failures=[],

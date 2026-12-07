@@ -36,6 +36,21 @@ The approved timing suites now have 19 stable rows in source. Both hosts share 1
 
 The four inventory unit tests passed on macOS ARM64. The active TeamCity settings still match the verified base. No matching original macOS failure receipt was visible and no hosted build was started. [Sealed inventory](../../../../Tools/ci/timing_inventory.py)
 
+## Phase 2 informational runner
+
+The runner validates the assigned revision, native preflight, exact release
+receipts and complete supervised row outputs. Nested wrappers share
+cancellation and join their children before continuing. The artifact ledger
+checkpoints before preflight and after terminal results. Counts, units and
+censored values remain observations and do not drive policy. Retained output
+is bounded, and missing or altered report digests fail the job.
+
+Offline checks passed on macOS ARM64 with Python 3.14.0. They included 28
+timing CI checks, 29 shared Python driver checks, 36 load timing wrapper checks
+and 33 DSL script checks. The installed Xcode Swift 6.4.2 is newer than the
+job's exact Swift 6.4.1 pin. Native checks distinguishing that setup limit from
+the local producer check are recorded at the candidate checkpoint.
+
 ## Acceptance coverage and retention
 
-AC-02 has local inventory coverage. AC-05 retains the hosted history diagnostic limit. AC-01, AC-03 and AC-04 still require the runner and settings candidate. The committed plan enumerates exact source and hosted verification, documentation and rollout gates. Planning state and checks remain readable on the retained `plan/DKIT14` ref. The attached checkout is retained for exact-SHA approval and successor handoff. No temporary platform builds, output bundles or hosted jobs need cleanup from planning.
+AC-02–04 have local inventory, runner and artifact contract coverage. AC-05 retains the hosted history diagnostic limit. The TeamCity settings and all hosted acceptance are pending. The committed plan enumerates exact source and hosted verification, documentation and rollout gates. Planning state and checks remain readable on the retained `plan/DKIT14` ref. The attached checkout is retained for exact-SHA approval and successor handoff. No temporary platform builds, output bundles or hosted jobs need cleanup from planning.

@@ -71,10 +71,11 @@ def inventory():
         *(_native(f"instrumentation.{mode}", "instrumentation", "timing",
                   ("--mode", mode, "--iterations", "128", "--warmup-iterations", "16", "--concurrency", "2"),
                   "instrumentation.local-rest" if mode == "scalarAggregate" else "instrumentation.cpu-fixture",
-                  fixture=timing_fixture)
+                  fixture=timing_fixture, native_format="DiscordTimingBenchmarks")
           for mode in ("disabled", "aggregate", "scalarAggregate")),
         _native("foundation.json", "foundation", "foundation",
-                ("--case", "json.parse.1024.depth1.ascii", *batch), "json.parse.1024.depth1.ascii"),
+                ("--case", "json.parse.1024.depth1.ascii", *batch), "json.parse.1024.depth1.ascii",
+                native_format="DiscordFoundationBenchmarks"),
         Row("dsl.authoring", "dsl", "dsl", "default", "authoring",
             ("--profile", "smoke", "--handlers", "10", "--modules", "1", "--invocations", "128",
              "--definitions", "3", "--warmup-invocations", "16", "--concurrency", "2", "--seed", "1"),
@@ -89,7 +90,7 @@ def inventory():
         _load("cache-client", "cache-client-timing", "client.construction"),
         _load("services", "service-timing", "oauth.storage"),
         _native("media.rtp", "media-voice", "media", ("--case", "rtp.packetize.roundtrip", *batch),
-                "rtp.packetize.roundtrip"),
+                "rtp.packetize.roundtrip", native_format="DiscordMediaBenchmarks"),
         _load("media-voice", "voice-timing", "voice.lifecycleJoined", requests=8, warmup=1),
         Row("integration.smoke", "integration", "load", "default", "integration",
             ("--profile", "smoke", "--duration-seconds", "8", "--cycle-seconds", "4", "--seed", "1"), 8),

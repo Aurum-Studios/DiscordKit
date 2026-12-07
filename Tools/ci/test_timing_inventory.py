@@ -79,3 +79,4 @@ class TimingInventoryTests(unittest.TestCase):
                     self.assertTrue((root / row.fixture).is_file())
                 if row.kind == "native":
                     self.assertTrue(row.scenario)
+                    self.assertTrue(row.native_format)

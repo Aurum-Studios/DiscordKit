@@ -42,8 +42,12 @@ def supervised_command(arguments):
             "--warmup-seconds", "1" if arguments.warmup_invocations else "0", "--warmup-policy", "participant-declared"]
 
 
-def main(argv=None):
-    """Validate finite suite dimensions and return the shared supervisor's unchanged exit status."""
+def main(argv=None, *, execute=None):
+    """Validate the paired recipe and propagate the shared supervisor result.
+
+    An embedding CI runner may execute the generated command in its own
+    cancellation scope. Standalone callers launch the same command as a child.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--receipt", type=Path, required=True)
@@ -63,7 +67,10 @@ def main(argv=None):
         parser.error("invalid finite definition or warmup population")
     if not 1 <= arguments.concurrency <= min(64, arguments.invocations) or not 0 <= arguments.seed < 2**63:
         parser.error("invalid cohort or seed")
-    return subprocess.run(supervised_command(arguments), check=False).returncode
+    command = supervised_command(arguments)
+    if execute is not None:
+        return execute(command)
+    return subprocess.run(command, check=False).returncode
 
 
 if __name__ == "__main__":

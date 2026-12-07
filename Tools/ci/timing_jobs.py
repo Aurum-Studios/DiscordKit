@@ -21,6 +21,7 @@ import sys
 
 import linux_ci
 import native_jobs
+import timing_inventory
 
 SUPPORT = "Tools/DiscordBenchmarkSupport"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "DiscordBenchmarkSupport/scripts"))
@@ -150,10 +151,12 @@ def controlled_evaluate_commands(repository, series, policy, executable, output)
 def main(argv=None):
     """Expose workflow operations with bounded process groups and durable partial/failure logs."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("periodic", "controlled"))
+    parser.add_argument("operation", choices=("periodic", "controlled", "informational"))
     parser.add_argument("--repository", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--profile", choices=("stress", "soak", "integration"))
+    parser.add_argument("--profile", choices=timing_inventory.PROFILES)
+    parser.add_argument("--platform", choices=timing_inventory.PLATFORMS)
+    parser.add_argument("--platform-output", type=Path)
     parser.add_argument("--stage", choices=("capture", "evaluate"))
     parser.add_argument("--duration-seconds", type=int)
     parser.add_argument("--spec", type=Path)
@@ -161,8 +164,17 @@ def main(argv=None):
     parser.add_argument("--noise-series", type=Path)
     parser.add_argument("--series", type=Path)
     args = parser.parse_args(argv)
-    if args.operation == "periodic" and not args.profile:
-        parser.error("periodic requires --profile")
+    if args.operation == "informational":
+        if not args.platform or not args.platform_output:
+            parser.error("informational requires --platform and --platform-output")
+        if any(value is not None for value in (args.stage, args.duration_seconds, args.spec, args.policy,
+                                                args.noise_series, args.series)):
+            parser.error("informational accepts a named profile without comparison inputs")
+        from informational_timing import run
+        return run(args.repository.resolve(), args.output.resolve(), args.platform_output.resolve(),
+                   args.platform, args.profile or "default")
+    if args.operation == "periodic" and args.profile not in timing_inventory.PROFILES[1:]:
+        parser.error("periodic requires --profile stress, soak, or integration")
     if args.operation == "controlled":
         if not args.stage:
             parser.error("controlled requires an explicit --stage capture or evaluate")
