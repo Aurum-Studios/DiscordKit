@@ -18,6 +18,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 TEAMCITY_URL = "https://ci.aurum-studios.com"
+# Cloudflare's Browser Integrity Check in front of TeamCity blocks urllib's
+# default "Python-urllib" User-Agent, so downloads identify themselves.
+USER_AGENT = "DiscordKit-Release-Assets/1.0"
 CERTIFICATION_ID = "DiscordKit_Certification"
 PREPARATION_ID = "DiscordKit_PrepareRelease"
 CERTIFICATION_RECEIPT = ".build/teamcity/in/certification/certification.json"
@@ -118,7 +121,7 @@ class TeamCityCertification:
         opener = build_opener(ArtifactRedirects())
         source = f"{TEAMCITY_URL}/httpAuth/repository/download/{PREPARATION_ID}/{build_id}:id/release"
         for asset in assets:
-            request = Request(f"{source}/{asset.name}")
+            request = Request(f"{source}/{asset.name}", headers={"User-Agent": USER_AGENT})
             request.add_unredirected_header("Authorization", f"Basic {authorization}")
             try:
                 with opener.open(request, timeout=60) as response, asset.open("wb") as output:
