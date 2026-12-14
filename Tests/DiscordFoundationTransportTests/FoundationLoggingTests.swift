@@ -68,5 +68,72 @@ struct FoundationLoggingTests {
         #expect(!rendered.contains("PRIVATE") && !rendered.contains("127.0.0.1"))
     }
 
+    /// Observes submission only when the gate grants permission after upload collection.
+    /// - Parameter outcome: Accept the transfer, expire on the final pull or cancel the transfer from the producer.
+    /// - Throws: Unexpected loopback or scripted exchange failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["accepted", "expired", "cancelled"])
+    func submissionTraceFollowsGatePermission(_ outcome: String) async throws {
+        let recorder = LogRecorder()
+        let payload = Data("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".utf8)
+        let peer = try FoundationLoopbackPeer(behavior: .response(payload))
+        let url = try await peer.start()
+        let adapter = FoundationHTTPTransport(configuration: try .init(
+            maximumConcurrentOperations: 1, responseChunkBytes: 1))
+        let clock = ManualClock()
+        let context = TransportContext(clock: clock, deadline: clock.now.advanced(by: .seconds(5)))
+        let gate = HTTPSubmissionGate(context: context, expiresAt: clock.now.advanced(by: .seconds(1)))
+        let counter = ResourceCounter()
+        do {
+            let lease = await counter.acquire()
+            let body = try BodyStream(maximumChunkBytes: 1, next: {
+                if outcome == "expired" { try clock.advance(by: .seconds(1)) }
+                if outcome == "cancelled" { gate.cancel() }
+                return nil
+            }, close: { await lease.release() })
+            let request = HTTPRequest(method: "POST", url: url, body: body)
+            try await DiscordLog.$loggerFactory.withValue({ recorder.makeLogger($0) }) {
+                switch outcome {
+                case "accepted":
+                    let response = try await adapter.execute(request, context: context, submission: gate)
+                    #expect(response.status == 200)
+                    let responseBody = try #require(response.body)
+                    var iterator = responseBody.makeAsyncIterator()
+                    // The send permission has expired, while the response context still permits reading.
+                    try clock.advance(by: .seconds(1))
+                    #expect(try await iterator.next() == Data("o".utf8))
+                    try clock.advance(by: .seconds(4))
+                    await #expect(throws: TransportFailure.deadlineExceeded) {
+                        try await iterator.next()
+                    }
+                    await responseBody.close()
+                case "expired":
+                    await #expect(throws: TransportFailure.deadlineExceeded) {
+                        try await adapter.execute(request, context: context, submission: gate)
+                    }
+                default:
+                    await #expect(throws: CancellationError.self) {
+                        try await adapter.execute(request, context: context, submission: gate)
+                    }
+                }
+                await adapter.close()
+            }
+        } catch {
+            await adapter.close()
+            await peer.close()
+            throw error
+        }
+        let accepted = outcome == "accepted"
+        let events = recorder.entries.compactMap { $0.metadata["dk.event"]?.description }
+        #expect(events.filter { $0 == "foundation.http.upload.completed" }.count == 1)
+        #expect(events.filter { $0 == "foundation.http.submitted" }.count == (accepted ? 1 : 0))
+        #expect(events.filter { $0 == "foundation.http.body.transferred" }.count == (accepted ? 1 : 0))
+        #expect(gate.didBegin == accepted)
+        #expect(await peer.requestCount == (accepted ? 1 : 0))
+        #expect(await counter.snapshot().live == 0)
+        #expect(clock.pendingSleepCount == 0)
+        await peer.close()
+    }
+
 }
 #endif

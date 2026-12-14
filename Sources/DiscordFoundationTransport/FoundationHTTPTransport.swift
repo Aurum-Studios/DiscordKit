@@ -90,9 +90,16 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                 var outgoing = platform
                 if request.body != nil { outgoing.httpBody = upload }
                 DiscordLog.makeLogger("foundation.http.upload").trace("Foundation HTTP upload collection completed", metadata: ["dk.event": "foundation.http.upload.completed", "dk.bytes": .stringConvertible(upload.count)])
-                DiscordLog.makeLogger("foundation.http").trace("Foundation HTTP request submitted", metadata: ["dk.event": "foundation.http.submitted"])
-                try submission.begin()
-                let (bytes, metadata) = try await owner.session.bytes(for: outgoing)
+                let transfer: (URLSession.AsyncBytes, URLResponse)
+                do {
+                    try submission.begin()
+                    // Application log handlers run synchronously. Keep their work outside the handoff.
+                    defer {
+                        DiscordLog.makeLogger("foundation.http").trace("Foundation HTTP request submitted", metadata: ["dk.event": "foundation.http.submitted"])
+                    }
+                    transfer = try await owner.session.bytes(for: outgoing)
+                }
+                let (bytes, metadata) = transfer
                 guard let response = metadata as? HTTPURLResponse else {
                     bytes.task.cancel()
                     await foundationDiscardBytes(bytes.makeAsyncIterator())

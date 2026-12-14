@@ -27,6 +27,25 @@ import Testing
         throw TestSupportFailure.scripted("queue registration did not settle")
     }
 
+    /// Waits for a rate retry and its timer to become observable without advancing virtual time.
+    /// - Parameters:
+    ///   - coordinator: Scheduler owning the parked attempts.
+    ///   - clock: Injected clock owning the single retry sleeper.
+    ///   - count: Exact number of parked attempts expected after the latest submission.
+    /// - Throws: Cancellation or a fixture failure if registration cannot be observed within five seconds.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func waitForParkedAttempts(_ coordinator: RateLimitCoordinator<ManualClock>,
+                                       clock: ManualClock, count: Int) async throws {
+        let pollingClock = ContinuousClock()
+        let deadline = pollingClock.now.advanced(by: .seconds(5))
+        while pollingClock.now < deadline {
+            try Task.checkCancellation()
+            if await coordinator.snapshot().parkedAttemptCount == count, clock.pendingSleepCount == 1 { return }
+            await Task.yield()
+        }
+        throw TestSupportFailure.scripted("parked admission and its retry timer did not register")
+    }
+
     /// Waits for a rearmed shared timer to register before advancing virtual time.
     /// - Parameters:
     ///   - calls: Synchronized clock registration count.
@@ -172,50 +191,51 @@ import Testing
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: ["deadline", "cancel", "close"])
     func parkedOwnersJoin(_ termination: String) async throws {
-        let scheduled = TestBarrier(), clock = ManualClock(onSleepScheduled: scheduled.open)
+        let clock = ManualClock()
         let policy = SchedulingPolicy(maximumQueuedRequests: 4, maximumQueuedRequestsPerIdentity: 4,
                                       maximumQueuedBytes: 12, maximumQueuedBytesPerIdentity: 12,
                                       maximumConcurrentRequests: 1, maximumConcurrentRequestsPerIdentity: 1)
         let rates = RateLimitCoordinator(clock: clock, policy: policy)
         var tasks: [Task<Void, any Error>] = []
-        defer { tasks.forEach { $0.cancel() } }
         let identity = RateLimitIdentity(), cutoff = clock.now.advanced(by: .seconds(3))
-        for index in 1...4 {
-            let request = RateLimitRequest(identity: identity, route: "POST /\(index)", queuedBytes: 3)
-            let first = try await rates.acquire(request)
-            try await rates.complete(first, status: 429, headers: [], retryAfter: .seconds(5))
-            tasks.append(Task {
-                try await rates.withOrdering(request: request) {
-                    let grant = try await rates.acquireAttempt(request, deadline: cutoff, interactionExpiresAt: nil,
-                                                               ordered: true)
-                    try await rates.release(grant, outcome: .uncertain)
-                    Issue.record("Early grant")
+        do {
+            for index in 1...4 {
+                let request = RateLimitRequest(identity: identity, route: "POST /\(index)", queuedBytes: 3)
+                let first = try await rates.acquire(request)
+                try await rates.complete(first, status: 429, headers: [], retryAfter: .seconds(5))
+                tasks.append(Task {
+                    try await rates.withOrdering(request: request) {
+                        let grant = try await rates.acquireAttempt(request, deadline: cutoff, interactionExpiresAt: nil,
+                                                                   ordered: true)
+                        try await rates.release(grant, outcome: .uncertain)
+                        Issue.record("Early grant")
+                    }
+                })
+                try await waitForParkedAttempts(rates, clock: clock, count: index)
+            }
+            let parked = await rates.snapshot()
+            #expect(parked.orderedOperationsCount == 4 && parked.orderedBytes == 12 && parked.queuedBytes == 0)
+            #expect(parked.activeCount == 0 && clock.pendingSleepCount == 1)
+            await #expect(throws: RateLimitFailure.queueFull) {
+                try await rates.withOrdering(request: .init(identity: .init(), route: "GET /large", queuedBytes: 13)) {}
+            }
+            switch termination {
+            case "cancel": tasks.forEach { $0.cancel() }
+            case "close": await rates.close()
+            default: try clock.advance(by: .seconds(3))
+            }
+            for task in tasks {
+                do { try await task.value; Issue.record("Missing termination") }
+                catch {
+                    if termination == "cancel" { #expect(error is CancellationError) }
+                    else { #expect(error as? RateLimitFailure == (termination == "close" ? .closed : .deadlineExceeded)) }
                 }
-            })
-            // A queued ticket can still be acquiring a store claim. Wait for the actual retry.
-            while await rates.snapshot().parkedAttemptCount != index {
-                try Task.checkCancellation()
-                await Task.yield()
             }
-        }
-        try await scheduled.wait()
-        let parked = await rates.snapshot()
-        #expect(parked.orderedOperationsCount == 4 && parked.orderedBytes == 12 && parked.queuedBytes == 0)
-        #expect(parked.activeCount == 0 && clock.pendingSleepCount == 1)
-        await #expect(throws: RateLimitFailure.queueFull) {
-            try await rates.withOrdering(request: .init(identity: .init(), route: "GET /large", queuedBytes: 13)) {}
-        }
-        switch termination {
-        case "cancel": tasks.forEach { $0.cancel() }
-        case "close": await rates.close()
-        default: try clock.advance(by: .seconds(3))
-        }
-        for task in tasks {
-            do { try await task.value; Issue.record("Missing termination") }
-            catch {
-                if termination == "cancel" { #expect(error is CancellationError) }
-                else { #expect(error as? RateLimitFailure == (termination == "close" ? .closed : .deadlineExceeded)) }
-            }
+        } catch {
+            tasks.forEach { $0.cancel() }
+            await rates.close()
+            for task in tasks { _ = await task.result }
+            throw error
         }
         await rates.close()
         let joined = await rates.snapshot()

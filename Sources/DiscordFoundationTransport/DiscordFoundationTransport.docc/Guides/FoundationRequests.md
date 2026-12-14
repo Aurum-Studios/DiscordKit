@@ -9,6 +9,8 @@ Create the adapter explicitly, consume response bodies and await session cleanup
 Upload collection precedes the single submission claim immediately before URLSession receives the
 request. This identifies possible submission at the URLSession boundary. Physical network timing
 remains opaque. A cancelled or expired claim closes the upload and returns admission without transfer.
+The `foundation.http.submitted` trace records that the claim succeeded and the native call was
+entered. It is emitted when that call returns or throws, before processing its result.
 
 ### Configure before performing I/O
 
