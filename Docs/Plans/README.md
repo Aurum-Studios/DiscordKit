@@ -20,6 +20,7 @@ version stays retrievable. See [staging qualification](../Qualify/README.md) and
 [independent review](../Reviews/README.md) for the corresponding evidence records.
 
 - [LOCAL-1 · Synchronize DiscordKit with Blank](LOCAL-1.md)
+- [LOCAL-2 · DiscordKit 2.0.0 reliability and architecture implementation plan](LOCAL-2.md) · [Independent review](../Reviews/LOCAL-2.md)
 - [DKIT-1 · Trusted Gateway busy response](../Tasks/DKIT-1/20261205T172741Z/PLAN.md) (original approved plan)
 - [DKIT-3 · Decode Discord audio link previews as typed message embeds](DKIT-3.md)
 - [DKIT-4 · Enforce Discord’s 4,000-character Text Display limit](DKIT-4.md)

@@ -37,6 +37,7 @@ when moving completed records.
 
 - [DKIT-13 · 20261206T142423Z](DKIT-13/20261206T142423Z/STATE.md)
 - [DKIT-14 · 20261207T043708Z](DKIT-14/20261207T043708Z/STATE.md)
+- [LOCAL-2 · 20261214T004410Z · DiscordKit 2.0.0 reliability and architecture](LOCAL-2/20261214T004410Z/STATE.md)
 
 ## Review and qualification evidence
 

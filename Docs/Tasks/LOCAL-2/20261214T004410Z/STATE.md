@@ -1,0 +1,61 @@
+<!-- copyright:begin
+File: Docs/Tasks/LOCAL-2/20261214T004410Z/STATE.md
+Created by Carson Rau.
+Copyright (c) 2026 Aurum Studios.
+https://aurum-studios.com
+copyright:end -->
+
+# LOCAL-2 · DiscordKit 2.0.0 planning state
+
+[Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
+
+## Identity and gate
+
+- Repository `discordkit`. Local task `LOCAL-2` is the independent DiscordKit reliability and architecture
+  review for release 2.0.0. Its existing review index and commit establish the local identity. No earlier
+  matching plan, Air entry or run was present. Use run `20261214T004410Z` and normalized workspace key
+  `LOCAL2` throughout.
+- Reviewed source `cbc1940dd0b5371774d484d37a8ebe67a239bf26`. The separate review commit
+  `e90d35b9aabad44a6d8f4a8819e379dbfaaf0a41` is the exact planning base. It contains the review and its index
+  entry. The entire supplied Markdown follows the repository header unchanged.
+- Stage `discordkit-plan`. Direct local `main` in the standard checkout `.` is the requested planning
+  destination. Its initial status was clean with no staging, two commits ahead of the local `origin/main`
+  observation `41be5c79f1abf95db89be6864cc0f17c8e09bd6a`. No remote refresh or hosted status claim. Preserve
+  the earlier downloader commit and the review.
+- At this checkpoint only the plan, state, evidence, Air entry and two index links are authorized. The
+  resulting SHA belongs in the post-commit handoff at Git-common
+  `air-workflow/handoffs/LOCAL-2/20261214T004410Z-plan.md`. Verify its parent and scope before using it.
+  Approval is pending. No implementation candidate, successor workspace or release exists from this task.
+
+## Tracker and publication
+
+The repository configures YouTrack project `DKIT`. This request is local to the existing `LOCAL-2` review and
+names no canonical YouTrack issue. No tracker mutation, assignment, KB publication, remote review, hosted
+build or push was requested. Keep the local stage at Awaiting Approval once the plan commit is verified. No
+remote transition is represented by this file. Offline guide verification has no publication effect.
+
+## Ownership and resources
+
+The planning coordinator is the sole writer. Bounded research on HTTP scheduling, trusted ingress and voice,
+and a design feasibility check, were read-only. No distributed reservation or capacity is assumed. The sole
+registered checkout was `main`. No ongoing Git operation or conflicting task ref was observed. All five phase
+names with `LOCAL2` pass Git ref-format checks. Recheck actual destinations and writers at the next handoff.
+
+At 2026-12-14 00:44 UTC, the host had 305 GiB available. The existing SwiftPM cache measured 242 MiB, checkout
+`.swiftpm` 24 KiB and root `.build` was absent. No compiler, server, persistent test store, dependency restore
+or product build was started for planning. Planning allows less than 10 MiB of additional disposable output.
+Leave existing caches untouched. The [shared budget](../../../Plans/LOCAL-2.md#disk-and-cache-budget) and
+unknown concurrent demand require a new measurement before heavy work.
+
+## Handoff
+
+1. Retain the plan in `main` and its verified SHA in the local receipt. No separate `plan/LOCAL2` ref was
+   needed. Keep the user’s standard checkout indefinitely. No disposable phase workspace exists to retire.
+2. After explicit approval of that SHA, the implementation coordinator verifies the receipt, records the
+   approval and predecessor intent and starts `discordkit-implement` for `LOCAL-2` on `impl/LOCAL2` at the
+   approved commit. Use this run, begin with T00 and preserve the exact parent. A request for implementation
+   belongs to a separate session.
+3. Follow the [phase gates](../../../Plans/LOCAL-2.md#ci-and-release-handoff) for testing, independent review,
+   documentation, any separately authorized integration, certification and consumer acceptance. Keep the exact
+   reviewed candidate and later documentation receipt distinct. Final cleanup and Done remain pending until
+   source inclusion, applicable delivery, acceptance and the surviving resource inventory are verified.
