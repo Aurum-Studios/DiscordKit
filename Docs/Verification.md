@@ -31,7 +31,16 @@ preserves uncertainty on forced closure, carries quota across sibling refills, r
 headers on failed response transfer and reports pre-submission pool exhaustion. Both local runners
 passed 2,856 functions with two MLS skips and 9,742 executed cases each. The independent adapter
 matrix went from 18 early grants to zero in 48 scenarios. These are local implementation checks.
-The revised checkpoint awaits independent review.
+Independent review returned **CHANGES REQUIRED** on this checkpoint.
+
+The [third correction](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#third-phase-1-correction)
+checks response framing and upload completion on both adapters. It preserves measured rate
+limits through migration, handles repeated fields and rechecks transient sibling conflicts.
+On product `c7187ad`, both local runners passed 2,887 functions with 9,955 executed cases
+and the same two native MLS skips. Both matrices held every required restriction with zero
+early grants across 48 original and 220 additional scenarios per runner. The receipt retains
+the raw waiter timing and the synchronized comparison separately. These local results and
+the documentation-only changes above the product await fresh independent review.
 
 ## Native TeamCity benchmarks
 

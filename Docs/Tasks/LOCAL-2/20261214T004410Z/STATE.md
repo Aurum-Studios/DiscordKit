@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [review handoff](#second-phase-1-correction). Earlier checkpoints below are historical.
+See the latest [review handoff](#third-phase-1-correction). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -128,3 +128,33 @@ against approved `ba8fbca`, rejected `97284b8` and rejected `37584e3`. Retain th
 standard `main` at the approved plan. The local handoff requests review only. Phase 2 requires
 independent acceptance and separate authorization. No tracker, remote, publication, delivery,
 integration or release work is included.
+
+## Third Phase 1 correction
+
+The independent verdict was **CHANGES REQUIRED** on
+`dd913aebfd277e77d250480d86aee8c4d664327d`. The user authorized one local corrective
+pass through T04 on the existing run. Both clean checkouts, registrations, indexes,
+earlier handoffs, review inputs, branch ancestry and the local tag matched before work.
+The implementation coordinator was the sole writer. Research and the internal code
+check were read-only. No tracker, publication, remote or successor work was authorized.
+
+| Local checkpoint | Commit |
+| --- | --- |
+| Response and upload completion | `4b2454ade54ae6a3a47d65110ed5391988c96fb9` |
+| Rate accounting and alias discovery | `9af71e9f20ca836b33130d55d9690ecc53f0f153` |
+| Initial consumer notes | `00d696f7a1a0fa9fdbbe5f4c0f1a5460f0aead02` |
+| **Tested product**, including forwarding and pending-move controls | `c7187addfe74a1527b8ff07d47321bee6645c77e` |
+| Consumer documentation | `3795b29d31a0a13904a6f23a4e26a8630e35b49a` |
+
+The [third correction and verification](EVIDENCE.md#third-phase-1-correction) covers C1–C9
+and the additional controls. The final record commit and tree are identified outside their
+own history in Git-common `air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework3.md`.
+Retain its sibling receipts and all historical inputs through independent review.
+
+**Next gate** — Request a fresh read-only review with `discordkit-review` and Superpowers
+on the exact corrected handoff tip against approved `ba8fbca` and rejected `97284b8`,
+`37584e3` and `dd913ae`. The coordinator retains the attached `impl/LOCAL2/DiscordKit`
+checkout and `impl/LOCAL2` branch for review and any separately authorized rework.
+The user retains standard `main` at the approved plan. No successor was opened and no
+independent acceptance is claimed. Phase 2 requires fresh independent acceptance and
+separate authorization. T26 and delivery remain outside this checkpoint.
