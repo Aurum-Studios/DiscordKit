@@ -59,6 +59,11 @@ public struct HTTPResponse: Sendable, CustomStringConvertible, CustomDebugString
     public let headers: [HTTPHeader]
     public let body: BodyStream?
 
+    /// For an adapter that can decode content, returns the original byte count for exactly the
+    /// delivered bytes after EOF. A missing measurement cannot validate an encoded length.
+    /// Raw bodies use the delivered count directly and leave this closure unset.
+    package var encodedBodyLength: (@Sendable (_ delivered: Int) -> Int64?)?
+
     /// Stores response metadata without interpreting API status or retry policy.
     /// - Parameters:
     ///   - status: Wire status code; adapters validate protocol-specific validity.
@@ -81,9 +86,9 @@ public struct HTTPResponse: Sendable, CustomStringConvertible, CustomDebugString
 /// Lets REST recognize a built-in adapter's local rejection without importing that adapter.
 /// The submission gate remains the authority on whether any transfer could have started.
 package protocol HTTPTransportAdmissionFailure: Error {
-    /// True only for a payload-free pool refusal safe to propagate to the caller unchanged.
-    var isCapacityRefusal: Bool {
-        /// Classifies only the adapter's local capacity case without exposing native diagnostics.
+    /// True for payload-free local request and capacity errors safe to propagate unchanged.
+    var isPreflightRefusal: Bool {
+        /// Classifies a local failure without exposing native diagnostics.
         get
     }
 }

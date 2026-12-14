@@ -14,11 +14,16 @@ import NIOConcurrencyHelpers
 import NIOHTTP1
 import Testing
 
-/// A real 429 response, optionally stalled before the advertised framing completes.
+/// Scripted final HTTP response, including deliberate truncation by a stall or a peer FIN.
 struct HTTPRejectionFixture: Sendable {
     let headers: HTTPHeaders
     let body: Data
+    /// Withhold the end of the message until the client shuts down.
     var partial = false
+    /// End the connection after flushing the offered bytes, even if the declared length is larger.
+    var finishConnection = false
+    /// The same peer can deliver rate metadata on ordinary and invalid responses.
+    var status: HTTPResponseStatus = .tooManyRequests
 }
 
 /// Rewrites the destination for the local peer without forwarding credentials or replacing the gate.
@@ -73,6 +78,111 @@ struct ResponseAdapterRegressionTests {
         #else
         ["nio"]
         #endif
+    }
+
+    /// Exercises a real peer FIN. A coding field cannot turn a truncated rejection into retry permission.
+    /// - Parameters:
+    ///   - platform: Native owner used for the entire operation.
+    ///   - mode: Raw byte, content coding or a real gzip payload, with complete and short controls.
+    /// - Throws: Unexpected setup, transfer, registration or quota failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ResponseAdapterRegressionTests.platforms,
+          ["plain", "identity", "repeated", "blank", "unknown", "gzip", "complete", "decoded", "trailer", "equalDecoded"])
+    func peerFINRequiresCompleteRejection(_ platform: String, _ mode: String) async throws {
+        // gzip.compress(b"{}", mtime=0) and gzip.compress(b"a" * 25, mtime=0).
+        // The latter expands 23 wire bytes to 25, deliberately matching the *wrong* declared count.
+        let compressed = try #require(Data(base64Encoded: "H4sIAAAAAAAC/6uuBQBDv6ajAgAAAA=="))
+        var data = Data([123])
+        var length = mode == "complete" ? 1 : 2
+        var fields = HTTPHeaders([("Retry-After", "5"), ("X-RateLimit-Global", "true"), ("Connection", "close")])
+        switch mode {
+        case "plain", "complete": break
+        case "identity", "repeated":
+            fields.add(name: "Content-Encoding", value: "identity")
+            if mode == "repeated" { fields.add(name: "Content-Encoding", value: "identity") }
+        case "blank": fields.add(name: "Content-Encoding", value: "")
+        case "unknown": fields.add(name: "Content-Encoding", value: "x-test")
+        default:
+            fields.add(name: "Content-Encoding", value: "gzip")
+            if mode == "decoded" || mode == "trailer" {
+                data = mode == "decoded" ? compressed : Data(compressed.dropLast())
+                length = 22
+            } else if mode == "equalDecoded" {
+                data = try #require(Data(base64Encoded: "H4sIAAAAAAAC/0tMxAEAAPuEAhkAAAA="))
+                length = 25
+            }
+        }
+        fields.add(name: "Content-Length", value: String(length))
+        let fixture = HTTPRejectionFixture(headers: fields, body: data, finishConnection: true)
+        for retries in [false, true] {
+            try await endedResponse(platform, fixture, complete: mode == "complete" || mode == "decoded", retries: retries)
+        }
+    }
+
+    /// Observes the actual request count and verifies the retained global block before advancing to a retry.
+    /// Each public or one-shot call uses an isolated peer and closes its task, adapter, scheduler and listener.
+    /// - Throws: A missing registration, unexpected completion, transport or teardown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func endedResponse(_ platform: String, _ fixture: HTTPRejectionFixture, complete: Bool, retries: Bool) async throws {
+        let input = try Endpoint(method: "POST", path: ["write"], authentication: .none, retrySafety: .unsafe, decode: { $0 })
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let peer = try await HTTPTestPeer.open(rejection: fixture)
+        let adapter: any HTTPTransport & TransportResource
+        do { adapter = try owner(platform, limit: 128) }
+        catch { await peer.close(); throw error }
+        let hop = ResponseLoopbackAdapter(adapter: adapter, local: peer.url(), onReturn: { _ in })
+        let client = RESTClient(credential: .none, identity: identity, transport: hop, coordinator: rates,
+                                clock: clock, retryPolicy: .init(maximumAttempts: 2))
+        let evidence = HTTPSubmissionEvidence(), finished = NIOLockedValueBox(false)
+        let operation = Task {
+            defer { finished.withLockedValue { $0 = true } }
+            if retries { return try await client.execute(input) }
+            return try await client.executeSingleAttempt(input, deadline: .init(offset: .seconds(20)), evidence: evidence)
+        }
+        do {
+            let end = ContinuousClock.now.advanced(by: .seconds(5))
+            while !finished.withLockedValue({ $0 }) {
+                try Task.checkCancellation()
+                if await rates.snapshot().parkedAttemptCount == 1 { break }
+                guard ContinuousClock.now < end else { throw TestSupportFailure.scripted("Missing terminal FIN or retry") }
+                await Task.yield()
+            }
+            let probe = RateLimitRequest(identity: identity, route: "GET /other")
+            switch try await store.reserve(probe, now: .init(offset: .seconds(2))) {
+            case .retry(let until): #expect(until.offset == .seconds(5))
+            case .admitted(let token):
+                try await store.release(token, outcome: .notSent, now: .init(offset: .seconds(2)))
+                Issue.record("Lost a known global restriction")
+            }
+            try clock.advance(by: .seconds(5))
+            switch await operation.result {
+            case .failure(let api as APIResponseError):
+                #expect(complete && api.status == 429)
+                if complete && platform == "foundation" && fixture.body.count == 22 {
+                    #expect(api.withUnsafeBody { $0 == Data("{}".utf8) })
+                }
+            case .failure(DiscordError.unknownMutationOutcome): #expect(!complete)
+            case .failure(let error): throw error
+            case .success: Issue.record("Rejection reported as success")
+            }
+            if !retries { #expect(evidence.snapshot() == (complete ? .rateRejected : .possiblySubmitted)) }
+            #expect(peer.requests.withLockedValue { $0 } == (complete && retries ? 2 : 1))
+        } catch {
+            operation.cancel()
+            await rates.close()
+            await adapter.close()
+            await peer.close()
+            _ = await operation.result
+            throw error
+        }
+        await adapter.close()
+        await rates.close()
+        await peer.close()
+        let snapshot = await rates.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.queuedCount == 0 && snapshot.orderedOperationsCount == 0)
+        #expect(snapshot.reservedMetadataCount == 0 && clock.pendingSleepCount == 0)
     }
 
     /// Compares refusal at the declared size, a streaming overflow and the caller's collection cap.

@@ -169,8 +169,9 @@ private actor BoundedBodySource {
         self.upstream = upstream; iterator = upstream.makeAsyncIterator(); remaining = maximumBytes
     }
     /// Pulls without prefetch and rejects a chunk before exceeding the complete-upload cap.
-    /// - Returns: One bounded source chunk, or EOF.
-    /// - Throws: Producer errors, cancellation, or a safe aggregate-limit failure; wrapper cleanup closes upstream.
+    /// - Returns: One bounded source chunk, or EOF after validating the original producer.
+    /// - Throws: Producer failure, interrupted upload, cancellation or an aggregate-limit failure.
+    ///   Wrapper cleanup joins the original source, including a concurrent close.
     func next() async throws -> Data? {
         guard !closed, var iterator = self.iterator else { return nil }
         self.iterator = nil
@@ -180,6 +181,8 @@ private actor BoundedBodySource {
             guard chunk.count <= remaining else { throw DiscordError.transport(.limitExceeded) }
             remaining -= chunk.count
             self.iterator = iterator
+        } else {
+            try await upstream.finishUpload()
         }
         return chunk
     }

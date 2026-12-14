@@ -113,7 +113,8 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
     ///   - context: Deadline and cancellation domain for the whole exchange.
     ///   - submission: Permission arbitrating cancellation and first submission.
     /// - Returns: Response with caller-owned body under the original context.
-    /// - Throws: Cancellation, expired or repeated submission, or the adapter's ordinary errors.
+    /// - Throws: Cancellation, expired or repeated submission, invalid request for an interrupted
+    ///   producer, or the adapter's ordinary errors. No prefix transfers before natural upload EOF.
     public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
                                   submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
         DiscordLog.makeLogger("nio.http").trace("Starting NIO HTTP exchange", metadata: ["dk.event": "nio.http.execute"])
@@ -143,7 +144,7 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
                                     upload.append(chunk)
                                 }
                             } catch { await body.close(); throw error }
-                            await body.close()
+                            try await body.finishUpload()
                         }
                         try context.check()
                         try await completeUpload(id)
@@ -167,6 +168,7 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
             if let token { await discard(token) }
             if closed && !Task.isCancelled { throw TransportFailure.closed }
             DiscordLog.makeLogger("nio.http").debug("NIO HTTP exchange ended without a response", metadata: ["dk.event": "nio.http.failed"])
+            if error is BodyStream.IncompleteUpload { throw NIOAdapterFailure.invalidRequest }
             throw Self.safe(error)
         }
     }

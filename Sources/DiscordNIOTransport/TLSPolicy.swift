@@ -25,8 +25,8 @@ public enum NIOAdapterFailure: Error, Equatable, Sendable {
 }
 
 extension NIOAdapterFailure: HTTPTransportAdmissionFailure {
-    /// Only exhaustion of the connection pool represents local admission pressure.
-    package var isCapacityRefusal: Bool { self == .capacityExceeded }
+    /// Preserve pool exhaustion and invalid uploads while the submission gate remains closed.
+    package var isPreflightRefusal: Bool { self == .capacityExceeded || self == .invalidRequest }
 }
 
 /// Full certificate-chain and hostname verification, with optional explicit roots.

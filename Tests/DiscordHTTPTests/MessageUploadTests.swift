@@ -136,6 +136,44 @@ import Testing
         #expect(await probe.closes == 2)
     }
 
+    /// A forced file close cannot become a complete multipart segment or open a later file.
+    /// - Parameter during: Close before the first read or while the second read is pending.
+    /// - Throws: Fixture construction or failed registration after joining the collecting task.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func interruptedMultipartFile(_ during: Bool) async throws {
+        let probe = UploadProbe(), pending = TestBarrier(), later = UploadProbe()
+        let source = try BodyStream(maximumChunkBytes: 1, next: {
+            await probe.read()
+            if await probe.reads == 1 { return Data([97]) }
+            try await pending.wait()
+            return nil
+        }, close: { await probe.closed(); pending.open() })
+        let first = try MessageUploadFile(id: 0, filename: "first", maximumBytes: 2) { source }
+        let second = try MessageUploadFile(id: 1, filename: "second", maximumBytes: 1) {
+            try BodyStream(maximumChunkBytes: 1, next: { await later.read(); return nil }, close: { await later.closed() })
+        }
+        let body = try MessageUpload.body(payload: .object([:]), files: [first, second], boundary: "edge")
+        let upload = try body.makeStream()
+        if !during { await source.close() }
+        let operation = Task { try await ResponseBody.collect(upload, maximumBytes: body.accountedBytes) }
+        do {
+            if during { try await waitForRESTEvent("second file read") { pending.waitingCount == 1 } }
+            await source.close()
+            if case .success = await operation.result { Issue.record("Truncated file became a complete multipart message") }
+        } catch {
+            operation.cancel()
+            await source.close()
+            await upload.close()
+            _ = await operation.result
+            throw error
+        }
+        await upload.close()
+        #expect(await probe.closes == 1)
+        #expect(await later.reads == 0)
+        #expect(pending.waitingCount == 0)
+    }
+
     /// Cancellation before first pull opens no source; cancellation/close during reads propagates cleanup.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func cancellationAndInFlightClose() async throws {

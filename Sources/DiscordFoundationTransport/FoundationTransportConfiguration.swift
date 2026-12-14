@@ -69,8 +69,8 @@ public enum FoundationTransportFailure: Error, Equatable, Sendable {
 }
 
 extension FoundationTransportFailure: HTTPTransportAdmissionFailure {
-    /// Only exhaustion of operation slots represents local admission pressure.
-    package var isCapacityRefusal: Bool { self == .admissionRejected }
+    /// Preserve pool exhaustion and invalid uploads while the submission gate remains closed.
+    package var isPreflightRefusal: Bool { self == .admissionRejected || self == .invalidRequest }
 }
 
 /// Converts platform errors to stable numeric diagnostics without NSError userInfo.
@@ -118,6 +118,11 @@ func foundationRequest(_ request: HTTPRequest, webSocket: Bool) throws -> URLReq
               !name.hasPrefix("sec-websocket-")
         else { throw FoundationTransportFailure.invalidRequest }
         result.setValue(header.value, forHTTPHeaderField: header.name)
+    }
+    // Avoid requesting a transformation whose encoded length may be unverifiable on this platform.
+    // Preserve a caller's explicit preference and the separate WebSocket upgrade contract.
+    if !webSocket && !names.contains("accept-encoding") {
+        result.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
     }
     return result
 }

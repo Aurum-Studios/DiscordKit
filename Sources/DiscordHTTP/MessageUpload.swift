@@ -194,7 +194,8 @@ private actor MessageMultipartSource {
 
     /// Pulls one bounded framing/content slice without prefetching or opening later files.
     /// - Returns: Next chunk, including legitimate empty source chunks, or EOF.
-    /// - Throws: Factory/source errors, cancellation, per-file cap overruns or multipart boundary collisions.
+    /// - Throws: Factory errors, interrupted or failed file production, cancellation, per-file
+    ///   cap overruns or multipart boundary collisions.
     ///   The enclosing BodyStream owns cleanup on every terminal path.
     func next() async throws -> Data? {
         try Task.checkCancellation()
@@ -229,6 +230,10 @@ private actor MessageMultipartSource {
                     suffix = Data(probe.suffix(max(0, boundary.count - 1)))
                     iterator = cursor; pending = chunk
                 } else {
+                    // Forced termination must not append a closing boundary or open another file.
+                    guard let stream = active else { throw DiscordError.validation(.invalidValue) }
+                    try await stream.finishUpload()
+                    guard !closed else { return nil }
                     active = nil; iterator = nil; suffix = Data(); pending = Data("\r\n".utf8); stage = 3
                 }
             case 3: fileIndex += 1; stage = 1

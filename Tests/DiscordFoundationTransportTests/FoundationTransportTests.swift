@@ -127,6 +127,33 @@ struct FoundationTransportTests {
         #expect(throws: FoundationTransportFailure.invalidRequest) { try foundationRequest(HTTPRequest(method: "POST", url: URL(string: "ws://localhost/")!), webSocket: true) }
     }
 
+    /// The adapter should not opt into a content transformation it may be unable to verify.
+    /// An explicit caller preference still crosses the same transfer boundary unchanged.
+    /// - Parameter explicit: Supply a supported encoding instead of using the default.
+    /// - Throws: Unexpected setup, header, exchange or cleanup failure.
+    @Test(arguments: [false, true])
+    func responseCodingNegotiation(_ explicit: Bool) async throws {
+        let peer = try FoundationLoopbackPeer(behavior: .response(Data(
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)))
+        let adapter = FoundationHTTPTransport(configuration: try .init(networkTimeout: 3))
+        do {
+            let headers = explicit ? [HTTPHeader(name: "aCCept-EnCODing", value: "gzip")] : []
+            let request = HTTPRequest(method: "POST", url: try await peer.start(), headers: headers)
+            let response = try await adapter.execute(request, context: TransportContext(clock: ContinuousClock()))
+            await response.body?.close()
+            let bytes = try #require(await peer.lastRequest)
+            let fields = String(decoding: bytes, as: UTF8.self).lowercased().components(separatedBy: "\r\n")
+            #expect(fields.filter { $0.hasPrefix("accept-encoding:") } ==
+                    [explicit ? "accept-encoding: gzip" : "accept-encoding: identity"])
+        } catch {
+            await adapter.close()
+            await peer.close()
+            throw error
+        }
+        await adapter.close()
+        await peer.close()
+    }
+
     /// HTTP preserves upload bytes, status and headers and yields bounded response chunks.
     @Test
     func httpRoundTripAndBodyOwnership() async throws {

@@ -75,12 +75,37 @@ the earlier cutoff for completion as well. Only joined pre-handoff failure prove
 unconfirmed mutations. A complete late 429 retains its restrictive delay across clients and ends the
 attempt without an automatic retry.
 
+A forced upload close can look like an empty body or an ordinary end after a prefix.
+Before claiming the gate, both native HTTP adapters join the producer and require natural EOF.
+The bounded request wrapper checks its source, and multipart uploads check each active file
+before writing its closing boundary or opening the next file. A natural empty upload is valid.
+An interrupted producer fails locally with the adapter's `invalidRequest`. Caller cancellation
+keeps its cancellation result. Neither path permits the adapter to transmit a prefix.
+
 A closed iterator can return `nil` after either natural completion or forced termination. Only
-natural completion proves that all body bytes arrived. REST also checks applicable declared lengths,
-allowing for bodyless responses and native content decoding. If an adapter rejects an oversized
+a natural end can establish completion. REST also checks framing. A bodyless HEAD or 304 can
+describe another representation. Otherwise a positive `Content-Length` requires a stream,
+and raw bytes must match the declared count even if a coding is present. A chunked response
+needs a stream to signal the final boundary. If an adapter rejects an oversized
 advertised length, it retains one response head for the matching grant. REST applies its restrictions
 before releasing ownership, without treating the response as complete. The body cap still applies.
 NIO bounds headers at the decoder. Foundation exposes URLSession's normalized fields.
+
+Foundation requests `Accept-Encoding: identity` unless the caller sets a preference. This avoids
+requesting a transformation by default and can increase transfer size. URLSession may still
+decode a response. For a coded response with a declared length, typed REST requires matching
+wire and delivered byte counts from the same task after EOF. The adapter uses an available
+single HTTP/1 transaction measurement when framing permits a byte comparison. It stores
+counts and the task identifier only. Protocol framing can make other measurements incomparable.
+Missing or inconclusive evidence leaves an unsafe operation uncertain. For custom transports
+that decode content, validate the original framing first and supply metadata consistent with
+the bytes transferred to REST.
+
+When `URLSession.bytes(for:delegate:)` throws before returning a head, REST retains the debit
+and uncertainty. A separate metrics observer may see response metadata on some systems.
+Metrics never authorize replay or create a second rate observation. A timeout alone supplies
+no global delay. A head already received by the adapter still goes to the authority even if
+the handoff fails.
 
 Report a full pool before entering the gate. Typed REST preserves the built-in pool error without
 retrying. Once submission begins, the same certainty about non-delivery is unavailable.

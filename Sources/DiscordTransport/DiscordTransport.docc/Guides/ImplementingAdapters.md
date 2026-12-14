@@ -17,6 +17,12 @@ transferred stream before stopping its producer so a pending pull cannot report 
 When a known response head precedes a body failure, preserve the status and fields for rate
 accounting. A consumer must still treat a submitted mutation as uncertain.
 
+Preserve this distinction inside upload wrappers as well. If a source closes independently,
+fail collection before the submission gate, including after a partial file. A naturally empty
+producer is valid. If your adapter decodes content, verify the original length before
+reporting completion and normalize the delivered length. A coding header by itself cannot
+prove that a byte count changed. Bodyless replies can still describe a selected representation.
+
 ### HTTP and WebSocket boundaries
 
 ``HTTPTransport`` accepts a complete `HTTPRequest` and returns an `HTTPResponse` with a transferred body. Preserve duplicate header fields where the backend supports them, reject invalid framing and never follow redirects or retry internally. The policy layer must see the original status and decide what it means. Credential origin policy belongs above a generic transport, so do not copy authentication to a redirect destination.

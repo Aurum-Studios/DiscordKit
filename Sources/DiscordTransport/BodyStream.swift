@@ -40,11 +40,23 @@ public struct BodyStream: AsyncSequence, Sendable, TransportResource {
     public func close() async { await storage.close() }
 
     /// True only when a consumer observed the producer's natural end before any forced close.
-    /// Iterators retain their existing terminal nil behavior. Whole-response consumers use this
-    /// separate evidence after joining cleanup, even for a response with no declared length.
+    /// Iterators retain their existing terminal nil behavior. Whole-body consumers check this
+    /// evidence after joining cleanup, even when no length was declared.
     package var reachedEOF: Bool {
         /// Reads the terminal decision serialized with pending pulls and explicit closure.
         get async { await storage.reachedEOF }
+    }
+
+    /// A closed source yielded a terminal nil without producing its complete upload.
+    /// Native adapters translate this local preflight failure to their invalid-request case.
+    package struct IncompleteUpload: Error {}
+
+    /// Joins producer cleanup before an uploader accepts EOF or wraps the next segment.
+    /// - Throws: Caller cancellation, or an incomplete upload when explicit close won the final pull.
+    package func finishUpload() async throws {
+        await close()
+        try Task.checkCancellation()
+        guard await reachedEOF else { throw IncompleteUpload() }
     }
 
     /// A single-pass iterator. An owner abandoning iteration must close its stream.

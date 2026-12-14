@@ -16,6 +16,14 @@ If all operation slots are in use, typed REST preserves `FoundationTransportFail
 If an advertised body exceeds the cap after submission, the adapter retains the normalized response
 head for rate accounting. REST considers each numeric delay when URLSession combines repeated fields.
 Closing the session while a response is incomplete leaves a submitted mutation uncertain.
+Closing the upload source before natural EOF fails locally with `FoundationTransportFailure.invalidRequest`.
+
+The adapter requests `identity` by default. An explicit `Accept-Encoding` takes precedence.
+For encoded responses with a declared size, URLSession can report decoded bytes even on a
+short transfer. Typed REST checks the original byte count against a matching single HTTP/1
+transaction when available and checks the decoded count against the bytes actually collected.
+Unavailable or incomparable counts cannot prove a complete rejection. A timeout before the
+native call returns a head never permits replay, even if an independent observer saw a status.
 
 ### Configure before performing I/O
 

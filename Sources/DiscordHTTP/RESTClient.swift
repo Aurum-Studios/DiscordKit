@@ -485,7 +485,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                context.deadline.map({ reservation.expiresAt < $0 }) ?? true, clock.now >= reservation.expiresAt {
                 failure = RateLimitFailure.reservationExpired
             } else if !submitted, !Task.isCancelled,
-                      (error as? any HTTPTransportAdmissionFailure)?.isCapacityRefusal == true {
+                      (error as? any HTTPTransportAdmissionFailure)?.isPreflightRefusal == true {
                 failure = error
             } else {
                 failure = submissionFailure(error, safety: submitted ? endpoint.retrySafety : .safe)

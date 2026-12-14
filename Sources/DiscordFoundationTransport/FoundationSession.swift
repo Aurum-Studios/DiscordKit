@@ -6,6 +6,7 @@
 #if canImport(Darwin)
 import DiscordTransport
 import Foundation
+import os
 
 /// Owns a Foundation session and fail-fast admission with no queued callers.
 actor FoundationSession {
@@ -112,6 +113,49 @@ actor FoundationInvalidation {
 /// Rejects redirects and credential challenges without retaining sensitive metadata.
 final class FoundationSessionDelegate: NSObject, URLSessionTaskDelegate {
     let invalidation = FoundationInvalidation()
+
+    /// One task's wire and delivered counts. No response, URL, headers or metrics object is retained.
+    private struct BodyCounts: Sendable {
+        let taskID: Int
+        let transferred: Int64
+        let delivered: Int64
+    }
+
+    /// Only per-request delegates collect evidence. The shared session never accumulates task records.
+    private let counts: OSAllocatedUnfairLock<BodyCounts?>?
+
+    /// Uses the same redirect and challenge policy for the session and each HTTP task.
+    /// - Parameter measureBody: Enable a single bounded observation on an individual request.
+    init(measureBody: Bool = false) {
+        counts = measureBody ? OSAllocatedUnfairLock(initialState: nil) : nil
+    }
+
+    /// Records a comparable wire length for one HTTP/1 transaction. Protocol-specific framing is
+    /// included in the native transfer metric, so other protocols cannot use this comparison.
+    /// - Parameters:
+    ///   - session: Owning ephemeral session.
+    ///   - task: Task whose identifier must match the byte sequence at collection.
+    ///   - metrics: Optional platform evidence. Never use it to recover a missing head or retry a timeout.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let counts, metrics.transactionMetrics.count == 1,
+              let transfer = metrics.transactionMetrics.first,
+              transfer.networkProtocolName == "http/1.1" || transfer.networkProtocolName == "http/1.0",
+              transfer.response is HTTPURLResponse else { return }
+        let measured = BodyCounts(taskID: task.taskIdentifier, transferred: transfer.countOfResponseBodyBytesReceived,
+                                  delivered: transfer.countOfResponseBodyBytesAfterDecoding)
+        counts.withLock { $0 = measured }
+    }
+
+    /// Reads only evidence already delivered for these exact bytes, without waiting for a metrics callback.
+    /// - Parameters:
+    ///   - taskID: Identifier from the returned byte sequence.
+    ///   - delivered: Number of bytes actually collected to natural EOF.
+    /// - Returns: Transferred bytes, or nil if the task or either count is unverified.
+    func encodedLength(taskID: Int, delivered: Int) -> Int64? {
+        guard let value = counts?.withLock({ $0 }), value.taskID == taskID,
+              value.delivered == Int64(delivered), value.transferred >= 0 else { return nil }
+        return value.transferred
+    }
 
     /// Rejects automatic redirects so credentials cannot cross an unreviewed origin.
     /// - Parameters:

@@ -124,12 +124,17 @@ private final class HTTPTestHandler: ChannelInboundHandler {
         case .body(let bytes): body.append(contentsOf: bytes.readableBytesView)
         case .end:
             if let rejection {
-                let head = HTTPResponseHead(version: .http1_1, status: .tooManyRequests, headers: rejection.headers)
+                let head = HTTPResponseHead(version: .http1_1, status: rejection.status, headers: rejection.headers)
                 context.write(wrapOutboundOut(.head(head)), promise: nil)
                 let bytes = context.channel.allocator.buffer(bytes: rejection.body)
                 context.write(wrapOutboundOut(.body(.byteBuffer(bytes))), promise: nil)
                 if rejection.partial { context.flush() }
-                else { context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil) }
+                else if rejection.finishConnection {
+                    let channel = context.channel
+                    let flushed = context.eventLoop.makePromise(of: Void.self)
+                    flushed.futureResult.whenComplete { _ in channel.close(promise: nil) }
+                    context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: flushed)
+                } else { context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil) }
                 return
             }
             if path.hasPrefix("/closed/") { writeClosedResponse(context: context); return }
@@ -949,5 +954,163 @@ private struct PoolPeer: HTTPTransport {
         defer { submissions.withLockedValue { $0.append(submission.didBegin) } }
         let local = HTTPRequest(method: request.method, url: destination, body: request.body)
         return try await transport.execute(local, context: context, submission: submission)
+    }
+}
+
+/// Uploads must finish at their original producer before the destination obtains permission.
+@Suite(.timeLimit(.minutes(1)))
+private struct UploadCompletionTests {
+    /// A body can yield the same bytes before either EOF or an unrelated owner's forced close.
+    /// - Parameters:
+    ///   - backend: Destination adapter, distinct from the source owner.
+    ///   - mode: Terminal outcome on an empty or two-chunk producer.
+    /// - Throws: Unexpected setup, cancellation or resource cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: HTTPBackend.allCases, ["empty", "complete", "before", "during", "throw", "cancel"])
+    func uploadRequiresNaturalEnd(_ backend: HTTPBackend, _ mode: String) async throws {
+        for typed in [false, true] {
+            let pulls = NIOLockedValueBox(0), closes = NIOLockedValueBox(0)
+            let barrier = TestBarrier()
+            let source = try BodyStream(maximumChunkBytes: 1, next: {
+                let step = pulls.withLockedValue { $0 += 1; return $0 }
+                if mode == "empty" || step > 2 { return nil }
+                if step == 1 { return Data([97]) }
+                if mode == "throw" { throw TestSupportFailure.scripted("Producer failed") }
+                if mode == "during" || mode == "cancel" { try await barrier.wait() }
+                return Data([98])
+            }, close: { closes.withLockedValue { $0 += 1 }; barrier.open() })
+            if mode == "before" { await source.close() }
+            let expected = mode == "empty" ? Data() : mode == "complete" ? Data([97, 98]) : nil
+            try await upload(source, to: backend, typed: typed, expected: expected, cancel: mode == "cancel",
+                             throwing: mode == "throw",
+                             interrupt: mode == "during" || mode == "cancel" ? { @Sendable in barrier.waitingCount == 1 } : nil)
+            #expect(closes.withLockedValue { $0 } == 1)
+            #expect(barrier.waitingCount == 0)
+        }
+    }
+
+    /// Shut down the independent source pool before consuming its response or while awaiting its first byte.
+    /// - Parameters:
+    ///   - backend: Destination owner whose submission gate must stay closed.
+    ///   - during: Wait until the native read deadline is registered before shutting down the source.
+    /// - Throws: Unobserved registration, unexpected native failure or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: HTTPBackend.allCases, [false, true])
+    func independentSourceShutdown(_ backend: HTTPBackend, _ during: Bool) async throws {
+        for typed in [false, true] {
+            let clock = ManualClock()
+            let incoming = try NIOHTTPTransport(configuration: .init(maximumConnections: 1, maximumConnectionsPerOrigin: 1))
+            let peer: HTTPTestPeer
+            do { peer = try await HTTPTestPeer.open() }
+            catch { await incoming.close(); throw error }
+            do {
+                let get = HTTPRequest(method: "GET", url: peer.url(during ? "/hold-body" : "/ok"))
+                let response = try await incoming.execute(get, context: .init(clock: clock, deadline: .init(offset: .seconds(60))))
+                let source = try #require(response.body)
+                #expect(clock.pendingSleepCount == 0)
+                if !during { await incoming.close() }
+                try await upload(source, to: backend, typed: typed, expected: nil, owner: incoming,
+                                 interrupt: during ? { @Sendable in clock.pendingSleepCount == 1 } : nil)
+            } catch {
+                await incoming.close()
+                await peer.close()
+                throw error
+            }
+            await incoming.close()
+            await peer.close()
+            let counts = await incoming.connectionCounts()
+            #expect(counts.active == 0 && counts.idle == 0 && clock.pendingSleepCount == 0)
+        }
+    }
+
+    /// Forwards the original stream directly or through the typed request factory. The local echo verifies
+    /// every byte of an accepted upload. Setup failure cancels and joins the child before releasing its peers.
+    /// - Parameters:
+    ///   - source: Owned single-use producer.
+    ///   - backend: Native adapter for the destination.
+    ///   - typed: Whether to exercise the bounded REST wrapper and single-attempt disposition.
+    ///   - expected: Exact successful echo, or nil for a definite preflight failure.
+    ///   - cancel: Cancel the caller at registration instead of closing the source independently.
+    ///   - throwing: The source has its own independent failure instead of an interrupted EOF.
+    ///   - owner: Optional source transport to shut down while its read is registered.
+    ///   - interrupt: Reports registration of the precise pending read, if one is required.
+    /// - Throws: Unexpected transport, registration or teardown errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func upload(_ source: BodyStream, to backend: HTTPBackend, typed: Bool, expected: Data?,
+                        cancel: Bool = false, throwing: Bool = false, owner: NIOHTTPTransport? = nil,
+                        interrupt: (@Sendable () -> Bool)? = nil) async throws {
+        let clock = ContinuousClock(), rates = RateLimitCoordinator(clock: clock)
+        let deadline = clock.now.advanced(by: .seconds(10))
+        let context = TransportContext(clock: clock, deadline: deadline)
+        let adapter = try backend.make()
+        let peer: HTTPTestPeer
+        do { peer = try await HTTPTestPeer.open() }
+        catch { await adapter.close(); await source.close(); throw error }
+        let route = PoolPeer(transport: adapter, destination: peer.url("/echo"))
+        let evidence = HTTPSubmissionEvidence()
+        let post = Task {
+            if typed {
+                let body = try RequestBody.stream(contentType: "application/octet-stream", maximumBytes: 16) { source }
+                let endpoint = try Endpoint(method: "POST", path: ["upload"], authentication: .none,
+                                            body: body, retrySafety: .unsafe, decode: { $0 })
+                let client = RESTClient(credential: .none, identity: .init(), transport: route, coordinator: rates, clock: clock)
+                return try await client.executeSingleAttempt(endpoint, deadline: deadline, evidence: evidence)
+            }
+            let request = HTTPRequest(method: "POST", url: route.destination, body: source)
+            let result = try await route.execute(request, context: context, submission: .init(context: context))
+            return try await ResponseBody.collect(result.body, maximumBytes: 16)
+        }
+        do {
+            if let interrupt {
+                let end = clock.now.advanced(by: .seconds(5))
+                while !interrupt() {
+                    try Task.checkCancellation()
+                    guard clock.now < end else { throw TestSupportFailure.scripted("Upload did not register") }
+                    await Task.yield()
+                }
+                if cancel { post.cancel() }
+                else if let owner { await owner.close() }
+                else { await source.close() }
+            }
+            switch await post.result {
+            case .success(let bytes): #expect(expected == bytes)
+            case .failure(DiscordError.unknownMutationOutcome): Issue.record("An incomplete upload was submitted")
+            case .failure(let error):
+                #expect(expected == nil)
+                #expect((error is CancellationError) == cancel)
+                if !cancel && !throwing {
+                    switch backend {
+                    case .nio: #expect(error as? NIOAdapterFailure == .invalidRequest)
+                    #if canImport(Darwin)
+                    case .foundation: #expect(error as? FoundationTransportFailure == .invalidRequest)
+                    #endif
+                    }
+                }
+            }
+            #expect(route.submissions.withLockedValue { $0 } == [expected != nil])
+            #expect(peer.requests.withLockedValue { $0 } == (expected == nil ? 0 : 1))
+            if typed { #expect(evidence.snapshot() == (expected == nil ? .notSubmitted : .possiblySubmitted)) }
+        } catch {
+            post.cancel()
+            await source.close()
+            await adapter.close()
+            await rates.close()
+            await peer.close()
+            _ = await post.result
+            throw error
+        }
+        async let first: Void = source.close()
+        async let second: Void = source.close()
+        _ = await (first, second)
+        await rates.close()
+        await adapter.close()
+        await peer.close()
+        let state = await rates.snapshot()
+        #expect(state.activeCount == 0 && state.reservedMetadataCount == 0)
+        #expect(state.queuedCount == 0 && state.orderedOperationsCount == 0)
+        if let nio = adapter as? NIOHTTPTransport {
+            let counts = await nio.connectionCounts()
+            #expect(counts.active == 0 && counts.idle == 0)
+        }
     }
 }

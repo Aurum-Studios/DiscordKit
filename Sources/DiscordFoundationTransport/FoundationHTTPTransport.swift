@@ -33,6 +33,8 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
     /// The original context deadline also applies to later body reads. Abandoning a
     /// response requires explicit body closure. Redirect statuses are returned as-is.
     /// Foundation normalizes response header order, casing and repeated field values.
+    /// HTTP asks for identity encoding unless the caller sets Accept-Encoding. A decoded
+    /// reply may need independent wire counts to validate a declared length in typed REST.
     /// HEAD and 304 Content-Length values describe the selected representation, so
     /// they do not trigger the advertised body-length check. Every consumed byte
     /// remains subject to the configured response limit, regardless of metadata.
@@ -54,7 +56,8 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
     ///   - context: Deadline and cancellation domain for the whole exchange.
     ///   - submission: Permission arbitrating cancellation and first submission.
     /// - Returns: Response with caller-owned body under the original context.
-    /// - Throws: Cancellation, expired or repeated submission, or the adapter's ordinary errors.
+    /// - Throws: Cancellation, expired or repeated submission, invalid request for an interrupted
+    ///   producer, or the adapter's ordinary errors. Natural empty uploads remain valid.
     public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
                                   submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
         DiscordLog.makeLogger("foundation.http").trace("Starting Foundation HTTP exchange", metadata: ["dk.event": "foundation.http.execute"])
@@ -81,7 +84,7 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                             }
                             upload.append(chunk)
                         }
-                        await source.close()
+                        try await source.finishUpload()
                     } catch {
                         await source.close()
                         throw error
@@ -90,6 +93,7 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                 var outgoing = platform
                 if request.body != nil { outgoing.httpBody = upload }
                 DiscordLog.makeLogger("foundation.http.upload").trace("Foundation HTTP upload collection completed", metadata: ["dk.event": "foundation.http.upload.completed", "dk.bytes": .stringConvertible(upload.count)])
+                let receipt = FoundationSessionDelegate(measureBody: true)
                 let transfer: (URLSession.AsyncBytes, URLResponse)
                 do {
                     try submission.begin()
@@ -97,7 +101,7 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                     defer {
                         DiscordLog.makeLogger("foundation.http").trace("Foundation HTTP request submitted", metadata: ["dk.event": "foundation.http.submitted"])
                     }
-                    transfer = try await owner.session.bytes(for: outgoing)
+                    transfer = try await owner.session.bytes(for: outgoing, delegate: receipt)
                 }
                 let (bytes, metadata) = transfer
                 guard let response = metadata as? HTTPURLResponse else {
@@ -123,7 +127,18 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                 do { try await owner.register(reserved) { await body.close() } }
                 catch { await body.close(); throw error }
                 DiscordLog.makeLogger("foundation.http.body").trace("Foundation HTTP response body ownership transferred", metadata: ["dk.event": "foundation.http.body.transferred", "dk.status": .stringConvertible(response.statusCode)])
-                return HTTPResponse(status: response.statusCode, headers: headers, body: body)
+                var reply = HTTPResponse(status: response.statusCode, headers: headers, body: body)
+                if let coding = response.value(forHTTPHeaderField: "Content-Encoding"),
+                   coding.split(separator: ",").contains(where: {
+                       let token = $0.trimmingCharacters(in: .whitespaces).lowercased()
+                       return !token.isEmpty && token != "identity"
+                   }) {
+                    // URLSession's expected length and task count can both reflect decoded bytes.
+                    // Retain only the task-specific counter, never the native task or another response head.
+                    let taskID = bytes.task.taskIdentifier
+                    reply.encodedBodyLength = { receipt.encodedLength(taskID: taskID, delivered: $0) }
+                }
+                return reply
             }
             DiscordLog.makeLogger("foundation.http").debug("Foundation HTTP response received", metadata: ["dk.event": "foundation.http.response", "http.status": "\(result.status)"])
             return result
@@ -131,6 +146,7 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
             await request.body?.close()
             if let identifier { await owner.abandon(identifier) }
             DiscordLog.makeLogger("foundation.http").debug("Foundation HTTP exchange ended without a response", metadata: ["dk.event": "foundation.http.failed"])
+            if error is BodyStream.IncompleteUpload { throw FoundationTransportFailure.invalidRequest }
             throw foundationFailure(error)
         }
     }

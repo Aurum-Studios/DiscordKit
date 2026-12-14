@@ -14,7 +14,9 @@ original exchange deadline for response reads.
 Pool exhaustion before submission surfaces as `NIOAdapterFailure.capacityExceeded` through
 typed REST. If the declared body exceeds the configured limit, the adapter rejects it and
 retains the bounded response head for rate accounting. Closing a partial body cannot authorize
-a retry of an unsafe operation.
+a retry of an unsafe operation. The adapter delivers raw bytes, so a content coding cannot
+excuse a short response. If an upload producer closes before natural EOF, the adapter returns
+`NIOAdapterFailure.invalidRequest` without entering the submission gate or writing a prefix.
 
 ### Select one shared transport authority
 
