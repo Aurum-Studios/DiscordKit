@@ -194,9 +194,7 @@ import Synchronization
                 .init(name: "X-RateLimit-Reset-After", value: "0.1")
             ], now: now)
         case "expired-complete":
-            await #expect(throws: RateLimitFailure.reservationExpired) {
-                try await store.complete(token, status: 429, headers: [], retryAfter: .seconds(100), global: true, now: token.expiresAt)
-            }
+            try await store.complete(token, status: 429, headers: [], retryAfter: .seconds(100), global: true, now: token.expiresAt)
         case "expired-release":
             await #expect(throws: RateLimitFailure.reservationExpired) {
                 try await store.release(token, outcome: .uncertain, now: token.expiresAt)
@@ -207,7 +205,10 @@ import Synchronization
         #expect(await store.snapshot().activeCount == 0)
         let fresh = RateLimitRequest(identity: .init(), route: "POST /fresh", egress: egress, usesEgressGlobalLimit: true)
         try await Self.expectBlocked(store, request: fresh, now: token.expiresAt, until: now.advanced(by: .seconds(1)))
-        let later = now.advanced(by: .seconds(1))
+        let later = outcome == "expired-complete" ? token.expiresAt.advanced(by: .seconds(100)) : now.advanced(by: .seconds(1))
+        if outcome == "expired-complete" {
+            try await Self.expectBlocked(store, request: fresh, now: later.advanced(by: .nanoseconds(-1)), until: later)
+        }
         let next = try await Self.admit(store, request: fresh, now: later)
         try await store.release(next, outcome: .notSent, now: later)
         #expect(await store.snapshot().activeCount == 0)

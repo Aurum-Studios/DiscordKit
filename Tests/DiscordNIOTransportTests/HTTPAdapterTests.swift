@@ -170,6 +170,47 @@ private final class HTTPTestHandler: ChannelInboundHandler {
 
 /// HTTP/1.1 adapter conformance with real loopback sockets and injected deadlines.
 @Suite struct HTTPAdapterTests {
+    /// Upload collection runs after fresh connect or idle reuse. Count actual request heads at the peer.
+    /// - Parameters:
+    ///   - milliseconds: One millisecond before, at or after the send cutoff.
+    ///   - reuse: Prewarm the single channel before advancing the injected clock.
+    /// - Throws: Unexpected loopback, validation or cleanup failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [999, 1_000, 1_001], [false, true])
+    func uploadGrantExpiry(_ milliseconds: Int, _ reuse: Bool) async throws {
+        let peer = try await HTTPTestPeer.open()
+        let transport = try NIOHTTPTransport(configuration: .init(maximumConnections: 1, maximumConnectionsPerOrigin: 1))
+        let clock = ManualClock(), resources = ResourceCounter()
+        let context = TransportContext(clock: clock, deadline: clock.now.advanced(by: .seconds(5)))
+        let gate = HTTPSubmissionGate(context: context, expiresAt: clock.now.advanced(by: .seconds(1)))
+        do {
+            if reuse {
+                _ = try await collect(transport.execute(HTTPRequest(method: "GET", url: peer.url()), context: context))
+                #expect(await transport.connectionCounts().idle == 1)
+            }
+            let lease = await resources.acquire()
+            let body = try BodyStream(maximumChunkBytes: 1, next: {
+                try clock.advance(by: .milliseconds(milliseconds))
+                return nil
+            }, close: { await lease.release() })
+            let request = HTTPRequest(method: "POST", url: peer.url("/echo"), body: body)
+            if milliseconds < 1_000 {
+                _ = try await collect(transport.execute(request, context: context, submission: gate))
+            } else {
+                await #expect(throws: TransportFailure.deadlineExceeded) {
+                    try await transport.execute(request, context: context, submission: gate)
+                }
+            }
+            #expect(gate.didBegin == (milliseconds < 1_000))
+            #expect(peer.requests.withLockedValue { $0 } == (reuse ? 1 : 0) + (milliseconds < 1_000 ? 1 : 0))
+            #expect(await resources.snapshot().live == 0)
+            #expect(await transport.connectionCounts().active == 0)
+        } catch { await transport.close(); await peer.close(); throw error }
+        await transport.close()
+        await peer.close()
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// A peer may close with its entire bounded response still unread by the caller.
     /// - Parameter framing: Explicit Content-Length or EOF-delimited HTTP response framing.
     /// - Throws: Loopback setup, unexpected parser overflow or body mismatch.
@@ -497,10 +538,13 @@ private final class HTTPTestHandler: ChannelInboundHandler {
         let peer = try await HTTPTestPeer.open()
         let transport = try NIOHTTPTransport(configuration: NIOHTTPConfiguration())
         let clock = ManualClock()
+        let context = TransportContext(clock: clock, deadline: deadline ? clock.now.advanced(by: .seconds(1)) : nil)
+        let gate = HTTPSubmissionGate(context: context)
         let task = Task {
-            try await transport.execute(HTTPRequest(method: "GET", url: peer.url("/hold")), context: TransportContext(clock: clock, deadline: deadline ? clock.now.advanced(by: .seconds(1)) : nil))
+            try await transport.execute(HTTPRequest(method: "GET", url: peer.url("/hold")), context: context, submission: gate)
         }
         try await peer.arrived.futureResult.get()
+        #expect(gate.didBegin)
         if deadline { try clock.advance(by: .seconds(1)) } else { task.cancel() }
         do { _ = try await task.value; Issue.record("Pending read unexpectedly succeeded") }
         catch {
@@ -585,9 +629,11 @@ private final class HTTPTestHandler: ChannelInboundHandler {
             unblock.open()
         })
         let clock = ManualClock()
+        let context = TransportContext(clock: clock, deadline: termination == "deadline" ? clock.now.advanced(by: .seconds(1)) : nil)
+        let gate = HTTPSubmissionGate(context: context)
         let operation = Task {
             try await transport.execute(HTTPRequest(method: "POST", url: peer.url("/echo"), body: body),
-                                        context: TransportContext(clock: clock, deadline: termination == "deadline" ? clock.now.advanced(by: .seconds(1)) : nil))
+                                        context: context, submission: gate)
         }
         try await pulling.wait()
         if termination == "close" { await transport.close() }
@@ -602,6 +648,7 @@ private final class HTTPTestHandler: ChannelInboundHandler {
             else if termination == "cancel" { #expect(error is CancellationError) }
             else { #expect(error as? TransportFailure == .deadlineExceeded) }
         }
+        #expect(!gate.didBegin)
         #expect(closeCount.withLockedValue { $0 } == 1)
         #expect(clock.pendingSleepCount == 0)
         var iterator = body.makeAsyncIterator()

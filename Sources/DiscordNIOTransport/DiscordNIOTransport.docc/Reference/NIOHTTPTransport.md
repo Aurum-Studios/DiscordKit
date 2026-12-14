@@ -13,6 +13,7 @@
 - ``DiscordNIOTransport/NIOHTTPTransport/close()``
 - ``DiscordNIOTransport/NIOHTTPTransport/connectionCounts()``
 - ``DiscordNIOTransport/NIOHTTPTransport/execute(_:context:)``
+- ``DiscordNIOTransport/NIOHTTPTransport/execute(_:context:submission:)``
 
 ## See Also
 

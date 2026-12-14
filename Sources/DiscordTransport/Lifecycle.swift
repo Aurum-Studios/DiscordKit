@@ -3,7 +3,9 @@
 // Copyright (c) 2026 Aurum Studios.
 // https://aurum-studios.com
 
+import Foundation
 import DiscordLogging
+
 /// Failures owned by transport infrastructure rather than Discord endpoint policy.
 public enum TransportFailure: Error, Equatable, Sendable {
     case deadlineExceeded
@@ -85,4 +87,52 @@ public protocol TransportResource: Sendable {
     /// and release each resource exactly once. Returning means cleanup has completed;
     /// closing an already closed resource succeeds without additional effects.
     func close() async
+}
+
+/// Single-use permission to begin an HTTP exchange. The original context still governs the response.
+/// Cancellation and submission race under one lock. Once begun, cancellation cannot prove zero writes.
+public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Duration == Duration {
+    /// Protected by the lock. There is no transition back to pending.
+    private enum State { case pending, cancelled, begun, expired }
+    private var state = State.pending
+    private let lock = NSLock()
+    private let clock: C
+    /// Inclusive cutoff for a new send. Nil permits an unbounded caller-owned exchange.
+    public let deadline: C.Instant?
+
+    /// Combines the exchange deadline and a potentially shorter reservation or token lifetime.
+    /// - Parameters:
+    ///   - context: Original exchange clock and optional caller deadline.
+    ///   - expiresAt: Last permissible boundary for beginning a new write, exclusive.
+    public init(context: TransportContext<C>, expiresAt: C.Instant? = nil) {
+        clock = context.clock
+        deadline = [context.deadline, expiresAt].compactMap { $0 }.min()
+    }
+
+    /// Records whether submission ever won. Read after joining the adapter for definitive evidence.
+    public var didBegin: Bool { lock.withLock { state == .begun } }
+
+    /// Closes an unspent gate synchronously. Safe from cancellation handlers and repeated cleanup.
+    public func cancel() {
+        lock.withLock { if state == .pending { state = .cancelled } }
+    }
+
+    /// Claims the first write synchronously. Call once at transfer, without suspending before the write.
+    /// - Throws: Cancellation, inclusive deadline expiry, or closed for an already consumed permission.
+    public func begin() throws {
+        try lock.withLock {
+            switch state {
+            case .begun: throw TransportFailure.closed
+            case .expired: throw TransportFailure.deadlineExceeded
+            case .cancelled: throw CancellationError()
+            case .pending: break
+            }
+            if Task.isCancelled { state = .cancelled; throw CancellationError() }
+            if let deadline, clock.now >= deadline {
+                state = .expired
+                throw TransportFailure.deadlineExceeded
+            }
+            state = .begun
+        }
+    }
 }

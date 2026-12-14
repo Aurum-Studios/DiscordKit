@@ -39,12 +39,25 @@ public actor ScriptedHTTPTransport: HTTPTransport {
     ///   script's original error. Owned bodies finish cleanup before throwing.
     public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws -> HTTPResponse
         where C.Duration == Duration {
+        try await execute(request, context: context, submission: HTTPSubmissionGate(context: context))
+    }
+
+    /// Enforces the new-send cutoff at transfer after setup, independently of response completion.
+    /// - Parameters:
+    ///   - request: Single-use request with owned upload cleanup.
+    ///   - context: Deadline and cancellation domain for the whole exchange.
+    ///   - submission: Permission arbitrating cancellation and first submission.
+    /// - Returns: Response with caller-owned body under the original context.
+    /// - Throws: Cancellation, expired or repeated submission, or the adapter's ordinary errors.
+    public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
+                                  submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
         let slot = ResponseSlot()
         var pendingResponse: HTTPResponse?
         do {
             try context.check()
             guard index < steps.count else { throw TransportFailure.scriptExhausted }
             let step = steps[index]
+            try submission.begin()
             index += 1
             executionCount += 1
             try await context.run {

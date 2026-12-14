@@ -16,6 +16,7 @@
 
 - ``DiscordFoundationTransport/FoundationHTTPTransport/close()``
 - ``DiscordFoundationTransport/FoundationHTTPTransport/execute(_:context:)``
+- ``DiscordFoundationTransport/FoundationHTTPTransport/execute(_:context:submission:)``
 
 ## See Also
 

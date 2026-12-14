@@ -11,6 +11,31 @@ import Testing
 
 /// Reentrant authority boundaries preserve local ownership and clean up late grants.
 @Suite(.timeLimit(.minutes(1))) struct AdmissionAuthorityRaceTests {
+    /// A delayed authority return must recheck the grant itself even with a later queue deadline.
+    /// - Parameter milliseconds: Delay around the exact one-second grant cutoff.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [999, 1_000, 1_001])
+    func delayedGrantExpiry(_ milliseconds: Int) async throws {
+        let clock = ManualClock(), gate = AdmissionAuthorityGate()
+        let store = AdmissionRaceStore(reserveRoute: "POST /slow", reserveGate: gate, lifetime: .seconds(1))
+        let scheduler = RateLimitCoordinator(clock: clock, store: store)
+        let request = RateLimitRequest(identity: .init(), route: "POST /slow")
+        let acquisition = Task { try await scheduler.acquire(request) }
+        try await gate.entered.wait()
+        try clock.advance(by: .milliseconds(milliseconds))
+        gate.open()
+        if milliseconds < 1_000 {
+            let token = try await acquisition.value
+            try await scheduler.release(token, outcome: .notSent)
+        } else {
+            await #expect(throws: RateLimitFailure.reservationExpired) { _ = try await acquisition.value }
+        }
+        #expect(await store.notSentReleases == 1)
+        #expect(await scheduler.snapshot().activeCount == 0)
+        await scheduler.close()
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// Even a backend ignoring cancellation cannot leak a grant after admission ends.
     /// - Parameter termination: The condition occurring while reserve is suspended.
     /// - Throws: Unexpected fixture or cleanup failures.
@@ -233,6 +258,7 @@ private actor AdmissionRaceStore: RateLimitStore {
     private let failingReserveRoute: String?
     private let finalizationGate: AdmissionAuthorityGate?
     private let failCompletion: Bool
+    private let lifetime: Duration
     private var delayed = false
     private var reserved: [UUID: RateLimitReservation<Instant>] = [:]
     private var reserveAttempts: [String: Int] = [:]
@@ -246,9 +272,12 @@ private actor AdmissionRaceStore: RateLimitStore {
     ///   - failingReserveRoute: Route that reports permanent authority unavailability.
     ///   - finalizationGate: Optional gate shared by completion and release callbacks.
     ///   - failCompletion: Whether a completed token reports authority unavailability.
+    ///   - lifetime: Grant lifetime counted from reserve entry, including backend delay.
     init(reserveRoute: String? = nil, reserveGate: AdmissionAuthorityGate? = nil,
          refusal: AdmissionAuthorityRefusal? = nil, failingReserveRoute: String? = nil,
-         finalizationGate: AdmissionAuthorityGate? = nil, failCompletion: Bool = false) {
+         finalizationGate: AdmissionAuthorityGate? = nil, failCompletion: Bool = false,
+         lifetime: Duration = .seconds(60)) {
+        self.lifetime = lifetime
         self.reserveRoute = reserveRoute
         self.reserveGate = reserveGate
         self.refusal = refusal
@@ -275,7 +304,7 @@ private actor AdmissionRaceStore: RateLimitStore {
             case nil: break
             }
         }
-        let token = RateLimitReservation(id: UUID(), request: request, expiresAt: now.advanced(by: .seconds(60)))
+        let token = RateLimitReservation(id: UUID(), request: request, expiresAt: now.advanced(by: lifetime))
         reserved[token.id] = token
         return .admitted(token)
     }

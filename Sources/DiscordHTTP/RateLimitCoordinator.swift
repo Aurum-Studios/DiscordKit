@@ -132,9 +132,12 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
                         }
                         switch result {
                         case .admitted(let reservation):
-                            if closed || unavailable || Task.isCancelled || clock.now >= waiter.deadline {
-                                do { try await store.release(reservation, outcome: .notSent, now: clock.now) }
-                                catch {
+                            let returned = clock.now
+                            if closed || unavailable || Task.isCancelled || returned >= min(waiter.deadline, reservation.expiresAt) {
+                                do { try await store.release(reservation, outcome: .notSent, now: returned) }
+                                catch RateLimitFailure.reservationExpired where returned >= reservation.expiresAt {
+                                    // A legacy authority consumed the matched unsent owner at expiry.
+                                } catch {
                                     admitting.remove(partition)
                                     failClosed()
                                     throw authorityFailure(error)
@@ -143,7 +146,8 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
                                 notifyEligibleWaiters()
                                 try Task.checkCancellation()
                                 try ensureOpen()
-                                throw RateLimitFailure.deadlineExceeded
+                                throw reservation.expiresAt < waiter.deadline
+                                    ? RateLimitFailure.reservationExpired : RateLimitFailure.deadlineExceeded
                             }
                             active[reservation.id] = reservation
                             admitting.remove(partition)
@@ -167,7 +171,15 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         } catch { result = .failure(error) }
         removeWaiter(id)
         await joinIdleTimer()
-        return try result.get()
+        let granted = try result.get()
+        // Timer cancellation can suspend after the store returned a valid grant.
+        if closed || unavailable || Task.isCancelled || clock.now >= min(effectiveDeadline, granted.expiresAt) {
+            try await release(granted, outcome: .notSent)
+            try Task.checkCancellation()
+            try ensureOpen()
+            throw granted.expiresAt < effectiveDeadline ? RateLimitFailure.reservationExpired : RateLimitFailure.deadlineExceeded
+        }
+        return granted
     }
 
     /// Holds local mutation ordering across a complete operation, including every
@@ -250,10 +262,13 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
             active.removeValue(forKey: reservation.id)
             notifyEligibleWaiters()
         }
+        let now = clock.now
         do {
             try await store.complete(reservation, status: status, headers: headers,
-                                     retryAfter: retryAfter, global: global, now: clock.now)
+                                     retryAfter: retryAfter, global: global, now: now)
             DiscordLog.makeLogger("http.ratelimit").trace("REST response rate observation completed", metadata: ["dk.event": "http.admission.completed", "dk.status": .stringConvertible(status), "dk.global": .stringConvertible(global), "dk.retry_after_present": .stringConvertible(retryAfter != nil)])
+        } catch RateLimitFailure.reservationExpired where now >= reservation.expiresAt && status != 429 {
+            throw RateLimitFailure.reservationExpired
         } catch { failClosed(); throw authorityFailure(error) }
     }
 
@@ -272,11 +287,14 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
             active.removeValue(forKey: reservation.id)
             notifyEligibleWaiters()
         }
+        let now = clock.now
         do {
-            try await store.release(reservation, outcome: outcome, now: clock.now)
+            try await store.release(reservation, outcome: outcome, now: now)
             DiscordLog.makeLogger("http.ratelimit").trace("REST admission released without response", metadata: ["dk.event": "http.admission.released", "dk.uncertain": .stringConvertible(outcome == .uncertain)])
         }
-        catch { failClosed(); throw authorityFailure(error) }
+        catch RateLimitFailure.reservationExpired where now >= reservation.expiresAt {
+            if outcome == .uncertain { throw RateLimitFailure.reservationExpired }
+        } catch { failClosed(); throw authorityFailure(error) }
     }
 
     /// Stops new admission and wakes every queued task immediately without sending.

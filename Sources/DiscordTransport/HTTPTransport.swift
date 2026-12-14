@@ -92,4 +92,33 @@ public protocol HTTPTransport: Sendable {
     /// - Throws: Cancellation, deadline, validation or adapter transport failures.
     func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws -> HTTPResponse
         where C.Duration == Duration
+
+    /// Begins submission at the last observable write boundary and keeps response cleanup joined.
+    /// - Parameters:
+    ///   - request: Single-use exchange whose upload transfers to this adapter.
+    ///   - context: Exchange deadline, also used for response-body reads.
+    ///   - submission: Fresh gate to claim once after setup and upload preparation, before writing.
+    /// - Returns: Response metadata and the caller-owned body.
+    /// - Throws: A closed or expired gate, cancellation or ordinary exchange failure.
+    func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
+                           submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration
+}
+
+extension HTTPTransport {
+    /// Conservatively treats entry to a legacy transport as possible submission. The tighter send
+    /// cutoff also bounds response completion here. Override for actual first-write coverage.
+    /// A rejected gate closes the upload before propagating cancellation or expiry.
+    public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
+                                  submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
+        let cutoff = [context.deadline, submission.deadline].compactMap { $0 }.min()
+        let bounded = TransportContext(clock: context.clock, deadline: cutoff)
+        do {
+            try bounded.check()
+            try submission.begin()
+        } catch {
+            await request.body?.close()
+            throw error
+        }
+        return try await execute(request, context: bounded)
+    }
 }

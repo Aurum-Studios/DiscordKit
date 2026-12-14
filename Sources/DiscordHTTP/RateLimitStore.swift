@@ -137,7 +137,8 @@ public protocol RateLimitStore<Instant>: Sendable {
     /// Incorporates a response before releasing ownership; fractional relative delays
     /// take precedence over wall-clock reset timestamps, avoiding clock skew.
     /// - Parameters:
-    ///   - reservation: Unexpired token issued by this store.
+    ///   - reservation: Exact issued token. A late 429 must retain its restrictions even after
+    ///     the new-send deadline. An adapter unable to record it must fail closed.
     ///   - status: HTTP response status.
     ///   - headers: Ordered wire headers, matched case-insensitively.
     ///   - retryAfter: Decoded 429 body delay, if valid; combined conservatively with headers.
@@ -326,12 +327,13 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     public func complete(_ reservation: RateLimitReservation<Instant>, status: Int, headers: [HTTPHeader],
                          retryAfter: Duration? = nil, global: Bool = false, now: Instant) async throws {
         let owned = try await ownership.beginFinalization(reservation, observing: true)
-        guard now < owned.expiresAt else {
+        let late = now >= owned.expiresAt
+        if late && status != 429 && status != 401 && status != 403 {
             await releaseConcurrency(owned.request, carryThrough: now)
             await finish(owned, committed: false)
             throw RateLimitFailure.reservationExpired
         }
-        let observation = RateLimitObservation(status: status, headers: headers, retryAfter: retryAfter, global: global)
+        let observation = RateLimitObservation(status: status, headers: headers, retryAfter: retryAfter, global: global, late: late)
         let request = owned.request
         do {
             try await checkpoint?(.observing)
@@ -352,8 +354,9 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
             await finish(owned, committed: false)
             throw RateLimitFailure.coordinatorUnavailable
         }
-        await releaseConcurrency(request)
+        await releaseConcurrency(request, carryThrough: late ? now : nil)
         await finish(owned, committed: true)
+        if late && status != 429 { throw RateLimitFailure.reservationExpired }
     }
 
     /// Releases concurrency without refunding route, credential, IP-global or uncertainty budgets.
@@ -361,12 +364,12 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     ///   - reservation: Owned single-use token.
     ///   - outcome: Cancellation certainty; both cases retain the conservative debit.
     ///   - now: Current monotonic instant.
-    /// - Throws: Unknown/expired ownership; an expired release still clears its retained concurrency.
+    /// - Throws: Unknown ownership or expired uncertain release. A matched unsent release succeeds at expiry.
     public func release(_ reservation: RateLimitReservation<Instant>, outcome: RateLimitReleaseOutcome, now: Instant) async throws {
         let owned = try await ownership.beginFinalization(reservation, observing: false)
         await releaseConcurrency(owned.request, carryThrough: outcome == .uncertain ? now : nil)
         await finish(owned, committed: false)
-        guard now < owned.expiresAt else { throw RateLimitFailure.reservationExpired }
+        guard now < owned.expiresAt || outcome == .notSent else { throw RateLimitFailure.reservationExpired }
     }
 
     /// Captures finite ownership and metadata counts across the fixed partition set.
@@ -496,23 +499,27 @@ private struct RateLimitObservation: Sendable {
     let retryAfter: Duration?
     let global: Bool
     let shared: Bool
+    /// A late observation may only restrict future admission.
+    let late: Bool
 
     /// Parses known headers without depending on header casing or wall-clock epochs.
     /// - Parameters:
     ///   - status: HTTP status for 429 treatment.
-    ///   - headers: Ordered headers; first matching header wins.
+    ///   - headers: First matching counts and longest valid relative delays.
     ///   - retryAfter: Decoded body delay; negative values are ignored.
     ///   - global: Decoded global flag, combined with known header flags.
-    init(status: Int, headers: [HTTPHeader], retryAfter: Duration?, global: Bool) {
+    ///   - late: Ignore positive allowance and retain the longest valid relative restriction.
+    init(status: Int, headers: [HTTPHeader], retryAfter: Duration?, global: Bool, late: Bool) {
+        self.late = late
         self.status = status
         let bucket = headers.first { $0.name.lowercased() == "x-ratelimit-bucket" }?.value
         self.bucket = bucket.flatMap { !$0.isEmpty && $0.utf8.count <= 256 ? $0 : nil }
-        self.limit = Self.integer("x-ratelimit-limit", headers: headers).flatMap { $0 > 0 ? $0 : nil }
-        self.remaining = Self.integer("x-ratelimit-remaining", headers: headers)
+        self.limit = late ? nil : Self.integer("x-ratelimit-limit", headers: headers).flatMap { $0 > 0 ? $0 : nil }
+        self.remaining = late ? nil : Self.integer("x-ratelimit-remaining", headers: headers)
         self.resetAfter = Self.delay("x-ratelimit-reset-after", headers: headers)
         let headerDelay = Self.delay("retry-after", headers: headers)
         let bodyDelay = retryAfter.flatMap { $0 >= .zero && $0 <= .seconds(2_592_000) ? $0 : nil }
-        self.retryAfter = [headerDelay, bodyDelay].compactMap { $0 }.max()
+        self.retryAfter = [headerDelay, bodyDelay, late ? self.resetAfter : nil].compactMap { $0 }.max()
         let scope = headers.first { $0.name.lowercased() == "x-ratelimit-scope" }?.value.lowercased()
         self.global = global || scope == "global" || headers.contains {
             $0.name.lowercased() == "x-ratelimit-global" && $0.value.lowercased() == "true"
@@ -537,9 +544,11 @@ private struct RateLimitObservation: Sendable {
     ///   - headers: Wire metadata.
     /// - Returns: Delay from zero through 30 days, or nil for missing/nonfinite values.
     private static func delay(_ name: String, headers: [HTTPHeader]) -> Duration? {
-        guard let value = headers.first(where: { $0.name.lowercased() == name })?.value,
-              let seconds = Double(value), seconds.isFinite, seconds >= 0, seconds <= 2_592_000 else { return nil }
-        return .seconds(seconds)
+        headers.compactMap { header -> Duration? in
+            guard header.name.lowercased() == name, let seconds = Double(header.value),
+                  seconds.isFinite, seconds >= 0, seconds <= 2_592_000 else { return nil }
+            return .seconds(seconds)
+        }.max()
     }
 }
 
@@ -568,6 +577,8 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         var invalid: Int = 0
         /// Last debit or joined effect. Reading a deadline never extends this time.
         var lastEffect: Instant?
+        /// A late hash may be stale. Fence every possible sibling through this restriction.
+        var ambiguousUntil: Instant?
     }
     private let policy: SchedulingPolicy
     private let capacity: Int
@@ -579,6 +590,8 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     private var hints: [RateLimitTemplate: String] = [:]
     /// Losing even one hint requires conservative discovery without per-resource tombstones.
     private var conservative = false
+    /// Cheap fast path until a delayed rejection makes bucket identity uncertain.
+    private var hasLateRestriction = false
     /// Logical route pins follow hash migration. Shared keys are charged once across all their owners.
     private var claims: [UUID: Set<RateLimitKey>] = [:]
 
@@ -776,7 +789,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         }
         if var budget = budgets[key] {
             budget.lastEffect = now
-            let authoritative = budget.learned || budget.blocked
+            let authoritative = budget.learned || budget.blocked || observation.late
             if let limit = observation.limit { budget.limit = limit }
             if let reset = observation.resetAfter {
                 budget.window = max(reset, policy.fairnessInterval)
@@ -792,6 +805,10 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
                 let retry = now.advanced(by: observation.retryAfter ?? policy.provisionalWindow)
                 budget.reset = authoritative || observation.resetAfter != nil ? max(budget.reset, retry) : retry
                 budget.blocked = true
+                if observation.late {
+                    hasLateRestriction = true
+                    budget.ambiguousUntil = budget.reset
+                }
             }
             budgets[key] = budget
         }
@@ -828,6 +845,8 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         merged.unrepresented = existing.unrepresented + incoming.unrepresented
         merged.learned = existing.learned || incoming.learned
         merged.blocked = existing.blocked || incoming.blocked
+        merged.ambiguousUntil = [existing.ambiguousUntil, incoming.ambiguousUntil].compactMap { $0 }.max()
+        if let until = merged.ambiguousUntil { merged.reset = max(merged.reset, until) }
         return merged
     }
 
@@ -926,11 +945,13 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// A known alias also waits behind an unresolved probe. Hints constrain discovery only.
     /// - Returns: The latest applicable sibling horizon, or nil for an independent or cold scope.
     private func rediscoveryDelay(_ request: RateLimitRequest, key: RateLimitKey, now: Instant) -> Instant? {
-        guard conservative || !hints.isEmpty else { return nil }
+        guard conservative || !hints.isEmpty || hasLateRestriction else { return nil }
         let template = RateLimitTemplate(identity: request.identity, route: request.route)
         let hint = hints[template]
         var wait: Instant?
         for (sibling, budget) in budgets where sibling != key && sibling.group == key.group {
+            if let until = budget.ambiguousUntil, until > now { wait = max(wait ?? until, until) }
+            guard conservative || !hints.isEmpty else { continue }
             switch (key, sibling) {
             case (.bucket, .bucket): continue
             case let (.route, .bucket(_, hash, _)) where !conservative && hint != nil && hint != hash:

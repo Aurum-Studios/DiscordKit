@@ -84,3 +84,7 @@ were checked locally. Learned turnover and the explicit interaction lifetime fol
 T02 follows T01 `2c3cc09e56a9ef5ee2006b38f05163b9822e8705`. Both scripted virtual weeks and the
 turnover controls passed. T03 must still fence actual transport submission. T29's larger qualification
 and continuous real-duration run remain open.
+
+T03 follows T02 `7d21d2f6d5e8d01c7bed5a0659ec00222d6c9c18`. Gate-aware transport and late
+restriction tests passed on the Mac. Next isolate ordering from active wire slots and exercise split
+capacity for typed initial requests. Normal interaction sink changes remain outside this checkpoint.

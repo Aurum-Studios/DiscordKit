@@ -45,12 +45,27 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
     ///   redacted numeric native failure. Mutations are never replayed by this adapter.
     public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws -> HTTPResponse
     where C.Duration == Duration {
+        try await execute(request, context: context, submission: HTTPSubmissionGate(context: context))
+    }
+
+    /// Enforces the new-send cutoff at transfer after setup, independently of response completion.
+    /// - Parameters:
+    ///   - request: Single-use request with owned upload cleanup.
+    ///   - context: Deadline and cancellation domain for the whole exchange.
+    ///   - submission: Permission arbitrating cancellation and first submission.
+    /// - Returns: Response with caller-owned body under the original context.
+    /// - Throws: Cancellation, expired or repeated submission, or the adapter's ordinary errors.
+    public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
+                                  submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
         DiscordLog.makeLogger("foundation.http").trace("Starting Foundation HTTP exchange", metadata: ["dk.event": "foundation.http.execute"])
         var identifier: UUID?
         do {
             try context.check()
             let platform = try foundationRequest(request, webSocket: false)
-            let reserved = try await owner.reserve { await request.body?.close() }
+            let reserved = try await owner.reserve {
+                submission.cancel()
+                await request.body?.close()
+            }
             identifier = reserved
             DiscordLog.makeLogger("foundation.admission").trace("Foundation operation slot reserved", metadata: ["dk.event": "foundation.admission.reserved"])
             let owner = self.owner
@@ -76,6 +91,7 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                 if request.body != nil { outgoing.httpBody = upload }
                 DiscordLog.makeLogger("foundation.http.upload").trace("Foundation HTTP upload collection completed", metadata: ["dk.event": "foundation.http.upload.completed", "dk.bytes": .stringConvertible(upload.count)])
                 DiscordLog.makeLogger("foundation.http").trace("Foundation HTTP request submitted", metadata: ["dk.event": "foundation.http.submitted"])
+                try submission.begin()
                 let (bytes, metadata) = try await owner.session.bytes(for: outgoing)
                 guard let response = metadata as? HTTPURLResponse else {
                     bytes.task.cancel()

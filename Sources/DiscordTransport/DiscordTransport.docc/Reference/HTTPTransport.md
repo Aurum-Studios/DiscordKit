@@ -7,6 +7,11 @@
 ### Instance methods
 
 - ``DiscordTransport/HTTPTransport/execute(_:context:)``
+- ``DiscordTransport/HTTPTransport/execute(_:context:submission:)-2vzas``
+
+### Default implementations
+
+- ``DiscordTransport/HTTPTransport/execute(_:context:submission:)-7y1y9``
 
 ## See Also
 

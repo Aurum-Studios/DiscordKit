@@ -35,6 +35,7 @@ Browse the public types and operations provided by DiscordTransport.
 
 ### Lifecycle
 
+- ``DiscordTransport/HTTPSubmissionGate``
 - ``DiscordTransport/TransportContext``
 - ``DiscordTransport/TransportFailure``
 - ``DiscordTransport/TransportResource``

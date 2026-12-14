@@ -13,6 +13,42 @@ import Testing
 /// Exercises owned Foundation adapters against deterministic local peers only.
 @Suite(.timeLimit(.minutes(1)))
 struct FoundationTransportTests {
+    /// A collected upload may only transfer to URLSession before the grant boundary.
+    /// - Parameter milliseconds: Delay on the final producer pull relative to a one-second grant.
+    /// - Throws: Unexpected loopback or cleanup failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [999, 1_000, 1_001])
+    func uploadGrantExpiry(_ milliseconds: Int) async throws {
+        let peer = try FoundationLoopbackPeer(behavior: .response(Data("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)))
+        let url = try await peer.start()
+        let adapter = FoundationHTTPTransport(configuration: try .init(maximumConcurrentOperations: 1))
+        let clock = ManualClock(), counter = ResourceCounter()
+        let context = TransportContext(clock: clock, deadline: clock.now.advanced(by: .seconds(5)))
+        let gate = HTTPSubmissionGate(context: context, expiresAt: clock.now.advanced(by: .seconds(1)))
+        do {
+            let lease = await counter.acquire()
+            let body = try BodyStream(maximumChunkBytes: 1, next: {
+                try clock.advance(by: .milliseconds(milliseconds))
+                return nil
+            }, close: { await lease.release() })
+            let request = HTTPRequest(method: "POST", url: url, body: body)
+            if milliseconds < 1_000 {
+                let response = try await adapter.execute(request, context: context, submission: gate)
+                await response.body?.close()
+            } else {
+                await #expect(throws: TransportFailure.deadlineExceeded) {
+                    try await adapter.execute(request, context: context, submission: gate)
+                }
+            }
+            #expect(await peer.requestCount == (milliseconds < 1_000 ? 1 : 0))
+            #expect(gate.didBegin == (milliseconds < 1_000))
+            #expect(await counter.snapshot().live == 0)
+        } catch { await adapter.close(); await peer.close(); throw error }
+        await adapter.close()
+        await peer.close()
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// Invalid zero/negative limits, inconsistent chunk sizes and nonfinite timeouts fail.
     @Test
     func configurationValidation() throws {
@@ -228,8 +264,11 @@ struct FoundationTransportTests {
         let peer = try FoundationLoopbackPeer(behavior: .stalledHTTP)
         let url = try await peer.start()
         let adapter = FoundationHTTPTransport(configuration: try FoundationTransportConfiguration())
-        let operation = Task { try await adapter.execute(HTTPRequest(method: "GET", url: url), context: TransportContext(clock: ContinuousClock())) }
+        let context = TransportContext(clock: ContinuousClock())
+        let gate = HTTPSubmissionGate(context: context)
+        let operation = Task { try await adapter.execute(HTTPRequest(method: "GET", url: url), context: context, submission: gate) }
         _ = await peer.waitForRequest()
+        #expect(gate.didBegin)
         operation.cancel()
         await #expect(throws: CancellationError.self) { try await operation.value }
         async let first: Void = adapter.close()

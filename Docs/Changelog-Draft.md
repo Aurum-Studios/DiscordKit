@@ -9,6 +9,9 @@ copyright:end -->
 
 ## Unreleased
 
+- HTTP adapters can enforce a single-use submission cutoff independently of response reads.
+  Delayed rate rejections still restrict later callers. [Transport contract](Transport.md#http-submission-and-completion)
+
 - HTTP reserves metadata for the response before granting a send. Small partitions can report
   `metadataFull` earlier, preserving live quota and avoiding an uncertain mutation after a successful
   response. [Size the shared authority](HTTP.md#shared-authority-and-ordering)

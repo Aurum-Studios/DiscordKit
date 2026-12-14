@@ -60,6 +60,21 @@ are retained and awaited; cancelling a caller does not cancel cleanup. A new
 adapter instance is the explicit network-replacement boundary. There is no
 transparent request replay or socket migration.
 
+## HTTP submission and completion
+
+A rate grant controls when a new send may begin. An earlier caller, exchange or interaction cutoff
+wins. The gate closes at equality. After upload collection NIO claims the gate on the event loop
+immediately before submitting the first request head. Foundation claims it at transfer to URLSession,
+the last observable boundary. That cannot establish when a physical packet left the device.
+Neither adapter shortens the remaining response read budget to the grant lifetime.
+
+Implement `HTTPTransport.execute(_:context:submission:)` to check the gate once at the actual
+handoff. Cancellation must close an unclaimed gate, unblock pending work and join cleanup. The
+compatibility implementation treats entry to the opaque adapter as possible submission and supplies
+the earlier cutoff for completion as well. Only joined pre-handoff failure proves no write. Reconcile
+unconfirmed mutations. A complete late 429 retains its restrictive delay across clients and ends the
+attempt without an automatic retry.
+
 ## Implemented behavior and budgets
 
 | Adapter | Behavior | Default bounds and limits |

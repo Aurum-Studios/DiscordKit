@@ -226,3 +226,28 @@ frozen arm confirmed 2,047 and refused 1,025 locally before the successful extra
 4,096. The aged arm confirmed 3,072 plus the probe and peaked at 3,926. These are observed samples,
 not fixed refusal indices. Builds and all graph emission stayed serialized. Local root output including
 graphs measured about 2 GiB.
+
+### T03 · AC-R08
+
+Parent `7d21d2f6d5e8d01c7bed5a0659ec00222d6c9c18`. Applied the regression inputs in
+`t03-red.patch` before adding the gate overload.
+
+```bash
+check_swift 'AdmissionAuthorityRaceTests|RESTClientTests|MC29RateAccountingTests|HTTPAdapterTests|SharedHTTPConformanceTests|FoundationTransportTests'
+```
+
+Before repair 76 tests in seven suites reported 24 issues. A delayed grant escaped at 1,000
+and 1,001 ms. Construction and body factory delays at those offsets still produced a POST, uncertain
+evidence and coordinator loss. The complete shared 429 at 1,001 ms after a 999 ms send was lost.
+After repair 81 tests in seven suites passed, including 999 / 1,000 / 1,001 ms admission, observer,
+factory and post-connect upload boundaries on fresh and reused NIO channels and the Darwin Foundation
+loopback. Only the 999 ms send entered each peer. The second coordinator honored the five-second block
+and independent admission remained usable. The test checks expiry from receipt, no retry, no active
+claims or sleepers, cancellation on both sides of transfer and the conservative legacy overload.
+The T01 selector also passed 50 tests, including late duplicate delays, IP-global and stale 200 controls.
+
+The expired egress test previously required discarding a definitive global 429. It now requires the
+100-second delay through its final nanosecond and recovery at equality. Expired 200 learning and
+expired uncertain release still report expiry. Unsent cleanup cannot refund quota. Foundation proves
+transfer to URLSession only. Linux excludes the Darwin suite and has no native receipt in this run.
+The separate multi-candidate connector race is still T10 work.

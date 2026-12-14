@@ -6,6 +6,10 @@ Create the adapter explicitly, consume response bodies and await session cleanup
 
 ## Overview
 
+Upload collection precedes the single submission claim immediately before URLSession receives the
+request. This identifies possible submission at the URLSession boundary. Physical network timing
+remains opaque. A cancelled or expired claim closes the upload and returns admission without transfer.
+
 ### Configure before performing I/O
 
 ``FoundationTransportConfiguration`` validates finite operation, body, chunk, message and timeout limits. ``FoundationHTTPTransport`` stores configuration; actual requests begin through its transport operation. The product does not implement Discord authentication, rate admission or REST retries.

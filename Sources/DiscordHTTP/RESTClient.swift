@@ -330,7 +330,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                     return reply
                 }
                 let error = APIResponseError(status: reply.status, headers: reply.headers, body: reply.data)
-                if allowsRetries, reply.status == 429, self.retryPolicy.delay(after: attempt) != nil {
+                if allowsRetries, reply.status == 429, !reply.expiredGrant, self.retryPolicy.delay(after: attempt) != nil {
                     DiscordLog.makeLogger("http.retry").notice("Retrying REST server rejection", metadata: ["dk.event": "http.retry.rate_limit", "dk.attempt": .stringConvertible(attempt)])
                     // A complete 429 establishes rejection; queued retry cancellation
                     // must not be misreported as an indeterminate mutation.
@@ -371,7 +371,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     ///   - endpoint: Operation providing a fresh replayable body for this attempt.
     ///   - context: Clock/deadline/cancellation context used for admission and transport.
     ///   - interactionExpiresAt: Original token lifetime, if supplied, preserved across attempts.
-    ///   - evidence: Records possible submission before awaiting the injected adapter.
+    ///   - evidence: Records the adapter transfer once the exchange joins.
     ///   - attempt: One-based retry attempt within the existing finite budget of at most sixteen attempts.
     /// - Returns: Complete bounded response metadata/bytes after authority observation.
     /// - Throws: Safe transport/authority failures or conservative unsafe-send uncertainty.
@@ -420,9 +420,12 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             admission?.end(Self.intervalOutcome(for: error))
             throw error
         }
+        let gate = HTTPSubmissionGate(context: context, expiresAt: reservation.expiresAt)
         let request: HTTPRequest
         let construction = phaseTiming?.begin(.construction)
         do {
+            try context.check()
+            guard clock.now < reservation.expiresAt else { throw RateLimitFailure.reservationExpired }
             request = try endpoint.makeRequest(credential: credential, userAgent: userAgent)
             construction?.end()
             DiscordLog.makeLogger("http.execution").trace("REST request encoded", metadata: ["dk.event": "http.request.encoded", "dk.has_body": .stringConvertible(request.body != nil)])
@@ -438,6 +441,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         let headers = intervals?.begin(.httpExchange, stage: .headers, attempt: attempt)
         do {
             try context.check()
+            guard clock.now < reservation.expiresAt else { throw RateLimitFailure.reservationExpired }
         } catch {
             if let timing, let headersStarted {
                 timing.record(.httpHeaders, since: headersStarted, outcome: OperationTiming.outcome(for: error))
@@ -450,17 +454,28 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         }
         do {
             DiscordLog.makeLogger("http.execution").trace("REST request submitted to transport", metadata: ["dk.event": "http.request.submitted"])
+            response = try await withTaskCancellationHandler {
+                try await transport.execute(request, context: context, submission: gate)
+            } onCancel: { gate.cancel() }
             evidence.markSubmitted()
-            response = try await transport.execute(request, context: context)
             if let timing, let headersStarted { timing.record(.httpHeaders, since: headersStarted) }
             headers?.end()
         }
         catch {
+            gate.cancel()
+            let submitted = gate.didBegin
+            if submitted { evidence.markSubmitted() }
             await request.body?.close()
-            do { try await coordinator.release(reservation, outcome: .uncertain) }
+            do { try await coordinator.release(reservation, outcome: submitted ? .uncertain : .notSent) }
             catch { await recordOwnerFailure(error) }
             await recordOwnerFailure(error)
-            let failure = submissionFailure(error, safety: endpoint.retrySafety)
+            let failure: any Error
+            if !submitted, (error as? TransportFailure) == .deadlineExceeded,
+               context.deadline.map({ reservation.expiresAt < $0 }) ?? true, clock.now >= reservation.expiresAt {
+                failure = RateLimitFailure.reservationExpired
+            } else {
+                failure = submissionFailure(error, safety: submitted ? endpoint.retrySafety : .safe)
+            }
             if let timing, let headersStarted {
                 timing.record(.httpHeaders, since: headersStarted, outcome: OperationTiming.outcome(for: failure))
             }
@@ -508,7 +523,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         }
         DiscordLog.makeLogger("http.execution").trace("REST attempt admission released after response observation", metadata: ["dk.event": "http.request.completed", "dk.status": .stringConvertible(response.status)])
         if response.status == 429 { evidence.markRejected() }
-        return WireReply(status: response.status, headers: response.headers, data: data)
+        return WireReply(expiredGrant: clock.now >= reservation.expiresAt,
+                         status: response.status, headers: response.headers, data: data)
     }
 
     /// Observes only the retry policy's existing explicit sleep, including its cancellation return.
@@ -683,6 +699,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
 
 /// Attempt-local bounded wire result, never exposed through default diagnostics.
 private struct WireReply: Sendable {
+    /// A complete rejection observed after the grant expired is terminal for this operation.
+    let expiredGrant: Bool
     let status: Int
     let headers: [HTTPHeader]
     let data: Data
@@ -709,7 +727,7 @@ package final class HTTPSubmissionEvidence: @unchecked Sendable {
     /// Creates fresh evidence before the REST operation or its outer timer starts.
     package init() {}
 
-    /// Records possible submission immediately before handing the operation to the transport.
+    /// Records an entered adapter submission after the transport call has joined.
     fileprivate func markSubmitted() { lock.withLock { disposition = .possiblySubmitted } }
 
     /// Records complete rejection once the shared rate owner has observed the 429.

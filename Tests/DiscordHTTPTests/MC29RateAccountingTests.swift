@@ -254,6 +254,30 @@ import Testing
         #expect(await store.snapshot().activeCount == 0)
     }
 
+    /// Delayed 429s keep the longest valid relative delay and never learn stale positive quota.
+    /// - Parameter shared: Cross credentials by major or cross routes by credential.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func lateRestrictionWins(shared: Bool) async throws {
+        let store = makeStore(lifetime: .seconds(1)), identity = RateLimitIdentity()
+        let item = RateLimitRequest(identity: identity, route: "POST /late", majorResource: "1")
+        let token = try await admit(store, item, at: .init())
+        let now = token.expiresAt.advanced(by: .milliseconds(1))
+        let metadata = headers(remaining: 999, reset: "4") + [
+            .init(name: "Retry-After", value: "bad"), .init(name: "Retry-After", value: "5"),
+            .init(name: "X-RateLimit-Scope", value: shared ? "shared" : "global")]
+        try await store.complete(token, status: 429, headers: metadata, retryAfter: .seconds(3), now: now)
+        let sibling = RateLimitRequest(identity: shared ? .init() : identity, route: "GET /other",
+                                       majorResource: shared ? "1" : "2")
+        try await blocked(store, sibling, at: now, until: now.advanced(by: .seconds(5)))
+        await #expect(throws: RateLimitFailure.unknownReservation) {
+            try await store.complete(token, status: 429, headers: [], retryAfter: .seconds(100), now: now)
+        }
+        let later = now.advanced(by: .seconds(5))
+        let next = try await admit(store, sibling, at: later)
+        try await store.release(next, outcome: .notSent, now: later)
+    }
+
     /// Alias learning fits its exact budget/alias ceiling and cannot evict learned state to admit new identities.
     /// - Throws: Unexpected authority errors or a missing required admission.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

@@ -65,6 +65,8 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
         var wire: HTTPWire?
         let attempt: NIOConnectionAttempt
         var upload: BodyStream?
+        /// Synchronous permission withdrawal before owner shutdown schedules native close.
+        var cancelSubmission: (@Sendable () -> Void)?
         var operation: Task<HTTPResponse, any Error>?
         var response: BodyStream?
         var cleanup: Task<Void, Never>?
@@ -102,6 +104,18 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
     ///   redacted transport failure. Ambiguous writes are never retried.
     public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws -> HTTPResponse
     where C.Duration == Duration {
+        try await execute(request, context: context, submission: HTTPSubmissionGate(context: context))
+    }
+
+    /// Enforces the new-send cutoff at transfer after setup, independently of response completion.
+    /// - Parameters:
+    ///   - request: Single-use request with owned upload cleanup.
+    ///   - context: Deadline and cancellation domain for the whole exchange.
+    ///   - submission: Permission arbitrating cancellation and first submission.
+    /// - Returns: Response with caller-owned body under the original context.
+    /// - Throws: Cancellation, expired or repeated submission, or the adapter's ordinary errors.
+    public func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
+                                  submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
         DiscordLog.makeLogger("nio.http").trace("Starting NIO HTTP exchange", metadata: ["dk.event": "nio.http.execute"])
         var token: UUID?
         do {
@@ -134,19 +148,20 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
                         try context.check()
                         try await completeUpload(id)
                         DiscordLog.makeLogger("nio.http.upload").trace("NIO HTTP upload collection completed", metadata: ["dk.event": "nio.http.upload.completed", "dk.bytes": .stringConvertible(upload.count)])
-                        let metadata = try await wire.begin(request, target: target, upload: upload)
+                        let metadata = try await wire.begin(request, target: target, upload: upload, submission: submission)
                         let stream = try await responseStream(id, wire: wire, context: context)
                         DiscordLog.makeLogger("nio.http").debug("NIO HTTP response received", metadata: ["dk.event": "nio.http.response", "http.status": "\(metadata.status)"])
                         return HTTPResponse(status: metadata.status, headers: metadata.headers, body: stream)
-                    } onCancel: { attempt.cancel() }
+                    } onCancel: { submission.cancel(); attempt.cancel() }
                 }
             }
             var lease = reservation.1
+            lease.cancelSubmission = submission.cancel
             lease.operation = operation
             leases[id] = lease
             return try await withTaskCancellationHandler {
                 try await operation.value
-            } onCancel: { operation.cancel(); attempt.cancel() }
+            } onCancel: { submission.cancel(); operation.cancel(); attempt.cancel() }
         } catch {
             if let body = request.body { await body.close() }
             if let token { await discard(token) }
@@ -269,6 +284,7 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
             do { return try await source.next() }
             catch { attempt.cancel(); throw Self.safe(error) }
         }, close: { await source.close() })
+        lease.cancelSubmission = nil
         lease.operation = nil
         lease.response = stream
         leases[id] = lease
@@ -359,6 +375,7 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
         DiscordLog.makeLogger("nio.http.pool").trace("NIO HTTP exchange cleanup started", metadata: ["dk.event": "nio.http.pool.cleanup", "dk.has_response": .stringConvertible(lease.response != nil)])
         // A transferred stream marks itself closed before interrupting its read;
         // otherwise native cancellation could escape as an error instead of EOF.
+        lease.cancelSubmission?()
         if lease.response == nil { lease.attempt.cancel() }
         lease.operation?.cancel()
         let resources = lease
@@ -475,21 +492,28 @@ private struct HTTPWire: Sendable {
     /// - Parameters:
     ///   - request: Validated method and non-framing headers.
     ///   - target: Adapter-generated Host and origin-form path/query.
-    ///   - upload: Bounded, precollected request bytes; never replayed.
+    ///   - upload: Bounded, precollected request bytes, never replayed.
+    ///   - submission: Shared cancellation latch checked on the channel event loop.
     /// - Returns: Final noninformational response metadata.
     /// - Throws: Wire or response validation errors.
-    func begin(_ request: HTTPRequest, target: NIORequestTarget, upload: Data) async throws -> HTTPResponse {
+    func begin<C: Clock>(_ request: HTTPRequest, target: NIORequestTarget, upload: Data,
+                         submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
         try await channel.eventLoop.flatSubmit {
             let promise = channel.eventLoop.makePromise(of: HTTPResponse.self)
             guard channel.isActive else {
                 promise.fail(TransportFailure.closed)
                 return promise.futureResult
             }
-            handler.value.begin(promise, method: request.method)
             var headers = HTTPHeaders(request.headers.map { ($0.name, $0.value) })
             headers.add(name: "Host", value: target.hostHeader)
             if request.body != nil { headers.add(name: "Content-Length", value: String(upload.count)) }
             let head = HTTPRequestHead(version: .http1_1, method: HTTPMethod(rawValue: request.method), uri: target.path, headers: headers)
+            do { try submission.begin() }
+            catch {
+                promise.fail(error)
+                return promise.futureResult
+            }
+            handler.value.begin(promise, method: request.method)
             channel.write(HTTPClientRequestPart.head(head), promise: nil)
             if !upload.isEmpty {
                 var buffer = channel.allocator.buffer(capacity: upload.count); buffer.writeBytes(upload)
