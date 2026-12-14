@@ -31,10 +31,22 @@ public struct ServiceContext<C: Clock>: Sendable where C.Duration == Duration {
     /// - Throws: REST validation, authentication, API, admission, transport, cancellation or
     ///   indeterminate mutation failures. Unsafe mutations are never blindly replayed.
     public func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant? = nil) async throws -> Response {
+        try await execute(endpoint, deadline: deadline, interactionExpiresAt: nil)
+    }
+
+    /// Preserves entity invalidation before and after every mutation, including rejection and uncertainty.
+    /// - Parameters:
+    ///   - endpoint: Typed descriptor for the bound REST client.
+    ///   - deadline: Optional earlier operation cutoff.
+    ///   - interactionExpiresAt: Original token expiry for interaction paths only, or nil for ordinary use.
+    /// - Returns: Decoded REST result.
+    /// - Throws: The bound client's validation, expiry, admission or execution error after invalidation.
+    public func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?,
+                                            interactionExpiresAt: C.Instant?) async throws -> Response {
         let mutation = endpoint.method != "GET" && endpoint.method != "HEAD"
         if mutation { await invalidateEntities() }
         do {
-            let result = try await rest.execute(endpoint, deadline: deadline)
+            let result = try await rest.execute(endpoint, deadline: deadline, interactionExpiresAt: interactionExpiresAt)
             if mutation { await invalidateEntities() }
             return result
         } catch {

@@ -56,3 +56,25 @@ extension RateLimitRequest {
             || (egress != nil && egress == other.egress)
     }
 }
+
+/// Groups a credential's routes by major while leaving independent restrictions separately reclaimable.
+enum RateLimitGroup: Hashable {
+    case routes(RateLimitIdentity, String)
+    case independent(RateLimitKey)
+}
+
+/// An opaque, credential-local method and route template, without major-specific allowance.
+struct RateLimitTemplate: Hashable {
+    let identity: RateLimitIdentity
+    let route: String
+}
+
+extension RateLimitKey {
+    /// Aliases, unresolved routes and learned buckets for one major must retire together.
+    var group: RateLimitGroup {
+        switch self {
+        case let .route(identity, _, major), let .bucket(identity, _, major): .routes(identity, major)
+        default: .independent(self)
+        }
+    }
+}

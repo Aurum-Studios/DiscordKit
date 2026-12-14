@@ -124,6 +124,16 @@ public protocol RateLimitStore<Instant>: Sendable {
     /// - Throws: Validation, capacity, cancellation or coordinator availability failures.
     func reserve(_ request: RateLimitRequest, now: Instant) async throws -> RateLimitAdmission<Instant>
 
+    /// Reserves with the original optional interaction-token expiry in the authority's monotonic domain.
+    /// - Parameters:
+    ///   - request: Same opaque scopes as ordinary admission. Never use a raw token as identity.
+    ///   - now: Current observation time.
+    ///   - interactionExpiresAt: Immutable token horizon, independent of the initial-response cutoff.
+    /// - Returns: A grant or finite retry under the same authority. Expired hints fail locally.
+    /// - Throws: Invalid, expired, unavailable or exhausted admission.
+    func reserve(_ request: RateLimitRequest, now: Instant,
+                 interactionExpiresAt: Instant?) async throws -> RateLimitAdmission<Instant>
+
     /// Incorporates a response before releasing ownership; fractional relative delays
     /// take precedence over wall-clock reset timestamps, avoiding clock skew.
     /// - Parameters:
@@ -150,16 +160,23 @@ public protocol RateLimitStore<Instant>: Sendable {
     func snapshot() async -> SchedulingSnapshot
 }
 
+extension RateLimitStore {
+    /// Preserves legacy adapter admission without assuming the backend can use a process-local instant.
+    /// The coordinator still enforces the supplied deadline. Turnover requires independent conformance.
+    public func reserve(_ request: RateLimitRequest, now: Instant,
+                        interactionExpiresAt: Instant?) async throws -> RateLimitAdmission<Instant> {
+        if let interactionExpiresAt, now >= interactionExpiresAt { throw RateLimitFailure.deadlineExceeded }
+        return try await reserve(request, now: now)
+    }
+}
+
 /// Bounded in-process authority with up to eight fixed rate-state partitions. Credential
 /// route/global and outbound-IP global state select their own bounded partition; only finite
 /// aggregate ownership accounting uses a common small gate. Share this instance across local
 /// clients using the same credentials or outbound IP, including independently rotated tokens.
 ///
-/// Bucket aliases are retained rather than unsafely forgetting a learned grouping.
-/// Each partition has a fixed share of the aggregate metadata cap; a skewed
-/// workload can exhaust that share before the aggregate count reaches its cap.
-/// Metadata exhaustion rejects discovery until safely expired provisional/scope
-/// state can be removed. This favors safety over unrestricted route cardinality.
+/// Each partition reserves space for possible responses before a send. Allocation pressure retires
+/// only quiescent groups after their restriction horizons. Live skew can still refuse discovery.
 public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitStore where Instant.Duration == Duration {
     private let policy: SchedulingPolicy
     private let partitions: [RateLimitPartition<Instant>]
@@ -198,7 +215,15 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     /// - Returns: A single-use token or finite retry instant.
     /// - Throws: Cancellation, invalid request or metadata exhaustion; never fails open.
     public func reserve(_ request: RateLimitRequest, now: Instant) async throws -> RateLimitAdmission<Instant> {
+        try await reserve(request, now: now, interactionExpiresAt: nil)
+    }
+
+    /// Binds a receipt deadline once for an opaque interaction identity. A follow-up can only shorten it.
+    /// Existing callers without a deadline use the same conservative idle retirement rules.
+    public func reserve(_ request: RateLimitRequest, now: Instant,
+                        interactionExpiresAt: Instant?) async throws -> RateLimitAdmission<Instant> {
         try Task.checkCancellation()
+        if let interactionExpiresAt, now >= interactionExpiresAt { throw RateLimitFailure.deadlineExceeded }
         guard request.queuedBytes >= 0, !request.route.isEmpty, request.route.utf8.count <= 1_024,
               request.majorResource.utf8.count <= 256,
               !request.usesEgressGlobalLimit || request.egress != nil else { throw RateLimitFailure.invalidRequest }
@@ -227,12 +252,16 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
             }
             try Task.checkCancellation()
             if wait == nil {
-                wait = try await partition(for: request.identity).reserve(request, now: now)
+                let decision = try await partition(for: request.identity).reserve(request, now: now,
+                    interactionExpiresAt: interactionExpiresAt)
+                wait = decision.wait
                 routeReserved = wait == nil
                 if routeReserved {
                     try await checkpoint?(.routeDebited)
                     try Task.checkCancellation()
-                    if try await ownership.publish(token) { return .admitted(token) }
+                    let grant = RateLimitReservation(id: token.id, request: request,
+                        expiresAt: min(token.expiresAt, decision.expiry ?? token.expiresAt))
+                    if try await ownership.publish(grant) { return .admitted(grant) }
                 }
             }
         } catch {
@@ -298,7 +327,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
                          retryAfter: Duration? = nil, global: Bool = false, now: Instant) async throws {
         let owned = try await ownership.beginFinalization(reservation, observing: true)
         guard now < owned.expiresAt else {
-            await releaseConcurrency(owned.request)
+            await releaseConcurrency(owned.request, carryThrough: now)
             await finish(owned, committed: false)
             throw RateLimitFailure.reservationExpired
         }
@@ -335,7 +364,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     /// - Throws: Unknown/expired ownership; an expired release still clears its retained concurrency.
     public func release(_ reservation: RateLimitReservation<Instant>, outcome: RateLimitReleaseOutcome, now: Instant) async throws {
         let owned = try await ownership.beginFinalization(reservation, observing: false)
-        await releaseConcurrency(owned.request)
+        await releaseConcurrency(owned.request, carryThrough: outcome == .uncertain ? now : nil)
         await finish(owned, committed: false)
         guard now < owned.expiresAt else { throw RateLimitFailure.reservationExpired }
     }
@@ -368,12 +397,14 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     }
 
     /// Clears all concurrency retained by a successfully admitted request, including inclusive lease expiry.
-    /// - Parameter request: Exact originally owned request; only ownership-verified callers invoke this helper.
+    /// - Parameters:
+    ///   - request: Exact originally owned request, after ownership validation.
+    ///   - now: Joined uncertain effect time when an elapsed window must carry the outstanding debit.
     /// No rate debit is refunded. The two fixed actors may suspend independently without granting new quota.
-    private func releaseConcurrency(_ request: RateLimitRequest) async {
-        await partition(for: request.identity).release(request)
+    private func releaseConcurrency(_ request: RateLimitRequest, carryThrough now: Instant? = nil) async {
+        await partition(for: request.identity).release(request, carryThrough: now)
         if request.usesGlobalLimit, request.usesEgressGlobalLimit, let egress = request.egress {
-            await partition(for: egress).releaseEgressGlobal(egress)
+            await partition(for: egress).releaseEgressGlobal(egress, carryThrough: now)
         }
     }
 }
@@ -416,7 +447,7 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
         try Task.checkCancellation()
         guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
         guard case .acquiring(let version) = active[token.id]?.phase, version == token.id else { return false }
-        active[token.id]?.phase = .admitted
+        active[token.id] = (token, .admitted)
         return true
     }
 
@@ -535,11 +566,19 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         var blocked: Bool = false
         /// Invalid responses retained by the independent outbound-IP quiet-window protection.
         var invalid: Int = 0
+        /// Last debit or joined effect. Reading a deadline never extends this time.
+        var lastEffect: Instant?
     }
     private let policy: SchedulingPolicy
     private let capacity: Int
     private var budgets: [RateLimitKey: Budget] = [:]
     private var aliases: [RateLimitKey: RateLimitKey] = [:]
+    /// At most one deadline per retained interaction identity. Discarded with its last route.
+    private var expiries: [RateLimitIdentity: Instant] = [:]
+    /// Only previously retired major scopes need template hints. They never carry positive quota.
+    private var hints: [RateLimitTemplate: String] = [:]
+    /// Losing even one hint requires conservative discovery without per-resource tombstones.
+    private var conservative = false
     /// Logical route pins follow hash migration. Shared keys are charged once across all their owners.
     private var claims: [UUID: Set<RateLimitKey>] = [:]
 
@@ -571,7 +610,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     func prepare(_ request: RateLimitClaimRequest, now: Instant) throws -> RateLimitClaim<Instant> {
         let blocked = request.keys.compactMap { key -> Instant? in
             switch key {
-            case .shared, .egress: return scopeDelay(key, now: now)
+            case .shared, .egress, .global, .egressGlobal: return scopeDelay(key, now: now)
             default: return nil
             }
         }.max()
@@ -608,11 +647,16 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// - Parameters:
     ///   - request: Opaque identity/major-resource scopes.
     ///   - now: Admission time.
-    /// - Returns: Required retry instant, or nil when both debits succeeded.
+    ///   - interactionExpiresAt: Original token expiry, when known.
+    /// - Returns: Required retry instant and earliest known credential cutoff.
     /// - Throws: Metadata exhaustion; existing depleted state remains retained.
-    func reserve(_ request: RateLimitRequest, now: Instant) throws -> Instant? {
+    func reserve(_ request: RateLimitRequest, now: Instant,
+                 interactionExpiresAt: Instant?) throws -> (wait: Instant?, expiry: Instant?) {
+        let expiry = [expiries[request.identity], interactionExpiresAt].compactMap { $0 }.min()
+        if let expiry, expiry <= now { throw RateLimitFailure.deadlineExceeded }
         let route = RateLimitKey.route(request.identity, request.route, request.majorResource)
         let key = aliases[route] ?? route
+        if let wait = rediscoveryDelay(request, key: key, now: now) { return (wait, expiry) }
         let global = RateLimitKey.global(request.identity)
         let credentialGlobal = request.usesGlobalLimit && !request.usesEgressGlobalLimit
         let required = [key] + (credentialGlobal ? [global] : [])
@@ -632,13 +676,15 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
                 wait = max(wait ?? budget.reset, budget.reset)
             }
         }
-        if let wait { return max(wait, now.advanced(by: policy.fairnessInterval)) }
+        if let expiry { expiries[request.identity] = expiry }
+        if let wait { return (max(wait, now.advanced(by: policy.fairnessInterval)), expiry) }
         for budgetKey in required {
+            budgets[budgetKey]?.lastEffect = now
             budgets[budgetKey]?.remaining -= 1
             budgets[budgetKey]?.inFlight += 1
             budgets[budgetKey]?.unrepresented += 1
         }
-        return nil
+        return (nil, expiry)
     }
 
     /// Reserves the outbound-IP global startup window before an independently partitioned route.
@@ -680,10 +726,13 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     }
 
     /// Releases exactly one owned IP-global concurrency slot without refunding its consumed request allowance.
-    /// - Parameter egress: Original admitted IP identity; ownership validation prevents repeated invocation.
+    /// - Parameters:
+    ///   - egress: Original IP identity after validation.
+    ///   - now: Optional uncertain completion time, applied before removing the owner.
     /// Missing state is tolerated defensively; live owned budgets are never reclaimed by metadata eviction.
-    func releaseEgressGlobal(_ egress: UUID) {
+    func releaseEgressGlobal(_ egress: UUID, carryThrough now: Instant? = nil) {
         let key = RateLimitKey.egressGlobal(egress)
+        if let now { refresh(key, now: now) }
         if var budget = budgets[key] {
             budget.inFlight = max(0, budget.inFlight - 1)
             budgets[key] = budget
@@ -726,6 +775,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             }
         }
         if var budget = budgets[key] {
+            budget.lastEffect = now
             let authoritative = budget.learned || budget.blocked
             if let limit = observation.limit { budget.limit = limit }
             if let reset = observation.resetAfter {
@@ -782,10 +832,20 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     }
 
     /// Frees route/global concurrency without refunding uncertainty or rate debits.
-    /// - Parameter request: Original reservation request; repeated release is prevented by ownership.
-    func release(_ request: RateLimitRequest) {
+    /// - Parameters:
+    ///   - request: Original validated reservation.
+    ///   - now: Optional uncertain completion time for carrying debits across elapsed windows.
+    func release(_ request: RateLimitRequest, carryThrough now: Instant? = nil) {
         let route = RateLimitKey.route(request.identity, request.route, request.majorResource)
         let key = aliases[route] ?? route
+        if let now {
+            // Carry the possible effect into the current window before removing its in-flight debit.
+            refresh(key, now: now)
+            budgets[key]?.lastEffect = now
+            if request.usesGlobalLimit && !request.usesEgressGlobalLimit {
+                refresh(.global(request.identity), now: now)
+            }
+        }
         if var budget = budgets[key] {
             budget.inFlight = max(0, budget.inFlight - 1)
             budgets[key] = budget
@@ -847,7 +907,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
 
     /// Returns all retained rate records and aliases within this fixed partition.
     /// - Returns: A nonnegative count no greater than the assigned capacity.
-    func metadataCount() -> Int { budgets.count + aliases.count }
+    func metadataCount() -> Int { budgets.count + aliases.count + hints.count }
 
     /// Rolls elapsed windows forward while reserving room for outstanding sends.
     /// - Parameters:
@@ -862,23 +922,88 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         budgets[key] = budget
     }
 
-    /// Removes only expired unlearned records with no owners or aliases.
-    /// Learned grouping is deliberately retained; refusal is safer than quota reset.
+    /// A forgotten route cannot safely probe in parallel with a potentially related sibling.
+    /// A known alias also waits behind an unresolved probe. Hints constrain discovery only.
+    /// - Returns: The latest applicable sibling horizon, or nil for an independent or cold scope.
+    private func rediscoveryDelay(_ request: RateLimitRequest, key: RateLimitKey, now: Instant) -> Instant? {
+        guard conservative || !hints.isEmpty else { return nil }
+        let template = RateLimitTemplate(identity: request.identity, route: request.route)
+        let hint = hints[template]
+        var wait: Instant?
+        for (sibling, budget) in budgets where sibling != key && sibling.group == key.group {
+            switch (key, sibling) {
+            case (.bucket, .bucket): continue
+            case let (.route, .bucket(_, hash, _)) where !conservative && hint != nil && hint != hash:
+                continue
+            default: break
+            }
+            if budget.inFlight > 0 || (budget.reset > now &&
+                (budget.remaining == 0 || budget.unrepresented > 0 || budget.blocked)) {
+                let horizon = max(budget.reset, now.advanced(by: policy.fairnessInterval))
+                wait = max(wait ?? horizon, horizon)
+            }
+        }
+        return wait
+    }
+
+    /// Finds complete unowned groups before refreshing elapsed windows. Live owners, resets and
+    /// counters take priority over token expiry. No positive budget is transferred across majors.
     /// - Parameters:
-    ///   - additional: Number of new metadata slots required.
-    ///   - now: Time used to prove window expiration.
-    ///   - preserving: Existing keys needed by the pending atomic allocation; never reclaim these.
-    /// - Throws: `metadataFull` if safe reclamation cannot make enough room.
+    ///   - now: Shared monotonic observation instant.
+    ///   - preserving: Logical keys required by every prepared attempt, including this acquisition.
+    /// - Returns: Expired interaction groups first, then safely idle groups.
+    private func reclaimableGroups(at now: Instant, preserving: Set<RateLimitKey>) -> [[RateLimitKey]] {
+        // A new route without a row has no historical state to pin. Protecting its entire major
+        // would prevent a quiescent older sibling from ever making room for this very discovery.
+        var excluded = Set(preserving.filter { budgets[$0] != nil || aliases[$0] != nil }.map(\.group))
+        var groups: [RateLimitGroup: [RateLimitKey]] = [:]
+        for (key, budget) in budgets {
+            if budget.inFlight > 0 || budget.reset > now || (budget.lastEffect ?? now) > now {
+                excluded.insert(key.group)
+            }
+            groups[key.group, default: []].append(key)
+        }
+        for route in aliases.keys { groups[route.group, default: []].append(route) }
+        var expired: [[RateLimitKey]] = [], idle: [[RateLimitKey]] = []
+        for (group, keys) in groups where !excluded.contains(group) {
+            if case let .routes(identity, _) = group, let expiry = expiries[identity] {
+                if expiry <= now { expired.append(keys) }
+            } else { idle.append(keys) }
+        }
+        return expired + idle
+    }
+
+    /// Retires quiescent groups in bounded batches on pressure. Replacing an alias with a hint
+    /// costs at most its former row. Discard hints before denying an otherwise affordable grant.
+    /// - Throws: Metadata exhaustion when actual live restrictions prevent the requested growth.
     private func makeRoom(for additional: Int, now: Instant, preserving: Set<RateLimitKey> = []) throws {
         guard metadataCount() + additional > capacity else { return }
-        let referenced = Set(aliases.values)
-        let expired = budgets.filter { key, budget in
-            budget.reset <= now && budget.inFlight == 0 && !budget.learned
-                && !referenced.contains(key) && !preserving.contains(key)
-        }.map(\.key)
-        for key in expired {
-            budgets.removeValue(forKey: key)
-            if metadataCount() + additional <= capacity { return }
+        let target = max(0, capacity - additional - capacity / 8)
+        for group in reclaimableGroups(at: now, preserving: preserving) {
+            for key in group {
+                if case let .route(identity, route, major) = key,
+                   case let .bucket(_, hash, _) = aliases.removeValue(forKey: key),
+                   !conservative, expiries[identity] == nil {
+                    let template = RateLimitTemplate(identity: identity, route: route)
+                    if major.isEmpty || (hints[template] != nil && hints[template] != hash) {
+                        conservative = true
+                        hints.removeAll()
+                    } else { hints[template] = hash }
+                }
+                budgets.removeValue(forKey: key)
+            }
+            if metadataCount() <= target { break }
+        }
+        if !expiries.isEmpty {
+            let retained = Set(budgets.keys.compactMap { key -> RateLimitIdentity? in
+                if case let .routes(identity, _) = key.group { return identity }
+                return nil
+            })
+            expiries = expiries.filter { retained.contains($0.key) }
+        }
+        if metadataCount() + additional > capacity && !hints.isEmpty {
+            conservative = true
+            hints.removeAll()
         }
         guard metadataCount() + additional <= capacity else { throw RateLimitFailure.metadataFull }
     }

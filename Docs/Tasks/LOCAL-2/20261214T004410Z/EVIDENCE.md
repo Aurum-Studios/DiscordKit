@@ -183,3 +183,46 @@ four cancellation edges, forged and duplicate tokens, no-refund and injected los
 A lost observation still disables the store after a day. Predictable preflight pressure leaves the
 store available. The depleted-budget test now gives the first bot request its three legal slots.
 The two-entry learned alias control remains intact. No external store is qualified.
+
+### T02 · AC-R01b
+
+Parent `2c3cc09e56a9ef5ee2006b38f05163b9822e8705`. The [original observations](../../../Reviews/LOCAL-2.md#what-actually-accumulates)
+predate T01. With `t02-red.patch` the first command produced 13 issues across four tests
+(`t02-witness.log`). A preceding Swift Testing suite-availability compilation error was a fixture setup
+failure and supplied no behavioral evidence.
+
+```bash
+check_swift 'RateTurnoverTests|GatewayTurnoverTests'
+check_swift 'unresolvedAcrossReset|crossShardPressure|receiptBoundServicesInvalidateTwice'
+check_swift 'EgressGlobalTests|EgressGlobalIntegrationTests|RateLimitTests|RateLimitStoreContractTests|MC29RateAccountingTests'
+```
+
+| Eligible workload | T01 confirmed | T02 confirmed |
+| --- | ---: | ---: |
+| Both headers, bucket only, remaining only, neither (6,144 each) | 2,048 / 2,048 / 4,088 / 6,144 | 6,144 in each |
+| Stable credential, repeated / distinct channel (300 each) | 300 / 255 | 300 / 300 |
+| Week with / without headers (5,040 each) | 2,048 / 5,040 | 5,040 / 5,040 |
+
+The remaining-only T01 difference from the original 4,096 is one alias credit per partition.
+The 256th distinct channel was refused locally before T02. Both stable arms now admit an unrelated
+identity after one day. Each week exercised a real shard, lease, trusted runtime and typed deferred
+response with one shared authority. Both processed 20,160 scheduled heartbeat ACKs, daily progress on
+generation 1, no duplicate, no other failure and no leaked lease, handler, reservation, queue or sleeper.
+Frozen 3,072-command pressure reconciled every confirmation or local denial, then a final probe
+succeeded after 31 heartbeat ticks. Every aged cohort succeeded including the extra probe.
+Four header modes and both rapid arms use the original limits. The three-entry minute cadence
+reclaimed idle unknown lifetimes for all 20. Known tokens held their original deadlines, admitting at
+0 and 900 seconds and refusing 18 locally without uncertainty. No higher cap or new quota authority.
+
+The edge selector caught a late uncertain release restoring a debit and pressure masking a global
+retry. Rolling the open debit before release and prioritizing known blocks restored all three tests.
+The earlier T01 selector then caught an absent new route pinning the entire old major. Only actual
+rows now exclude that group. Repeated the 49 controls and 11 turnover tests. The two shard schedulers
+share one store. This local run does not qualify external backends, live provider timing, multiple
+real Gateway connections, T29's 40,961-operation arms or a physical week.
+
+In `t02-final.log` sampled metadata peaked at 3,925 with headers and 3,937 without. The rapid
+frozen arm confirmed 2,047 and refused 1,025 locally before the successful extra probe, peaking at
+4,096. The aged arm confirmed 3,072 plus the probe and peaked at 3,926. These are observed samples,
+not fixed refusal indices. Builds and all graph emission stayed serialized. Local root output including
+graphs measured about 2 GiB.

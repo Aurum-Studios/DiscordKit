@@ -79,12 +79,24 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     /// - Returns: Single-use token whose owner must call complete or release exactly once.
     /// - Throws: Cancellation, closed/unavailable authority, overload, deadline or store failure.
     public func acquire(_ request: RateLimitRequest, deadline: C.Instant? = nil) async throws -> RateLimitReservation<C.Instant> {
+        try await acquire(request, deadline: deadline, interactionExpiresAt: nil)
+    }
+
+    /// Acquires one permission bounded by both the caller deadline and original interaction receipt.
+    /// - Parameters:
+    ///   - request: Opaque admission scopes for this attempt.
+    ///   - deadline: Caller cutoff in this coordinator's clock domain.
+    ///   - interactionExpiresAt: Original optional token cutoff, preserved across retry waits.
+    /// - Returns: Single-use permission to complete or release.
+    /// - Throws: The same admission failures as ordinary acquisition, including inclusive expiry.
+    public func acquire(_ request: RateLimitRequest, deadline: C.Instant?,
+                        interactionExpiresAt: C.Instant?) async throws -> RateLimitReservation<C.Instant> {
         try Task.checkCancellation()
         try ensureOpen()
         guard request.queuedBytes >= 0 else { throw RateLimitFailure.invalidRequest }
         let now = clock.now
-        let effectiveDeadline = min(deadline ?? now.advanced(by: policy.maximumQueueAge),
-                                    now.advanced(by: policy.maximumQueueAge))
+        let limit = now.advanced(by: policy.maximumQueueAge)
+        let effectiveDeadline = min(deadline ?? limit, interactionExpiresAt ?? limit, limit)
         guard effectiveDeadline > now else { throw RateLimitFailure.deadlineExceeded }
         try validateQueueCapacity(request)
         let id = UUID()
@@ -107,7 +119,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
                         notifyEligibleWaiters()
                         let result: RateLimitAdmission<C.Instant>
                         DiscordLog.makeLogger("http.ratelimit").trace("REST shared authority reservation started", metadata: ["dk.event": "http.admission.reserve", "dk.active": .stringConvertible(active.count)])
-                        do { result = try await store.reserve(request, now: current) }
+                        do { result = try await store.reserve(request, now: current, interactionExpiresAt: interactionExpiresAt) }
                         catch {
                             admitting.remove(partition)
                             if let failure = error as? RateLimitFailure {

@@ -11,6 +11,7 @@
 ### Instance methods
 
 - ``DiscordHTTP/RateLimitCoordinator/acquire(_:deadline:)``
+- ``DiscordHTTP/RateLimitCoordinator/acquire(_:deadline:interactionExpiresAt:)``
 - ``DiscordHTTP/RateLimitCoordinator/close()``
 - ``DiscordHTTP/RateLimitCoordinator/complete(_:status:headers:retryAfter:global:)``
 - ``DiscordHTTP/RateLimitCoordinator/release(_:outcome:)``

@@ -12,6 +12,11 @@ Keep request policy, optional observations and user handlers under separate boun
 
 REST rate authority remains a separate shared owner. Sharding does not raise its quotas. ``ServiceContext`` executes typed REST descriptors before or after Gateway readiness and preserves their ordinary authentication, retry, deadline and invalidation behavior.
 
+Forward the receipt-based token cutoff through ``ServiceContext/execute(_:deadline:interactionExpiresAt:)``
+for typed interaction requests. Reuse the token identity and shared rate store across clients.
+A later operation may shorten its deadline. It cannot grant another token lifetime. Mutations still
+invalidate projections before execution and after either success or failure.
+
 ### Add entity state only when useful
 
 ``ClientCacheProjection`` bridges selected Gateway and interaction observations into DiscordCache without giving the cache an upward dependency. It projects bounded partial guild/channel/thread/member/role/user/message facts and explicit unavailability/deletion observations. Unknown events remain available to consumers even when the optional reducer ignores them.

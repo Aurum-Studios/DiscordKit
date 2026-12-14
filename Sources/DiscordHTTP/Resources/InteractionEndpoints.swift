@@ -11,6 +11,8 @@ import Foundation
 /// reference on 2026-10-16. They require a dedicated client carrying the exact InteractionToken and a stable
 /// opaque per-token RateLimitIdentity shared by cooperating callers. Authorization headers are omitted.
 /// These operations are exempt from the application's global REST limit and retain webhook bucket admission.
+/// When available pass the original monotonic token expiry through RESTClient.execute on every operation.
+/// A continuation never starts a fresh token window.
 /// Initial responses must arrive within three seconds; tokens last fifteen minutes. No deadline/acknowledgement
 /// state machine, signature verifier, ingress server or handler router is provided by these REST descriptors.
 public enum InteractionEndpoints {

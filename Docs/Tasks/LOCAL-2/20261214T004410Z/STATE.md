@@ -80,3 +80,7 @@ T00 completed locally. Next establish T01 completion-capacity failures before ch
 
 T01 follows T00 `d31d7df6a4fc5755edd8d01a9bb8757231955ecd`. Completion credits and exact ownership
 were checked locally. Learned turnover and the explicit interaction lifetime follow in T02.
+
+T02 follows T01 `2c3cc09e56a9ef5ee2006b38f05163b9822e8705`. Both scripted virtual weeks and the
+turnover controls passed. T03 must still fence actual transport submission. T29's larger qualification
+and continuous real-duration run remain open.

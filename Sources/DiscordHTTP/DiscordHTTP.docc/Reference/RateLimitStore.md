@@ -13,7 +13,12 @@
 - ``DiscordHTTP/RateLimitStore/complete(_:status:headers:retryAfter:global:now:)``
 - ``DiscordHTTP/RateLimitStore/release(_:outcome:now:)``
 - ``DiscordHTTP/RateLimitStore/reserve(_:now:)``
+- ``DiscordHTTP/RateLimitStore/reserve(_:now:interactionExpiresAt:)-3xs23``
 - ``DiscordHTTP/RateLimitStore/snapshot()``
+
+### Default implementations
+
+- ``DiscordHTTP/RateLimitStore/reserve(_:now:interactionExpiresAt:)-5ltze``
 
 ## See Also
 

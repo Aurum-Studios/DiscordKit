@@ -54,6 +54,14 @@ still-applicable resource or egress limits. Each reservation needs a documented
 atomicity, expiry, cancellation and uncertain-send contract. Releasing a waiter
 must not refund a request that may already have reached Discord.
 
+Use a fresh opaque identity for each interaction token and keep it stable across initial and continuation
+clients on one store. When the original receipt is available, pass the absolute token deadline to
+`execute(_:deadline:interactionExpiresAt:)`. Never add another fifteen minutes at follow-up time.
+Expiry cannot clear a longer rate restriction. Pressure first retires expired, unowned interaction
+groups. Unknown lifetimes and stable bot majors can retire after all their windows have elapsed.
+Live skew can still fill a partition. Check committed plus reserved metadata, eligible progress and
+recovery after the last restriction. A quiet queue alone cannot establish progress.
+
 Provide bounded scheduling classes with FIFO within each identity/resource
 partition and a documented fairness policy across eligible identities. Preserve
 required mutation ordering. Reserve control/deadline capacity

@@ -103,6 +103,23 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         try await execute(endpoint, deadline: deadline, allowsRetries: true)
     }
 
+    /// Executes a typed interaction operation with the original token deadline.
+    /// - Parameters:
+    ///   - endpoint: Descriptor bound to the same interaction credential as this client.
+    ///   - deadline: Total caller cutoff, including any shorter initial acknowledgement deadline.
+    ///   - interactionExpiresAt: Original receipt plus token lifetime in the client's monotonic domain.
+    ///     Nil retains ordinary execution. Never derive a new expiry on a follow-up.
+    /// - Returns: The decoded result after joined cleanup.
+    /// - Throws: Invalid scope, expiry or the usual REST and mutation-certainty errors.
+    public func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?,
+                                            interactionExpiresAt: C.Instant?) async throws -> Response {
+        if let expiry = interactionExpiresAt {
+            guard endpoint.isInteraction else { throw RateLimitFailure.invalidRequest }
+            guard clock.now < expiry else { throw RateLimitFailure.deadlineExceeded }
+        }
+        return try await execute(endpoint, deadline: deadline, allowsRetries: true, interactionExpiresAt: interactionExpiresAt)
+    }
+
     /// Executes a single unsafe exchange while preserving rate admission and mutation-order ownership.
     /// - Parameters:
     ///   - endpoint: An unsafe descriptor without read reuse.
@@ -125,11 +142,12 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     ///   - endpoint: Validated operation descriptor.
     ///   - deadline: Original inclusive caller deadline.
     ///   - allowsRetries: Permits the configured finite retry policy when the operation allows it.
+    ///   - interactionExpiresAt: Original token lifetime, if supplied, preserved across attempts.
     ///   - evidence: Submission evidence owned by this execution, shared with a one-shot caller when supplied.
     /// - Returns: The endpoint's decoded response.
     /// - Throws: The unchanged execution failure after owned work joins.
     private func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?,
-                                             allowsRetries: Bool,
+                                             allowsRetries: Bool, interactionExpiresAt: C.Instant? = nil,
                                              evidence: HTTPSubmissionEvidence = HTTPSubmissionEvidence()) async throws -> Response {
         phaseTiming?.ownerAdmitted()
         let executionStarted = timing?.instant()
@@ -138,10 +156,10 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             let result: Response
             if let interval {
                 result = try await DiscordIntervalScope.$context.withValue(interval.context) {
-                    try await executeObserved(endpoint, deadline: deadline, allowsRetries: allowsRetries, evidence: evidence)
+                    try await executeObserved(endpoint, deadline: deadline, interactionExpiresAt: interactionExpiresAt, allowsRetries: allowsRetries, evidence: evidence)
                 }
             } else {
-                result = try await executeObserved(endpoint, deadline: deadline, allowsRetries: allowsRetries, evidence: evidence)
+                result = try await executeObserved(endpoint, deadline: deadline, interactionExpiresAt: interactionExpiresAt, allowsRetries: allowsRetries, evidence: evidence)
             }
             if let timing, let executionStarted { timing.record(.httpExecutionJoined, since: executionStarted) }
             interval?.end()
@@ -160,14 +178,17 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     ///   - endpoint: Descriptor whose existing authentication, reuse and replay contracts remain authoritative.
     ///   - deadline: Original caller deadline, unchanged by instrumentation.
     ///   - allowsRetries: Whether to apply the configured finite retry policy.
+    ///   - interactionExpiresAt: Original token lifetime, if supplied, preserved across attempts.
     ///   - evidence: Attempt evidence retained across the joined operation and deadline race.
     /// - Returns: Decoded complete result after existing structured cleanup.
     /// - Throws: The same normalized failures as the unobserved pipeline; no error is swallowed or retried here.
     private func executeObserved<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant?,
+                                                      interactionExpiresAt: C.Instant?,
                                                       allowsRetries: Bool, evidence: HTTPSubmissionEvidence) async throws -> Response {
         return try await DiscordLog.withOperation("http.execution", event: "http.operation") {
             DiscordLog.makeLogger("http.execution").debug("REST execution started", metadata: ["dk.event": "http.execute.started"])
-            let context = TransportContext(clock: clock, deadline: deadline)
+            let cutoff = [deadline, interactionExpiresAt].compactMap { $0 }.min()
+            let context = TransportContext(clock: clock, deadline: cutoff)
             try context.check()
             try endpoint.validateCredential(credential)
             if case .webhook = endpoint.pathCredential, endpoint.usesGlobalLimit, egress == nil {
@@ -194,11 +215,12 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                     let exchangeParent = self.intervals == nil ? nil : DiscordIntervalScope.context
                     let exchange: @Sendable () async throws -> (data: Data, value: Response) = {
                         let generation = await self.cache?.generation()
-                        let maximumDeadline = self.clock.now.advanced(by: self.maximumExchangeDuration)
+                        let exchangeLimit = self.clock.now.advanced(by: self.maximumExchangeDuration)
+                        let maximumDeadline = min(exchangeLimit, interactionExpiresAt ?? exchangeLimit)
                         let shared = endpoint.readPolicy?.coalescing == true && self.coalescer != nil
                         let sharedDeadline = shared ? maximumDeadline : min(deadline ?? maximumDeadline, maximumDeadline)
                         let started = self.clock.now
-                        let reply = try await self.perform(endpoint, deadline: sharedDeadline, evidence: evidence,
+                        let reply = try await self.perform(endpoint, deadline: sharedDeadline, interactionExpiresAt: interactionExpiresAt, evidence: evidence,
                                                            allowsRetries: allowsRetries)
                         let data = reply.data
                         // Validate before retention so malformed successes never become cached data.
@@ -273,12 +295,14 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     /// - Parameters:
     ///   - endpoint: Validated operation descriptor.
     ///   - deadline: Bounded exchange deadline, separate from individual shared subscribers.
+    ///   - interactionExpiresAt: Original token lifetime, if supplied, preserved across attempts.
     ///   - evidence: Operation-local conservative submission evidence for deadline races.
     ///   - allowsRetries: Whether to retry qualifying outcomes within the configured budget.
     /// - Returns: Successful bounded response metadata/bytes after invalidating declared local-write tags.
     /// - Throws: Safe failure categories; 429 replays only explicit server rejection, while
     ///   ambiguous transport and 5xx retries require demonstrably safe operation semantics.
     private func perform<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant,
+                                               interactionExpiresAt: C.Instant?,
                                                evidence: HTTPSubmissionEvidence, allowsRetries: Bool) async throws -> WireReply {
         let context = TransportContext(clock: clock, deadline: deadline)
         let operation: @Sendable () async throws -> WireReply = { try await context.run {
@@ -289,7 +313,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                 attempt += 1
                 DiscordLog.makeLogger("http.execution").trace("REST attempt started", metadata: ["dk.event": "http.attempt.started", "dk.attempt": .stringConvertible(attempt), "dk.maximum_attempts": .stringConvertible(maximumAttempts)])
                 let reply: WireReply
-                do { reply = try await self.send(endpoint, context: context, evidence: evidence,
+                do { reply = try await self.send(endpoint, context: context, interactionExpiresAt: interactionExpiresAt, evidence: evidence,
                                                 attempt: UInt32(attempt)) }
                 catch let error as DiscordError {
                     if allowsRetries, case .transport = error, endpoint.retrySafety == .safe,
@@ -346,18 +370,19 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     /// - Parameters:
     ///   - endpoint: Operation providing a fresh replayable body for this attempt.
     ///   - context: Clock/deadline/cancellation context used for admission and transport.
+    ///   - interactionExpiresAt: Original token lifetime, if supplied, preserved across attempts.
     ///   - evidence: Records possible submission before awaiting the injected adapter.
     ///   - attempt: One-based retry attempt within the existing finite budget of at most sixteen attempts.
     /// - Returns: Complete bounded response metadata/bytes after authority observation.
     /// - Throws: Safe transport/authority failures or conservative unsafe-send uncertainty.
-    private func send<Response: Sendable>(_ endpoint: Endpoint<Response>, context: TransportContext<C>, evidence: HTTPSubmissionEvidence,
+    private func send<Response: Sendable>(_ endpoint: Endpoint<Response>, context: TransportContext<C>, interactionExpiresAt: C.Instant?, evidence: HTTPSubmissionEvidence,
                                           attempt: UInt32) async throws -> WireReply {
         guard let interval = intervals?.begin(.httpExchange, stage: .operation, attempt: attempt) else {
-            return try await sendObserved(endpoint, context: context, evidence: evidence, attempt: attempt)
+            return try await sendObserved(endpoint, context: context, interactionExpiresAt: interactionExpiresAt, evidence: evidence, attempt: attempt)
         }
         do {
             let reply = try await DiscordIntervalScope.$context.withValue(interval.context) {
-                try await sendObserved(endpoint, context: context, evidence: evidence, attempt: attempt)
+                try await sendObserved(endpoint, context: context, interactionExpiresAt: interactionExpiresAt, evidence: evidence, attempt: attempt)
             }
             interval.end()
             return reply
@@ -371,11 +396,12 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     /// - Parameters:
     ///   - endpoint: Operation supplying the request and replay policy for this attempt.
     ///   - context: Original bounded exchange context, unchanged by observation.
+    ///   - interactionExpiresAt: Original token lifetime, if supplied, preserved across attempts.
     ///   - evidence: Conservative submission evidence shared with the caller's cleanup owner.
     ///   - attempt: One-based attempt identity within this logical wire operation.
     /// - Returns: Complete reply after response cleanup and rate observation.
     /// - Throws: The original normalized admission, transport or body failure.
-    private func sendObserved<Response: Sendable>(_ endpoint: Endpoint<Response>, context: TransportContext<C>, evidence: HTTPSubmissionEvidence,
+    private func sendObserved<Response: Sendable>(_ endpoint: Endpoint<Response>, context: TransportContext<C>, interactionExpiresAt: C.Instant?, evidence: HTTPSubmissionEvidence,
                                                   attempt: UInt32) async throws -> WireReply {
         try context.check()
         DiscordLog.makeLogger("http.execution").trace("REST attempt requesting rate admission", metadata: ["dk.event": "http.request.admission"])
@@ -383,7 +409,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         let admission = intervals?.begin(.httpExchange, stage: .admission, attempt: attempt)
         let reservation: RateLimitReservation<C.Instant>
         do {
-            reservation = try await coordinator.acquire(rateRequest(endpoint), deadline: context.deadline)
+            reservation = try await coordinator.acquire(rateRequest(endpoint), deadline: context.deadline,
+                                                        interactionExpiresAt: interactionExpiresAt)
             if let timing, let admissionStarted { timing.record(.httpAdmission, since: admissionStarted) }
             admission?.end()
         } catch {

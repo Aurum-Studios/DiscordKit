@@ -15,6 +15,7 @@
 ### Instance methods
 
 - ``DiscordClient/ServiceContext/execute(_:deadline:)``
+- ``DiscordClient/ServiceContext/execute(_:deadline:interactionExpiresAt:)``
 
 ## See Also
 

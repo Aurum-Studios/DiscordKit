@@ -72,6 +72,12 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
     /// Optional exact webhook/interaction credential binding. Ordinary diagnostics redact it.
     /// Execute with a client bound to the same credential and a shared opaque rate identity.
     public let pathCredential: Credential?
+
+    /// Only a typed token path can carry a receipt-bound lifetime into HTTP admission.
+    var isInteraction: Bool {
+        if case .interaction = pathCredential { return true }
+        return false
+    }
     public let successStatuses: Set<Int>
     public let majorParameter: String?
     /// Whether Discord's applicable credential-global or outbound-IP-global budget applies;

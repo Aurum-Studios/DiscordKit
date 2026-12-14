@@ -13,6 +13,7 @@
 - ``DiscordHTTP/InProcessRateLimitStore/complete(_:status:headers:retryAfter:global:now:)``
 - ``DiscordHTTP/InProcessRateLimitStore/release(_:outcome:now:)``
 - ``DiscordHTTP/InProcessRateLimitStore/reserve(_:now:)``
+- ``DiscordHTTP/InProcessRateLimitStore/reserve(_:now:interactionExpiresAt:)``
 - ``DiscordHTTP/InProcessRateLimitStore/snapshot()``
 
 ## See Also

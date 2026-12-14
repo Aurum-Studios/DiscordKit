@@ -18,6 +18,7 @@
 ### Instance methods
 
 - ``DiscordHTTP/RESTClient/execute(_:deadline:)``
+- ``DiscordHTTP/RESTClient/execute(_:deadline:interactionExpiresAt:)``
 - ``DiscordHTTP/RESTClient/invalidate(tags:)``
 
 ## See Also

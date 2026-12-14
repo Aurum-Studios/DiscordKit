@@ -50,6 +50,12 @@ supplies an egress identity. That includes OAuth descriptors with their own
 Basic header.
 Keep the egress label opaque and free of credentials and user identifiers.
 
+For a typed interaction path, pass the original monotonic token expiry to
+``RESTClient/execute(_:deadline:interactionExpiresAt:)`` along with any shorter operation deadline.
+Reuse one opaque identity for that token across retries and follow-ups. Use a new identity on rotation.
+A nil hint permits conservative idle reclamation. Stable bot resources can turn over independently
+on the same authority after their restrictions end. Never persist a local clock instant across hosts.
+
 ### Keep dependencies owned by the host
 
 The client does not close injected transports, coordinators, read caches or coalescers implicitly. Stop client calls, await in-flight work, then close the owners whose full lifetime belongs to this host. A shared transport stays open until all clients finish. Release retained cache snapshots explicitly when discarding the scope.

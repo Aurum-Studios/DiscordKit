@@ -106,7 +106,11 @@ between admission checks and grant publication. Match the full reservation, obse
 retain ownership through finalization. Keep all debits on cancellation. Lost observations require
 reconciliation and block further grants.
 
-Metadata is bounded and learned aliases are retained conservatively. Partition skew
+On pressure the store retires complete identity and major groups only after their debits, pins,
+restrictions and any known token lifetime end. Missing lifetime information allows safe idle retirement.
+Bounded template hints retain grouping across majors without copying positive quota. Lost hints trigger
+conservative sibling probes. Independent global, shared and invalid windows retain their own lifetimes.
+See [rate admission and fairness](Scalability.md#rate-admission-and-fairness). Partition skew
 may refuse discovery before the aggregate cap. Exhaustion never evicts an exhausted
 budget to create new allowance; inability to retain learned restrictions latches the
 shared authority unavailable. Operator recovery must preserve/reset only genuinely
