@@ -21,6 +21,11 @@ The native and default macOS runners each reported 2,832 passes and two opt-in M
 suites. Manual-clock and loopback tests exercised reservation expiry and FIFO under contention. These results
 leave wall-clock endurance, host incident attribution and live adoption unverified.
 
+The [Phase 1 review rework](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-01-review-rework)
+tested retained quota through alias retirement and global window changes, long and late rejections,
+and Foundation handoff diagnostics. Both local build systems reported 2,842 passes across 353 suites
+with two unprovisioned native MLS tests skipped. A fresh independent verdict remains pending.
+
 ## Native TeamCity benchmarks
 
 Independent source review accepted DKIT-14 candidate

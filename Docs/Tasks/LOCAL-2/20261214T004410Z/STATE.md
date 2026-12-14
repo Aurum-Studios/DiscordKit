@@ -95,3 +95,14 @@ implementation checkpoint. The required local gate, resource disposition and fin
 Keep `impl/LOCAL2` at that tip for read-only checkpoint review. Do not open a successor or start T05.
 The implementation coordinator retains the ref and checkout until review and any separately authorized
 rework or phase transition are reconciled. No issue closure or final cleanup is claimed.
+
+## Phase 1 review rework
+
+The independent review returned **CHANGES REQUIRED** for `97284b8c5003f0fe5a58baa67659772cb1e08906`.
+The user authorized F01–F06 and the listed follow-ups within T00–T04 on the same scope and run.
+Rework resumed on clean `impl/LOCAL2` at the rejected tip with the original review and approved
+plan preserved. See [corrective dispositions and validation](EVIDENCE.md#phase-01-review-rework)
+and Git-common `air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework.md` for the new candidate.
+
+The next gate is fresh independent review of the complete Phase 0–1 checkpoint and the correction diff.
+Retain this worktree for that review. Phase 2 requires independent acceptance and separate authorization.

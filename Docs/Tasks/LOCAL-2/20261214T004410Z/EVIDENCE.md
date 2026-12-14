@@ -418,3 +418,105 @@ a 253 MiB merged archive. The temporary offline package installation used 101 Mi
 npm cache measured 443 MiB. Released each obsolete variant before the next large allocation.
 Sampled free space stayed above 300 GiB. Retain compact logs, lists and receipts in Git-common
 storage for checkpoint review. Keep previously existing caches and unrelated review material intact.
+
+## Phase 0–1 review rework
+
+The independent review returned **CHANGES REQUIRED** for
+`97284b8c5003f0fe5a58baa67659772cb1e08906` (tree `e779593007b0cc73294b9dc20c7cfed4c4cc40d2`). The approved base, original architecture review, plan and earlier run
+receipts remain the comparison inputs. The rework uses the same `impl/LOCAL2` lineage and T00–T04 scope.
+
+| Finding | Reproduction on the rejected source | Corrected behavior |
+| --- | --- | --- |
+| F01 · AC-R01b | Six retired-alias combinations admitted the learned sibling at second 3 after absent, malformed or uncertain probe completion. A late hash merge also lost the earlier horizon. | A probe inherits the latest plausible sibling reset on its existing row. Timely hash confirmation retains normal merging. A late migration retains the inherited restriction. Both clean controls, unrelated-major progress and safe recovery passed. |
+| F02 · AC-R01a/b | Bot and outbound-IP POSTs both sent twice at 1,000 and 1,100 ms without an intervening reservation. The 999 ms and intervening-refresh controls held their debit. | Completion rolls the applicable global window while the reservation remains live. Concurrent refresh observes the same debit. Both authorities recover after the next window. |
+| F03 · AC-R08 | The 86,400-second 429 body control held. 86,401, 172,800 and 2,592,000 seconds were rejected by the REST parser and lost their long restriction. | Header and body delays share the same supported range through 30 days. A complete late rejection blocks through the parsed horizon and ends the original POST. An incomplete body leaves the POST uncertain while its valid headers still restrict the next send. |
+| F04 · AC-R08 | Late 401, 403 and 429 shortened a ten-second recurring window. The migration arm also exercised a separately learned two-second destination. | Both absolute and recurring limits survive late observation and migration. Applicable invalid-response accounting stays active. A stale 200 ignores rate headers. |
+| F05 · AC-R01/08 | At 999 ms, reset-only 429s released shared, bot-global and IP-global scopes after one second. The 1,001 ms cases retained five seconds. | The store uses the longest supported relative delay for a restriction on the declared scope. This is a conservative client policy based on available response metadata. No provider interpretation was independently verified. |
+| F06 · Diagnostics | Cancelled and expired transports each emitted a submitted event without gate permission. | The event follows the permitted URLSession call. The gate stays adjacent to transfer. The accepted case reads a body after grant expiry and respects its independent response deadline. |
+
+The three rate regression suites selected eight functions and 50 parameterized cases in the rejected
+run, with 49 assertion or error records, including two test-only F04 assertions inside the scheduler's
+minimum retry interval. Moving that extra probe to 100 ms before reset preserved the failing t=11
+witness and removed the fixture assumptions. F06 independently selected three cases with two failing
+assertions. An earlier run had a fixture compilation error for a three-argument Swift Testing matrix,
+then a fixture stalled by advancing less than the ten-millisecond minimum retry interval. Logs
+explicitly label these attempts. The green selector included all of the above, the incomplete late
+response control and the joined ordering fixture. It passed **11 functions and 57 cases**.
+
+Split-partition controls covered one below, exact and one above capacity and cancellation after each
+of three partial claims. The ordering fixture now waits at most five real seconds for observation of
+the virtual-clock retry and joins all test-owned tasks on setup failure. The matched expired release,
+rejected token and authority-loss paths are distinguished in the coordinator API comment.
+The original snapshot initializer remains callable. The additive initializer lets external stores
+supply `reservedMetadataCount` without exposing a setter.
+
+For future T26 source compatibility inventory, compare the convenience fingerprint of
+`InProcessRateLimitStore.init(policy:)` and the defaulted protocol requirements
+`RateLimitStore.reserve(_:now:interactionExpiresAt:)` and `HTTPTransport.execute(_:context:submission:)`.
+Include the additive snapshot initializer in that inventory and retain old external conformer controls.
+
+The prior audit's 1,012-file total included the disposable `.superpowers/sdd/LOCAL-2/budget.swift`
+example. A rejected-tree archive audited 1,011 Swift files, 11,030 callable declarations, and zero
+missing comments. Adding the preserved example reproduced 1,012 files and the same callable count.
+The new product and test inputs audited 1,014 files and 11,048 declarations with zero missing comments.
+
+### Local validation
+
+Product and test inputs were validated at `5c80d855969cfe3f4569eb39b06991c0a6fad65c`, tree
+`e31352d7cda6c9f5fa4bfe6d82995d6a20514ea5`. The evidence commit changes the run record and verification overview only.
+The final receipt verifies the diff and commit IDs before reusing those results.
+Both full local build systems used Apple Swift 6.4.2 on macOS arm64 with the locked dependencies.
+
+| Check | Result |
+| --- | --- |
+| Native root suite | 2,842 passed, two opt-in MLS skips, zero failures. Structured events reconcile 9,651 executed cases across 353 suites and 34 modules. |
+| Default Swift Build root suite | 2,842 passed, two opt-in MLS skips, zero failures across 353 suites and 34 module runs. |
+| Focused T01, T02, T03, T04 selectors | 55, 14, 90 and 110 tests with 109, 36, 184 and 195 cases. These selectors overlap. |
+| New and affected review regressions | 11 tests and 57 cases including the bounded wait fixture, with zero failures or skips. |
+| Both virtual weeks | 5,040 of 5,040 commands and 20,160 scheduled ACKs per arm. Daily sample and final cleanup assertions passed. |
+| Single store turnover | Four header shapes each confirmed 6,144. Repeated and distinct channel cases each confirmed 300. Frozen burst confirmed 2,047 with 1,025 local refusals, then one successful recovery probe. Aged burst confirmed 3,072 plus recovery. |
+| Consumer matrix | Shipped and candidate receipts matched the preserved T00 matrix. Exact missing-audio diagnostic and migrated classification preserved. The tag's historical hostNUL failure remains in T00 evidence, and all nine candidate request-validation cases ran and passed. |
+| Repository helpers | 743 CI Python passes and six Linux session/process skips. Release and load helpers passed 236 and 56. Browser passed 38. |
+| Documentation | 106 developer tool, 34 macro and six extension tests passed. Strict DocC merged 36 modules. Verified changed reference and guide routes in the rendered navigator. |
+| Source hygiene | 34 scheduled root test targets, 33 graph products, 32 DocC example listings, copyright, whitespace and final offline guide checks. |
+
+### Reproduction commands
+
+Use the prior [Phase 1 native commands](#local-gate-and-reproduction) from this run. Native checks added
+`--event-stream-version 6.4 --event-stream-output-path "$receipt/native.jsonl"` to the serial test run.
+Reconcile newline-delimited records using `Tools/ci/test_results.py` and the discovered inventory. Save
+focused runs the same way under fresh output names, adding the appropriate `--filter`. The exact
+focused selectors used after rework follow in order.
+
+```text
+EgressGlobalTests|EgressGlobalIntegrationTests|RateLimitTests|RateLimitStoreContractTests|MC29RateAccountingTests|RateGlobalCompletionRegressionTests
+RateTurnoverTests|GatewayTurnoverTests|RateRetiredAliasRegressionTests
+AdmissionAuthorityRaceTests|RESTClientTests|MC29RateAccountingTests|HTTPAdapterTests|SharedHTTPConformanceTests|FoundationTransportTests|FoundationLoggingTests|RateResponseHorizonRegressionTests
+RateLimitTests|AdmissionNotificationTests|RESTClientTests|HTTPAdapterTests|FoundationTransportTests|GatewayBusyResponseTests
+```
+
+```bash
+swift build --force-resolved-versions --jobs 2 --scratch-path "$scratch/default"
+swift test --force-resolved-versions --jobs 2 --scratch-path "$scratch/default" --no-parallel
+npm ci --offline --ignore-scripts --no-audit --no-fund --prefix Tools/ci/artifact-sdk
+python3 -B -m unittest discover -s Tools/ci -v
+node --test Browser/DiscordActivityBridge/*.test.mjs
+python3 -B -m unittest discover -s Tools/DiscordKitTools/scripts -p 'test_*.py'
+python3 -B -m unittest discover -s Tools/DiscordKitLoadTests/scripts -p 'test_*.py'
+python3 -B Tools/ci/preflight.py source --output "$receipt/preflight"
+python3 -B Tools/DiscordKitTools/scripts/release_check.py graph --repository .
+python3 -B Scripts/youtrack_knowledge_base.py verify --root . --revision "$(git rev-parse HEAD)"
+```
+
+The consumer matrix used a fresh export of v1.1.69 named `DiscordKit` and
+`swift build --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --target DiscordBotDSL`
+before running the shipped side. The candidate used the verified native root modules. The two
+`test_release_compatibility.py --matrix` commands and the serialized DocC procedure with the authoring
+test prerequisite are in the Phase 1 reproduction section. The callable audit used owned clean source
+exports. The two native oracles require separate provisioning. Linux execution, hosted/toolchain
+qualification, MiniCarson, release, live provider acceptance and T29 duration and load profiles
+remain outside this checkpoint.
+
+Commit, tree, exact ordered Git history, both complete diffs, commands, logs and cleanup are retained
+under the Git-common rework handoff and its sibling `20261214T004410Z-rework-receipts`. Standard main,
+the original review, the approved plan and dependency pins were preserved.
