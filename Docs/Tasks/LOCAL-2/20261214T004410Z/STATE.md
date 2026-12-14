@@ -202,3 +202,30 @@ has been issued for this product. The standard `main` checkout stays at the
 approved plan. T05/Phase 2 requires independent acceptance and separate user
 authorization; this correction includes no tracker, provider, publication,
 push, integration, deployment or release action.
+
+## Fifth Phase 1 review repair
+
+The user's current request authorized a full independent checkpoint review,
+in-place repair of its findings and progression toward Phase 2 after acceptance.
+The read-only review of clean `71fba1afe71a5099d0a52c643aa0b04b5305fb77`
+against approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de` returned
+**changes required** for CR1–CR5 in the [review record](../../../Reviews/LOCAL-2.md#phase-1-checkpoint-review--14-december-2026).
+Rate-state and scheduling reviewers found no additional confirmed defect.
+Reviewers did not write source, tests, records or Git history.
+
+The implementation coordinator remained the sole writer on `impl/LOCAL2` and
+sealed the repair at `6db3c3833437d113e773e3daa0421755418eb4a9`, tree
+`05788fb98bfde68a1412ad3c3d0770da6bea9d6d`, directly after the rejected
+tip. The [fifth correction evidence](EVIDENCE.md#fifth-phase-1-review-repair)
+records failing behavioral controls, both full Swift runners, strict DocC and
+offline checks. Both the implementation index and standard `main` checkout are
+clean; standard `main` remains at approved `ba8fbca`. The verified compressed
+logs and manifest are in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-final-receipts`.
+
+**Next gate** — Seal these records as a documentation-only descendant, then
+request a fresh read-only independent review of that exact tip and complete
+approved-base-to-tip diff. Keep `impl/LOCAL2` and all historical refs for
+rework if needed. T05 and the rest of Phase 2 have not started. No tracker,
+provider, push, publication, integration, deployment, consumer or release
+activity occurred in this local correction.

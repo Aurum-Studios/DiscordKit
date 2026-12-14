@@ -97,16 +97,16 @@ For a direct jump from a finding to its tests, open the
 [finding-by-finding ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#review-coverage). All implementation
 choices below are proposed for review. The requested release base and local planning destination are fixed.
 
-**Current checkpoint.** The approved local T00–T04 scope now has the D1–D6 corrective
-product at `6002137270dc0ae609376f1abb66cbd153fddecd` on `impl/LOCAL2`.
-Local red/green, default/native Swift and documentation checks are recorded in
-the [run evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#fourth-phase-1-correction).
-The independent probe set for earlier `9d921611` was interrupted before a final
-review receipt; it reproduced the six Phase 1 counterexamples below.
+**Current checkpoint.** The local T00–T04 review repair is sealed at
+`6db3c3833437d113e773e3daa0421755418eb4a9` on `impl/LOCAL2`, after the
+[rejected checkpoint review](../Reviews/LOCAL-2.md#phase-1-checkpoint-review--14-december-2026).
+The [fifth correction evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#fifth-phase-1-review-repair)
+records red/green controls, both full local Swift runners and the refreshed DocC archive.
+The earlier D1–D6 product and its checks remain in the same run history.
 The original checkboxes preserve the ordered implementation instructions; they do not mean T00–T04
 have never been attempted. The [run state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md) and
 [evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) identify completed attempts and rejected
-candidates. Independently review this correction before entering Phase 2. T26, hosted qualification
+candidates. Independently review the sealed correction before entering Phase 2. T26, hosted qualification
 and release remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**

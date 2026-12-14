@@ -54,6 +54,17 @@ browser Node tests and offline source/documentation checks passed locally.
 The exact log digests and earlier sandbox/DocC setup failures are in the run
 evidence. Independent acceptance and hosted or consumer qualification remain open.
 
+The [fifth Phase 1 review repair](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#fifth-phase-1-review-repair)
+at product `6db3c38` covers native response caps, a separate interaction send
+cutoff, bodyless response framing and per-chunk 429 bounds. Each new behavior
+had a failing local control on the rejected or intermediate product. The final
+native and default Swift runners each passed 2,907 selected tests in 357 suites,
+with the same two opt-in MLS skips. The configured Python CI helpers passed
+749 tests with eight skips, the browser bridge passed 38 tests, source preflight
+and 32 DocC examples passed, and strict DocC conversion merged 36 public
+modules. This is local Mac qualification; exact-candidate independent review,
+Linux, hosted, device, external store, wall-clock soak and consumer checks remain open.
+
 ## Native TeamCity benchmarks
 
 Independent source review accepted DKIT-14 candidate

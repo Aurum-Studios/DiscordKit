@@ -1120,3 +1120,75 @@ one fresh read-only independent review of the exact corrected handoff tip
 against approved `ba8fbca` and rejected `97284b8`, `37584e3`, `dd913ae`
 and `9d92161`. Phase 2 still requires that review's acceptance and separate
 authorization.
+
+## Fifth Phase 1 review repair
+
+The independent checkpoint review rejected `71fba1afe71a5099d0a52c643aa0b04b5305fb77`
+against approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Its
+[CR1–CR5 findings](../../../Reviews/LOCAL-2.md#phase-1-checkpoint-review--14-december-2026)
+belong to the existing T00–T04 scope. Product repair
+`6db3c3833437d113e773e3daa0421755418eb4a9`, tree
+`05788fb98bfde68a1412ad3c3d0770da6bea9d6d`, has parent `71fba1a`.
+The source, test and same-phase guide changes are together in that 34-file commit.
+No dependency or manifest changed. The standard checkout stayed on clean `main`
+at `ba8fbca`.
+
+### Failing controls and repair
+
+| Finding | Independent red observation | Corrected outcome |
+| --- | --- | --- |
+| CR1 | `nativeCapClosesBodyOnlyGlobalEvidence` failed for declared and streamed 429 bodies on NIO and Foundation; each native receive cap left an unrelated shared-store reservation possible. | Both adapters identify response-limit errors. A 429 with unreadable body-only global fields records the maximum supported global hold and closes shared built-in admission before another coordinator can grant. |
+| CR2 | `submittedCallbackCompletesAfterTokenCutoff` reported `deadlineAfterSubmission` for a timely callback whose response arrived at token equality. | Admission and first write use the token cutoff; the caller response deadline and original store observation lease allow joined completion. `tokenCutoffKeepsTimelyObservation` also prevents a new token send at equality. |
+| CR3 | `bodylessResponseRejectsPayload` accepted or misclassified payload bytes for HEAD, 204 and 304. | The shared framing rule requires zero delivered bytes after natural EOF, preserving representation length metadata. Unsafe 204 protocol violations remain uncertain and are never retried. |
+| CR4 | `oversized429ResponseChunkClosesAuthority` left the shared authority available after `TransportFailure.chunkTooLarge`. | The explicit per-chunk receive bound enters the same fail-closed 429 path. |
+| CR5 | The added 205 case in `bodylessResponseRejectsPayload` accepted a payload from a custom adapter. | 205 also requires zero delivered bytes; catalog unlisted-status fixtures use an empty 205 body so they continue checking status classification. |
+
+The first accepted red selector, with the three CR1–CR3 test names, failed with
+13 behavioral issues in three suites on the rejected product. A first compiler
+attempt could not access the sandboxed module cache; a fixture revision also
+removed an unbounded wait before the accepted red run. Neither setup result is
+counted as behavioral evidence. CR4–CR5 were then tested against the intermediate
+repair, failing with two expected issues in one suite. The final five-selector
+native run passed in three suites after the last source-comment edits. The
+broader affected HTTP, adapter and catalog gate passed **223 tests in 17 suites**.
+The catalog fixtures preserve their malformed schema checks on bodyful statuses;
+the submitted unsafe 204 cases now assert uncertainty and 205 status fixtures
+send a protocol-valid empty body.
+
+### Qualification and limits
+
+Both complete Swift runners used macOS arm64 and Apple Swift 6.4.2 with the
+committed dependency pins. Native
+`swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --skip-build --scratch-path /private/tmp/local2-review-build`
+passed **2,907 selected tests in 357 suites**. The default runner used
+`swift test --force-resolved-versions --jobs 2 --no-parallel --scratch-path /private/tmp/local2-review-default-build`
+and its 34 test runs also totaled **2,907 selected tests in 357 suites**.
+Each runner skipped the same two opt-in MLS interoperability tests and reported
+zero failures. The final source comment changes had no behavior effect; the
+five focused selectors were rebuilt and passed afterward on the committed tree.
+
+The configured offline Python CI helper suite passed **749 tests with eight
+skips**, and Node's browser bridge passed **38/38**. Source preflight validated
+12 components and 34 root targets without claiming discovered leaves; it also
+verified all 32 DocC example listings. Copyright coverage and `git diff --check`
+passed. Offline Knowledge Base source verification reported zero link warnings;
+it did not publish an article. Strict DocC conversion merged **36 public-module
+archives**. Its first pass stopped at SwiftPM's unbuilt generated root package-test
+module; `swift build --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --build-tests` in the documentation
+build root resolved that setup dependency. The final archive was refreshed after
+the last source-comment edits, and its rendered REST, Foundation, NIO and
+transport guide routes were inspected. Its navigator index SHA-256 is
+`f2e69199e2fc677ae887f41631649a7c696fc0e9f50ec680b6c1a52302868bcd`.
+
+The Git-common receipt directory
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-final-receipts`
+holds 13 compressed red, failed-gate and green logs plus source preflight
+receipts. Its checked `manifest.json` SHA-256 is
+`3e63a543922765b230f1f42c60f6f90093a08b8cecd250f66b5cf8fdf9a970e8`.
+The final DocC archive is retained outside Git for the independent review;
+generated output is not staged. These are local mocked and loopback checks.
+Linux, hosted CI, Apple devices, external rate-store deployment, seven-day
+wall-clock soak, MiniCarson consumption and release remain unverified.
+The next gate is fresh independent review of the exact record-only descendant
+of this product before Phase 2 entry.
