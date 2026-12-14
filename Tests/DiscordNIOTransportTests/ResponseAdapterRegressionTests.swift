@@ -31,6 +31,8 @@ private struct ResponseLoopbackAdapter: HTTPTransport {
     let adapter: any HTTPTransport & TransportResource
     let local: URL
     let onReturn: @Sendable (Bool) async throws -> Void
+    /// A public wrapper may forward the exact stream inside a new metadata value.
+    var rebuild = false
 
     /// Rejects fallback dispatch so that every test exercises the native submission gate.
     func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws -> HTTPResponse
@@ -45,7 +47,10 @@ private struct ResponseLoopbackAdapter: HTTPTransport {
         let reply: HTTPResponse
         do { reply = try await adapter.execute(routed, context: context, submission: submission) }
         catch { try await onReturn(false); throw error }
-        do { try await onReturn(true); return reply }
+        do {
+            try await onReturn(true)
+            return rebuild ? HTTPResponse(status: reply.status, headers: reply.headers, body: reply.body) : reply
+        }
         catch { await reply.body?.close(); throw error }
     }
 }
@@ -119,11 +124,31 @@ struct ResponseAdapterRegressionTests {
         }
     }
 
+    #if canImport(Darwin)
+    /// Rebuilding public response metadata must neither strip a gzip proof nor accept
+    /// an encoded prefix whose expanded bytes happen to match the declared wire length.
+    /// - Parameter complete: The compressed payload contains 23 bytes, expanding to 25.
+    /// - Throws: Failure to deliver a real response, preserve the block or join the local peer.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [true, false])
+    func rebuildingHeadRetainsWireProof(_ complete: Bool) async throws {
+        let data = try #require(Data(base64Encoded: "H4sIAAAAAAAC/0tMxAEAAPuEAhkAAAA="))
+        let fields = HTTPHeaders([("Retry-After", "5"), ("X-RateLimit-Global", "true"),
+                                  ("Content-Encoding", "gzip"), ("Connection", "close"),
+                                  ("Content-Length", complete ? "23" : "25")])
+        let fixture = HTTPRejectionFixture(headers: fields, body: data, finishConnection: true)
+        for retries in [false, true] {
+            try await endedResponse("foundation", fixture, complete: complete, retries: retries, rebuild: true)
+        }
+    }
+    #endif
+
     /// Observes the actual request count and verifies the retained global block before advancing to a retry.
     /// Each public or one-shot call uses an isolated peer and closes its task, adapter, scheduler and listener.
     /// - Throws: A missing registration, unexpected completion, transport or teardown failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    private func endedResponse(_ platform: String, _ fixture: HTTPRejectionFixture, complete: Bool, retries: Bool) async throws {
+    private func endedResponse(_ platform: String, _ fixture: HTTPRejectionFixture, complete: Bool,
+                               retries: Bool, rebuild: Bool = false) async throws {
         let input = try Endpoint(method: "POST", path: ["write"], authentication: .none, retrySafety: .unsafe, decode: { $0 })
         let clock = ManualClock(), identity = RateLimitIdentity()
         let store = InProcessRateLimitStore<ManualClock.Instant>()
@@ -132,7 +157,7 @@ struct ResponseAdapterRegressionTests {
         let adapter: any HTTPTransport & TransportResource
         do { adapter = try owner(platform, limit: 128) }
         catch { await peer.close(); throw error }
-        let hop = ResponseLoopbackAdapter(adapter: adapter, local: peer.url(), onReturn: { _ in })
+        let hop = ResponseLoopbackAdapter(adapter: adapter, local: peer.url(), onReturn: { _ in }, rebuild: rebuild)
         let client = RESTClient(credential: .none, identity: identity, transport: hop, coordinator: rates,
                                 clock: clock, retryPolicy: .init(maximumAttempts: 2))
         let evidence = HTTPSubmissionEvidence(), finished = NIOLockedValueBox(false)

@@ -86,7 +86,9 @@ confirms the mapping. A completed request also carries open global ownership int
 an elapsed credential or egress window, even when no competing caller has refreshed that window.
 
 A moved alias invalidates a contradictory retired hint, including when a sibling reports the
-change. A grant that depended on that hint rechecks admission before publication. While an
+change. A grant that depended on that hint rechecks admission if the move is pending
+or the hint has been withdrawn. A hint can allow an initial probe. Until a timely hash
+confirms the bucket, its possible spend still covers the applicable sibling windows. While an
 outstanding sibling alone prevents discovery, the authority schedules a bounded recheck after
 one ``SchedulingPolicy/fairnessInterval``. A settled uncertain debit or genuine block still
 holds through the applicable reset. A late zero also protects a former hash that an older
@@ -100,8 +102,9 @@ A consumed provisional startup token is distinct from learned exhaustion and an
 explicit 429 restriction. Discovering another route alias does not import its
 startup zero into an existing bucket. Migration retains the longer measured interval and
 the smaller measured limit independently of remaining counts. A count expires with its
-window. Only a confirmed discovery can teach positive refill capacity. A reply already in
-flight cannot undo the merged bounds. Every possible send not acknowledged by its
+window. An unresolved probe cannot teach positive refill capacity. A late response may
+lower an existing limit but cannot raise it or seed a cold route with spare quota.
+An overlapping reply cannot undo the merged bounds. Every possible send not acknowledged by its
 own valid remaining header stays charged across alias migration, including
 uncertain or not-sent release under the existing no-refund contract. The bounded
 store uses scalar counters, not a new send-history registry. Proven elapsed

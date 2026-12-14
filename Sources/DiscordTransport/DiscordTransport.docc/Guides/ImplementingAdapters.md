@@ -22,6 +22,8 @@ fail collection before the submission gate, including after a partial file. A na
 producer is valid. If your adapter decodes content, verify the original length before
 reporting completion and normalize the delivered length. A coding header by itself cannot
 prove that a byte count changed. Bodyless replies can still describe a selected representation.
+Forward the original stream when rebuilding response metadata. An adapter that replaces
+the stream must propagate any producer failure, even after delivering a prefix.
 
 ### HTTP and WebSocket boundaries
 

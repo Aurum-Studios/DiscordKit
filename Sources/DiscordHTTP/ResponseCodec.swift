@@ -19,30 +19,10 @@ public enum ResponseBody {
     static func collectResponse(_ response: HTTPResponse, method: String, maximumBytes: Int) async throws -> Data {
         let bytes = try await collect(response.body, maximumBytes: maximumBytes)
         if let body = response.body, !(await body.reachedEOF) { throw DiscordError.transport(.invalidResponse) }
-        // Bodyless replies can advertise the length of a selected representation.
-        guard method != "HEAD", response.status >= 200, response.status != 204, response.status != 304,
-              !(method == "CONNECT" && response.status < 300) else { return bytes }
-        let whitespace = CharacterSet(charactersIn: " \t")
-        let transferCoded = response.headers.contains { $0.name.lowercased() == "transfer-encoding" }
-        if transferCoded && response.body == nil { throw DiscordError.transport(.invalidResponse) }
-        var declared: Int?
-        for field in response.headers where field.name.lowercased() == "content-length" {
-            for raw in field.value.split(separator: ",", omittingEmptySubsequences: false) {
-                let value = raw.trimmingCharacters(in: whitespace)
-                guard value.utf8.allSatisfy({ (48...57).contains($0) }), let count = Int(value),
-                      declared == nil || declared == count else { throw DiscordError.transport(.invalidResponse) }
-                declared = count
-            }
-        }
-        if let declared {
-            // A coding label is not evidence of decoding. Even a truncated compressed body can
-            // expand to exactly the declared wire length, so never fall back from a failed measurement.
-            guard !transferCoded, declared == 0 || response.body != nil else { throw DiscordError.transport(.invalidResponse) }
-            if let measure = response.encodedBodyLength {
-                guard measure(bytes.count) == Int64(declared) else { throw DiscordError.transport(.invalidResponse) }
-            } else if declared != bytes.count {
-                throw DiscordError.transport(.invalidResponse)
-            }
+        let framing = HTTPBodyFraming(method: method, status: response.status, headers: response.headers)
+        guard framing.accepts(delivered: response.body == nil ? nil : bytes.count,
+                              encodedLength: response.body?.encodedBodyLength) else {
+            throw DiscordError.transport(.invalidResponse)
         }
         return bytes
     }

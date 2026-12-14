@@ -59,11 +59,6 @@ public struct HTTPResponse: Sendable, CustomStringConvertible, CustomDebugString
     public let headers: [HTTPHeader]
     public let body: BodyStream?
 
-    /// For an adapter that can decode content, returns the original byte count for exactly the
-    /// delivered bytes after EOF. A missing measurement cannot validate an encoded length.
-    /// Raw bodies use the delivered count directly and leave this closure unset.
-    package var encodedBodyLength: (@Sendable (_ delivered: Int) -> Int64?)?
-
     /// Stores response metadata without interpreting API status or retry policy.
     /// - Parameters:
     ///   - status: Wire status code; adapters validate protocol-specific validity.
@@ -81,6 +76,64 @@ public struct HTTPResponse: Sendable, CustomStringConvertible, CustomDebugString
 
     /// Exposes only status to reflection-based diagnostics.
     public var customMirror: Mirror { Mirror(self, children: ["status": status]) }
+}
+
+/// Common response framing at native EOF and at the final REST consumer. Parsing retains
+/// only a finite decision and length, never response header strings or a native task.
+package enum HTTPBodyFraming: Sendable {
+    /// No count to compare, including representation metadata on bodyless replies.
+    case unrestricted
+    /// The transport must deliver a stream that signals transfer completion.
+    case streamed
+    /// Declared octets before any content decoding.
+    case declared(Int)
+    /// Malformed, conflicting or ambiguous framing cannot establish completion.
+    case invalid
+
+    /// Interprets the original method and final head without deciding retry or status policy.
+    /// - Parameters:
+    ///   - method: Wire method, including HEAD and CONNECT exceptions.
+    ///   - status: Final HTTP status.
+    ///   - headers: Raw or normalized fields. Repeated lengths must agree exactly as numbers.
+    package init(method: String, status: Int, headers: [HTTPHeader]) {
+        guard method != "HEAD", status >= 200, status != 204, status != 304,
+              !(method == "CONNECT" && status < 300) else { self = .unrestricted; return }
+        let transfer = headers.contains { $0.name.lowercased() == "transfer-encoding" }
+        let whitespace = CharacterSet(charactersIn: " \t")
+        var declared: Int?
+        for field in headers where field.name.lowercased() == "content-length" {
+            var rest = field.value[...]
+            while true {
+                let end = rest.firstIndex(of: ",") ?? rest.endIndex
+                let value = rest[..<end].trimmingCharacters(in: whitespace)
+                guard !transfer, value.utf8.allSatisfy({ (48...57).contains($0) }), let count = Int(value),
+                      declared == nil || declared == count else { self = .invalid; return }
+                declared = count
+                if end == rest.endIndex { break }
+                rest = rest[end...].dropFirst()
+            }
+        }
+        if let declared { self = .declared(declared) }
+        else { self = transfer ? .streamed : .unrestricted }
+    }
+
+    /// Checks a naturally ended stream against its wire length. A decoder cannot substitute
+    /// the delivered count for missing evidence, even when expansion happens to match the header.
+    /// - Parameters:
+    ///   - delivered: Total bytes read, or nil if no stream was returned.
+    ///   - encodedLength: Optional native measurement bound to this stream and decoded count.
+    /// - Returns: True only for consistent framing with the required stream evidence.
+    package func accepts(delivered: Int?, encodedLength: (@Sendable (Int) -> Int64?)?) -> Bool {
+        switch self {
+        case .unrestricted: return true
+        case .streamed: return delivered != nil
+        case .invalid: return false
+        case .declared(let count):
+            guard let delivered else { return count == 0 }
+            if let encodedLength { return encodedLength(delivered) == Int64(count) }
+            return delivered == count
+        }
+    }
 }
 
 /// Lets REST recognize a built-in adapter's local rejection without importing that adapter.

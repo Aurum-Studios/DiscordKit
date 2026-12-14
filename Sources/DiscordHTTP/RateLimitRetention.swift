@@ -51,6 +51,8 @@ struct RateLimitImpact: Sendable {
     let shared: Bool
     let global: Bool
     let invalid: Bool
+    /// A pending hash observation can withdraw a template used by another major of this identity.
+    let mayChangeHints: Bool
 
     /// Returns whether this observation can restrict the given acquiring request.
     func affects(_ other: RateLimitRequest) -> Bool {

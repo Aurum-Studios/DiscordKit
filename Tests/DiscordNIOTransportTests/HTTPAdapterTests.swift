@@ -1023,6 +1023,44 @@ private struct UploadCompletionTests {
         }
     }
 
+    #if canImport(Darwin)
+    /// A Foundation response can become a raw or typed upload. Its producer must enforce
+    /// the original wire length before a different adapter may send it, including after decoding.
+    /// - Parameters:
+    ///   - backend: The destination owner, separate from the source session.
+    ///   - mode: Complete gzip, missing trailer byte or one byte of two declared raw bytes.
+    /// - Throws: Fixture, response transfer or teardown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: HTTPBackend.allCases, ["complete", "trailer", "plain"])
+    func responseAsUploadKeepsFraming(_ backend: HTTPBackend, _ mode: String) async throws {
+        let encoded = try #require(Data(base64Encoded: "H4sIAAAAAAAC/6uuBQBDv6ajAgAAAA=="))
+        var fields = HTTPHeaders([("Content-Length", mode == "plain" ? "2" : "22"), ("Connection", "close")])
+        if mode != "plain" { fields.add(name: "Content-Encoding", value: "gzip") }
+        let data = mode == "plain" ? Data([97]) : mode == "trailer" ? Data(encoded.dropLast()) : encoded
+        for typed in [false, true] {
+            // Use the same 429 and POST as the FIN witness. Foundation can instead reject
+            // a short successful GET before returning any stream to forward.
+            let peer = try await HTTPTestPeer.open(rejection: .init(headers: fields, body: data, finishConnection: true))
+            let incoming = FoundationHTTPTransport(configuration: try .init(responseChunkBytes: 1, networkTimeout: 3))
+            do {
+                let response = try await incoming.execute(HTTPRequest(method: "POST", url: peer.url()),
+                                                          context: .init(clock: ContinuousClock()))
+                try #require(response.status == 429)
+                let source = try #require(response.body)
+                try await upload(source, to: backend, typed: typed, expected: mode == "complete" ? Data("{}".utf8) : nil,
+                                 throwing: mode != "complete")
+                #expect(peer.requests.withLockedValue { $0 } == 1)
+            } catch {
+                await incoming.close()
+                await peer.close()
+                throw error
+            }
+            await incoming.close()
+            await peer.close()
+        }
+    }
+    #endif
+
     /// Forwards the original stream directly or through the typed request factory. The local echo verifies
     /// every byte of an accepted upload. Setup failure cancels and joins the child before releasing its peers.
     /// - Parameters:

@@ -331,10 +331,12 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
                          retryAfter: Duration? = nil, global: Bool = false, now: Instant) async throws {
         let late = now >= reservation.expiresAt
         let observation = RateLimitObservation(status: status, headers: headers, retryAfter: retryAfter, global: global, late: late)
+        let ignored = late && status != 429 && status != 401 && status != 403
         let impact = RateLimitImpact(request: reservation.request, shared: status == 429 && observation.shared,
-                                     global: status == 429 && observation.global, invalid: observation.countsInvalid)
+                                     global: status == 429 && observation.global, invalid: observation.countsInvalid,
+                                     mayChangeHints: !ignored && (observation.bucket != nil || observation.ambiguousBucket))
         let owned = try await ownership.beginFinalization(reservation, impact: impact)
-        if late && status != 429 && status != 401 && status != 403 {
+        if ignored {
             await releaseConcurrency(owned.request, carryThrough: now)
             await finish(owned, committed: false)
             throw RateLimitFailure.reservationExpired
@@ -462,8 +464,15 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     func publish(_ token: RateLimitReservation<Instant>, relyingOn hint: RateLimitHintValidity?) throws -> Bool {
         try Task.checkCancellation()
         guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
-        guard case .acquiring(let version) = active[token.id]?.phase, version == token.id,
-              hint?.isValid != false else { return false }
+        guard case .acquiring(let version) = active[token.id]?.phase, version == token.id else { return false }
+        if let hint {
+            // A different major may be between registration and partition mutation. After
+            // that observation joins, the shared bit covers any actual withdrawal of trust.
+            guard hint.isValid, !active.values.contains(where: { owner in
+                guard case .finalizing(let impact?) = owner.phase else { return false }
+                return impact.mayChangeHints && impact.request.identity == token.request.identity
+            }) else { return false }
+        }
         active[token.id] = (token, .admitted)
         return true
     }
@@ -571,7 +580,7 @@ private struct RateLimitObservation: Sendable {
         bucket = inconsistent ? nil : hash
 
         let limits = Self.counts("x-ratelimit-limit", in: headers, minimum: 1)
-        limit = late || ambiguousBucket ? nil : limits.lowest
+        limit = ambiguousBucket ? nil : limits.lowest
         consistentLimit = limits.consistent
         let available = Self.counts("x-ratelimit-remaining", in: headers, minimum: 0)
         acknowledgesDebit = !late && !ambiguousBucket && available.consistent && available.lowest != nil
@@ -709,8 +718,15 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             // recurring policy. A shorter partial reset still cannot move a live deadline back.
             let confirmed = observation.bucket != nil && !moved && !observation.late
                 && !blocked && !preserveRefill && inFlight == 1
-            if let limit = observation.limit, !unresolvedProbe || self.limit != nil {
-                self.limit = confirmed && observation.consistentLimit ? limit : min(self.limit ?? limit, limit)
+            if let bound = observation.limit {
+                if observation.late || unresolvedProbe {
+                    // Even an expired response may tighten an existing measurement. It
+                    // cannot establish positive refill capacity on an unmeasured route.
+                    if let current = limit { limit = min(current, bound) }
+                    remaining = min(remaining, max(0, bound - unrepresented))
+                } else {
+                    limit = confirmed && observation.consistentLimit ? bound : min(limit ?? bound, bound)
+                }
             }
             if let delay = observation.resetAfter {
                 let interval = max(delay, policy.fairnessInterval)
@@ -960,6 +976,15 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         let route = RateLimitKey.route(request.identity, request.route, request.majorResource)
         let original = aliases[route] ?? route
         var key = original
+        // A timely binding resolves which bucket owns this single cold probe. Drop only
+        // the borrowed sibling horizon before rolling its own startup window. The actual
+        // destination still contributes all measured bounds and debits during the merge.
+        if !observation.late, observation.bucket != nil, let probe = budgets[key],
+           probe.rediscoveryWindow != nil, !probe.hasHorizon, probe.inFlight == 1,
+           probe.unrepresented == 1, let admitted = probe.lastEffect {
+            budgets[key]?.reset = admitted.advanced(by: policy.provisionalWindow)
+            budgets[key]?.rediscoveryWindow = nil
+        }
         refreshForJoin(request, key: key, now: now)
         if request.usesGlobalLimit && !request.usesEgressGlobalLimit {
             // Completion may be the first operation to observe the reset. Carry this owner across it.
@@ -1204,6 +1229,17 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
                 result.retryAt = max(result.retryAt ?? until, until)
             }
             guard conservative || !hints.isEmpty else { continue }
+            // A hint can justify the first probe, but another major may contradict it
+            // after publication or after an uncertain join. Keep the possible spend on
+            // the probe's own row until a timely hash actually proves separation.
+            if case .route = key {
+                let interval = budget.window ?? policy.provisionalWindow
+                let window = max(interval, budget.rediscoveryWindow ?? interval)
+                var reset = budget.reset > now ? budget.reset : now.advanced(by: window)
+                if let joinedAt, joinedAt >= reset { reset = joinedAt.advanced(by: window) }
+                result.siblingReset = max(result.siblingReset ?? reset, reset)
+                result.siblingWindow = max(result.siblingWindow ?? window, window)
+            }
             switch (key, sibling) {
             case (.bucket, .bucket): continue
             case let (.route, .bucket(_, hash, _)) where !conservative && hint != nil && hint != hash:
@@ -1220,14 +1256,6 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             } else if budget.inFlight > 0 {
                 let recheck = now.advanced(by: policy.fairnessInterval)
                 result.retryAt = max(result.retryAt ?? recheck, recheck)
-            }
-            if case .route = key {
-                let interval = budget.window ?? policy.provisionalWindow
-                let window = max(interval, budget.rediscoveryWindow ?? interval)
-                var reset = budget.reset > now ? budget.reset : now.advanced(by: window)
-                if let joinedAt, joinedAt >= reset { reset = joinedAt.advanced(by: window) }
-                result.siblingReset = max(result.siblingReset ?? reset, reset)
-                result.siblingWindow = max(result.siblingWindow ?? window, window)
             }
         }
         return result

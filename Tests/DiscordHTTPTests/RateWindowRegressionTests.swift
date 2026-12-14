@@ -536,6 +536,44 @@ extension RateWindowRegressionTests {
         }
     }
 
+    /// A lower limit reported by a late error is restrictive evidence. Higher limits
+    /// cannot teach capacity to a cold row or undo a previously measured bound.
+    /// - Parameters:
+    ///   - status: Matched rejection or invalid status, with the expired-success control.
+    ///   - milliseconds: Receipt either side of expiry or at equality.
+    /// - Throws: Unexpected grant, completion or release errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [200, 401, 403, 429], [999, 1_000, 1_001])
+    func reportedLimitOnlyTightensLateMigration(_ status: Int, _ milliseconds: Int) async throws {
+        for limit in [1, 99] {
+            let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+            let id = RateLimitIdentity(), a = route(id, "a"), b = route(id, "b")
+            try await learn(store, b, "J", limit: 10, remaining: 9, reset: 30)
+            let token = try await grant(store, a, at: .init())
+            let fields = [HTTPHeader(name: "X-RateLimit-Bucket", value: "J"),
+                          HTTPHeader(name: "X-RateLimit-Limit", value: String(limit))]
+            try await observe(store, token, status, fields, at: .init(offset: .milliseconds(milliseconds)))
+            let ignored = status == 200 && milliseconds >= 1_000
+            let next = Instant(offset: .seconds(30))
+            try await expectAllowance(store, b, at: .init(offset: .seconds(3)),
+                                      count: ignored ? 9 : status == 429 || limit == 1 ? 0 : 8, until: next)
+            try await expectAllowance(store, b, at: next, count: !ignored && limit == 1 ? 1 : 10,
+                                      until: .init(offset: .seconds(60)))
+            await expectSettled(store)
+        }
+        if milliseconds >= 1_000 && status != 200 {
+            let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+            let cold = route(.init(), "unknown")
+            let token = try await grant(store, cold, at: .init())
+            let receipt = Instant(offset: .milliseconds(milliseconds))
+            try await observe(store, token, status, [.init(name: "X-RateLimit-Limit", value: "99"),
+                .init(name: "X-RateLimit-Reset-After", value: "10")], at: receipt)
+            try await expectAllowance(store, cold, at: receipt.advanced(by: .seconds(10)), count: 1,
+                                      until: receipt.advanced(by: .seconds(20)))
+            await expectSettled(store)
+        }
+    }
+
     /// A count from an elapsed window supplies no recurring limit. The next provisional
     /// send must cost exactly one unit if it joins a measured ten-unit bucket.
     /// - Parameters:
@@ -649,9 +687,30 @@ extension RateWindowRegressionTests {
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: [false, true])
     func aliasChangeFencesUnpublishedDiscovery(_ reliesOnHint: Bool) async throws {
-        let hold = Mutex(false), parked = TestBarrier()
+        try await competingDiscovery(reliesOnHint, suspendMove: false)
+    }
+
+    /// The ownership actor has already accepted a response but the partition has not seen its hash.
+    /// - Parameter reliesOnHint: Require a new admission only if a hint excluded the depleted row.
+    /// - Throws: Unexpected observation, admission or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func pendingMoveFencesHintUse(_ reliesOnHint: Bool) async throws {
+        try await competingDiscovery(reliesOnHint, suspendMove: true)
+    }
+
+    /// Pauses discovery before publication and starts a cross-major hash move on a separate owner.
+    /// - Parameters:
+    ///   - reliesOnHint: The acquiring major has a depleted sibling or is completely independent.
+    ///   - suspendMove: Publish during finalization or after the partition has applied the move.
+    /// - Throws: A failed registration or unexpected authority result after joining both children.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func competingDiscovery(_ reliesOnHint: Bool, suspendMove: Bool) async throws {
+        let hold = Mutex(false), parked = TestBarrier(), observing = TestBarrier()
         let store = Store(policy: .init(maximumMetadata: 13)) { stage in
-            if case .routeDebited = stage, hold.withLock({ $0 }) { try await parked.wait() }
+            guard hold.withLock({ $0 }) else { return }
+            if case .routeDebited = stage { try await parked.wait() }
+            if case .observing = stage, suspendMove { try await observing.wait() }
         }
         let id = RateLimitIdentity(), ax = route(id, "a", major: "x")
         let now = Instant(offset: .seconds(2)), at = Instant(offset: .seconds(3))
@@ -665,23 +724,77 @@ extension RateWindowRegressionTests {
         hold.withLock { $0 = true }
         let request = reliesOnHint ? ax : route(id, "a", major: "z")
         let child = Task { try await retry(store, request, at: at) }
+        var moving: Task<Void, any Error>?
         do {
             try await waitForRESTEvent("unpublished cross-major discovery") { parked.waitingCount == 1 }
-            try await store.complete(token, status: 200, headers: [.init(name: "X-RateLimit-Bucket", value: "J")], now: at)
+            let movement = Task {
+                try await store.complete(token, status: 200, headers: [.init(name: "X-RateLimit-Bucket", value: "J")], now: at)
+            }
+            moving = movement
+            if suspendMove {
+                try await waitForRESTEvent("registered cross-major move") { observing.waitingCount == 1 }
+            } else { try await movement.value }
             parked.open()
             let wait = try await child.value
             #expect((wait != nil) == reliesOnHint)
+            observing.open()
+            try await movement.value
         } catch {
             child.cancel()
             parked.open()
+            observing.open()
             _ = await child.result
-            try? await store.release(token, outcome: .notSent, now: at)
+            if let moving { _ = await moving.result }
+            else { try? await store.release(token, outcome: .notSent, now: at) }
             throw error
         }
+        #expect(parked.waitingCount == 0 && observing.waitingCount == 0)
         if reliesOnHint {
             #expect(try await retry(store, ax, at: .init(offset: .seconds(4))) == .init(offset: .seconds(32)))
         }
         #expect(try await retry(store, ax, at: .init(offset: .seconds(32))) == nil)
+        await expectSettled(store, cap: 13)
+    }
+
+    /// A published send still owns its possible debit if another major later discredits the hint
+    /// used at admission. An actual timely H response confirms separation from J.
+    /// - Parameters:
+    ///   - settlement: Missing hash, uncertain release or distinct hash confirmation.
+    ///   - before: Whether the send settles before the conflicting move or after it.
+    /// - Throws: Unexpected setup, release, admission or recovery failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["absent", "uncertain", "confirmed"], [true, false])
+    func withdrawnHintKeepsPossibleSpend(_ settlement: String, _ before: Bool) async throws {
+        let store = Store(policy: .init(maximumMetadata: 13))
+        let id = RateLimitIdentity(), ax = route(id, "a", major: "x")
+        let by = route(id, "b", major: "y"), cx = route(id, "c", major: "x")
+        let start = Instant(offset: .seconds(2)), now = Instant(offset: .seconds(3)), end = Instant(offset: .seconds(32))
+        try await learn(store, ax, "H", limit: 2, remaining: 1, reset: 1)
+        try await applyPressure(store, count: 6, cap: 13)
+        try await learn(store, route(id, "a", major: "y"), "H", limit: 5, remaining: 4, reset: 30, at: start)
+        try await learn(store, by, "H", limit: 5, remaining: 3, reset: 30, at: start)
+        try await learn(store, cx, "J", limit: 2, remaining: 1, reset: 30, at: start)
+        let token = try await grant(store, ax, at: now)
+        /// Resolve the original owner once at the same virtual instant in either ordering.
+        func settleProbe() async throws {
+            if settlement == "uncertain" { try await store.release(token, outcome: .uncertain, now: now) }
+            else {
+                let fields = settlement == "confirmed" ? [HTTPHeader(name: "X-RateLimit-Bucket", value: "H")] : []
+                try await store.complete(token, status: 200, headers: fields, now: now)
+            }
+        }
+        if before { try await settleProbe() }
+        try await learn(store, by, "J", limit: 5, remaining: 2, reset: 29, at: now)
+        if !before { try await settleProbe() }
+        let early = Instant(offset: .seconds(4))
+        #expect(try await retry(store, cx, at: early) == (settlement == "confirmed" ? nil : end))
+        if settlement == "confirmed" {
+            // H's own one-second startup interval has elapsed. J's 30-second interval
+            // cannot continue to hold either direction after timely separation.
+            #expect(try await retry(store, ax, at: early) == nil)
+        }
+        #expect(try await retry(store, route(id, "a", major: "z"), at: early) == nil)
+        #expect(try await retry(store, cx, at: end) == nil)
         await expectSettled(store, cap: 13)
     }
 

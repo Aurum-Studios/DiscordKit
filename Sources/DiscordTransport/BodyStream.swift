@@ -14,6 +14,12 @@ public struct BodyStream: AsyncSequence, Sendable, TransportResource {
     public typealias Element = Data
     private let storage: Storage
 
+    /// For an adapter that can decode content, returns the original byte count for exactly the
+    /// delivered bytes after EOF. A missing measurement cannot validate an encoded length.
+    /// A response wrapper copying this stream preserves the measurement. Raw bodies
+    /// use the delivered count directly and leave this closure unset.
+    package var encodedBodyLength: (@Sendable (_ delivered: Int) -> Int64?)?
+
     /// Creates a stream around an adapter-owned source.
     /// - Parameters:
     ///   - maximumChunkBytes: Positive maximum for each yielded chunk, in bytes.

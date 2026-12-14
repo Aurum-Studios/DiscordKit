@@ -170,14 +170,13 @@ struct ResponseCompletionRegressionTests {
             if mode == "ambiguous" { fields.append(.init(name: "Transfer-Encoding", value: "chunked")) }
             if mode == "decoded" { fields.append(.init(name: "Content-Encoding", value: "gzip")) }
             if mode == "head" || mode == "notModified" { return HTTPResponse(status: status, headers: fields) }
-            let stream = try RequestBody(bytes: Data("{}".utf8), contentType: "application/json").makeStream()
-            var response = HTTPResponse(status: status, headers: fields, body: stream)
+            var stream = try RequestBody(bytes: Data("{}".utf8), contentType: "application/json").makeStream()
             if mode == "decoded" {
                 // Model the native adapter's proof of a complete 100-byte encoded representation.
                 // A real gzip transfer and the same metadata without proof have separate controls.
-                response.encodedBodyLength = { delivered in delivered == 2 ? 100 : nil }
+                stream.encodedBodyLength = { delivered in delivered == 2 ? 100 : nil }
             }
-            return response
+            return HTTPResponse(status: status, headers: fields, body: stream)
         }])
         let client = RESTClient(credential: .none, identity: .init(), transport: peer, coordinator: rates, clock: clock)
         let endpoint = try Endpoint(method: mode == "head" ? "HEAD" : "POST", path: ["reply"],
@@ -208,11 +207,10 @@ extension ResponseCompletionRegressionTests {
     @Test func unavailableMeasurementPreservesUncertainty() async throws {
         let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock)
         let peer = try ScriptedHTTPTransport(steps: [{ _ in
-            let stream = try RequestBody(bytes: Data("{}".utf8), contentType: "application/json").makeStream()
-            var reply = HTTPResponse(status: 429, headers: [.init(name: "Content-Length", value: "2"),
+            var stream = try RequestBody(bytes: Data("{}".utf8), contentType: "application/json").makeStream()
+            stream.encodedBodyLength = { _ in nil }
+            return HTTPResponse(status: 429, headers: [.init(name: "Content-Length", value: "2"),
                 .init(name: "Content-Encoding", value: "gzip")], body: stream)
-            reply.encodedBodyLength = { _ in nil }
-            return reply
         }])
         let endpoint = try Endpoint(method: "POST", path: ["uncertain"], authentication: .none,
                                     retrySafety: .unsafe, decode: { $0 })

@@ -20,10 +20,12 @@ Closing the upload source before natural EOF fails locally with `FoundationTrans
 
 The adapter requests `identity` by default. An explicit `Accept-Encoding` takes precedence.
 For encoded responses with a declared size, URLSession can report decoded bytes even on a
-short transfer. Typed REST checks the original byte count against a matching single HTTP/1
-transaction when available and checks the decoded count against the bytes actually collected.
-Unavailable or incomparable counts cannot prove a complete rejection. A timeout before the
-native call returns a head never permits replay, even if an independent observer saw a status.
+short transfer. The response producer checks the original byte count against a matching
+single HTTP/1 transaction when available and verifies the decoded count before signaling EOF.
+A short or unverifiable stream fails even when reused as an upload. Typed REST also checks
+the final framing. Rebuilding metadata around the same stream preserves the measurement.
+A timeout before the native call returns a head never permits an unsafe replay, even if a
+separate observer saw a status.
 
 ### Configure before performing I/O
 

@@ -33,8 +33,10 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
     /// The original context deadline also applies to later body reads. Abandoning a
     /// response requires explicit body closure. Redirect statuses are returned as-is.
     /// Foundation normalizes response header order, casing and repeated field values.
-    /// HTTP asks for identity encoding unless the caller sets Accept-Encoding. A decoded
-    /// reply may need independent wire counts to validate a declared length in typed REST.
+    /// HTTP asks for identity encoding unless the caller sets Accept-Encoding. Before
+    /// signaling EOF, the native producer checks declared lengths, including measured
+    /// wire counts on decoded replies. Inconclusive framing fails the read even when
+    /// another transport is collecting this response as a new upload.
     /// HEAD and 304 Content-Length values describe the selected representation, so
     /// they do not trigger the advertised body-length check. Every consumed byte
     /// remains subject to the configured response limit, regardless of metadata.
@@ -118,27 +120,30 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                     await foundationDiscardBytes(bytes.makeAsyncIterator())
                     throw FoundationTransportFailure.bodyLimitExceeded(limit: configuration.maximumResponseBodyBytes)
                 }
-                let source = FoundationHTTPBody(bytes: bytes, owner: owner, identifier: reserved,
-                                                configuration: configuration, context: context)
-                let body = try BodyStream(maximumChunkBytes: configuration.responseChunkBytes,
-                                          next: { try await source.next() }, close: { await source.close() })
-                // Mark the transferred stream closed before cancelling its producer. A later
-                // pull cannot confuse owner shutdown with completion of an unframed body.
-                do { try await owner.register(reserved) { await body.close() } }
-                catch { await body.close(); throw error }
-                DiscordLog.makeLogger("foundation.http.body").trace("Foundation HTTP response body ownership transferred", metadata: ["dk.event": "foundation.http.body.transferred", "dk.status": .stringConvertible(response.statusCode)])
-                var reply = HTTPResponse(status: response.statusCode, headers: headers, body: body)
+                let framing = HTTPBodyFraming(method: request.method, status: response.statusCode, headers: headers)
+                let measure: (@Sendable (Int) -> Int64?)?
                 if let coding = response.value(forHTTPHeaderField: "Content-Encoding"),
                    coding.split(separator: ",").contains(where: {
                        let token = $0.trimmingCharacters(in: .whitespaces).lowercased()
                        return !token.isEmpty && token != "identity"
                    }) {
                     // URLSession's expected length and task count can both reflect decoded bytes.
-                    // Retain only the task-specific counter, never the native task or another response head.
                     let taskID = bytes.task.taskIdentifier
-                    reply.encodedBodyLength = { receipt.encodedLength(taskID: taskID, delivered: $0) }
-                }
-                return reply
+                    measure = { receipt.encodedLength(taskID: taskID, delivered: $0) }
+                } else { measure = nil }
+                let source = FoundationHTTPBody(bytes: bytes, owner: owner, identifier: reserved,
+                                                configuration: configuration, context: context,
+                                                acceptsEnd: { framing.accepts(delivered: $0, encodedLength: measure) })
+                var body = try BodyStream(maximumChunkBytes: configuration.responseChunkBytes,
+                                          next: { try await source.next() }, close: { await source.close() })
+                // Evidence follows the original stream through public response reconstruction.
+                body.encodedBodyLength = measure
+                // Mark the transferred stream closed before cancelling its producer. A later
+                // pull cannot confuse owner shutdown with completion of an unframed body.
+                do { try await owner.register(reserved) { [body] in await body.close() } }
+                catch { await body.close(); throw error }
+                DiscordLog.makeLogger("foundation.http.body").trace("Foundation HTTP response body ownership transferred", metadata: ["dk.event": "foundation.http.body.transferred", "dk.status": .stringConvertible(response.statusCode)])
+                return HTTPResponse(status: response.statusCode, headers: headers, body: body)
             }
             DiscordLog.makeLogger("foundation.http").debug("Foundation HTTP response received", metadata: ["dk.event": "foundation.http.response", "http.status": "\(result.status)"])
             return result
@@ -167,6 +172,8 @@ private actor FoundationHTTPBody<C: Clock> where C.Duration == Duration {
     private let identifier: UUID
     private let configuration: FoundationTransportConfiguration
     private let context: TransportContext<C>
+    /// A response reused as an upload must pass its original framing check before reporting EOF.
+    private let acceptsEnd: @Sendable (Int) -> Bool
     private var count = 0
     private var closed = false
     private var closeTask: Task<Void, Never>?
@@ -178,14 +185,17 @@ private actor FoundationHTTPBody<C: Clock> where C.Duration == Duration {
     ///   - identifier: Admission token released during terminal cleanup.
     ///   - configuration: Validated chunk and total consumed-byte limits.
     ///   - context: Original injected operation clock/deadline, retained for body reads.
+    ///   - acceptsEnd: Verifies the final byte count against the original response framing.
     init(bytes: URLSession.AsyncBytes, owner: FoundationSession, identifier: UUID,
-         configuration: FoundationTransportConfiguration, context: TransportContext<C>) {
+         configuration: FoundationTransportConfiguration, context: TransportContext<C>,
+         acceptsEnd: @escaping @Sendable (Int) -> Bool) {
         iterator = bytes.makeAsyncIterator()
         task = bytes.task
         self.owner = owner
         self.identifier = identifier
         self.configuration = configuration
         self.context = context
+        self.acceptsEnd = acceptsEnd
     }
 
     /// Pulls up to one configured chunk and enforces the remaining lifetime byte budget.
@@ -208,7 +218,7 @@ private actor FoundationHTTPBody<C: Clock> where C.Duration == Duration {
 
     /// Reads a single chunk using a local iterator copy across native suspension points.
     /// - Returns: Bytes in wire order or `nil` on terminal EOF.
-    /// - Throws: Native I/O, cancellation, or the configured total-byte ceiling.
+    /// - Throws: Native I/O, cancellation, invalid framing at EOF or the configured byte ceiling.
     private func read() async throws -> Data? {
         guard var cursor = iterator else { return nil }
         iterator = nil
@@ -217,7 +227,9 @@ private actor FoundationHTTPBody<C: Clock> where C.Duration == Duration {
         while result.count < configuration.responseChunkBytes {
             try Task.checkCancellation()
             guard let byte = try await cursor.next() else {
+                guard !closed else { return nil }
                 await close()
+                guard acceptsEnd(count) else { throw FoundationTransportFailure.invalidResponse }
                 return result.isEmpty ? nil : result
             }
             guard !closed else { return nil }
