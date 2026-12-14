@@ -26,7 +26,10 @@ enum RateLimitStage: Sendable {
 struct RateLimitClaimRequest: Sendable {
     let id: UUID
     let partition: Int
+    /// Every row that a supported response may need, including exempt global rejections.
     let keys: Set<RateLimitKey>
+    /// Scopes that can delay this request before the wire; response-only pins cannot remove exemptions.
+    let admissionKeys: Set<RateLimitKey>
 }
 
 /// One irreversible flag per partition, never one per retired route. The partition revokes
@@ -60,7 +63,8 @@ struct RateLimitImpact: Sendable {
         let sameMajor = request.majorResource == other.majorResource
         if shared && sameMajor && !request.majorResource.isEmpty { return true }
         if invalid && sameIP { return true }
-        if global && request.usesGlobalLimit && other.usesGlobalLimit &&
+        // An exempt reporter can still carry an explicit global rejection for normal siblings.
+        if global && other.usesGlobalLimit &&
             request.usesEgressGlobalLimit == other.usesEgressGlobalLimit {
             if request.usesEgressGlobalLimit ? sameIP : request.identity == other.identity { return true }
         }

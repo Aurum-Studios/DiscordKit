@@ -26,7 +26,7 @@ order only their own waiters. Shared quotas, per-identity ceilings and metadata
 pressure still apply. Before submission, typed REST returns the adapter's pool refusal directly,
 without retrying.
 
-Local ownership release notifies the oldest eligible waiter without an ordering poll. One shared timer covers queued deadlines and shared-authority retries. A retry that is already eligible when that timer starts wakes immediately and rechecks the authority; it does not wait for the queue deadline. The authority still decides every rate grant; local notifications never shorten its retry instant or refund quota. ``SchedulingPolicy/fairnessInterval`` bounds minimum authority retry spacing, including rechecks for changes outside this coordinator. Close wakes queued callers to reject them while active operations retain cleanup ownership.
+Local ownership release notifies the oldest eligible waiter without an ordering poll. One shared timer covers queued deadlines and shared-authority retries. A retry that is already eligible when that timer starts wakes immediately and rechecks the authority; it does not wait for the queue deadline. A completed request also rechecks parked callers on its identity, because a timely distinct bucket can remove a provisional sibling hold. Each caller still re-enters the shared store before sending; a measured zero or uncertain debit remains binding. ``SchedulingPolicy/fairnessInterval`` bounds minimum authority retry spacing, including rechecks for changes outside this coordinator. Close wakes queued callers to reject them while active operations retain cleanup ownership.
 
 Include response capacity in the metadata budget. A new exempt callback can need two rows even before its
 first response. While those rows are live a three-row partition cannot fit another cold callback.
@@ -48,11 +48,24 @@ cannot shorten the learned replenishment interval or provide positive quota. A l
 change preserves the later reset and tighter limit even with a missing remaining count. A zero
 on a late 401 or 403 can still exhaust the window. The store evaluates repeated numeric delays
 individually, including fields combined by URLSession.
+Body-derived delay and global fields are parsed within the client's configured response-byte
+limit. If cancellation arrives after a proven body end during cleanup, the complete restriction
+is committed before the caller receives its cancellation outcome. A partial body supplies only
+trustworthy restrictions from its response head.
+If a 429 exceeds the receive or JSON parser resource bounds, the client records a
+conservative 30-day credential-global restriction before stopping its coordinator.
+The built-in shared store refuses new grants from sibling coordinators until it is
+replaced. External authorities must honor the same shared restriction and fail
+closed if they cannot retain it.
 
 Identical repeated bucket, count, scope and global fields keep their meaning when a native
 adapter combines them. Conflicting scopes retain each indicated restriction. A zero remaining
 count takes precedence and disagreement cannot grant credit. Conflicting bucket hashes hold
-the possible debit through the latest applicable reset for that identity and major.
+the possible debit through each applicable sibling window for that identity and major.
+An overlapping response can extend one of those windows. Outstanding requests retain their
+admission-time association until their own response has settled, so a late alias move cannot
+reopen a former hash that still carries a zero. A count-only window can expire while its
+owner is open; its possible debit remains charged once across a measured merge.
 
 A forced close, unverified encoded length or oversized response leaves an unsafe submission
 uncertain. The adapter still passes known restrictions to the shared authority. Reconcile

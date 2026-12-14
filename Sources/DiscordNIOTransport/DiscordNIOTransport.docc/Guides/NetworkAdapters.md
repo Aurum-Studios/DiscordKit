@@ -17,6 +17,10 @@ retains the bounded response head for rate accounting. Closing a partial body ca
 a retry of an unsafe operation. The adapter delivers raw bytes, so a content coding cannot
 excuse a short response. If an upload producer closes before natural EOF, the adapter returns
 `NIOAdapterFailure.invalidRequest` without entering the submission gate or writing a prefix.
+For a chunked reply, the decoder must observe the message end. A peer close
+after a data chunk without the terminator leaves the response incomplete,
+even if the JSON payload looks valid. A forwarded body retains that failure and
+cannot become a new upload.
 
 ### Select one shared transport authority
 

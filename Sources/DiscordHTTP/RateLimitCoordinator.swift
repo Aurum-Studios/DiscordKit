@@ -281,6 +281,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         defer {
             finalizing.remove(reservation.id)
             active.removeValue(forKey: reservation.id)
+            recheckRelatedWaiters(after: reservation.request)
             notifyEligibleWaiters()
         }
         let now = clock.now
@@ -309,6 +310,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         defer {
             finalizing.remove(reservation.id)
             active.removeValue(forKey: reservation.id)
+            recheckRelatedWaiters(after: reservation.request)
             notifyEligibleWaiters()
         }
         let now = clock.now
@@ -329,6 +331,18 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         DiscordLog.makeLogger("http.ratelimit").info("REST admission closed", metadata: ["dk.event": "http.admission.closed"])
         closed = true
         notifyEligibleWaiters()
+        await timerDriver?.value
+    }
+
+    /// Quarantines admission when a completed rate response exceeds the bounded body parser.
+    /// The built-in shared store closes to every coordinator. Injected stores first receive
+    /// the conservative completion restriction and must honor that shared observation;
+    /// this coordinator then refuses new work until its owner replaces it.
+    func invalidateRateEvidence() async {
+        if let local = store as? InProcessRateLimitStore<C.Instant> {
+            await local.invalidateAuthority()
+        }
+        failClosed()
         await timerDriver?.value
     }
 
@@ -459,6 +473,21 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
             waiters[id]?.continuation = nil
         }
         continuation?.resume()
+    }
+
+    /// Rechecks parked callers when a local observation settles a possible sibling debit.
+    /// The previous retry instant can reflect a provisional association that a later
+    /// response disproved. Only the shared store can grant new permission; this
+    /// notification never changes a measured zero or an uncertain rate restriction.
+    /// - Parameter request: Settled request whose identity may share a rate bucket.
+    private func recheckRelatedWaiters(after request: RateLimitRequest) {
+        let now = clock.now
+        for id in queue {
+            guard var waiter = waiters[id], waiter.request.identity == request.identity,
+                  waiter.blockedUntil > now else { continue }
+            waiter.blockedUntil = now
+            waiters[id] = waiter
+        }
     }
 
     /// Notifies eligible FIFO heads directly, retaining every authority retry bound.

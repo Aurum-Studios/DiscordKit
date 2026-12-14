@@ -133,17 +133,20 @@ import Testing
 
     /// Holds separate identity and egress claims at one below, exactly at and one above their
     /// response budget. Pressure in either partition must refuse before transport permission.
-    /// - Parameter egressCredits: Cold egress-partition occupancy of four, five or six entries.
+    /// - Parameter egressCredits: Four, five or six route/alias credits, plus one
+    ///   response-only global credit while the exempt padding claims remain active.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: [4, 5, 6])
     func splitCapacityThreshold(egressCredits: Int) async throws {
-        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 16))
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 18))
         let id = try #require((0..<4096).lazy.map { _ in RateLimitIdentity() }.first { Self.index($0, 2) == 0 })
         let other = try #require((0..<4096).lazy.map { _ in RateLimitIdentity() }.first { Self.index($0, 2) == 1 })
         let major = try #require((0..<4096).lazy.map { "major-\($0)" }.first { Self.index($0, 2) == 1 })
         let ip = try #require((0..<4096).lazy.map { _ in UUID() }.first { Self.index($0, 2) == 1 })
         let now = ManualClock.Instant()
         var held: [RateLimitReservation<ManualClock.Instant>] = []
+        // Six identity-side pad credits plus one shared response-only global pin
+        // leave exactly two rows for the candidate's route and alias in partition zero.
         for (identity, occupancy) in [(id, 6), (other, egressCredits)] {
             for spin in 0..<((occupancy + 1) / 2) {
                 let padding = RateLimitRequest(identity: identity, route: "POST /held/\(spin)", usesGlobalLimit: false)
@@ -166,7 +169,7 @@ import Testing
                 throw TestSupportFailure.scripted("Exact completion credits were not admitted")
             }
             let usage = await store.snapshot()
-            #expect(usage.metadataCount + usage.reservedMetadataCount == 11 + egressCredits)
+            #expect(usage.metadataCount + usage.reservedMetadataCount == 13 + egressCredits)
             try await store.complete(token, status: 429, headers: [
                 .init(name: "X-RateLimit-Bucket", value: "split"),
                 .init(name: "X-RateLimit-Scope", value: "shared")

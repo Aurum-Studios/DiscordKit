@@ -127,14 +127,23 @@ private final class HTTPTestHandler: ChannelInboundHandler {
                 let head = HTTPResponseHead(version: .http1_1, status: rejection.status, headers: rejection.headers)
                 context.write(wrapOutboundOut(.head(head)), promise: nil)
                 let bytes = context.channel.allocator.buffer(bytes: rejection.body)
-                context.write(wrapOutboundOut(.body(.byteBuffer(bytes))), promise: nil)
-                if rejection.partial { context.flush() }
-                else if rejection.finishConnection {
+                if rejection.terminateWithoutEnd {
+                    let channel = context.channel
+                    let flushed = context.eventLoop.makePromise(of: Void.self)
+                    flushed.futureResult.whenComplete { _ in channel.close(promise: nil) }
+                    context.writeAndFlush(wrapOutboundOut(.body(.byteBuffer(bytes))), promise: flushed)
+                } else if rejection.partial {
+                    context.writeAndFlush(wrapOutboundOut(.body(.byteBuffer(bytes))), promise: nil)
+                } else if rejection.finishConnection {
+                    context.write(wrapOutboundOut(.body(.byteBuffer(bytes))), promise: nil)
                     let channel = context.channel
                     let flushed = context.eventLoop.makePromise(of: Void.self)
                     flushed.futureResult.whenComplete { _ in channel.close(promise: nil) }
                     context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: flushed)
-                } else { context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil) }
+                } else {
+                    context.write(wrapOutboundOut(.body(.byteBuffer(bytes))), promise: nil)
+                    context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+                }
                 return
             }
             if path.hasPrefix("/closed/") { writeClosedResponse(context: context); return }
@@ -1031,16 +1040,20 @@ private struct UploadCompletionTests {
     ///   - mode: Complete gzip, missing trailer byte or one byte of two declared raw bytes.
     /// - Throws: Fixture, response transfer or teardown failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test(arguments: HTTPBackend.allCases, ["complete", "trailer", "plain"])
+    @Test(arguments: HTTPBackend.allCases, ["complete", "trailer", "plain", "chunkedNoEnd"])
     func responseAsUploadKeepsFraming(_ backend: HTTPBackend, _ mode: String) async throws {
         let encoded = try #require(Data(base64Encoded: "H4sIAAAAAAAC/6uuBQBDv6ajAgAAAA=="))
-        var fields = HTTPHeaders([("Content-Length", mode == "plain" ? "2" : "22"), ("Connection", "close")])
-        if mode != "plain" { fields.add(name: "Content-Encoding", value: "gzip") }
-        let data = mode == "plain" ? Data([97]) : mode == "trailer" ? Data(encoded.dropLast()) : encoded
+        var fields = HTTPHeaders([("Connection", "close")])
+        if mode == "chunkedNoEnd" { fields.add(name: "Transfer-Encoding", value: "chunked") }
+        else { fields.add(name: "Content-Length", value: mode == "plain" ? "2" : "22") }
+        if mode != "plain" && mode != "chunkedNoEnd" { fields.add(name: "Content-Encoding", value: "gzip") }
+        let data = mode == "plain" ? Data([97]) : mode == "trailer" ? Data(encoded.dropLast()) :
+            mode == "chunkedNoEnd" ? Data("{}".utf8) : encoded
         for typed in [false, true] {
             // Use the same 429 and POST as the FIN witness. Foundation can instead reject
             // a short successful GET before returning any stream to forward.
-            let peer = try await HTTPTestPeer.open(rejection: .init(headers: fields, body: data, finishConnection: true))
+            let peer = try await HTTPTestPeer.open(rejection: .init(headers: fields, body: data, finishConnection: true,
+                                                                  terminateWithoutEnd: mode == "chunkedNoEnd"))
             let incoming = FoundationHTTPTransport(configuration: try .init(responseChunkBytes: 1, networkTimeout: 3))
             do {
                 let response = try await incoming.execute(HTTPRequest(method: "POST", url: peer.url()),

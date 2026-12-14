@@ -14,6 +14,10 @@ and tightens the whole exchange deadline to the send cutoff.
 
 Signal natural end only after receiving the complete body. On owner shutdown, close the
 transferred stream before stopping its producer so a pending pull cannot report a false end.
+For chunked or transformed responses, preserve proof of the original message end;
+decoded bytes, a returned stream and native EOF alone do not establish it. A
+forwarding wrapper must retain the producer's incomplete-body failure rather than
+turning that prefix into a new request.
 When a known response head precedes a body failure, preserve the status and fields for rate
 accounting. A consumer must still treat a submitted mutation as uncertain.
 

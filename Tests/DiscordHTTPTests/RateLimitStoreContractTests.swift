@@ -49,6 +49,7 @@ struct RateLimitStoreContract<Store: RateLimitStore>: Sendable where Store.Insta
         try await verifyCompetingReservations()
         try await verifyLearnedMajorScopes()
         try await verifyGlobalAndSharedScopes()
+        try await verifyExemptGlobalReporter()
         try await verifyUncertainDebits()
         try await verifyValidationAndExpiredOwnership()
         if let setUnavailable { try await verifyOutage(setUnavailable) }
@@ -59,7 +60,11 @@ struct RateLimitStoreContract<Store: RateLimitStore>: Sendable where Store.Insta
     private func verifyCompletionCapacity() async throws {
         let now = Instant(), ip = UUID()
         let rows: [(RateLimitRequest, Int)] = [
-            (.init(identity: .init(), route: "POST /exempt", usesGlobalLimit: false), 2),
+            (.init(identity: .init(), route: "POST /exempt", usesGlobalLimit: false), 3),
+            (.init(identity: .init(), route: "POST /exempt-with-ip", egress: ip,
+                   usesGlobalLimit: false), 4),
+            (.init(identity: .init(), route: "POST /exempt-ip-global", egress: ip,
+                   usesGlobalLimit: false, usesEgressGlobalLimit: true), 4),
             (.init(identity: .init(), route: "POST /bot"), 3),
             (.init(identity: .init(), route: "POST /bot", majorResource: "a"), 4),
             (.init(identity: .init(), route: "POST /bot", majorResource: "a", egress: ip), 5),
@@ -176,6 +181,33 @@ struct RateLimitStoreContract<Store: RateLimitStore>: Sendable where Store.Insta
         try await resourceStore.release(other, outcome: .notSent, now: now)
         #expect(await store.snapshot().activeCount == 0)
         #expect(await resourceStore.snapshot().activeCount == 0)
+    }
+
+    /// An exempt reporter must retain an explicit global rejection for normal
+    /// siblings without making later exempt operations consume global quota.
+    /// - Throws: Response loss, an early normal grant or unexpected exempt refusal.
+    private func verifyExemptGlobalReporter() async throws {
+        let now = Instant()
+        for outbound in [false, true] {
+            let store = makeStore(.init())
+            let identity = RateLimitIdentity(), ip = UUID()
+            let reporter = RateLimitRequest(identity: identity, route: "POST /contract/exempt-reporter",
+                                            egress: outbound ? ip : nil, usesGlobalLimit: false,
+                                            usesEgressGlobalLimit: outbound)
+            let owned = try await admit(store, request: reporter, now: now)
+            try await store.complete(owned, status: 429, headers: [], retryAfter: .seconds(30),
+                                     global: true, now: now)
+            let sibling = RateLimitRequest(identity: outbound ? .init() : identity,
+                                           route: "GET /contract/normal-sibling", egress: outbound ? ip : nil,
+                                           usesEgressGlobalLimit: outbound)
+            try await expectBlocked(store, request: sibling, now: now, until: now.advanced(by: .seconds(30)))
+            let exempt = RateLimitRequest(identity: identity, route: "POST /contract/other-exempt",
+                                          egress: outbound ? ip : nil, usesGlobalLimit: false,
+                                          usesEgressGlobalLimit: outbound)
+            let exemptToken = try await admit(store, request: exempt, now: now)
+            try await store.release(exemptToken, outcome: .notSent, now: now)
+            #expect(await store.snapshot().activeCount == 0)
+        }
     }
 
     /// Checks that both release outcomes clear ownership without refunding a possible quota debit.

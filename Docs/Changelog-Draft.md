@@ -11,12 +11,16 @@ copyright:end -->
 
 - Reject interrupted uploads before sending any bytes. A short or unverified 429 leaves
   an unsafe write uncertain. Foundation checks the original stream before an upload can
-  reuse it. HTTP requests use identity encoding by default on Foundation and honor explicit
+  reuse it. URLSession responses without a provable body boundary also stay uncertain.
+  Complete 429 bodies retain their rate restriction if cancellation arrives during
+  cleanup. HTTP requests use identity encoding by default on Foundation and honor explicit
   preferences. See the [migration notes](Migration.md#200-work-in-progress).
 
 - Preserve rate restrictions across duplicate fields, overlapping bucket changes and
-  alias retirement. Recheck queued requests when an in-flight sibling can confirm spare
-  capacity. Typed REST reports local pool exhaustion without retrying. See
+  alias retirement. Possible debits remain charged through applicable sibling windows,
+  including late former-hash replies and a count-only window that expires while its owner
+  is open. Recheck queued requests when an in-flight sibling confirms a distinct bucket.
+  Typed REST reports local pool exhaustion without retrying. See
   [retry safety](HTTP.md#retry-safety).
 
 - Keep unrelated HTTP mutations moving while a rejected operation waits for its FIFO retry.

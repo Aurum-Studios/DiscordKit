@@ -24,6 +24,11 @@ short transfer. The response producer checks the original byte count against a m
 single HTTP/1 transaction when available and verifies the decoded count before signaling EOF.
 A short or unverifiable stream fails even when reused as an upload. Typed REST also checks
 the final framing. Rebuilding metadata around the same stream preserves the measurement.
+URLSession can normalize a chunked response into an identity-coded stream without a
+declared length. Its EOF then does not prove the original message included the final
+chunk. The adapter treats a bodyful unknown-length reply as unverified, including
+when its decoded bytes look complete. An explicit zero length or protocol-bodyless
+reply remains valid. A submitted unsafe mutation still needs reconciliation.
 A timeout before the native call returns a head never permits an unsafe replay, even if a
 separate observer saw a status.
 

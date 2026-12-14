@@ -22,6 +22,8 @@ struct HTTPRejectionFixture: Sendable {
     var partial = false
     /// End the connection after flushing the offered bytes, even if the declared length is larger.
     var finishConnection = false
+    /// Close after a complete data chunk without sending the HTTP chunk terminator.
+    var terminateWithoutEnd = false
     /// The same peer can deliver rate metadata on ordinary and invalid responses.
     var status: HTTPResponseStatus = .tooManyRequests
 }
@@ -92,7 +94,8 @@ struct ResponseAdapterRegressionTests {
     /// - Throws: Unexpected setup, transfer, registration or quota failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: ResponseAdapterRegressionTests.platforms,
-          ["plain", "identity", "repeated", "blank", "unknown", "gzip", "complete", "decoded", "trailer", "equalDecoded"])
+          ["plain", "identity", "repeated", "blank", "unknown", "gzip", "complete", "decoded", "trailer", "equalDecoded",
+           "chunkedComplete", "chunkedNoEnd"])
     func peerFINRequiresCompleteRejection(_ platform: String, _ mode: String) async throws {
         // gzip.compress(b"{}", mtime=0) and gzip.compress(b"a" * 25, mtime=0).
         // The latter expands 23 wire bytes to 25, deliberately matching the *wrong* declared count.
@@ -102,6 +105,9 @@ struct ResponseAdapterRegressionTests {
         var fields = HTTPHeaders([("Retry-After", "5"), ("X-RateLimit-Global", "true"), ("Connection", "close")])
         switch mode {
         case "plain", "complete": break
+        case "chunkedComplete", "chunkedNoEnd":
+            data = Data("{}".utf8)
+            fields.add(name: "Transfer-Encoding", value: "chunked")
         case "identity", "repeated":
             fields.add(name: "Content-Encoding", value: "identity")
             if mode == "repeated" { fields.add(name: "Content-Encoding", value: "identity") }
@@ -117,11 +123,106 @@ struct ResponseAdapterRegressionTests {
                 length = 25
             }
         }
-        fields.add(name: "Content-Length", value: String(length))
-        let fixture = HTTPRejectionFixture(headers: fields, body: data, finishConnection: true)
+        if !mode.hasPrefix("chunked") { fields.add(name: "Content-Length", value: String(length)) }
+        let fixture = HTTPRejectionFixture(headers: fields, body: data, finishConnection: true,
+                                           terminateWithoutEnd: mode == "chunkedNoEnd")
         for retries in [false, true] {
-            try await endedResponse(platform, fixture, complete: mode == "complete" || mode == "decoded", retries: retries)
+            let complete = mode == "complete" || mode == "decoded" ||
+                (mode == "chunkedComplete" && platform == "nio")
+            try await endedResponse(platform, fixture, complete: complete, retries: retries)
         }
+    }
+
+    /// Both native adapters must preserve contradictory bucket fields regardless of wire order.
+    /// The shared store charges the disputed send against both later learned sibling windows.
+    /// - Parameters:
+    ///   - platform: Native adapter receiving the real loopback response.
+    ///   - scenario: Index across field order and response observation order.
+    /// - Throws: Peer, adapter, authority or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ResponseAdapterRegressionTests.platforms, Array(0..<4))
+    func conflictingBucketFieldsRetainBothSiblingWindows(_ platform: String, _ scenario: Int) async throws {
+        let reverse = scenario % 2 == 1
+        let disputedFirst = scenario / 2 == 1
+        let identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let a = RateLimitRequest(identity: identity, route: "POST /a", majorResource: "m", usesGlobalLimit: false)
+        let b = RateLimitRequest(identity: identity, route: "POST /b", majorResource: "m", usesGlobalLimit: false)
+        let c = RateLimitRequest(identity: identity, route: "POST /c", majorResource: "m", usesGlobalLimit: false)
+        let zero = ManualClock.Instant()
+        guard case .admitted(let first) = try await store.reserve(a, now: zero),
+              case .admitted(let second) = try await store.reserve(b, now: zero),
+              case .admitted(let unknown) = try await store.reserve(c, now: zero) else {
+            throw TestSupportFailure.scripted("three cold grants were refused")
+        }
+        let fields = HTTPHeaders([("X-RateLimit-Bucket", reverse ? "J" : "H"),
+                                  ("X-RateLimit-Bucket", reverse ? "H" : "J"),
+                                  ("Content-Length", "0"), ("Connection", "close")])
+        let peer = try await HTTPTestPeer.open(rejection: .init(headers: fields, body: Data(),
+                                                                finishConnection: true, status: .ok))
+        let adapter: any HTTPTransport & TransportResource
+        do { adapter = try owner(platform, limit: 128) }
+        catch { await peer.close(); throw error }
+        do {
+            let clock = ContinuousClock()
+            let response = try await adapter.execute(HTTPRequest(method: "POST", url: peer.url()),
+                context: TransportContext(clock: clock, deadline: clock.now.advanced(by: .seconds(5))))
+            let body = try await ResponseBody.collect(response.body, maximumBytes: 128)
+            #expect(body.isEmpty && peer.requests.withLockedValue { $0 } == 1)
+            let disputed = response.headers
+            let h = [HTTPHeader(name: "X-RateLimit-Bucket", value: "H"),
+                     .init(name: "X-RateLimit-Limit", value: "2"),
+                     .init(name: "X-RateLimit-Remaining", value: "1"),
+                     .init(name: "X-RateLimit-Reset-After", value: "30")]
+            var j = h
+            j[0] = .init(name: "X-RateLimit-Bucket", value: "J")
+            if disputedFirst {
+                try await store.complete(unknown, status: 200, headers: disputed,
+                                         now: .init(offset: .milliseconds(100)))
+            }
+            try await store.complete(first, status: 200, headers: h,
+                                     now: .init(offset: .milliseconds(200)))
+            try await store.complete(second, status: 200, headers: j,
+                                     now: .init(offset: .milliseconds(200)))
+            if !disputedFirst {
+                try await store.complete(unknown, status: 200, headers: disputed,
+                                         now: .init(offset: .milliseconds(300)))
+            }
+            let early = ManualClock.Instant(offset: .seconds(2))
+            let reset = ManualClock.Instant(offset: .milliseconds(30_200))
+            /// Requires the exact learned horizon without keeping an accidental grant alive.
+            func blocked(_ request: RateLimitRequest) async throws {
+                switch try await store.reserve(request, now: early) {
+                case .retry(let until): #expect(until == reset)
+                case .admitted(let token):
+                    try await store.release(token, outcome: .notSent, now: early)
+                    Issue.record("Contradictory native bucket fields lost a possible sibling debit")
+                }
+            }
+            try await blocked(a)
+            try await blocked(b)
+            try await blocked(c)
+            let unrelated = RateLimitRequest(identity: identity, route: "POST /other", majorResource: "other",
+                                             usesGlobalLimit: false)
+            guard case .admitted(let independent) = try await store.reserve(unrelated, now: early) else {
+                throw TestSupportFailure.scripted("independent major lost progress")
+            }
+            try await store.release(independent, outcome: .notSent, now: early)
+            for request in [a, b] {
+                guard case .admitted(let recovered) = try await store.reserve(request, now: reset) else {
+                    throw TestSupportFailure.scripted("sibling did not recover at reset")
+                }
+                try await store.release(recovered, outcome: .notSent, now: reset)
+            }
+        } catch {
+            for token in [first, second, unknown] { try? await store.release(token, outcome: .uncertain, now: zero) }
+            await adapter.close()
+            await peer.close()
+            throw error
+        }
+        await adapter.close()
+        await peer.close()
+        #expect(await store.snapshot().activeCount == 0)
     }
 
     #if canImport(Darwin)
@@ -211,6 +312,7 @@ struct ResponseAdapterRegressionTests {
     }
 
     /// Compares refusal at the declared size, a streaming overflow and the caller's collection cap.
+    /// A caller cap cannot interpret body-only rate fields and now closes shared admission.
     /// - Parameters:
     ///   - platform: Loopback HTTP adapter.
     ///   - milliseconds: Delivery just before or after the one-second submission grant expires.
@@ -318,11 +420,17 @@ struct ResponseAdapterRegressionTests {
             let probe = RateLimitRequest(identity: scope == "bot" ? identity : .init(), route: "GET /second",
                                          majorResource: major, egress: ip, usesEgressGlobalLimit: ip != nil)
             let instant = clock.now.advanced(by: .seconds(2))
-            switch try await store.reserve(probe, now: instant) {
-            case .admitted(let grant):
-                try await store.release(grant, outcome: .notSent, now: instant)
-                Issue.record("Early grant on \(platform), \(scope), \(mode), at \(milliseconds) ms")
-            case .retry(let until): #expect(until == clock.now.advanced(by: .seconds(horizon)))
+            if mode == "caller" {
+                await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                    _ = try await store.reserve(probe, now: instant)
+                }
+            } else {
+                switch try await store.reserve(probe, now: instant) {
+                case .admitted(let grant):
+                    try await store.release(grant, outcome: .notSent, now: instant)
+                    Issue.record("Early grant on \(platform), \(scope), \(mode), at \(milliseconds) ms")
+                case .retry(let until): #expect(until == clock.now.advanced(by: .seconds(horizon)))
+                }
             }
         } catch {
             operation.cancel()
@@ -420,7 +528,9 @@ extension ResponseAdapterRegressionTests {
             fields.add(name: status == .tooManyRequests ? "Retry-After" : "X-RateLimit-Reset-After", value: "30")
         }
         fields.add(name: "Content-Length", value: String(payload.count))
-        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: mode == "bucket" ? 8 : 4_096,
+        // Four held exempt pads promise three rows each; the fourth still
+        // forces retirement of the expired three-row learned group.
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: mode == "bucket" ? 12 : 4_096,
             reservationLifetime: .seconds(1), invalidRequestThreshold: mode == "invalid" ? 1 : 9_000))
         let request = RateLimitRequest(identity: id, route: "POST /b", majorResource: major, usesGlobalLimit: false)
         let sibling = RateLimitRequest(identity: id, route: "POST /a", majorResource: major, usesGlobalLimit: false)

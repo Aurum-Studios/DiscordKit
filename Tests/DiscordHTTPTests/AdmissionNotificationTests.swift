@@ -46,6 +46,29 @@ import Testing
         throw TestSupportFailure.scripted("parked admission and its retry timer did not register")
     }
 
+    /// Teaches the shared store a rate row before an observed REST admission.
+    /// - Parameters:
+    ///   - store: Authority shared by the coordinator and the warm-up requests.
+    ///   - request: Exact route and identity that will retain the learned row.
+    ///   - hash: Optional bucket; nil leaves the route provisional.
+    ///   - limit: Reported capacity for the observed window.
+    ///   - remaining: Reported spare capacity after this warm-up response.
+    ///   - reset: Relative reset duration in seconds.
+    /// - Throws: A setup refusal or authority completion failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func warm(_ store: InProcessRateLimitStore<ManualClock.Instant>,
+                      _ request: RateLimitRequest, hash: String?, limit: Int, remaining: Int,
+                      reset: String) async throws {
+        guard case .admitted(let token) = try await store.reserve(request, now: .init()) else {
+            throw TestSupportFailure.scripted("warm-up route was refused")
+        }
+        var headers = [HTTPHeader(name: "X-RateLimit-Limit", value: String(limit)),
+                       .init(name: "X-RateLimit-Remaining", value: String(remaining)),
+                       .init(name: "X-RateLimit-Reset-After", value: reset)]
+        if let hash { headers.append(.init(name: "X-RateLimit-Bucket", value: hash)) }
+        try await store.complete(token, status: 200, headers: headers, now: .init())
+    }
+
     /// Waits for a rearmed shared timer to register before advancing virtual time.
     /// - Parameters:
     ///   - calls: Synchronized clock registration count.
@@ -184,6 +207,97 @@ import Testing
         #expect(clock.now.offset == .zero)
         await coordinator.close()
         #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// A timely distinct sibling response must release a parked known route before its caller deadline.
+    /// The peer records an actual POST, while measured zero and uncertain controls stay parked.
+    /// - Parameters:
+    ///   - outcome: Distinct confirmation, measured shared zero, or unresolved possible send.
+    ///   - waitingFirst: Whether the REST caller parks before its sibling settles.
+    /// - Throws: Setup, peer, deadline or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["distinct", "zero", "uncertain"], [true, false])
+    func distinctSiblingConfirmationRechecksParkedPeer(_ outcome: String, _ waitingFirst: Bool) async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        // The three exempt cold routes still promise room for an explicit
+        // credential-global 429, even though they bypass its admission budget.
+        let policy = SchedulingPolicy(maximumMetadata: 7)
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: policy)
+        let rates = RateLimitCoordinator(clock: clock, store: store, policy: policy)
+        let old = RateLimitRequest(identity: .init(), route: "POST /old", majorResource: "", usesGlobalLimit: false)
+        let b = RateLimitRequest(identity: identity, route: "POST /b", majorResource: "", usesGlobalLimit: false)
+        let c = RateLimitRequest(identity: identity, route: "POST /c", majorResource: "", usesGlobalLimit: false)
+        try await warm(store, old, hash: "old", limit: 2, remaining: 1, reset: "1")
+        try await warm(store, b, hash: "B", limit: 10, remaining: 9, reset: "60")
+        try await warm(store, c, hash: nil, limit: 10, remaining: 9, reset: "60")
+        try clock.advance(by: .seconds(1))
+        let pad = RateLimitRequest(identity: .init(), route: "POST /pad", majorResource: "", usesGlobalLimit: false)
+        guard case .admitted(let pressure) = try await store.reserve(pad, now: clock.now) else {
+            throw TestSupportFailure.scripted("retirement pressure was refused")
+        }
+        try await store.release(pressure, outcome: .notSent, now: clock.now)
+        let sibling = try await rates.acquire(c)
+        let submissions = Mutex<[Duration]>([])
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in
+            submissions.withLock { $0.append(clock.now.offset) }
+            return HTTPResponse(status: 200)
+        }])
+        let client = RESTClient(credential: .none, identity: identity, transport: peer,
+                                coordinator: rates, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let endpoint = try Endpoint(method: "POST", path: ["b"], route: "/b", authentication: .none,
+                                    usesGlobalLimit: false, retrySafety: .unsafe, decode: { $0 })
+        var siblingSettled = false
+        /// Resolves the original C owner with either a distinct hash, real zero or uncertainty.
+        func settleSibling() async throws {
+            if outcome == "uncertain" { try await rates.release(sibling, outcome: .uncertain) }
+            else {
+                try await rates.complete(sibling, status: 200, headers: [
+                    .init(name: "X-RateLimit-Bucket", value: outcome == "distinct" ? "C" : "B"),
+                    .init(name: "X-RateLimit-Limit", value: "10"),
+                    .init(name: "X-RateLimit-Remaining", value: outcome == "distinct" ? "8" : "0"),
+                    .init(name: "X-RateLimit-Reset-After", value: "59")])
+            }
+            siblingSettled = true
+        }
+        if !waitingFirst { try await settleSibling() }
+        let request = Task { try await client.execute(endpoint, deadline: .init(offset: .seconds(4))) }
+        do {
+            try await waitForRESTEvent("parked route or peer submission") {
+                if !submissions.withLock({ $0.isEmpty }) { return true }
+                return await rates.snapshot().parkedAttemptCount == 1
+            }
+            if waitingFirst {
+                #expect(submissions.withLock { $0.isEmpty })
+                try await settleSibling()
+            }
+            try clock.advance(by: .milliseconds(20))
+            if outcome == "distinct" {
+                try await waitForRESTEvent("distinct sibling peer submission") {
+                    !submissions.withLock { $0.isEmpty }
+                }
+                _ = try await request.value
+                let recorded = submissions.withLock { $0 }
+                #expect(recorded.count == 1)
+                #expect(recorded.first.map { $0 >= .seconds(1) && $0 <= .milliseconds(1_020) } == true)
+            } else {
+                try await waitForRESTEvent("measured or uncertain sibling hold") {
+                    await rates.snapshot().parkedAttemptCount == 1
+                }
+                #expect(submissions.withLock { $0.isEmpty })
+                try clock.advance(by: .milliseconds(2_980))
+                await #expect(throws: TransportFailure.deadlineExceeded) { _ = try await request.value }
+                #expect(submissions.withLock { $0.isEmpty })
+            }
+        } catch {
+            request.cancel()
+            if !siblingSettled { try? await rates.release(sibling, outcome: .uncertain) }
+            await rates.close()
+            _ = await request.result
+            throw error
+        }
+        await rates.close()
+        let snapshot = await rates.snapshot()
+        #expect(snapshot.queuedCount == 0 && snapshot.activeCount == 0 && clock.pendingSleepCount == 0)
     }
 
     /// Four parked FIFO keys share one sleeper. Nested tickets borrow payload credits from their owners.

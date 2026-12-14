@@ -13,6 +13,114 @@ import Testing
 /// Exercises response-derived restrictions across grant expiration with explicit monotonic time.
 @Suite(.timeLimit(.minutes(1)))
 struct RateResponseHorizonRegressionTests {
+    /// A valid body at the one-megabyte parser boundary still supplies a global delay
+    /// when it fits the client's separate eight-megabyte response budget.
+    /// - Parameter size: Complete JSON byte count, on either side of the old parser cap.
+    /// - Throws: Unexpected delivery, authority or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [1_048_576, 1_048_577])
+    func bodyDelayWithinResponseBudget(_ size: Int) async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let prefix = Data(#"{"global":true,"retry_after":30}"#.utf8)
+        var payload = prefix
+        payload.append(Data(repeating: 32, count: size - prefix.count))
+        let bodyPayload = payload
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in
+            HTTPResponse(status: 429, body: try RequestBody(bytes: bodyPayload,
+                contentType: "application/json").makeStream())
+        }])
+        let client = RESTClient(credential: .none, identity: identity, transport: peer, coordinator: rates,
+                                clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let endpoint = try Endpoint(method: "POST", path: ["write"], authentication: .none,
+                                    retrySafety: .unsafe, decode: { $0 })
+        do {
+            _ = try await client.execute(endpoint)
+            Issue.record("Expected the complete API rejection")
+        } catch let error as APIResponseError { #expect(error.status == 429) }
+        #expect(await peer.executionCount == 1)
+        let other = RateLimitRequest(identity: identity, route: "GET /other")
+        try await expectBlocked(store, other, at: .init(offset: .seconds(2)), until: .init(offset: .seconds(30)))
+        let grant = try await admit(store, other, at: .init(offset: .seconds(30)))
+        try await store.release(grant, outcome: .notSent, now: .init(offset: .seconds(30)))
+        await rates.close()
+        #expect(await store.snapshot().activeCount == 0 && clock.pendingSleepCount == 0)
+    }
+
+    /// A complete 429 beyond the parser's node bound must retire local admission
+    /// after applying its head, rather than silently dropping hidden rate fields.
+    /// - Throws: Unexpected body classification, retry or owner cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func oversizedRateJSONClosesAdmission() async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let siblingRates = RateLimitCoordinator(clock: clock, store: store)
+        var body = Data(#"{"global":true,"retry_after":30,"padding":["#.utf8)
+        for index in 0..<100_001 {
+            if index > 0 { body.append(44) }
+            body.append(48)
+        }
+        body.append(contentsOf: Data("]}".utf8))
+        let payload = body
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in
+            HTTPResponse(status: 429, body: try RequestBody(bytes: payload,
+                contentType: "application/json").makeStream())
+        }])
+        let client = RESTClient(credential: .none, identity: identity, transport: peer, coordinator: rates, clock: clock,
+                                retryPolicy: .init(maximumAttempts: 2))
+        let endpoint = try Endpoint(method: "POST", path: ["write"], authentication: .none,
+                                    retrySafety: .unsafe, decode: { $0 })
+        do {
+            _ = try await client.execute(endpoint)
+            Issue.record("Expected the complete API rejection")
+        } catch let error as APIResponseError { #expect(error.status == 429) }
+        #expect(await peer.executionCount == 1)
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            try await rates.acquire(.init(identity: identity, route: "GET /other"))
+        }
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            try await siblingRates.acquire(.init(identity: identity, route: "GET /other"))
+        }
+        #expect(await rates.snapshot().activeCount == 0 && clock.pendingSleepCount == 0)
+        await siblingRates.close()
+    }
+
+    /// An unreadable oversized 429 body keeps mutation uncertainty and refuses
+    /// new work because a body-only global restriction may have been lost.
+    /// - Throws: Unexpected classification, admission or owner cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func bodyBeyondConfiguredReceiveBoundClosesAdmission() async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let siblingRates = RateLimitCoordinator(clock: clock, store: store)
+        let payload = Data(repeating: 32, count: 65)
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in
+            HTTPResponse(status: 429, body: try RequestBody(bytes: payload,
+                contentType: "application/json").makeStream())
+        }])
+        let client = RESTClient(credential: .none, identity: identity, transport: peer, coordinator: rates, clock: clock,
+                                maximumResponseBytes: 64)
+        let endpoint = try Endpoint(method: "POST", path: ["write"], authentication: .none,
+                                    retrySafety: .unsafe, decode: { $0 })
+        let evidence = HTTPSubmissionEvidence()
+        await #expect(throws: DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)) {
+            try await client.executeSingleAttempt(endpoint, deadline: .init(offset: .seconds(60)), evidence: evidence)
+        }
+        #expect(evidence.snapshot() == .possiblySubmitted)
+        #expect(await peer.executionCount == 1)
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            try await rates.acquire(.init(identity: identity, route: "GET /other"))
+        }
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            try await siblingRates.acquire(.init(identity: identity, route: "GET /other"))
+        }
+        #expect(await rates.snapshot().activeCount == 0 && clock.pendingSleepCount == 0)
+        await siblingRates.close()
+    }
+
     /// Complete body-only global rejections must block other routes for the whole supported delay.
     /// The late rejection remains definitive, and the unsafe POST must never retry automatically.
     /// - Parameter seconds: A delay around the obsolete one-day limit and at two days.

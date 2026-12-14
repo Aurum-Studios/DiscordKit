@@ -121,8 +121,9 @@ import Synchronization
         #expect(await store.snapshot().activeCount == 0)
     }
 
-    /// Bot global rejection cannot debit/block the IP window, and exempt interactions cannot create either global block.
-    /// Route-specific rejection still applies to the rejected interaction itself.
+    /// Bot and IP scopes remain separate. An exempt reporting operation does not debit
+    /// either startup budget, but its explicit global 429 restricts the selected scope.
+    /// Later exempt operations still bypass global admission while retaining route limits.
     /// - Throws: Unexpected admission/observation/cleanup failures fail the test.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func credentialGlobalAndInteractionExemptionRemainIndependent() async throws {
@@ -142,12 +143,72 @@ import Synchronization
         let exempt = try await Self.admit(exemptStore, request: request, now: now)
         try await exemptStore.complete(exempt, status: 429, headers: [], retryAfter: .seconds(5), global: true, now: now)
         let normal = try await Self.admit(exemptStore, request: .init(identity: identity, route: "GET /normal", egress: egress), now: now)
-        let ip = try await Self.admit(exemptStore, request: .init(identity: identity, route: "POST /ordinary-token", egress: egress,
-            usesEgressGlobalLimit: true), now: now)
-        for token in [normal, ip] { try await exemptStore.release(token, outcome: .uncertain, now: now) }
+        try await exemptStore.release(normal, outcome: .uncertain, now: now)
+        let ip = RateLimitRequest(identity: identity, route: "POST /ordinary-token", egress: egress,
+                                  usesEgressGlobalLimit: true)
+        try await Self.expectBlocked(exemptStore, request: ip, now: now, until: now.advanced(by: .seconds(5)))
         try await Self.expectBlocked(exemptStore, request: request, now: now, until: now.advanced(by: .seconds(5)))
+        let resumed = try await Self.admit(exemptStore, request: ip, now: now.advanced(by: .seconds(5)))
+        try await exemptStore.release(resumed, outcome: .notSent, now: now.advanced(by: .seconds(5)))
         #expect(await store.snapshot().activeCount == 0)
         #expect(await exemptStore.snapshot().activeCount == 0)
+    }
+
+    /// A typed interaction may skip ordinary credential-global quota, but an explicit
+    /// 429 it reports still restricts normal siblings on the same shared authority.
+    /// - Throws: Unexpected ownership, response or recovery failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func exemptReporterPropagatesExplicitGlobalRejection() async throws {
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(initialGlobalRequestsPerSecond: 1))
+        let now = ManualClock.Instant(), identity = RateLimitIdentity()
+        let callback = RateLimitRequest(identity: identity, route: "POST /callback", usesGlobalLimit: false)
+        let source = try await Self.admit(store, request: callback, now: now)
+        try await store.complete(source, status: 429, headers: [], retryAfter: .seconds(30), global: true, now: now)
+        let sibling = RateLimitRequest(identity: identity, route: "GET /bot")
+        try await Self.expectBlocked(store, request: sibling, now: now, until: now.advanced(by: .seconds(30)))
+        let independent = try await Self.admit(store, request: .init(identity: .init(), route: "GET /other"), now: now)
+        try await store.release(independent, outcome: .notSent, now: now)
+        let otherCallback = try await Self.admit(store, request: .init(identity: identity, route: "POST /other-callback",
+                                                                        usesGlobalLimit: false), now: now)
+        try await store.release(otherCallback, outcome: .notSent, now: now)
+        let recovered = try await Self.admit(store, request: sibling, now: now.advanced(by: .seconds(30)))
+        try await store.release(recovered, outcome: .notSent, now: now.advanced(by: .seconds(30)))
+        #expect(await store.snapshot().activeCount == 0)
+    }
+
+    /// A globally exempt request reserves room for an explicit 429 restriction without
+    /// consuming ordinary global quota. One fewer row rejects before admission.
+    /// - Parameter outbound: Select the IP-global response row instead of credential-global.
+    /// - Throws: Unexpected exact-cap admission or response-retention failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func exemptGlobalResponseFitsExactMetadataCap(_ outbound: Bool) async throws {
+        let required = outbound ? 4 : 3
+        let now = ManualClock.Instant(), id = RateLimitIdentity(), ip = UUID()
+        let source = RateLimitRequest(identity: id, route: "POST /exempt", egress: outbound ? ip : nil,
+                                      usesGlobalLimit: false, usesEgressGlobalLimit: outbound)
+        for capacity in [required - 1, required] {
+            let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: capacity))
+            if capacity < required {
+                await #expect(throws: RateLimitFailure.metadataFull) {
+                    _ = try await store.reserve(source, now: now)
+                }
+                #expect(await store.snapshot().activeCount == 0)
+                continue
+            }
+            let token = try await Self.admit(store, request: source, now: now)
+            let before = await store.snapshot()
+            #expect(before.metadataCount + before.reservedMetadataCount == required)
+            try await store.complete(token, status: 429, headers: [
+                .init(name: "X-RateLimit-Bucket", value: "response")
+            ], retryAfter: .seconds(30), global: true, now: now)
+            let sibling = RateLimitRequest(identity: outbound ? .init() : id, route: "GET /normal",
+                                           egress: outbound ? ip : nil, usesEgressGlobalLimit: outbound)
+            try await Self.expectBlocked(store, request: sibling, now: now,
+                                         until: now.advanced(by: .seconds(30)))
+            let after = await store.snapshot()
+            #expect(after.activeCount == 0 && after.reservedMetadataCount == 0 && after.metadataCount <= required)
+        }
     }
 
     /// Route refusal retains its earlier IP debit but releases concurrency, allowing the entire next IP window.
@@ -225,7 +286,7 @@ import Synchronization
             await #expect(throws: RateLimitFailure.metadataFull) { try await store.reserve(request, now: now) }
             let snapshot = await store.snapshot()
             #expect(snapshot.activeCount == 0 && snapshot.metadataCount == 0 && snapshot.reservedMetadataCount == 0)
-            if cap >= 2 {
+            if cap >= 3 {
                 let replacement = try await Self.admit(store, request: .init(identity: .init(), route: "POST /exempt",
                                                                              usesGlobalLimit: false), now: now)
                 try await store.release(replacement, outcome: .notSent, now: now)
@@ -238,7 +299,7 @@ import Synchronization
     /// - Throws: Unexpected denial or cleanup error at exact capacity.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func overlappingCompletionCredits() async throws {
-        let policy = SchedulingPolicy(maximumMetadata: 6, invalidRequestThreshold: 1)
+        let policy = SchedulingPolicy(maximumMetadata: 8, invalidRequestThreshold: 1)
         let store = InProcessRateLimitStore<ManualClock.Instant>(policy: policy)
         let clock = ManualClock(), ip = UUID()
         let left = RateLimitCoordinator(clock: clock, store: store)
@@ -251,7 +312,7 @@ import Synchronization
         async let second = right.acquire(b)
         let (one, two) = try await (first, second)
         let pending = await store.snapshot()
-        #expect(pending.metadataCount + pending.reservedMetadataCount == 6)
+        #expect(pending.metadataCount + pending.reservedMetadataCount == 8)
         await #expect(throws: RateLimitFailure.metadataFull) {
             _ = try await store.reserve(.init(identity: .init(), route: "POST /other", usesGlobalLimit: false), now: clock.now)
         }
@@ -291,7 +352,7 @@ import Synchronization
     @Test func observationInvalidatesUnpublishedGrant() async throws {
         let ready = TestBarrier(), resume = TestBarrier(), armed = Mutex(false)
         let now = ManualClock.Instant()
-        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 5)) { stage in
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 7)) { stage in
             if stage == .routeDebited && armed.withLock({ $0 }) {
                 ready.open()
                 try await resume.wait()

@@ -27,6 +27,11 @@ Give each upload attempt its own fresh producer. Closing that producer or an act
 file early now ends the attempt with the built-in adapter's `invalidRequest`. Typed REST preserves
 that preflight error. Return natural EOF for an intentional empty body. An interrupted response
 after submission still requires reconciliation, even if the server sent a 429 head.
+For a complete 429 within the configured response-byte limit, REST applies body-derived
+rate delays before returning a cancellation that arrived during post-EOF cleanup.
+If a 429 exceeds the receive or JSON parser resource bounds, replace the affected
+coordinator and built-in shared authority only after reconciling its rate state.
+The attempted response records a conservative shared restriction first.
 
 Foundation HTTP requests `Accept-Encoding: identity` by default. Update outbound-header fixtures
 and account for potentially larger transfers. An explicit preference is honored. A compressed
@@ -35,12 +40,21 @@ to accept it. When native evidence is unavailable, an unsafe write stays uncerta
 a failed body read if Foundation cannot verify a declared length. Forward the original stream
 when rebuilding response metadata. If you transform the body, validate its original framing,
 propagate read failures and report the size of the delivered bytes. See [transport completion](Transport.md#http-submission-and-completion).
+URLSession can hide the final boundary of a chunked response. Foundation treats a
+bodyful reply with no verifiable declared length as incomplete, including one whose
+decoded stream reached EOF; unsafe callers must reconcile its outcome. Explicit
+zero-length and protocol-bodyless replies remain usable.
 
 Keep rate metadata intact across adapter boundaries. Identical duplicates and comma-joined
 rate fields are equivalent. Conflicting observations can delay admission until the latest
 applicable reset. The [rate rules](HTTP.md#retry-safety) describe the exact scope and count
 behavior. For fair serialization at one active slot, share one coordinator and align its local
 limits with the shared store. A store alone cannot order separate queues.
+When a sibling response resolves a provisional bucket association, a local parked
+caller rechecks the shared store immediately. An actual zero or uncertain debit
+continues to block it. External store implementations must preserve possible debits
+through every applicable sibling window and retain the original association until
+each outstanding response has settled.
 
 **T26 compatibility inventory.** The new overloads make untyped references such as
 `let reserve = store.reserve` and `let acquire = rates.acquire` ambiguous. Direct calls keep

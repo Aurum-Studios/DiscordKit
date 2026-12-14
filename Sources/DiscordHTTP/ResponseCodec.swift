@@ -17,7 +17,9 @@ public enum ResponseBody {
     /// - Returns: Complete response bytes after stream cleanup.
     /// - Throws: Collection failures or an invalid response for forced termination or invalid framing.
     static func collectResponse(_ response: HTTPResponse, method: String, maximumBytes: Int) async throws -> Data {
-        let bytes = try await collect(response.body, maximumBytes: maximumBytes)
+        // REST must finalize a fully received restriction before propagating a
+        // cancellation that arrives while the producer's cleanup is joining.
+        let bytes = try await collect(response.body, maximumBytes: maximumBytes, checkAfterEOF: false)
         if let body = response.body, !(await body.reachedEOF) { throw DiscordError.transport(.invalidResponse) }
         let framing = HTTPBodyFraming(method: method, status: response.status, headers: response.headers)
         guard framing.accepts(delivered: response.body == nil ? nil : bytes.count,
@@ -35,6 +37,18 @@ public enum ResponseBody {
     /// - Throws: Cancellation, producer failures, or safe validation/limit errors. The stream is
     ///   closed after EOF, cancellation, invalid configuration, oversized data and producer failure.
     public static func collect(_ stream: BodyStream?, maximumBytes: Int) async throws -> Data {
+        try await collect(stream, maximumBytes: maximumBytes, checkAfterEOF: true)
+    }
+
+    /// Collects one bounded stream while allowing REST to defer post-EOF cancellation
+    /// until after it has committed complete response metadata to the rate authority.
+    /// - Parameters:
+    ///   - stream: Owned response source, if present.
+    ///   - maximumBytes: Positive collected-byte ceiling.
+    ///   - checkAfterEOF: Whether cancellation after natural EOF replaces the bytes.
+    /// - Returns: Complete bytes after joined source cleanup.
+    /// - Throws: Cancellation before EOF, source failure, or a byte/limit violation.
+    private static func collect(_ stream: BodyStream?, maximumBytes: Int, checkAfterEOF: Bool) async throws -> Data {
         do {
             guard maximumBytes > 0 else { throw DiscordError.validation(.invalidValue) }
             try Task.checkCancellation()
@@ -46,7 +60,12 @@ public enum ResponseBody {
                 }
                 await stream.close()
             }
-            try Task.checkCancellation()
+            let naturalEOF: Bool
+            if let stream { naturalEOF = await stream.reachedEOF }
+            else { naturalEOF = false }
+            if checkAfterEOF || !naturalEOF {
+                try Task.checkCancellation()
+            }
             return bytes
         } catch {
             await stream?.close()

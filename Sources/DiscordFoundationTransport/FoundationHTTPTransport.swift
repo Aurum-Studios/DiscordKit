@@ -121,6 +121,18 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                     throw FoundationTransportFailure.bodyLimitExceeded(limit: configuration.maximumResponseBodyBytes)
                 }
                 let framing = HTTPBodyFraming(method: request.method, status: response.statusCode, headers: headers)
+                // URLSession may normalize a chunked reply to an identity-encoded,
+                // unknown-length stream and report EOF after a missing final chunk.
+                // Only a declared length or a bodyless response proves completion
+                // without access to the producer's original message boundary.
+                let hasProvableEnd: Bool
+                switch framing {
+                case .declared: hasProvableEnd = true
+                case .unrestricted:
+                    hasProvableEnd = request.method == "HEAD" || response.statusCode == 204 ||
+                        response.statusCode == 304 || (request.method == "CONNECT" && response.statusCode < 300)
+                case .streamed, .invalid: hasProvableEnd = false
+                }
                 let measure: (@Sendable (Int) -> Int64?)?
                 if let coding = response.value(forHTTPHeaderField: "Content-Encoding"),
                    coding.split(separator: ",").contains(where: {
@@ -133,7 +145,7 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                 } else { measure = nil }
                 let source = FoundationHTTPBody(bytes: bytes, owner: owner, identifier: reserved,
                                                 configuration: configuration, context: context,
-                                                acceptsEnd: { framing.accepts(delivered: $0, encodedLength: measure) })
+                                                acceptsEnd: { hasProvableEnd && framing.accepts(delivered: $0, encodedLength: measure) })
                 var body = try BodyStream(maximumChunkBytes: configuration.responseChunkBytes,
                                           next: { try await source.next() }, close: { await source.close() })
                 // Evidence follows the original stream through public response reconstruction.

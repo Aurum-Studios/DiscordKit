@@ -91,7 +91,7 @@ import Testing
     /// - Throws: Unexpected setup, admission or cleanup errors.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func allLiveThenExpiry() async throws {
-        let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock, policy: .init(maximumMetadata: 4))
+        let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock, policy: .init(maximumMetadata: 5))
         let headers = [Self.bucket, HTTPHeader(name: "X-RateLimit-Remaining", value: "0"),
                        HTTPHeader(name: "X-RateLimit-Reset-After", value: "10")]
         let step: ScriptedHTTPTransport.Step = { _ in HTTPResponse(status: 204, headers: headers) }
@@ -124,7 +124,7 @@ import Testing
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func conservativeRediscovery() async throws {
         let clock = ManualClock(), identity = RateLimitIdentity()
-        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 7))
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 8))
         let rates = RateLimitCoordinator(clock: clock, store: store)
         let a = RateLimitRequest(identity: identity, route: "GET /a", majorResource: "one", usesGlobalLimit: false)
         let b = RateLimitRequest(identity: identity, route: "GET /b", majorResource: "one", usesGlobalLimit: false)
@@ -192,7 +192,7 @@ import Testing
     /// - Throws: Unexpected preflight or cleanup failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func unresolvedAcrossReset() async throws {
-        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 2))
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 3))
         let now = ManualClock.Instant(), later = now.advanced(by: .seconds(2))
         let a = RateLimitRequest(identity: .init(), route: "POST /a", usesGlobalLimit: false)
         let b = RateLimitRequest(identity: .init(), route: "POST /b", usesGlobalLimit: false)
@@ -251,7 +251,7 @@ import Testing
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func hashChangeAfterRetirementFencesSibling() async throws {
         let clock = ManualClock(), identity = RateLimitIdentity()
-        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 8))
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 11))
         let rates = RateLimitCoordinator(clock: clock, store: store)
         let a = RateLimitRequest(identity: identity, route: "GET /first", majorResource: "one", usesGlobalLimit: false)
         let b = RateLimitRequest(identity: identity, route: "GET /second", majorResource: "one", usesGlobalLimit: false)
@@ -261,8 +261,9 @@ import Testing
         }
         try clock.advance(by: .seconds(1))
         var held: [RateLimitReservation<ManualClock.Instant>] = []
-        for _ in 1...3 {
-            held.append(try await rates.acquire(.init(identity: .init(), route: "POST /pressure", usesGlobalLimit: false)))
+        for index in 1...3 {
+            held.append(try await rates.acquire(.init(identity: .init(), route: "POST /pressure/\(index)",
+                                                      usesGlobalLimit: false)))
         }
         for grant in held { try await rates.release(grant, outcome: .notSent) }
         try clock.advance(by: .seconds(1))

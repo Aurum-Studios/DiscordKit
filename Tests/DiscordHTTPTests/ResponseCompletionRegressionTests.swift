@@ -66,6 +66,60 @@ struct ResponseCompletionRegressionTests {
         }
     }
 
+    /// Cancellation while joining cleanup cannot discard a completed body's global delay.
+    /// The original mutation still reports cancellation and is never replayed.
+    /// - Throws: Fixture, completion or rate-accounting failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func cancellationAfterEOFStillCommitsBodyRestriction() async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let cleanup = TestBarrier(), pulls = Mutex(0)
+        let payload = Data(#"{"global":true,"retry_after":30}"#.utf8)
+        let stream = try BodyStream(maximumChunkBytes: payload.count, next: {
+            let index = pulls.withLock { value in defer { value += 1 }; return value }
+            return index == 0 ? payload : nil
+        }, close: { try? await cleanup.wait() })
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in HTTPResponse(status: 429, body: stream) }])
+        let client = RESTClient(credential: .none, identity: identity, transport: peer, coordinator: rates, clock: clock)
+        let endpoint = try Endpoint(method: "POST", path: ["write"], authentication: .none,
+                                    retrySafety: .unsafe, decode: { $0 })
+        let evidence = HTTPSubmissionEvidence()
+        let operation = Task {
+            try await client.executeSingleAttempt(endpoint, deadline: .init(offset: .seconds(60)), evidence: evidence)
+        }
+        do {
+            try await waitForRESTEvent("completed body cleanup") {
+                guard cleanup.waitingCount == 1 else { return false }
+                return await stream.reachedEOF
+            }
+            operation.cancel()
+            cleanup.open()
+            switch await operation.result {
+            case .failure(DiscordError.unknownMutationOutcome(.cancelledAfterSubmission)): break
+            case .failure(let error): throw error
+            case .success: Issue.record("Cancelled mutation reported a definite rejection")
+            }
+            #expect(evidence.snapshot() == .possiblySubmitted)
+            #expect(await peer.executionCount == 1)
+            let other = RateLimitRequest(identity: identity, route: "GET /other")
+            switch try await store.reserve(other, now: .init(offset: .seconds(2))) {
+            case .retry(let until): #expect(until.offset == .seconds(30))
+            case .admitted(let grant):
+                try await store.release(grant, outcome: .notSent, now: .init(offset: .seconds(2)))
+                Issue.record("Cancelled cleanup lost the completed global restriction")
+            }
+        } catch {
+            operation.cancel()
+            cleanup.open()
+            _ = await operation.result
+            await rates.close()
+            throw error
+        }
+        await rates.close()
+        #expect(await store.snapshot().activeCount == 0 && clock.pendingSleepCount == 0)
+    }
+
     /// Runs one rejection and independently checks the reservation, global block and effect count.
     /// - Parameters:
     ///   - mode: Framing or producer termination under test. Only the complete control can retry.

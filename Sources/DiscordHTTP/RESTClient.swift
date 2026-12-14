@@ -510,33 +510,73 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         }
         catch {
             let failure = submissionFailure(error, safety: endpoint.retrySafety)
+            // A 429 body that exceeds the agreed receive bound may conceal a
+            // longer or global restriction. Apply its head, then stop new
+            // admissions rather than silently learning a shorter allowance.
+            let bodyExceededLimit: Bool
+            if let error = error as? DiscordError, case .transport(.limitExceeded) = error {
+                bodyExceededLimit = response.status == 429
+            } else { bodyExceededLimit = false }
             if let timing, let bodyStarted {
                 timing.record(.httpBody, since: bodyStarted, outcome: OperationTiming.outcome(for: failure))
             }
             body?.end(Self.intervalOutcome(for: failure))
-            do { try await coordinator.complete(reservation, status: response.status, headers: response.headers) }
+            // Invalidate shared admission before the next actor hop can grant
+            // another request against a body-derived restriction we cannot read.
+            if bodyExceededLimit { await coordinator.invalidateRateEvidence() }
+            do {
+                try await coordinator.complete(reservation, status: response.status, headers: response.headers,
+                                               retryAfter: bodyExceededLimit ? .seconds(2_592_000) : nil,
+                                               global: bodyExceededLimit)
+            }
             catch { await recordOwnerFailure(error) }
             await recordOwnerFailure(error)
             throw submissionFailure(error, safety: endpoint.retrySafety)
         }
         var retryAfter: Duration?
         var global = false
-        if response.status == 429,
-           case .object(let object) = try? JSONValue.parse(data) {
-            if case .number(let number) = object["retry_after"] {
-                retryAfter = RateLimitDelay.parse(number.rawValue)
+        var bodyParseBoundExceeded = false
+        if response.status == 429 {
+            do {
+                if case .object(let object) = try JSONValue.parse(data, limits: .init(maximumBytes: maximumResponseBytes)) {
+                    if case .number(let number) = object["retry_after"] {
+                        retryAfter = RateLimitDelay.parse(number.rawValue)
+                    }
+                    if case .bool(let value) = object["global"] { global = value }
+                }
+            } catch let error as JSONValueError {
+                switch error {
+                case .maximumBytesExceeded, .maximumDepthExceeded, .maximumNodesExceeded, .invalidLimits:
+                    bodyParseBoundExceeded = true
+                case .malformed, .duplicateKey, .invalidNumber: break
+                }
+            } catch {
+                // Malformed or unrecognized JSON contributes no body-derived restriction.
             }
-            if case .bool(let value) = object["global"] { global = value }
         }
+        if bodyParseBoundExceeded { await coordinator.invalidateRateEvidence() }
         do {
             try await coordinator.complete(reservation, status: response.status, headers: response.headers,
-                                           retryAfter: retryAfter, global: global)
+                                           retryAfter: bodyParseBoundExceeded ? .seconds(2_592_000) : retryAfter,
+                                           global: bodyParseBoundExceeded || global)
         } catch {
             await recordOwnerFailure(error)
             if endpoint.retrySafety == .unsafe { throw submissionFailure(error, safety: .unsafe) }
             throw error
         }
         DiscordLog.makeLogger("http.execution").trace("REST attempt admission released after response observation", metadata: ["dk.event": "http.request.completed", "dk.status": .stringConvertible(response.status)])
+        if bodyParseBoundExceeded {
+            // The complete 429 proves rejection, but the configured parser
+            // cannot interpret all of its possible rate fields. Shared
+            // admission was already invalidated before completion suspended.
+            if Task.isCancelled { throw submissionFailure(CancellationError(), safety: endpoint.retrySafety) }
+            evidence.markRejected()
+            throw APIResponseError(status: response.status, headers: response.headers, body: data)
+        }
+        // The body can reach natural EOF before cancellation interrupts joined
+        // cleanup. Its restriction is now committed, but the caller still owns
+        // the cancellation outcome and must not enter the retry path.
+        if Task.isCancelled { throw submissionFailure(CancellationError(), safety: endpoint.retrySafety) }
         if response.status == 429 { evidence.markRejected() }
         return WireReply(expiredGrant: clock.now >= reservation.expiresAt,
                          status: response.status, headers: response.headers, data: data)

@@ -61,7 +61,7 @@ import Testing
     /// - Throws: Unexpected authority errors or a missing required admission.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func migrationMovesAliasesAndUnrepresentedSendOnce() async throws {
-        let store = makeStore(metadata: 5), now = Instant(), identity = RateLimitIdentity()
+        let store = makeStore(metadata: 6), now = Instant(), identity = RateLimitIdentity()
         let a = request(identity, route: "GET /migration/a"), b = request(identity, route: "GET /migration/b")
         let c = request(identity, route: "GET /migration/c")
         let first = try await admit(store, a, at: now)
@@ -72,7 +72,7 @@ import Testing
         let uncertain = try await admit(store, c, at: now)
         let destination = try await admit(store, b, at: now)
         try await store.complete(destination, status: 200, headers: headers(bucket: "new", remaining: 7), now: now)
-        #expect(await store.snapshot().reservedMetadataCount == 0)
+        #expect(await store.snapshot().reservedMetadataCount == 1)
         try await store.complete(migrating, status: 200, headers: headers(bucket: "new", remaining: 8), now: now)
         try await store.release(uncertain, outcome: .uncertain, now: now)
         try await consume(store, c, count: 6, at: now)
@@ -282,7 +282,7 @@ import Testing
     /// - Throws: Unexpected authority errors or a missing required admission.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func aliasMetadataRemainsBounded() async throws {
-        let store = makeStore(metadata: 2), now = Instant(), identity = RateLimitIdentity()
+        let store = makeStore(metadata: 3), now = Instant(), identity = RateLimitIdentity()
         let item = request(identity, route: "GET /bounded")
         let token = try await admit(store, item, at: now)
         try await store.complete(token, status: 200, headers: headers(remaining: 9), now: now)
@@ -295,7 +295,7 @@ import Testing
 
     /// Creates finite scenario policy with a ten-second provisional window to expose accidental startup inheritance.
     /// - Parameters:
-    ///   - metadata: Aggregate key/alias ceiling; two forces one partition for exact capacity checks.
+    ///   - metadata: Aggregate key/alias ceiling; three forces one partition for exact capacity checks.
     ///   - lifetime: Inclusive reservation expiry in the same virtual time domain.
     ///   - invalidThreshold: Outbound-IP invalid-response threshold; one isolates the protection-scope case.
     /// - Returns: Empty production authority with no tasks or external dependencies.

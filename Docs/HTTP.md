@@ -72,6 +72,10 @@ major-resource identities, relative fractional reset delays and user/shared/glob
 429 restrictions. Provisional windows are conservative; the initial configurable
 50 requests/second is startup policy, not a permanent replacement for server limits.
 Documented interaction operations can explicitly opt out of the bot-global limit.
+If an exempt operation itself reports an explicit global 429, the store applies that
+restriction to normal requests sharing its credential or outbound IP authority.
+Other exempt operations continue to bypass ordinary global admission. The reporting
+operation's route restriction still applies to that route.
 Shared-resource restrictions and invalid-response pressure compose across identities.
 The configurable default invalid-response trip threshold is 9,000; the quiet-window
 implementation is deliberately conservative relative to Discord's documented limit.
@@ -93,7 +97,11 @@ and admitting wire attempts use the concurrency budget.
 
 Local completion and queue removal notify the oldest eligible waiter directly.
 Ordering waiters no longer poll for a released partition. Rate waiters still ask
-the shared store for every grant and respect its retry instant. A local completion
+the shared store for every grant and respect its retry instant. A completion or release
+for the same identity also rechecks parked local rate waiters through the
+store. A timely distinct bucket confirmation can therefore wake a waiter before its
+previous retry bound. A measured zero, unsettled possible debit or shared block still
+holds that waiter; the notification itself grants no permission. A local completion
 cannot shorten a learned reset or reveal another process's completion. One shared
 timer covers queued deadlines and authority retries. While an outstanding sibling
 alone prevents discovery, the in-process store requests another check after
@@ -103,18 +111,25 @@ Closing or losing authority wakes queued callers to reject them. Active operatio
 retain caller ownership and must still finish their cleanup.
 
 Each grant pins its scopes and reserves space for the largest supported response before transport.
-A cold exempt callback needs two identity entries for the bucket and its route alias. A bot request
-also needs its global row. A nonempty major needs room for a shared block. Configuring an outbound IP
-adds invalid-response accounting and, when applicable, the IP-global row in place of the bot-global
-row. Collocated requirements combine and overlapping owners share the same keyed credit. Read
-`metadataCount` and `reservedMetadataCount` together. With three entries, a second unrelated callback
-can fail locally with `metadataFull` while the first bucket is live. No request was sent for that
-refusal. A different eligible scope can still proceed.
+A cold exempt callback needs three identity entries: bucket, route alias and a possible explicit
+credential-global rejection. That last entry is response capacity only; the callback does not debit
+or wait for ordinary global quota on admission. A bot request also needs its global row, but debits
+it on admission. A nonempty major needs room for a shared block. Configuring an outbound IP adds
+invalid-response accounting and, when applicable, pins the IP-global response row in place of the
+bot-global row, even for an exempt reporter. Collocated requirements combine and overlapping owners
+share the same keyed credit. Read `metadataCount` and `reservedMetadataCount` together. With three
+entries, a second unrelated callback can fail locally with `metadataFull` while the first bucket is
+live. No request was sent for that refusal. A different eligible scope can still proceed.
 
 External authorities must make the same guarantee across clients. Fence changes to overlapping scopes
 between admission checks and grant publication. Match the full reservation, observe a response once and
 retain ownership through finalization. Keep all debits on cancellation. Lost observations require
-reconciliation and block further grants.
+reconciliation and block further grants. If an accepted 429 body exceeds the supported
+rate-parser bound, the client completes that response as a credential-wide restriction
+through the maximum supported 30-day delay. Every backend must make that shared
+observation atomic and binding across its clients. The in-process authority also
+permanently closes admission after this parse failure; external backends must provide
+equivalent fail-closed authority handling for their own process and shared store.
 
 On pressure the store retires complete identity and major groups only after their debits, pins,
 restrictions and any known token lifetime end. Missing lifetime information allows safe idle retirement.
@@ -127,7 +142,14 @@ until a timely hash confirms where the send belongs. A blank bucket name cannot 
 
 While a probe is unresolved, the store keeps the sibling group together. If a sibling could have refilled
 before the probe finished, its debit stays charged through a full interval from completion or
-uncertain release. A longer window that has yet to refill keeps its original horizon. Unrelated majors remain independently eligible.
+uncertain release. Contradictory bucket replies and withdrawn hints keep a possible
+debit on the existing bounded row. Later sibling observations can extend its applicable
+window, while an elapsed sibling window retires that sibling's old charge independently.
+Metadata pressure retains the unresolved row through that possible horizon, and another
+probe of its own route waits until its bucket association is proven or the horizon ends.
+A count without a measured limit expires at its reset even if an owner is still open;
+the possible send remains charged once when its bucket is learned. A longer window that
+has yet to refill keeps its original horizon. Unrelated majors remain independently eligible.
 A completed send carries its open credential-global or egress-global debit into an elapsed window
 even when completion observes the reset first. Shared and invalid windows retain their own lifetimes.
 See [rate admission and fairness](Scalability.md#rate-admission-and-fairness). Partition skew
@@ -190,7 +212,7 @@ The in-process authority applies the following rules without parsing arbitrary h
 | Repeated relative delays | Use the longest valid delay. Ignore malformed competitors and HTTP dates. |
 | Scope and global flag | Apply every indicated shared and global restriction. Only an unambiguously shared 429 avoids the invalid-response counter. A 401 or 403 always counts when egress accounting is configured. |
 | Remaining and limit | Identical counts agree. A zero wins. Conflicting counts give no new allowance or acknowledgment. Multiple valid limits use the smallest one. |
-| Bucket hash | Identical nonblank hashes agree. Contradictory hashes cannot prove separation. Hold the possible debit across the same identity and major through the latest applicable reset. |
+| Bucket hash | Identical nonblank hashes agree. Contradictory hashes cannot prove separation. Charge the possible debit through each plausible sibling's own applicable window. |
 
 The store tracks remaining allowance, absolute reset and recurring capacity separately. On a
 hash change it retains measured bounds from both rows and charges possible sends once, even
@@ -199,7 +221,9 @@ limit. A remaining count expires with its window. The next refill uses a measure
 the startup guard. A rediscovery reply missing the hash cannot teach a larger refill, and
 a late reset cannot speed up the provisional interval. A later uncontested confirmation
 of the current hash can update the refill policy. An older overlapping reply cannot erase
-restrictions brought in by migration.
+restrictions brought in by migration. A live grant retains its original bucket association
+until finalization, so two late replies cannot discard a former hash's zero after another
+pending response recreates it.
 
 A late 401 or 403 with zero remaining still exhausts the window. When a late change abandons a
 hash, that zero also covers an older request that re-creates the hash. An explicit lower limit

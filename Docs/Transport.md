@@ -86,7 +86,12 @@ A closed iterator can return `nil` after either natural completion or forced ter
 a natural end can establish completion. REST also checks framing. A bodyless HEAD or 304 can
 describe another representation. Otherwise a positive `Content-Length` requires a stream,
 and raw bytes must match the declared count even if a coding is present. A chunked response
-needs a stream to signal the final boundary. If an adapter rejects an oversized
+needs proof of its final boundary from the original producer. URLSession can normalize a
+chunked response to an identity-coded stream with no declared length and return EOF after
+the final chunk is missing. Foundation treats such bodyful, unknown-length replies as
+unverified, including a complete chunked reply when it cannot prove its original end.
+An unsafe request stays uncertain and the stream cannot be forwarded as a new upload.
+NIO accepts a chunked reply only after its decoder observes the message end. If an adapter rejects an oversized
 advertised length, it retains one response head for the matching grant. REST applies its restrictions
 before releasing ownership, without treating the response as complete. The body cap still applies.
 NIO bounds headers at the decoder. Foundation exposes URLSession's normalized fields.
@@ -111,6 +116,18 @@ and uncertainty. A separate metrics observer may see response metadata on some s
 The metrics callback alone cannot authorize replay or create a second rate observation.
 A timeout alone supplies no global delay. A head already received by the adapter still
 goes to the authority even if the handoff fails.
+
+For a fully received 429, REST parses body-derived `retry_after` and `global` fields
+within the configured response-byte limit, eight MiB by default. The separate one MiB
+error-diagnostic retention limit does not truncate this rate observation. If cancellation
+arrives after natural EOF while producer cleanup joins, REST commits the complete
+restriction before returning the caller's cancellation outcome. Incomplete bodies remain
+uncertain and can contribute only trustworthy restrictions from the response head. If a
+429 body exceeds the configured receive cap, or complete JSON exceeds the bounded parser's
+depth or node limits, REST commits its trustworthy head with the maximum supported
+30-day global hold, invalidates the shared built-in authority and permits no automatic
+retry. A complete rejection remains inspectable as
+an API error; an interrupted oversized body keeps mutation uncertainty.
 
 Report a full pool before entering the gate. Typed REST preserves the built-in pool error without
 retrying. Once submission begins, the same certainty about non-delivery is unavailable.
