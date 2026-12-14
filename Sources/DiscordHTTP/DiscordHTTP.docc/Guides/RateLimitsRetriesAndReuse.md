@@ -20,7 +20,10 @@ For opt-in initial headroom use `try SchedulingPolicy(reservedInitialRequests: 2
 store**. This leaves 62 default active slots for ordinary requests. Give the initial and ordinary
 coordinators their own bounded transports within the host connection budget. Only typed initial
 callbacks may use the reserved share. Public scheduling labels, edits and follow-ups remain ordinary.
-Use zero at a one-slot limit. Shared quotas, per-identity ceilings and metadata pressure still apply.
+At a one-slot limit use zero and a common coordinator for fair serialization. Independent
+coordinators order only their own waiters. Shared quotas, per-identity ceilings and metadata
+pressure still apply. Before submission, typed REST returns the adapter's pool refusal directly,
+without retrying.
 
 Local ownership release notifies the oldest eligible waiter without an ordering poll. One shared timer covers queued deadlines and shared-authority retries. A retry that is already eligible when that timer starts wakes immediately and rechecks the authority; it does not wait for the queue deadline. The authority still decides every rate grant; local notifications never shorten its retry instant or refund quota. ``SchedulingPolicy/fairnessInterval`` bounds minimum authority retry spacing, including rechecks for changes outside this coordinator. Close wakes queued callers to reject them while active operations retain cleanup ownership.
 
@@ -40,7 +43,13 @@ An unavailable store fails closed. Do not respond by creating an independent fre
 For a complete 429, the in-process store uses the longest supported relative delay in the body or
 headers. If the response identifies a shared or global restriction, the store applies this delay to
 that scope as a conservative client policy. A stale response may extend a block while its evidence
-cannot shorten the learned replenishment interval or provide positive quota.
+cannot shorten the learned replenishment interval or provide positive quota. A late bucket
+change preserves the later reset and tighter limit even with a missing remaining count. A zero
+on a late 401 or 403 can still exhaust the window. The store evaluates repeated numeric delays
+individually, including fields combined by URLSession.
+
+A forced close or oversized response leaves an unsafe submission uncertain. The adapter still
+passes known restrictions to the shared authority. Reconcile the operation before trying again.
 
 A deadline bounds admission, backoff, transport and body EOF. An expiry or cancellation after possible submission cannot recall network bytes. Preserve that uncertainty in application state and reconcile against a fresh authoritative read.
 
@@ -63,7 +72,9 @@ Use injected peers and clocks to assert one send for concurrent equivalent reads
 ### Retain learned headroom without refunding sends
 
 After metadata retirement, a route probe with a possible shared debit stays charged through its
-learned siblings' applicable reset. A completed request also carries open global ownership into
+learned siblings' applicable reset. When a probe spans the earliest possible refill, its
+debit covers a full possible interval from the time it joins. Only a timely, nonblank hash
+confirms the mapping. A completed request also carries open global ownership into
 an elapsed credential or egress window, even when no competing caller has refreshed that window.
 
 External authorities can report committed rows and separate response capacity through a

@@ -12,6 +12,11 @@ remains opaque. A cancelled or expired claim closes the upload and returns admis
 The `foundation.http.submitted` trace records that the claim succeeded and the native call was
 entered. It is emitted when that call returns or throws, before processing its result.
 
+If all operation slots are in use, typed REST preserves `FoundationTransportFailure.admissionRejected`.
+If an advertised body exceeds the cap after submission, the adapter retains the normalized response
+head for rate accounting. REST considers each numeric delay when URLSession combines repeated fields.
+Closing the session while a response is incomplete leaves a submitted mutation uncertain.
+
 ### Configure before performing I/O
 
 ``FoundationTransportConfiguration`` validates finite operation, body, chunk, message and timeout limits. ``FoundationHTTPTransport`` stores configuration; actual requests begin through its transport operation. The product does not implement Discord authentication, rate admission or REST retries.

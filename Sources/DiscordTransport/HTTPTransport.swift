@@ -78,6 +78,13 @@ public struct HTTPResponse: Sendable, CustomStringConvertible, CustomDebugString
     public var customMirror: Mirror { Mirror(self, children: ["status": status]) }
 }
 
+/// Lets REST recognize a built-in adapter's local rejection without importing that adapter.
+/// The submission gate remains the authority on whether any transfer could have started.
+package protocol HTTPTransportAdmissionFailure: Error {
+    /// True only for a payload-free pool refusal safe to propagate to the caller unchanged.
+    var isCapacityRefusal: Bool { get }
+}
+
 /// A cancellable HTTP exchange with no Discord routes, authentication, or retry policy.
 public protocol HTTPTransport: Sendable {
     /// Sends once and transfers successful response-body ownership to the caller.

@@ -98,7 +98,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     /// - Returns: Decoded result; empty/204 semantics follow the descriptor's decoder.
     /// - Throws: Safe API/validation/admission/transport failures, cancellation, deadline expiry,
     ///   or indeterminate mutation outcome when an unsafe send may already have succeeded.
-    ///   Decoder errors are replaced with a safe invalid-response category.
+    ///   A built-in adapter's pre-submission pool refusal retains its original typed error
+    ///   without an automatic retry. Decoder errors use a safe invalid-response category.
     public func execute<Response: Sendable>(_ endpoint: Endpoint<Response>, deadline: C.Instant? = nil) async throws -> Response {
         try await execute(endpoint, deadline: deadline, allowsRetries: true)
     }
@@ -421,6 +422,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             throw error
         }
         let gate = HTTPSubmissionGate(context: context, expiresAt: reservation.expiresAt)
+        gate.captureResponseHead()
         let request: HTTPRequest
         let construction = phaseTiming?.begin(.construction)
         do {
@@ -457,6 +459,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             response = try await withTaskCancellationHandler {
                 try await transport.execute(request, context: context, submission: gate)
             } onCancel: { gate.cancel() }
+            // The returned response now owns the head. Only a failed handoff needs the copy.
+            _ = gate.takeResponseHead()
             evidence.markSubmitted()
             if let timing, let headersStarted { timing.record(.httpHeaders, since: headersStarted) }
             headers?.end()
@@ -466,13 +470,23 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             let submitted = gate.didBegin
             if submitted { evidence.markSubmitted() }
             await request.body?.close()
-            do { try await coordinator.release(reservation, outcome: submitted ? .uncertain : .notSent) }
-            catch { await recordOwnerFailure(error) }
+            do {
+                if let head = gate.takeResponseHead() {
+                    // Even an unreadable body can carry a binding restriction in its final head.
+                    // Keep the original submission uncertainty and bypass the rejection retry path.
+                    try await coordinator.complete(reservation, status: head.status, headers: head.headers)
+                } else {
+                    try await coordinator.release(reservation, outcome: submitted ? .uncertain : .notSent)
+                }
+            } catch { await recordOwnerFailure(error) }
             await recordOwnerFailure(error)
             let failure: any Error
             if !submitted, (error as? TransportFailure) == .deadlineExceeded,
                context.deadline.map({ reservation.expiresAt < $0 }) ?? true, clock.now >= reservation.expiresAt {
                 failure = RateLimitFailure.reservationExpired
+            } else if !submitted, !Task.isCancelled,
+                      (error as? any HTTPTransportAdmissionFailure)?.isCapacityRefusal == true {
+                failure = error
             } else {
                 failure = submissionFailure(error, safety: submitted ? endpoint.retrySafety : .safe)
             }
@@ -489,7 +503,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         let body = intervals?.begin(.httpExchange, stage: .body, attempt: attempt)
         do {
             DiscordLog.makeLogger("http.execution").trace("REST response body collection started", metadata: ["dk.event": "http.response.body.started", "dk.maximum_bytes": .stringConvertible(maximumResponseBytes)])
-            data = try await ResponseBody.collect(response.body, maximumBytes: maximumResponseBytes)
+            data = try await ResponseBody.collectResponse(response, method: request.method, maximumBytes: maximumResponseBytes)
             if let timing, let bodyStarted { timing.record(.httpBody, since: bodyStarted) }
             body?.end()
             DiscordLog.makeLogger("http.execution").trace("REST response body collection completed", metadata: ["dk.event": "http.response.body.completed", "dk.bytes": .stringConvertible(data.count)])

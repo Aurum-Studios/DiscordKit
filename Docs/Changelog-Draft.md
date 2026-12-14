@@ -9,6 +9,11 @@ copyright:end -->
 
 ## Unreleased
 
+- Keep unsafe writes uncertain after an interrupted or oversized 429. Preserve restrictive
+  headers, late zero counts and quota across overlapping bucket resets. Typed REST reports
+  local pool exhaustion without retrying. See [retry safety](HTTP.md#retry-safety) and the
+  [method reference migration](Migration.md#200-work-in-progress).
+
 - Keep unrelated HTTP mutations moving while a rejected operation waits for its FIFO retry.
   [Reserve initial callback capacity](HTTP.md#reserve-capacity-for-initial-callbacks) on the shared
   store when the host has separate queue and transport budgets.

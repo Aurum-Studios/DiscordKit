@@ -14,7 +14,7 @@ import Testing
 @Suite struct RateRetiredAliasRegressionTests {
     /// Terminal outcomes of a sibling probe after its old alias may have been retired.
     enum Observation: CaseIterable, Sendable {
-        case absent, malformed, uncertain, confirmed
+        case absent, malformed, emptyBucket, blankBucket, uncertain, confirmed
     }
 
     /// Keeps a possible sibling debit through the learned bucket's reset, then admits it again.
@@ -62,6 +62,10 @@ import Testing
             try await store.complete(sibling, status: 200, headers: [], now: two)
         case .malformed:
             try await store.complete(sibling, status: 200, headers: [
+                .init(name: "X-RateLimit-Remaining", value: "malformed")], now: two)
+        case .emptyBucket, .blankBucket:
+            try await store.complete(sibling, status: 200, headers: [
+                .init(name: "X-RateLimit-Bucket", value: observation == .emptyBucket ? "" : " \t "),
                 .init(name: "X-RateLimit-Remaining", value: "malformed")], now: two)
         case .uncertain:
             try await store.release(sibling, outcome: .uncertain, now: two)

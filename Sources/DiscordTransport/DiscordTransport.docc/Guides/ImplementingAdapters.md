@@ -12,6 +12,11 @@ close the gate synchronously as well as unblocking pending I/O. After submission
 context for response reads. The compatibility implementation treats the legacy call as submission
 and tightens the whole exchange deadline to the send cutoff.
 
+Signal natural end only after receiving the complete body. On owner shutdown, close the
+transferred stream before stopping its producer so a pending pull cannot report a false end.
+When a known response head precedes a body failure, preserve the status and fields for rate
+accounting. A consumer must still treat a submitted mutation as uncertain.
+
 ### HTTP and WebSocket boundaries
 
 ``HTTPTransport`` accepts a complete `HTTPRequest` and returns an `HTTPResponse` with a transferred body. Preserve duplicate header fields where the backend supports them, reject invalid framing and never follow redirects or retry internally. The policy layer must see the original status and decide what it means. Credential origin policy belongs above a generic transport, so do not copy authentication to a redirect destination.

@@ -526,6 +526,9 @@ enum RateLimitDelay {
 
 /// Parsed relative server metadata. Malformed values are ignored conservatively.
 private struct RateLimitObservation: Sendable {
+    /// HTTP optional whitespace excludes line breaks and other controls.
+    private static let optionalWhitespace = CharacterSet(charactersIn: " \t")
+
     let status: Int
     let bucket: String?
     let limit: Int?
@@ -550,9 +553,14 @@ private struct RateLimitObservation: Sendable {
         self.late = late
         self.status = status
         let bucket = headers.first { $0.name.lowercased() == "x-ratelimit-bucket" }?.value
-        self.bucket = bucket.flatMap { !$0.isEmpty && $0.utf8.count <= 256 ? $0 : nil }
+        self.bucket = bucket.flatMap { raw in
+            guard raw.utf8.count <= 256 else { return nil }
+            let hash = raw.trimmingCharacters(in: Self.optionalWhitespace)
+            return hash.isEmpty ? nil : hash
+        }
         self.limit = late ? nil : Self.integer("x-ratelimit-limit", headers: headers).flatMap { $0 > 0 ? $0 : nil }
-        self.remaining = late ? nil : Self.integer("x-ratelimit-remaining", headers: headers)
+        let remaining = Self.integer("x-ratelimit-remaining", headers: headers)
+        self.remaining = late && remaining != 0 ? nil : remaining
         self.resetAfter = Self.delay("x-ratelimit-reset-after", headers: headers)
         let headerDelay = Self.delay("retry-after", headers: headers)
         let bodyDelay = retryAfter.flatMap(RateLimitDelay.validated)
@@ -577,16 +585,24 @@ private struct RateLimitObservation: Sendable {
         return result
     }
 
-    /// Reads a fractional relative delay while bounding Duration conversion.
+    /// Reads relative seconds from duplicate fields, including values joined by URLSession.
+    /// HTTP dates do not encode relative seconds and fail numeric validation.
     /// - Parameters:
-    ///   - name: Lowercase header name.
-    ///   - headers: Wire metadata.
-    /// - Returns: Delay from zero through 30 days, or nil for missing/nonfinite values.
+    ///   - name: Lowercase Retry-After or X-RateLimit-Reset-After field name.
+    ///   - headers: Response metadata, potentially containing unrelated comma-separated values.
+    /// - Returns: Longest valid delay through 30 days, or nil if no candidate qualifies.
     private static func delay(_ name: String, headers: [HTTPHeader]) -> Duration? {
-        headers.compactMap { header -> Duration? in
-            guard header.name.lowercased() == name else { return nil }
-            return RateLimitDelay.parse(header.value)
-        }.max()
+        var longest: Duration?
+        for header in headers where header.name.lowercased() == name {
+            var remaining = header.value[...]
+            while !remaining.isEmpty {
+                let end = remaining.firstIndex(of: ",") ?? remaining.endIndex
+                let value = remaining[..<end].trimmingCharacters(in: optionalWhitespace)
+                if let delay = RateLimitDelay.parse(value) { longest = max(longest ?? .zero, delay) }
+                remaining = remaining[end...].dropFirst()
+            }
+        }
+        return longest
     }
 }
 
@@ -609,7 +625,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         var unrepresented: Int = 0
         /// Whether an observed remaining header, rather than the one-token startup guard, established this floor.
         var learned: Bool = false
-        /// Whether an explicit 429 must survive positive or missing metadata until its retained reset.
+        /// Whether a rejection or late zero must survive subsequent metadata until the retained reset.
         var blocked: Bool = false
         /// Invalid responses retained by the independent outbound-IP quiet-window protection.
         var invalid: Int = 0
@@ -829,7 +845,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     func complete(_ request: RateLimitRequest, observation: RateLimitObservation, now: Instant) throws {
         let route = RateLimitKey.route(request.identity, request.route, request.majorResource)
         var key = aliases[route] ?? route
-        refresh(key, now: now)
+        refreshForJoin(request, key: key, now: now)
         if request.usesGlobalLimit && !request.usesEgressGlobalLimit {
             // Completion may be the first operation to observe the reset. Carry this owner across it.
             refresh(.global(request.identity), now: now)
@@ -839,7 +855,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         let lateProbeReset: Instant? = observation.late ? budgets[key].flatMap {
             $0.rediscoveryWindow == nil ? nil : $0.reset
         } : nil
-        if observation.remaining != nil, var budget = budgets[key],
+        if !observation.late, observation.remaining != nil, var budget = budgets[key],
            budget.rediscoveryWindow == nil || observation.bucket != nil {
             // Ownership admits this completion once. Its own header represents this send, never another pending send.
             budget.unrepresented = max(0, budget.unrepresented - 1)
@@ -860,11 +876,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
                 try makeRoom(for: max(0, added - (budgets[key] == nil ? 0 : 1)), now: now)
                 if let previous = budgets.removeValue(forKey: key) {
                     if let existing = budgets[learnedKey] {
-                        var merged = merge(existing, previous)
-                        if observation.late {
-                            merged.window = max(existing.window, previous.window)
-                        }
-                        budgets[learnedKey] = merged
+                        budgets[learnedKey] = merge(existing, previous, late: observation.late)
                     } else { budgets[learnedKey] = previous }
                     // Existing aliases can still point at an older learned bucket after a hash change.
                     for alias in aliases.keys where aliases[alias] == key { aliases[alias] = learnedKey }
@@ -889,12 +901,17 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             if let until = lateProbeReset {
                 hasLateRestriction = true
                 budget.reset = max(budget.reset, until)
-                budget.ambiguousUntil = max(budget.ambiguousUntil ?? until, until)
+                // A late zero can exhaust any plausible sibling through the new reset.
+                let horizon = observation.remaining == 0 ? budget.reset : until
+                budget.ambiguousUntil = max(budget.ambiguousUntil ?? horizon, horizon)
             }
             if let remaining = observation.remaining {
                 let candidate = max(0, remaining - budget.unrepresented)
                 budget.remaining = authoritative ? min(budget.remaining, candidate) : candidate
-                if !unresolvedProbe { budget.learned = true }
+                // An expired grant conveys only a zero floor. It cannot acknowledge a send
+                // or teach the next refill a positive allowance.
+                if observation.late { budget.blocked = true }
+                else if !unresolvedProbe { budget.learned = true }
             }
             if observation.status == 429 {
                 budget.remaining = 0
@@ -919,13 +936,20 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// - Parameters:
     ///   - existing: Current destination bucket, already refreshed at the observation instant.
     ///   - incoming: Removed source bucket, whose aliases and ownership move to the destination together.
+    ///   - late: A stale hash cannot replace either bucket's restrictions with more generous ones.
     /// - Returns: A finite merged allowance retaining every outstanding owner and unrepresented debit.
-    private func merge(_ existing: Budget, _ incoming: Budget) -> Budget {
+    private func merge(_ existing: Budget, _ incoming: Budget, late: Bool) -> Budget {
         let existingAuthority = existing.learned || existing.blocked
         let incomingAuthority = incoming.learned || incoming.blocked
         var merged = existing
         if (!existing.learned && incoming.learned) || (!existingAuthority && incomingAuthority) { merged = incoming }
-        if existingAuthority && incomingAuthority {
+        // Count, refill time and recurring capacity are independent evidence. Even a bucket
+        // with no remaining header can impose a longer reset or a lower recurring limit.
+        if late {
+            merged.limit = min(existing.limit, incoming.limit)
+            merged.window = max(existing.window, incoming.window)
+        }
+        if late || (existingAuthority && incomingAuthority) {
             merged.remaining = min(max(0, existing.remaining - incoming.unrepresented),
                                    max(0, incoming.remaining - existing.unrepresented))
             merged.reset = max(existing.reset, incoming.reset)
@@ -955,7 +979,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         let key = aliases[route] ?? route
         if let now {
             // Carry the possible effect into the current window before removing its in-flight debit.
-            refresh(key, now: now)
+            refreshForJoin(request, key: key, now: now)
             budgets[key]?.lastEffect = now
             if request.usesGlobalLimit && !request.usesEgressGlobalLimit {
                 refresh(.global(request.identity), now: now)
@@ -1024,6 +1048,24 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// - Returns: A nonnegative count no greater than the assigned capacity.
     func metadataCount() -> Int { budgets.count + aliases.count + hints.count }
 
+    /// Carries an unresolved probe across each plausible refill before the last owner leaves.
+    /// - Parameters:
+    ///   - request: Original route and identity whose hints governed discovery.
+    ///   - key: Currently pinned provisional row or learned budget.
+    ///   - now: Response or uncertain-release instant, inclusive of any matching reset.
+    private func refreshForJoin(_ request: RateLimitRequest, key: RateLimitKey, now: Instant) {
+        if let budget = budgets[key], budget.rediscoveryWindow != nil, let start = budget.lastEffect,
+           now < budget.reset, now > start {
+            // The latest reset has not elapsed, but a shorter sibling may have rolled.
+            // The live probe pins its entire group. Revisit those bounded rows with the
+            // original admission time instead of storing a list of sibling windows.
+            if let until = rediscovery(request, key: key, now: start, joinedAt: now).siblingReset {
+                budgets[key]?.reset = max(budget.reset, until)
+            }
+        }
+        refresh(key, now: now)
+    }
+
     /// Rolls elapsed windows forward while reserving room for outstanding sends.
     /// - Parameters:
     ///   - key: Existing rate budget key.
@@ -1044,8 +1086,9 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     ///   - request: Scope of the requested send and source of any retained template hint.
     ///   - key: Current route or learned bucket for the request.
     ///   - now: Admission instant in the shared monotonic domain.
+    ///   - joinedAt: For a joining probe, extend only siblings that could already have refilled.
     /// - Returns: A delay for live sibling restrictions and bounds for retaining any unresolved probe debit.
-    private func rediscovery(_ request: RateLimitRequest, key: RateLimitKey, now: Instant) -> Rediscovery {
+    private func rediscovery(_ request: RateLimitRequest, key: RateLimitKey, now: Instant, joinedAt: Instant? = nil) -> Rediscovery {
         var result = Rediscovery()
         guard conservative || !hints.isEmpty || hasLateRestriction else { return result }
         let template = RateLimitTemplate(identity: request.identity, route: request.route)
@@ -1068,7 +1111,8 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             }
             if case .route = key {
                 let window = max(budget.window, budget.rediscoveryWindow ?? budget.window)
-                let reset = budget.reset > now ? budget.reset : now.advanced(by: window)
+                var reset = budget.reset > now ? budget.reset : now.advanced(by: window)
+                if let joinedAt, joinedAt >= reset { reset = joinedAt.advanced(by: window) }
                 result.siblingReset = max(result.siblingReset ?? reset, reset)
                 result.siblingWindow = max(result.siblingWindow ?? window, window)
             }

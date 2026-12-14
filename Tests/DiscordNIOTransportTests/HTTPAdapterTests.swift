@@ -19,7 +19,7 @@ import NIOConcurrencyHelpers
 import NIOSSL
 
 /// Local HTTP/HTTPS peer with controlled malformed, delayed and bounded responses.
-private struct HTTPTestPeer: Sendable {
+struct HTTPTestPeer: Sendable {
     let group: MultiThreadedEventLoopGroup
     let channel: any Channel
     let requests: NIOLockedValueBox<Int>
@@ -27,10 +27,12 @@ private struct HTTPTestPeer: Sendable {
     let arrivalCompleted: NIOLockedValueBox<Bool>
 
     /// Opens an ephemeral IPv4 loopback listener, optionally using the public test key.
-    /// - Parameter tls: Whether to install TLS with the committed localhost fixture.
+    /// - Parameters:
+    ///   - tls: Whether to install TLS with the committed localhost fixture.
+    ///   - rejection: Optional 429 script replacing ordinary fixture routing.
     /// - Returns: Owned local peer; caller must await close on every test exit path.
     /// - Throws: Fixture decoding, bind, TLS or pipeline construction failures.
-    static func open(tls: Bool = false) async throws -> HTTPTestPeer {
+    static func open(tls: Bool = false, rejection: HTTPRejectionFixture? = nil) async throws -> HTTPTestPeer {
         let ssl: NIOSSLContext?
         if tls {
             let certificate = try NIOSSLCertificate.fromPEMFile(fixtureURL(named: "localhost-cert").path)
@@ -51,7 +53,7 @@ private struct HTTPTestPeer: Sendable {
                     var encoder = HTTPResponseEncoder.Configuration()
                     encoder.automaticallySetFramingHeaders = false
                     try channel.pipeline.syncOperations.configureHTTPServerPipeline(withEncoderConfiguration: encoder)
-                    try channel.pipeline.syncOperations.addHandler(HTTPTestHandler(requests: requests, arrived: arrived, arrivalCompleted: arrivalCompleted))
+                    try channel.pipeline.syncOperations.addHandler(HTTPTestHandler(requests: requests, arrived: arrived, arrivalCompleted: arrivalCompleted, rejection: rejection))
                 }
             }.bind(host: "127.0.0.1", port: 0).get()
             return HTTPTestPeer(group: group, channel: channel, requests: requests, arrived: arrived, arrivalCompleted: arrivalCompleted)
@@ -94,6 +96,7 @@ private final class HTTPTestHandler: ChannelInboundHandler {
     let requests: NIOLockedValueBox<Int>
     let arrived: EventLoopPromise<Void>
     let arrivalCompleted: NIOLockedValueBox<Bool>
+    let rejection: HTTPRejectionFixture?
     var path = ""
     var method = HTTPMethod.GET
     var body = Data()
@@ -103,7 +106,10 @@ private final class HTTPTestHandler: ChannelInboundHandler {
     ///   - requests: Locked count safe for async test assertions.
     ///   - arrived: Completed once when the /hold request reaches the wire.
     ///   - arrivalCompleted: Shared exactly-once reservation including teardown.
-    init(requests: NIOLockedValueBox<Int>, arrived: EventLoopPromise<Void>, arrivalCompleted: NIOLockedValueBox<Bool>) {
+    ///   - rejection: If supplied, replies with the specified rejection to every request.
+    init(requests: NIOLockedValueBox<Int>, arrived: EventLoopPromise<Void>, arrivalCompleted: NIOLockedValueBox<Bool>,
+         rejection: HTTPRejectionFixture?) {
+        self.rejection = rejection
         self.requests = requests; self.arrived = arrived; self.arrivalCompleted = arrivalCompleted
     }
 
@@ -117,6 +123,15 @@ private final class HTTPTestHandler: ChannelInboundHandler {
         case .head(let head): path = head.uri; method = head.method; body = Data(); requests.withLockedValue { $0 += 1 }
         case .body(let bytes): body.append(contentsOf: bytes.readableBytesView)
         case .end:
+            if let rejection {
+                let head = HTTPResponseHead(version: .http1_1, status: .tooManyRequests, headers: rejection.headers)
+                context.write(wrapOutboundOut(.head(head)), promise: nil)
+                let bytes = context.channel.allocator.buffer(bytes: rejection.body)
+                context.write(wrapOutboundOut(.body(.byteBuffer(bytes))), promise: nil)
+                if rejection.partial { context.flush() }
+                else { context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil) }
+                return
+            }
             if path.hasPrefix("/closed/") { writeClosedResponse(context: context); return }
             if path == "/callback", method == .POST {
                 context.write(wrapOutboundOut(.head(HTTPResponseHead(version: .http1_1, status: .noContent))), promise: nil)
@@ -821,6 +836,71 @@ private enum HTTPBackend: CaseIterable, Sendable {
 
 /// Shared success, redirect and resource-close contract, independent of wire details.
 @Suite private struct SharedHTTPConformanceTests {
+    /// Holding the only response slot must expose the same refusal to raw and typed callers.
+    /// - Parameter backend: The adapter whose one-operation pool remains occupied.
+    /// - Throws: Unexpected peer, setup, exchange or cleanup errors.
+    @Test(arguments: HTTPBackend.allCases)
+    func typedPoolRefusal(_ backend: HTTPBackend) async throws {
+        let peer = try await HTTPTestPeer.open()
+        do {
+            switch backend {
+            case .nio:
+                let transport = try NIOHTTPTransport(configuration: .init(maximumConnections: 1,
+                    maximumConnectionsPerOrigin: 1))
+                try await checkRefusal(peer, transport, expected: NIOAdapterFailure.capacityExceeded)
+                let counts = await transport.connectionCounts()
+                #expect(counts.active == 0 && counts.idle == 0)
+            #if canImport(Darwin)
+            case .foundation:
+                let transport = FoundationHTTPTransport(configuration: try .init(maximumConcurrentOperations: 1))
+                try await checkRefusal(peer, transport, expected: FoundationTransportFailure.admissionRejected)
+            #endif
+            }
+        } catch { await peer.close(); throw error }
+        await peer.close()
+    }
+
+    /// Exercises a typed callback and a replay-safe read. Neither may enter the gate or retry.
+    /// - Parameters:
+    ///   - peer: Loopback listener counting all incoming request heads.
+    ///   - transport: One-operation adapter closed on every exit path.
+    ///   - expected: Payload-free native admission error exposed at both boundaries.
+    /// - Throws: Unexpected setup, exchange or descriptor validation failures.
+    private func checkRefusal<Failure: Error & Equatable>(_ peer: HTTPTestPeer,
+        _ transport: any HTTPTransport & TransportResource, expected: Failure) async throws {
+        let clock = ContinuousClock()
+        let rates = RateLimitCoordinator(clock: clock)
+        let deadline = clock.now.advanced(by: .seconds(10))
+        let context = TransportContext(clock: clock, deadline: deadline)
+        do {
+            let token = try InteractionToken("loopback")
+            let callback = try InteractionEndpoints.createResponse(interactionID: .init(rawValue: 1),
+                token: token, response: .deferredMessage(ephemeral: true))
+            let read = try Endpoint(method: "GET", path: ["read"], authentication: .none,
+                                    retrySafety: .safe, decode: { $0 })
+            let route = PoolPeer(transport: transport, destination: peer.url("/callback"))
+            let client = RESTClient(credential: .interaction(token), identity: .init(), transport: route,
+                                    coordinator: rates, clock: clock)
+            let reader = RESTClient(credential: .none, identity: .init(), transport: route,
+                                    coordinator: rates, clock: clock, retryPolicy: .init(initialBackoff: .zero))
+            let get = HTTPRequest(method: "GET", url: peer.url())
+            let held = try await transport.execute(get, context: context)
+            await #expect(throws: expected) {
+                let unexpected = try await transport.execute(get, context: context)
+                await unexpected.body?.close()
+            }
+            await #expect(throws: expected) { try await client.execute(callback, deadline: deadline) }
+            await #expect(throws: expected) { try await reader.execute(read, deadline: deadline) }
+            #expect(route.submissions.withLockedValue { $0 } == [false, false])
+            #expect(peer.requests.withLockedValue { $0 } == 1)
+            await held.body?.close()
+            let state = await rates.snapshot()
+            #expect(state.activeCount == 0 && state.queuedCount == 0 && state.orderedOperationsCount == 0)
+            #expect(state.reservedMetadataCount == 0)
+        } catch { await rates.close(); await transport.close(); throw error }
+        await rates.close(); await transport.close()
+    }
+
     /// Sends ordinary and redirect exchanges through the identical local peer and
     /// verifies EOF/explicit close ownership and absence of hidden redirect replay.
     /// - Parameter backend: Published concrete adapter selected by parameterization.
@@ -852,8 +932,10 @@ private enum HTTPBackend: CaseIterable, Sendable {
 
 /// Test-only origin substitution. Routes only synthetic payloads to the fixture's loopback listener.
 private struct PoolPeer: HTTPTransport {
-    let transport: NIOHTTPTransport
+    let transport: any HTTPTransport
     let destination: URL
+    /// One observation per attempt, including local failures before first submission.
+    let submissions = NIOLockedValueBox([Bool]())
 
     /// Legacy calls share the same transfer path and original deadline.
     func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws -> HTTPResponse
@@ -864,6 +946,7 @@ private struct PoolPeer: HTTPTransport {
     /// Replaces the fixed API origin while preserving method, upload, grant and ownership.
     func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
                            submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
+        defer { submissions.withLockedValue { $0.append(submission.didBegin) } }
         let local = HTTPRequest(method: request.method, url: destination, body: request.body)
         return try await transport.execute(local, context: context, submission: submission)
     }

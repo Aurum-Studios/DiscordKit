@@ -513,7 +513,7 @@ private struct HTTPWire: Sendable {
                 promise.fail(error)
                 return promise.futureResult
             }
-            handler.value.begin(promise, method: request.method)
+            handler.value.begin(promise, method: request.method, observeHead: submission.recordResponseHead)
             channel.write(HTTPClientRequestPart.head(head), promise: nil)
             if !upload.isEmpty {
                 var buffer = channel.allocator.buffer(capacity: upload.count); buffer.writeBytes(upload)
@@ -559,6 +559,8 @@ private final class HTTPWireHandler: ChannelInboundHandler {
     private var failure: (any Error)?
     private var hasHead = false
     private var isHeadRequest = false
+    /// Set only while awaiting a final head. Cleared before the connection can be reused.
+    private var observeHead: (@Sendable (Int, [HTTPHeader]) -> Void)?
 
     /// Stores validated numeric limits without allocating network resources.
     /// - Parameter configuration: Per-connection header/chunk/response budgets.
@@ -569,7 +571,10 @@ private final class HTTPWireHandler: ChannelInboundHandler {
     ///   - promise: Final-header completion, resolved once by parser or close.
     ///   - method: Validated case-sensitive HTTP method. HEAD responses advertise
     ///     representation length without transferring those bytes on the wire.
-    func begin(_ promise: EventLoopPromise<HTTPResponse>, method: String) {
+    ///   - observeHead: Records final metadata before the body limit and ownership checks.
+    func begin(_ promise: EventLoopPromise<HTTPResponse>, method: String,
+               observeHead: @escaping @Sendable (Int, [HTTPHeader]) -> Void) {
+        self.observeHead = observeHead
         headers = promise; receivedBytes = 0; ended = false; keepAlive = false; hasHead = false; failure = nil
         isHeadRequest = method == "HEAD"
     }
@@ -606,6 +611,9 @@ private final class HTTPWireHandler: ChannelInboundHandler {
             if (100..<200).contains(head.status.code) { return }
             guard !hasHead, head.status.code >= 200 else { fail(NIOAdapterFailure.invalidResponse, context: context); return }
             hasHead = true; keepAlive = head.isKeepAlive
+            let fields = head.headers.map { HTTPHeader(name: $0.name, value: $0.value) }
+            observeHead?(Int(head.status.code), fields)
+            observeHead = nil
             // HEAD and 304 Content-Length describe a selected representation;
             // their responses contain no message body to charge against this cap.
             if !isHeadRequest, head.status != .notModified,
@@ -613,7 +621,7 @@ private final class HTTPWireHandler: ChannelInboundHandler {
                let count = UInt64(value), count > UInt64(configuration.maximumResponseBytes) {
                 fail(NIOAdapterFailure.responseTooLarge, context: context); return
             }
-            headers?.succeed(HTTPResponse(status: Int(head.status.code), headers: head.headers.map { HTTPHeader(name: $0.name, value: $0.value) }))
+            headers?.succeed(HTTPResponse(status: Int(head.status.code), headers: fields))
             headers = nil
         case .body(var buffer):
             guard hasHead, buffer.readableBytes <= configuration.maximumResponseBytes - receivedBytes else {
@@ -665,6 +673,7 @@ private final class HTTPWireHandler: ChannelInboundHandler {
     ///   - context: Sole owner of promises and channel cleanup.
     private func fail(_ error: any Error, context: ChannelHandlerContext) {
         guard failure == nil else { return }
+        observeHead = nil
         failure = error; headers?.fail(error); headers = nil; reader?.fail(error); reader = nil
         chunks.removeAll(); context.close(promise: nil)
     }

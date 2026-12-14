@@ -195,6 +195,33 @@ struct RateResponseHorizonRegressionTests {
         #expect(await store.snapshot().activeCount == 0)
     }
 
+    /// Coalesced fields compete with distinct fields and the decoded body delay. HTTP dates
+    /// and arbitrary response metadata must never become relative seconds.
+    /// - Parameters:
+    ///   - field: Name of the relative duration field to combine.
+    ///   - bodyWins: Supply a longer body delay instead of the shorter control.
+    /// - Throws: Unexpected authority, grant or release failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["X-RateLimit-Reset-After", "Retry-After"], [false, true])
+    func coalescedDelaysRespectBounds(_ field: String, _ bodyWins: Bool) async throws {
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let identity = RateLimitIdentity()
+        let token = try await admit(store, .init(identity: identity, route: "POST /original"), at: .init())
+        let matching = RateLimitRequest(identity: identity, route: "GET /other")
+        try await store.complete(token, status: 429, headers: [
+            .init(name: field, value: "4"),
+            .init(name: field, value: "nan, -99, \t5.25 \t, 2592001, invalid, 1"),
+            .init(name: "Retry-After", value: "Sun, 06 Nov 1994 08:49:37 GMT"),
+            .init(name: "X-RateLimit-Reset", value: "1, 90")
+        ], retryAfter: .seconds(bodyWins ? 8 : 2), global: true, now: .init())
+        let end = ManualClock.Instant(offset: .milliseconds(bodyWins ? 8_000 : 5_250))
+        try await expectBlocked(store, matching, at: end.advanced(by: .nanoseconds(-1)), until: end)
+        let grant = try await admit(store, matching, at: end)
+        try await store.release(grant, outcome: .notSent, now: end)
+        let snapshot = await store.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.reservedMetadataCount == 0)
+    }
+
     /// Requires a grant at an explicit instant without driving or waiting on a virtual timer.
     /// - Returns: A reservation the calling scenario must resolve.
     /// - Throws: The fixture fails if the request is blocked instead of admitted.

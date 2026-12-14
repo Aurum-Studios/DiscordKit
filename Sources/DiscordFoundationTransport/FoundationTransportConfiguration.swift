@@ -68,6 +68,11 @@ public enum FoundationTransportFailure: Error, Equatable, Sendable {
     case unavailableCapability
 }
 
+extension FoundationTransportFailure: HTTPTransportAdmissionFailure {
+    /// Only exhaustion of operation slots represents local admission pressure.
+    package var isCapacityRefusal: Bool { self == .admissionRejected }
+}
+
 /// Converts platform errors to stable numeric diagnostics without NSError userInfo.
 /// - Parameter error: Original failure, potentially containing a sensitive URL.
 /// - Returns: Cancellation and owned failures unchanged, otherwise a numeric failure.

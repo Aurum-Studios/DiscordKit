@@ -39,6 +39,11 @@ public struct BodyStream: AsyncSequence, Sendable, TransportResource {
     /// Concurrent close callers await the same cleanup before returning.
     public func close() async { await storage.close() }
 
+    /// True only when a consumer observed the producer's natural end before any forced close.
+    /// Iterators retain their existing terminal nil behavior. Whole-response consumers use this
+    /// separate evidence after joining cleanup, even for a response with no declared length.
+    package var reachedEOF: Bool { get async { await storage.reachedEOF } }
+
     /// A single-pass iterator. An owner abandoning iteration must close its stream.
     public struct AsyncIterator: AsyncIteratorProtocol, Sendable {
         private let storage: Storage
@@ -60,6 +65,8 @@ public struct BodyStream: AsyncSequence, Sendable, TransportResource {
         let cleanup: @Sendable () async -> Void
         var reading = false
         var closed = false
+        /// Set in the same actor turn as terminal ownership, before cleanup can suspend.
+        var reachedEOF = false
         var cleanupTask: Task<Void, Never>?
 
         /// Stores adapter closures; no source work begins before the first pull.
@@ -90,7 +97,10 @@ public struct BodyStream: AsyncSequence, Sendable, TransportResource {
                 if let chunk, chunk.count > maximumChunkBytes {
                     throw TransportFailure.chunkTooLarge(limit: maximumChunkBytes, actual: chunk.count)
                 }
-                if chunk == nil { await close() }
+                if chunk == nil {
+                    reachedEOF = true
+                    await close()
+                }
                 return chunk
             } catch {
                 await close()

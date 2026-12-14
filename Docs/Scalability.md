@@ -65,7 +65,9 @@ recovery after the last restriction. A quiet queue alone cannot establish progre
 [Dedicated callback capacity](HTTP.md#reserve-capacity-for-initial-callbacks) is opt-in. Size the
 two coordinator queues and physical pools within one host budget, including held response streams
 and idle connections. A parked retry owns one ordered operation and its payload, freeing the wire
-slot for unrelated work. Commands on the same key still wait their turn.
+slot for unrelated work. Within one coordinator, commands on the same key wait their turn.
+At one active slot, use a common coordinator for fair ordering. Sharing a store across queues
+enforces the same limits without creating a single FIFO.
 
 Provide bounded scheduling classes with FIFO within each identity/resource
 partition and a documented fairness policy across eligible identities. Preserve

@@ -24,6 +24,11 @@ public enum NIOAdapterFailure: Error, Equatable, Sendable {
     case messageTooLarge
 }
 
+extension NIOAdapterFailure: HTTPTransportAdmissionFailure {
+    /// Only exhaustion of the connection pool represents local admission pressure.
+    package var isCapacityRefusal: Bool { self == .capacityExceeded }
+}
+
 /// Full certificate-chain and hostname verification, with optional explicit roots.
 /// There is deliberately no insecure verification mode or client-certificate API.
 public struct TLSPolicy: Sendable {

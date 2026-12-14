@@ -9,6 +9,40 @@ import Foundation
 
 /// Complete-body collection shared by typed and raw HTTP operations.
 public enum ResponseBody {
+    /// Collects a typed REST reply only if the source finished and its framing is consistent.
+    /// - Parameters:
+    ///   - response: Final metadata and the transferred single-use body.
+    ///   - method: Original request method, used to recognize bodyless responses.
+    ///   - maximumBytes: Positive cap for all collected bytes, including errors.
+    /// - Returns: Complete response bytes after stream cleanup.
+    /// - Throws: Collection failures or an invalid response for forced termination or invalid framing.
+    static func collectResponse(_ response: HTTPResponse, method: String, maximumBytes: Int) async throws -> Data {
+        let bytes = try await collect(response.body, maximumBytes: maximumBytes)
+        if let body = response.body, !(await body.reachedEOF) { throw DiscordError.transport(.invalidResponse) }
+        // Bodyless replies can advertise a selected representation. Native content decoding
+        // can likewise change the count. In both cases require EOF but skip wire-byte comparison.
+        guard method != "HEAD", response.status >= 200, response.status != 204, response.status != 304,
+              !(method == "CONNECT" && response.status < 300) else { return bytes }
+        let whitespace = CharacterSet(charactersIn: " \t")
+        let transformed = response.headers.contains {
+            $0.name.lowercased() == "content-encoding" && $0.value.trimmingCharacters(in: whitespace).lowercased() != "identity"
+        }
+        var declared: Int?
+        for field in response.headers where field.name.lowercased() == "content-length" {
+            for raw in field.value.split(separator: ",", omittingEmptySubsequences: false) {
+                let value = raw.trimmingCharacters(in: whitespace)
+                guard value.utf8.allSatisfy({ (48...57).contains($0) }), let count = Int(value),
+                      declared == nil || declared == count else { throw DiscordError.transport(.invalidResponse) }
+                declared = count
+            }
+        }
+        if let declared {
+            guard !response.headers.contains(where: { $0.name.lowercased() == "transfer-encoding" }),
+                  transformed || declared == bytes.count else { throw DiscordError.transport(.invalidResponse) }
+        }
+        return bytes
+    }
+
     /// Pulls a response under an explicit total-byte cap and always relinquishes ownership.
     /// - Parameters:
     ///   - stream: Optional single-consumer response body; `nil` yields empty data.

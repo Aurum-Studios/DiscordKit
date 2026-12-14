@@ -95,6 +95,10 @@ public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Dur
     /// Protected by the lock. There is no transition back to pending.
     private enum State { case pending, cancelled, begun, expired }
     private var state = State.pending
+    /// Only a rate-accounting caller opts in. A failed transfer can still have a final head.
+    private var capturesHead = false
+    /// One final status and header collection, without body ownership or public error payloads.
+    private var responseHead: HTTPResponse?
     private let lock = NSLock()
     private let clock: C
     /// Inclusive cutoff for a new send. Nil permits an unbounded caller-owned exchange.
@@ -111,6 +115,31 @@ public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Dur
 
     /// Records whether submission ever won. Read after joining the adapter for definitive evidence.
     public var didBegin: Bool { lock.withLock { state == .begun } }
+
+    /// Enables metadata capture for this attempt before the adapter can begin submission.
+    package func captureResponseHead() {
+        lock.withLock { if state == .pending { capturesHead = true } }
+    }
+
+    /// Records the final head before checking advertised size or transferring body ownership.
+    /// - Parameters:
+    ///   - status: Final status received for this attempt.
+    ///   - headers: Adapter-validated metadata, with its native header limits already applied.
+    package func recordResponseHead(status: Int, headers: [HTTPHeader]) {
+        lock.withLock {
+            guard capturesHead, state == .begun, responseHead == nil else { return }
+            responseHead = HTTPResponse(status: status, headers: headers)
+        }
+    }
+
+    /// Consumes the retained response head after the adapter has joined.
+    /// - Returns: Status and headers for restriction accounting only. This never proves full delivery.
+    package func takeResponseHead() -> HTTPResponse? {
+        lock.withLock {
+            defer { responseHead = nil; capturesHead = false }
+            return responseHead
+        }
+    }
 
     /// Closes an unspent gate synchronously. Safe from cancellation handlers and repeated cleanup.
     public func cancel() {

@@ -84,25 +84,43 @@ struct RESTClientTests {
         #expect(await peer.executionCount == 1)
         let probe = RateLimitRequest(identity: .init(), route: "POST /different", majorResource: "shared")
         let end = clock.now.advanced(by: .seconds(5))
-        guard case .retry(let until) = try await store.reserve(probe, now: clock.now) else {
-            Issue.record("Second coordinator could bypass the late shared restriction"); return
+        do {
+            switch try await store.reserve(probe, now: clock.now) {
+            case .retry(let until): #expect(until == end)
+            case .admitted(let grant):
+                try await store.release(grant, outcome: .notSent, now: clock.now)
+                throw TestSupportFailure.scripted("Second coordinator bypassed the late shared restriction")
+            }
+            for queue in [first, other] {
+                let allowed = try await queue.acquire(.init(identity: .init(), route: "GET /unrelated"))
+                try await queue.release(allowed, outcome: .notSent)
+                let waiting = Task {
+                    let unexpected = try await queue.acquire(probe)
+                    try await queue.release(unexpected, outcome: .notSent)
+                }
+                do {
+                    try await waitForRESTEvent("shared restriction waiter") { await queue.snapshot().queuedCount == 1 }
+                } catch {
+                    waiting.cancel()
+                    _ = await waiting.result
+                    throw error
+                }
+                waiting.cancel()
+                await #expect(throws: CancellationError.self) { try await waiting.value }
+            }
+            try clock.advance(by: .milliseconds(4_999))
+            if case .admitted(let grant) = try await store.reserve(probe, now: clock.now) {
+                try await store.release(grant, outcome: .notSent, now: clock.now)
+                throw TestSupportFailure.scripted("Early eligibility")
+            }
+            try clock.advance(by: .milliseconds(1))
+            let eligible = try await other.acquire(probe)
+            try await other.release(eligible, outcome: .notSent)
+        } catch {
+            await first.close()
+            await other.close()
+            throw error
         }
-        #expect(until == end)
-        for queue in [first, other] {
-            let allowed = try await queue.acquire(.init(identity: .init(), route: "GET /unrelated"))
-            try await queue.release(allowed, outcome: .notSent)
-            let waiting = Task { try await queue.acquire(probe) }
-            while await queue.snapshot().queuedCount == 0 { try Task.checkCancellation(); await Task.yield() }
-            waiting.cancel()
-            await #expect(throws: CancellationError.self) { _ = try await waiting.value }
-        }
-        try clock.advance(by: .milliseconds(4_999))
-        guard case .retry = try await store.reserve(probe, now: clock.now) else {
-            Issue.record("Early eligibility"); return
-        }
-        try clock.advance(by: .milliseconds(1))
-        let eligible = try await other.acquire(probe)
-        try await other.release(eligible, outcome: .notSent)
         await first.close()
         await other.close()
         #expect(await store.snapshot().activeCount == 0)
@@ -194,35 +212,33 @@ struct RESTClientTests {
             try Endpoint(method: "POST", path: [name], route: "/items/{id}", authentication: .none,
                          successStatuses: [204], majorParameter: name == "B" ? "2" : "1", decode: { $0 })
         }
-        let first = Task { try await a.execute(endpoint("A")) }
-        defer { first.cancel() }
-        try await waitForParking(rates, count: 1)
-        let second = Task { try await a.execute(endpoint("A2")) }
-        defer { second.cancel() }
-        try await waitForParking(rates, count: 2)
-        let deadline = clock.now.advanced(by: .seconds(3))
-        let independent = Task { try await b.execute(endpoint("B"), deadline: deadline) }
-        defer { independent.cancel() }
-        // The old scheduler parks all three operations behind one ordering slot. A successful B
-        // records its actual peer arrival. No wall-clock delay advances either virtual deadline.
-        while await events.values.count == 1 {
-            let state = await rates.snapshot()
-            if state.queuedCount == 3 && state.orderedOperationsCount == 1 {
-                try clock.advance(by: .seconds(3))
-                break
+        // Structured children cancel and join on every failed observation before the scheduler closes.
+        do {
+            async let first = a.execute(endpoint("A"))
+            try await waitForParking(rates, count: 1)
+            async let second = a.execute(endpoint("A2"))
+            try await waitForParking(rates, count: 2)
+            let deadline = clock.now.advanced(by: .seconds(3))
+            async let independent = b.execute(endpoint("B"), deadline: deadline)
+            try await waitForRESTEvent("independent peer arrival or three parked waiters") {
+                if await events.values.count > 1 { return true }
+                let state = await rates.snapshot()
+                return state.queuedCount == 3 && state.orderedOperationsCount == 1
             }
-            try Task.checkCancellation()
-            await Task.yield()
+            if await events.values.count == 1 { try clock.advance(by: .seconds(3)) }
+            do { _ = try await independent } catch { Issue.record("B missed its deadline") }
+            #expect(await events.values == ["A429", "B"])
+            try clock.advance(by: clock.now.duration(to: .init(offset: .milliseconds(4_999))))
+            #expect(await peer.executionCount == 2)
+            try clock.advance(by: .milliseconds(1))
+            try await waitForRESTEvent("FIFO drain") { await events.values.count == 4 }
+            _ = try await (first, second)
+            let order = await events.values
+            #expect(order == ["A429", "B", "A", "A2"])
+        } catch {
+            await rates.close()
+            throw error
         }
-        do { _ = try await independent.value } catch { Issue.record("B missed its deadline") }
-        #expect(await events.values == ["A429", "B"])
-        try clock.advance(by: clock.now.duration(to: .init(offset: .milliseconds(4_999))))
-        #expect(await peer.executionCount == 2)
-        try clock.advance(by: .milliseconds(1))
-        _ = try await first.value
-        _ = try await second.value
-        let order = await events.values
-        #expect(order == ["A429", "B", "A", "A2"])
         await rates.close()
         let state = await rates.snapshot()
         #expect(state.orderedOperationsCount == 0 && state.activeCount == 0 && state.queuedBytes == 0)
@@ -234,14 +250,47 @@ struct RESTClientTests {
     ///   - rates: The shared FIFO and wire scheduler.
     ///   - count: Number of expected pending registrations.
     ///   - active: Other held wire grants in the shared store.
+    ///   - timeout: Real-time registration watchdog independent of the test clock.
+    /// - Throws: Cancellation or a fixture error if the expected queue state never appears.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    private func waitForParking(_ rates: RateLimitCoordinator<ManualClock>, count: Int, active: Int = 0) async throws {
-        while true {
+    private func waitForParking(_ rates: RateLimitCoordinator<ManualClock>, count: Int, active: Int = 0,
+                                timeout: Duration = .seconds(5)) async throws {
+        try await waitForRESTEvent("parked REST request", timeout: timeout) {
             let state = await rates.snapshot()
-            if state.orderedOperationsCount == 1 && state.activeCount == active && state.queuedCount == count && state.parkedAttemptCount == 1 { return }
-            try Task.checkCancellation()
-            await Task.yield()
+            return state.orderedOperationsCount == 1 && state.activeCount == active &&
+                state.queuedCount == count && state.parkedAttemptCount == 1
         }
+    }
+
+    /// Forces the registration watchdog to fail while an actual retry is waiting, then verifies
+    /// the structured child and its timer have joined without moving the virtual clock.
+    /// - Throws: Unexpected scheduler setup, queue state or teardown errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func failedParkingObservationJoinsWaiter() async throws {
+        let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock)
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in
+            HTTPResponse(status: 429, headers: [.init(name: "Retry-After", value: "5")])
+        }])
+        let client = RESTClient(credential: .none, identity: .init(), transport: peer, coordinator: rates, clock: clock)
+        let endpoint = try Endpoint(method: "POST", path: ["park"], authentication: .none, decode: { $0 })
+        var registered = false
+        do {
+            async let pending = client.execute(endpoint)
+            try await waitForParking(rates, count: 1)
+            registered = true
+            try await waitForParking(rates, count: 2, timeout: .zero)
+            _ = try await pending
+            Issue.record("Missing registration went unnoticed")
+        } catch TestSupportFailure.scripted("parked REST request") where registered {
+            #expect(await peer.executionCount == 1)
+        } catch {
+            await rates.close()
+            throw error
+        }
+        await rates.close()
+        let state = await rates.snapshot()
+        #expect(state.orderedOperationsCount == 0 && state.activeCount == 0 && state.queuedCount == 0)
+        #expect(clock.now.offset == .zero && clock.pendingSleepCount == 0)
     }
 
     /// A typed initial response retains its own slot under ordinary saturation, but the same token's
@@ -254,29 +303,38 @@ struct RESTClientTests {
         let ordinary = RateLimitCoordinator(clock: clock, store: store)
         let initial = RateLimitCoordinator(clock: clock, store: store)
         let held = try await ordinary.acquire(.init(identity: .init(), route: "GET /load"))
-        let step: ScriptedHTTPTransport.Step = { _ in HTTPResponse(status: 204) }
-        let peer = try ScriptedHTTPTransport(steps: Array(repeating: step, count: 17))
-        for index in 1...16 {
-            let token = try InteractionToken("callback-\(index)")
-            let endpoint = try InteractionEndpoints.createResponse(interactionID: .init(rawValue: UInt64(index)),
-                token: token, response: .deferredMessage(ephemeral: true))
-            let client = RESTClient(credential: .interaction(token), identity: .init(), transport: peer,
-                                    coordinator: initial, clock: clock)
-            _ = try await client.execute(endpoint)
-            if index == 16 {
-                let follow = RESTClient(credential: .interaction(token), identity: client.identity, transport: peer,
-                                        coordinator: ordinary, clock: clock)
-                let continuation = try InteractionEndpoints.deleteOriginalResponse(applicationID: .init(rawValue: 1), token: token)
-                let pending = Task { try await follow.execute(continuation) }
-                defer { pending.cancel() }
-                try await waitForParking(ordinary, count: 1, active: 1)
-                #expect(await peer.executionCount == 16)
-                try await ordinary.release(held, outcome: .notSent)
-                try clock.advance(by: policy.fairnessInterval)
-                _ = try await pending.value
+        var released = false
+        do {
+            let step: ScriptedHTTPTransport.Step = { _ in HTTPResponse(status: 204) }
+            let peer = try ScriptedHTTPTransport(steps: Array(repeating: step, count: 17))
+            for index in 1...16 {
+                let token = try InteractionToken("callback-\(index)")
+                let endpoint = try InteractionEndpoints.createResponse(interactionID: .init(rawValue: UInt64(index)),
+                    token: token, response: .deferredMessage(ephemeral: true))
+                let client = RESTClient(credential: .interaction(token), identity: .init(), transport: peer,
+                                        coordinator: initial, clock: clock)
+                _ = try await client.execute(endpoint)
+                if index == 16 {
+                    let follow = RESTClient(credential: .interaction(token), identity: client.identity, transport: peer,
+                                            coordinator: ordinary, clock: clock)
+                    let continuation = try InteractionEndpoints.deleteOriginalResponse(applicationID: .init(rawValue: 1), token: token)
+                    async let pending = follow.execute(continuation)
+                    try await waitForParking(ordinary, count: 1, active: 1)
+                    #expect(await peer.executionCount == 16)
+                    try await ordinary.release(held, outcome: .notSent)
+                    released = true
+                    try clock.advance(by: policy.fairnessInterval)
+                    try await waitForRESTEvent("continuation peer arrival") { await peer.executionCount == 17 }
+                    _ = try await pending
+                }
             }
+            #expect(await peer.executionCount == 17)
+        } catch {
+            if !released { try? await ordinary.release(held, outcome: .notSent) }
+            await initial.close()
+            await ordinary.close()
+            throw error
         }
-        #expect(await peer.executionCount == 17)
         await initial.close()
         await ordinary.close()
         #expect(await store.snapshot().activeCount == 0)

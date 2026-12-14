@@ -75,6 +75,16 @@ the earlier cutoff for completion as well. Only joined pre-handoff failure prove
 unconfirmed mutations. A complete late 429 retains its restrictive delay across clients and ends the
 attempt without an automatic retry.
 
+A closed iterator can return `nil` after either natural completion or forced termination. Only
+natural completion proves that all body bytes arrived. REST also checks applicable declared lengths,
+allowing for bodyless responses and native content decoding. If an adapter rejects an oversized
+advertised length, it retains one response head for the matching grant. REST applies its restrictions
+before releasing ownership, without treating the response as complete. The body cap still applies.
+NIO bounds headers at the decoder. Foundation exposes URLSession's normalized fields.
+
+Report a full pool before entering the gate. Typed REST preserves the built-in pool error without
+retrying. Once submission begins, the same certainty about non-delivery is unavailable.
+
 ## Implemented behavior and budgets
 
 | Adapter | Behavior | Default bounds and limits |

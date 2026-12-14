@@ -105,6 +105,9 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                     await foundationDiscardBytes(bytes.makeAsyncIterator())
                     throw FoundationTransportFailure.invalidResponse
                 }
+                let headers = response.allHeaderFields.map { HTTPHeader(name: String(describing: $0.key),
+                                                                        value: String(describing: $0.value)) }
+                submission.recordResponseHead(status: response.statusCode, headers: headers)
                 if request.method != "HEAD", response.statusCode != 304,
                    response.expectedContentLength > Int64(configuration.maximumResponseBodyBytes) {
                     bytes.task.cancel()
@@ -113,12 +116,12 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                 }
                 let source = FoundationHTTPBody(bytes: bytes, owner: owner, identifier: reserved,
                                                 configuration: configuration, context: context)
-                do { try await owner.register(reserved) { await source.close() } }
-                catch { await source.close(); throw error }
                 let body = try BodyStream(maximumChunkBytes: configuration.responseChunkBytes,
                                           next: { try await source.next() }, close: { await source.close() })
-                let headers = response.allHeaderFields.map { HTTPHeader(name: String(describing: $0.key),
-                                                                        value: String(describing: $0.value)) }
+                // Mark the transferred stream closed before cancelling its producer. A later
+                // pull cannot confuse owner shutdown with completion of an unframed body.
+                do { try await owner.register(reserved) { await body.close() } }
+                catch { await body.close(); throw error }
                 DiscordLog.makeLogger("foundation.http.body").trace("Foundation HTTP response body ownership transferred", metadata: ["dk.event": "foundation.http.body.transferred", "dk.status": .stringConvertible(response.statusCode)])
                 return HTTPResponse(status: response.statusCode, headers: headers, body: body)
             }

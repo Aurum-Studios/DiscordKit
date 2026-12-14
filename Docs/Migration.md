@@ -20,6 +20,17 @@ against the new [completion and turnover requirements](HTTP.md#shared-authority-
 The [legacy transport fallback](Transport.md#http-submission-and-completion) can tighten response deadlines.
 Separate FIFO retention can increase the number of parked owners up to the configured queue bounds.
 Account for held bytes and opt into protected initial capacity only with an explicit host budget.
+Handle `NIOAdapterFailure.capacityExceeded` and `FoundationTransportFailure.admissionRejected`
+when a built-in pool is full. Typed REST now returns those local errors before any submission.
+
+**T26 compatibility inventory.** The new overloads make untyped references such as
+`let reserve = store.reserve` and `let acquire = rates.acquire` ambiguous. Direct calls keep
+their existing labels. When storing a method reference, give it the desired function type.
+For a `ContinuousClock` store, the original reserve type is
+`(RateLimitRequest, ContinuousClock.Instant) async throws -> RateLimitAdmission<ContinuousClock.Instant>`.
+For its coordinator, use
+`(RateLimitRequest, ContinuousClock.Instant?) async throws -> RateLimitReservation<ContinuousClock.Instant>`.
+Carry both forms into the T26 consumer decision alongside the initializer and default-witness checks.
 
 The historical runtime candidate below was **0.19.0**. Package versions are independent of
 REST/Gateway **v10**, Voice **v8**, RPC **v1**, MLS **1.0** with ciphersuite **2**,

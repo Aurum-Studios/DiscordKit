@@ -116,8 +116,10 @@ reconciliation and block further grants.
 On pressure the store retires complete identity and major groups only after their debits, pins,
 restrictions and any known token lifetime end. Missing lifetime information allows safe idle retirement.
 Bounded template hints retain grouping across majors without copying positive quota. Lost hints trigger
-conservative sibling probes. Until a probe's bucket membership is confirmed, its possible debit
-survives the latest applicable sibling reset. Unrelated majors remain independently eligible.
+conservative sibling probes. A blank bucket name cannot confirm a mapping. While a probe is
+unresolved, the store keeps the sibling group together. If a sibling could have refilled
+before the probe finished, its debit stays charged through a full interval from completion or
+uncertain release. A longer window that has yet to refill keeps its original horizon. Unrelated majors remain independently eligible.
 A completed send carries its open credential-global or egress-global debit into an elapsed window
 even when completion observes the reset first. Shared and invalid windows retain their own lifetimes.
 See [rate admission and fairness](Scalability.md#rate-admission-and-fairness). Partition skew
@@ -157,7 +159,13 @@ still cover the whole mutation and every retry.
 Ordinary requests retain 62 slots. An arbitrary `control` class, continuation or follow-up gets no
 initial privilege. Both shares enforce per-identity ceilings, pressure and all applicable server
 restrictions. Shared adapters still work without a spare connection guarantee. For a single active
-slot leave the reserve at zero for fair serialization.
+slot leave the reserve at zero and send competing work through **one coordinator** for fair
+serialization. Separate coordinators share rate decisions, but each orders its own waiters.
+There is no FIFO across coordinators.
+
+When a built-in pool refuses an operation before submission, typed REST propagates
+`NIOAdapterFailure.capacityExceeded` or `FoundationTransportFailure.admissionRejected` without
+automatic retry. Release held bodies and check the pool budget before scheduling more work.
 
 ### Retry safety
 
@@ -165,10 +173,15 @@ Retries have finite attempt and exponential-delay budgets. A complete 429 preser
 valid relative delay from `Retry-After`, `retry_after` in the response body and
 `X-RateLimit-Reset-After`. All three use the same 30-day validation bound. For a shared or global
 restriction identified by the response, using the reset delay is a conservative client policy.
-A late response cannot shorten the learned window interval. An eligible retry goes back through
-learned admission. A definitive rejection reported after grant expiry ends the unsafe attempt. Transport failures and 5xx replay
-only explicitly safe operations. Unsafe ambiguous sends and HTTP 5xx responses return an indeterminate
-outcome; reconcile state before retrying. Local validation and known HTTP failures
+Separate and comma-joined numeric delay fields follow the same rule. Invalid neighbors do not
+hide a valid delay. A late 401, 403 or 429 that names another bucket preserves the later absolute
+reset, longer interval and smaller allowance, even when one remaining count is absent. A late
+401 or 403 can exhaust a window with a zero count. It cannot add quota or acknowledge another send.
+
+An eligible retry goes back through admission. A complete rejection after grant expiry ends the
+unsafe attempt. Forced close, inconsistent framing or an oversized reply keeps a submitted mutation
+uncertain, even if its 429 headers already restrict the store. Only explicitly safe operations may
+replay transport failures and 5xx responses. Reconcile uncertain mutations before retrying. Local validation and known HTTP failures
 remain distinct. Operation deadlines bound admission, retries, transport and body EOF.
 
 ## Coalescing, freshness and bounded ownership

@@ -11,6 +11,11 @@ collection, just before the first request head. Reused channels take the same pa
 the unsent exchange. Once a write begins, caller cancellation cannot establish non-delivery. Keep the
 original exchange deadline for response reads.
 
+Pool exhaustion before submission surfaces as `NIOAdapterFailure.capacityExceeded` through
+typed REST. If the declared body exceeds the configured limit, the adapter rejects it and
+retains the bounded response head for rate accounting. Closing a partial body cannot authorize
+a retry of an unsafe operation.
+
 ### Select one shared transport authority
 
 ``NIOHTTPTransport`` pools HTTP/1.1 connections within the total and per-origin limits in ``NIOHTTPConfiguration``. Reuse an instance when several clients must share the same connection budget. Separate instances have separate limits; a bot fleet still needs a shared rate coordinator above HTTP.
