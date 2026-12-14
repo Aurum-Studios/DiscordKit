@@ -116,7 +116,10 @@ reconciliation and block further grants.
 On pressure the store retires complete identity and major groups only after their debits, pins,
 restrictions and any known token lifetime end. Missing lifetime information allows safe idle retirement.
 Bounded template hints retain grouping across majors without copying positive quota. Lost hints trigger
-conservative sibling probes. Independent global, shared and invalid windows retain their own lifetimes.
+conservative sibling probes. Until a probe's bucket membership is confirmed, its possible debit
+survives the latest applicable sibling reset. Unrelated majors remain independently eligible.
+A completed send carries its open credential-global or egress-global debit into an elapsed window
+even when completion observes the reset first. Shared and invalid windows retain their own lifetimes.
 See [rate admission and fairness](Scalability.md#rate-admission-and-fairness). Partition skew
 may refuse discovery before the aggregate cap. Exhaustion never evicts an exhausted
 budget to create new allowance; inability to retain learned restrictions latches the
@@ -158,8 +161,12 @@ slot leave the reserve at zero for fair serialization.
 
 ### Retry safety
 
-Retries have finite attempt and exponential-delay budgets. A 429 is an explicit
-rejection and goes back through learned admission. Transport failures and 5xx replay
+Retries have finite attempt and exponential-delay budgets. A complete 429 preserves the longest
+valid relative delay from `Retry-After`, `retry_after` in the response body and
+`X-RateLimit-Reset-After`. All three use the same 30-day validation bound. For a shared or global
+restriction identified by the response, using the reset delay is a conservative client policy.
+A late response cannot shorten the learned window interval. An eligible retry goes back through
+learned admission. A definitive rejection reported after grant expiry ends the unsafe attempt. Transport failures and 5xx replay
 only explicitly safe operations. Unsafe ambiguous sends and HTTP 5xx responses return an indeterminate
 outcome; reconcile state before retrying. Local validation and known HTTP failures
 remain distinct. Operation deadlines bound admission, retries, transport and body EOF.

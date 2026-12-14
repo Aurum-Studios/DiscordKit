@@ -187,6 +187,21 @@ public struct SchedulingSnapshot: Sendable, Equatable {
     ///   - metadataCount: Nonnegative retained rate keys and aliases.
     ///   - orderedOperationsCount: Locally held whole-operation ordering leases, default zero.
     public init(queuedCount: Int, queuedBytes: Int, activeCount: Int, metadataCount: Int, orderedOperationsCount: Int = 0) {
+        self.init(queuedCount: queuedCount, queuedBytes: queuedBytes, activeCount: activeCount,
+                  metadataCount: metadataCount, reservedMetadataCount: 0, orderedOperationsCount: orderedOperationsCount)
+    }
+
+    /// Captures committed and reserved occupancy for an injected rate-limit authority.
+    /// - Parameters:
+    ///   - queuedCount: Number of retained waiters.
+    ///   - queuedBytes: Bytes charged to those waiters.
+    ///   - activeCount: Number of live reservations.
+    ///   - metadataCount: Committed metadata rows.
+    ///   - reservedMetadataCount: Additional capacity held by live reservations, excluding rows already committed.
+    ///   - orderedOperationsCount: Number of held whole-operation ordering leases, default zero.
+    public init(queuedCount: Int, queuedBytes: Int, activeCount: Int, metadataCount: Int,
+                reservedMetadataCount: Int, orderedOperationsCount: Int = 0) {
+        self.reservedMetadataCount = reservedMetadataCount
         self.queuedCount = queuedCount
         self.queuedBytes = queuedBytes
         self.activeCount = activeCount

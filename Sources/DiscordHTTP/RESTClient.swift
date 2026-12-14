@@ -509,8 +509,9 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         var global = false
         if response.status == 429,
            case .object(let object) = try? JSONValue.parse(data) {
-            if case .number(let number) = object["retry_after"], let seconds = Double(number.rawValue),
-               seconds.isFinite, seconds >= 0, seconds <= 86_400 { retryAfter = .seconds(seconds) }
+            if case .number(let number) = object["retry_after"] {
+                retryAfter = RateLimitDelay.parse(number.rawValue)
+            }
             if case .bool(let value) = object["global"] { global = value }
         }
         do {

@@ -37,6 +37,11 @@ An unavailable store fails closed. Do not respond by creating an independent fre
 
 ``RetryPolicy`` bounds attempt count and backoff. Explicit 429 rejection passes through learned admission again. Transport failures and 5xx can replay only descriptors marked safe. Unsafe ambiguous sends and unsafe 5xx return an indeterminate result, even for a familiar PUT or DELETE; HTTP method alone does not prove safe replay.
 
+For a complete 429, the in-process store uses the longest supported relative delay in the body or
+headers. If the response identifies a shared or global restriction, the store applies this delay to
+that scope as a conservative client policy. A stale response may extend a block while its evidence
+cannot shorten the learned replenishment interval or provide positive quota.
+
 A deadline bounds admission, backoff, transport and body EOF. An expiry or cancellation after possible submission cannot recall network bytes. Preserve that uncertainty in application state and reconcile against a fresh authoritative read.
 
 ### Opt into reuse with exact authorization scope
@@ -56,6 +61,14 @@ Successful local writes invalidate declared tags. Explicitly invalidate when per
 Use injected peers and clocks to assert one send for concurrent equivalent reads, independent cancellation, expiry, invalidation racing completion, finite retry counts, fractional reset handling, blocked unrelated identities and fail-closed outages. Assert actual send counts and released body ownership rather than merely observing a returned value.
 
 ### Retain learned headroom without refunding sends
+
+After metadata retirement, a route probe with a possible shared debit stays charged through its
+learned siblings' applicable reset. A completed request also carries open global ownership into
+an elapsed credential or egress window, even when no competing caller has refreshed that window.
+
+External authorities can report committed rows and separate response capacity through a
+``SchedulingSnapshot`` initialized with `reservedMetadataCount`. The original initializer remains
+available and reports zero reserved rows.
 
 A consumed provisional startup token is distinct from learned exhaustion and an
 explicit 429 restriction. Discovering another route alias does not import its

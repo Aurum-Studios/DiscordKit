@@ -7,6 +7,7 @@
 ### Creating a value
 
 - ``DiscordHTTP/SchedulingSnapshot/init(queuedCount:queuedBytes:activeCount:metadataCount:orderedOperationsCount:)``
+- ``DiscordHTTP/SchedulingSnapshot/init(queuedCount:queuedBytes:activeCount:metadataCount:reservedMetadataCount:orderedOperationsCount:)``
 
 ### Instance properties
 

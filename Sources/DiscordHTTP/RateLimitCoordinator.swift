@@ -297,7 +297,10 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     /// - Parameters:
     ///   - reservation: Token acquired from this coordinator.
     ///   - outcome: Explicit uncertainty; neither value refunds server quota.
-    /// - Throws: Unknown/expired ownership or authority failure; failure stops new admissions.
+    /// - Throws: A rejected ownership token reports `unknownReservation` and leaves local
+    ///   admission available. A matched uncertain release at expiry reports `reservationExpired`
+    ///   after cleanup. A matched unsent release succeeds at expiry. Unexpected store failures
+    ///   indicate authority loss and stop new admissions.
     public func release(_ reservation: RateLimitReservation<C.Instant>, outcome: RateLimitReleaseOutcome) async throws {
         guard let owned = active[reservation.id], reservation.request == owned.request,
               reservation.expiresAt == owned.expiresAt, finalizing.insert(reservation.id).inserted else {
