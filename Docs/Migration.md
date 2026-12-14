@@ -23,6 +23,24 @@ Account for held bytes and opt into protected initial capacity only with an expl
 Handle `NIOAdapterFailure.capacityExceeded` and `FoundationTransportFailure.admissionRejected`
 when a built-in pool is full. Typed REST now returns those local errors before any submission.
 
+Give each upload attempt its own fresh producer. Closing that producer or an active multipart
+file early now ends the attempt with the built-in adapter's `invalidRequest`. Typed REST preserves
+that preflight error. Return natural EOF for an intentional empty body. An interrupted response
+after submission still requires reconciliation, even if the server sent a 429 head.
+
+Foundation HTTP requests `Accept-Encoding: identity` by default. Update outbound-header fixtures
+and account for potentially larger transfers. An explicit preference is honored. A compressed
+reply with a declared length requires comparable wire and decoded byte counts for typed REST
+to accept it. When native evidence is unavailable, an unsafe write stays uncertain. Custom
+decoders should validate the original representation and report framing that matches their
+delivered bytes. See [transport completion](Transport.md#http-submission-and-completion).
+
+Keep rate metadata intact across adapter boundaries. Identical duplicates and comma-joined
+rate fields are equivalent. Conflicting observations can delay admission until the latest
+applicable reset. The [rate rules](HTTP.md#retry-safety) describe the exact scope and count
+behavior. For fair serialization at one active slot, share one coordinator and align its local
+limits with the shared store. A store alone cannot order separate queues.
+
 **T26 compatibility inventory.** The new overloads make untyped references such as
 `let reserve = store.reserve` and `let acquire = rates.acquire` ambiguous. Direct calls keep
 their existing labels. When storing a method reference, give it the desired function type.

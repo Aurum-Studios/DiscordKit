@@ -9,10 +9,14 @@ copyright:end -->
 
 ## Unreleased
 
-- Keep unsafe writes uncertain after an interrupted or oversized 429. Preserve restrictive
-  headers, late zero counts and quota across overlapping bucket resets. Typed REST reports
-  local pool exhaustion without retrying. See [retry safety](HTTP.md#retry-safety) and the
-  [method reference migration](Migration.md#200-work-in-progress).
+- Reject interrupted uploads before sending any bytes. A short or unverified 429 leaves
+  an unsafe write uncertain. Foundation HTTP requests identity encoding by default and
+  honors explicit preferences. See the [migration notes](Migration.md#200-work-in-progress).
+
+- Preserve rate restrictions across duplicate fields, overlapping bucket changes and
+  alias retirement. Recheck queued requests when an in-flight sibling can confirm spare
+  capacity. Typed REST reports local pool exhaustion without retrying. See
+  [retry safety](HTTP.md#retry-safety).
 
 - Keep unrelated HTTP mutations moving while a rejected operation waits for its FIFO retry.
   [Reserve initial callback capacity](HTTP.md#reserve-capacity-for-initial-callbacks) on the shared

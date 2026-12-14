@@ -103,9 +103,9 @@ the bytes transferred to REST.
 
 When `URLSession.bytes(for:delegate:)` throws before returning a head, REST retains the debit
 and uncertainty. A separate metrics observer may see response metadata on some systems.
-Metrics never authorize replay or create a second rate observation. A timeout alone supplies
-no global delay. A head already received by the adapter still goes to the authority even if
-the handoff fails.
+The metrics callback alone cannot authorize replay or create a second rate observation.
+A timeout alone supplies no global delay. A head already received by the adapter still
+goes to the authority even if the handoff fails.
 
 Report a full pool before entering the gate. Typed REST preserves the built-in pool error without
 retrying. Once submission begins, the same certainty about non-delivery is unavailable.
