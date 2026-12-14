@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [implementation checkpoint](#implementation-checkpoint). Planning observations below are historical.
+See the latest [review handoff](#second-phase-1-correction). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -106,3 +106,25 @@ and Git-common `air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework.md` for th
 
 The next gate is fresh independent review of the complete Phase 0–1 checkpoint and the correction diff.
 Retain this worktree for that review. Phase 2 requires independent acceptance and separate authorization.
+
+## Second Phase 1 correction
+
+The user authorized one more local correction pass on the same run after **CHANGES REQUIRED**
+on `37584e3093757fdb9b7a094731e4584f323d7f44`. Both rejected commits, the original architecture
+review, approved plan, previous product evidence and earlier Git-common handoffs remain available.
+The coordinator verified both clean indexes, parentage and exclusive checkout ownership before
+editing. Independent fixture contributions were prepared in temporary directories and applied
+serially by the implementation coordinator.
+
+The [second correction and verification record](EVIDENCE.md#second-phase-1-correction) covers
+the seven findings and related controls. Product tests ran at `44c330d7814128502754c2d53614ec4d65d7dbf2`.
+Commit `699720f9ebc4af0cae4df563ee858fd90c2a4b9d` documents two internal accessors. The final
+receipt-only commit and its tree are identified in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework2.md`.
+
+**Next gate** — Request a full read-only independent review of this exact T00–T04 checkpoint
+against approved `ba8fbca`, rejected `97284b8` and rejected `37584e3`. Retain the attached
+`impl/LOCAL2` checkout for review and any separately authorized rework. The user retains
+standard `main` at the approved plan. The local handoff requests review only. Phase 2 requires
+independent acceptance and separate authorization. No tracker, remote, publication, delivery,
+integration or release work is included.

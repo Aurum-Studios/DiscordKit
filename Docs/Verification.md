@@ -24,7 +24,14 @@ leave wall-clock endurance, host incident attribution and live adoption unverifi
 The [Phase 1 review rework](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-01-review-rework)
 tested retained quota through alias retirement and global window changes, long and late rejections,
 and Foundation handoff diagnostics. Both local build systems reported 2,842 passes across 353 suites
-with two unprovisioned native MLS tests skipped. A fresh independent verdict remains pending.
+with two unprovisioned native MLS tests skipped. Independent review requested further changes.
+
+The [second correction](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#second-phase-1-correction)
+preserves uncertainty on forced closure, carries quota across sibling refills, retains known rate
+headers on failed response transfer and reports pre-submission pool exhaustion. Both local runners
+passed 2,856 functions with two MLS skips and 9,742 executed cases each. The independent adapter
+matrix went from 18 early grants to zero in 48 scenarios. These are local implementation checks.
+The revised checkpoint awaits independent review.
 
 ## Native TeamCity benchmarks
 

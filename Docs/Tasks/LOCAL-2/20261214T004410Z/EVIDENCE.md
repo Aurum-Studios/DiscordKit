@@ -520,3 +520,155 @@ remain outside this checkpoint.
 Commit, tree, exact ordered Git history, both complete diffs, commands, logs and cleanup are retained
 under the Git-common rework handoff and its sibling `20261214T004410Z-rework-receipts`. Standard main,
 the original review, the approved plan and dependency pins were preserved.
+
+## Second Phase 1 correction
+
+The independent verdict on `37584e3093757fdb9b7a094731e4584f323d7f44` was **CHANGES REQUIRED**.
+The coordinator verified tree `d2435848c5df239bdf27754fc0d7456bcb08144e`, the approved plan,
+review parent, shipped tag, previous rejected checkpoint and all three intervening saved patches.
+The implementation stayed on `impl/LOCAL2`. User authorization covers corrections through T04 only.
+[Run state](STATE.md#second-phase-1-correction) records the next gate.
+
+### Reproduction and changes
+
+Incoming review SHA-256 `50030fb743176980d292ce1be1006b87a0ec60594fb16bde5ab440fbc6bcc336`.
+The independent replay ran in a disposable export after all 4,659 rejected Git blobs and the
+review kit checksums matched. The initial selection of 13 permanent tests against that product ran
+to completion with 98 issues across 12 failing functions. The intentional failed-registration
+cleanup test passed. Some early grants caused multiple assertions. A compiler setup failure
+and an earlier Foundation fixture that timed
+out before transferring a response head are excluded. The corrected fixture requires a real
+handoff and stalls after a 65,536-byte prefix on Foundation.
+
+| Finding and acceptance | Observed on the rejected product | Correction and permanent controls |
+| --- | --- | --- |
+| 1 · AC-R08 | Closing a pending pull produced `rateRejected` and allowed a second unsafe POST. Shutdown before or during a pull produced false EOF on both native adapters. | The stream records natural EOF independently of terminal iteration. REST checks applicable framing, including missing, inconsistent and conflicting lengths. Only the complete live rejection can retry. The partial reply retains `possiblySubmitted`, a single send and the known block. See `ResponseCompletionRegressionTests` and `ResponseAdapterRegressionTests`. |
+| 2 · AC-R01b, AC-R08 | Late 401, 403 and 429 migrations admitted at 3 instead of 30 seconds or 13 instead of 20 with one missing count. A 2-to-10 migration gave a third grant at 11. | A late merge compares both absolute horizons, intervals, limits and unrepresented debits independently. `RateWindowRegressionTests` exercises both directions, two grants at 10, denial at 11 and recovery at 20. |
+| 3 · AC-R01b | After four cold claims in eight rows, the peer saw B at 11.5 and two C sends at 12. Both missing headers and joined uncertainty failed. This regressed from `97284b8`. | Revisit the pinned siblings on completion and uncertain release. Extend only windows that may already have rolled. Unresolved B holds both C attempts, timely J permits one and a send before both resets permits two. The tests cover equality at 11 and 12, independent majors and same-store recovery. |
+| 4 · AC-R01a, AC-R08 | Refusing two declared bytes under a one-byte adapter cap lost 12 shared or global restrictions. | The gate retains one native response head for REST before size and transfer checks. After failure the original owner applies that evidence through the normal fail-closed authority path. Payload limits and uncertainty remain in effect. |
+| 5 · AC-R01a, AC-R08 | Coalesced Foundation fields lost six restrictions in the matrix. The separate retry field and malformed-neighbor probes also failed. | Parse only the two relative fields as repeated numeric values, validate each through 30 days and retain the longest valid header or body delay. Check reversed order, malformed values, HTTP dates and both adapters. |
+| 6 · AC-R01b, AC-R08 | Zero remaining on 401 and 403 at 1,000 and 1,001 ms allowed a grant at 2 seconds. | Accept the restrictive zero without acknowledging a debit or raising quota. Preserve expiry reporting, invalid accounting and stale-200 behavior. |
+| 7 · AC-R09, AC-R02 prerequisite | Both occupied pools surfaced as a failed connection through typed REST. A safe read also retried. | A package-only classification preserves `NIOAdapterFailure.capacityExceeded` and `FoundationTransportFailure.admissionRejected` before transfer. The typed callback and safe read each make one refused attempt. Only the original held operation reaches the peer. |
+
+A first implementation held an unaffected long sibling to second 33. The original F01
+`rediscoveredHashRequiresTimelyConfirmation` recovery at second 32 failed. The bounded scan
+above restored that assertion without weakening the 11/12-second case. Two additional cross-checks
+failed on the intermediate product before repair. A late zero naming J failed to fence a plausible
+H through the new reset, and an interruption between native receipt and transfer to REST lost
+the head. `lateZeroOutlastsSiblingResets` and `interruptedHeaderTransfer` cover those paths.
+The combined rerun passed all 182 selected functions.
+
+Whitespace-only bucket names no longer confirm rediscovery. The REST fixtures bound registration
+waits, join cancelled children and exercise setup failure. Fair FIFO at one active slot requires a
+common coordinator. Two queues sharing a store arbitrate independently. The ownership actor
+invalidates an overlapping acquisition before publication. Partition claims keep pins and credits
+until finalization. No global FIFO, larger limit or extra per-retired-route registry was introduced.
+
+### Candidate checks
+
+Product and test commit `44c330d7814128502754c2d53614ec4d65d7dbf2`, tree
+`5905129d36a36e5f3171d0df5d3f7b2ce579cf65`, directly follows the second rejection. All 4,662
+tracked blobs matched before qualification. The native build reused its compatible private graph
+after removing the independent fixtures. The default build used separate scratch. Runs used
+Apple Swift 6.4.2, Xcode 27.2 (27B52), SDK 27.2, macOS arm64, Swift 6, debug builds, the unchanged
+root lock and at most two Swift jobs. Tests ran serially with local fixtures and loopback peers.
+
+| Local selection | Passed functions | Skipped | Executed cases |
+| --- | ---: | ---: | ---: |
+| T01 | 55 | 0 | 109 |
+| T02 | 14 | 0 | 42 |
+| T03 | 93 | 0 | 191 |
+| T04 | 112 | 0 | 198 |
+| Original review selector | 12 | 0 | 67 |
+| New correction selector | 15 | 0 | 103 |
+| Race group, each of eight runs | 6 | 0 | 12 |
+| Native | 2,856 | 2 | 9,742 |
+| Default Swift Build | 2,856 | 2 | 9,742 |
+
+The selections overlap. Both inventories cover 2,858 unique functions in 356 suites and 34 modules.
+The native event stream paired 7,759 parameter invocations from 873 functions and 1,983 ordinary
+executions. The skipped native MLS oracles had no cases. Every original ID survived, including
+the legacy F01–F06 controls. Fourteen added functions contribute 85 cases. Empty and blank bucket
+observations add six more cases to the previous 9,651. The default per-module function, case,
+suite and skip records agree with the native inventory. The native list SHA-256 is
+`e6ab862967cffd4d9c1eb5841b20472d9e9395c7a2efd96ed7268ff550bdf96f`.
+
+Both virtual weeks confirmed 5,040 eligible commands and 20,160 heartbeat acknowledgements each.
+Each header shape confirmed 6,144 and both stable-major arms reached 300. The frozen cohort
+confirmed 2,047 with 1,025 local refusals, the aged cohort all 3,072 and both recovery probes
+succeeded. No Gateway scheduling code changed. Independent one- and two-slot probes preserved
+A429, B, A, A2 for an unrelated eligible B. Genuine shared or global blocks kept B off the wire.
+The 90 partition cases produced 30 preflight denials, 60 owned completions and 90 recoveries.
+
+The independent matrix was added only to disposable exports, outside both full inventories.
+The rejected product granted 18 early permissions. The new native and default replays each held
+**48 of 48**, with zero early grants. These cover two adapters, three scopes, receipts at 999
+and 1,001 ms and four response shapes. The other five outer controls checked Foundation traces
+and distinct read deadlines. Forced registration failure joined both parked tasks with zero
+retained owners, bytes, reservations, waiters or sleepers.
+
+The standalone Foundation one-byte truncated-peer probe returned uncertainty with no headers
+exposed to REST. The different route could proceed at +2 seconds in that control. The test that
+actually receives a native head before shutdown verified the known restriction on both adapters.
+The SDK cannot recover metadata withheld by URLSession. No exact bound on native Foundation
+buffering or physical packet timing is inferred.
+
+### Consumer, documentation and local tooling
+
+- The earlier Gateway initializer compiled for the shipped and candidate sides. Both consumer
+  receipts matched their T00 controls. The old exhaustive switch compiles on the tag and fails on
+  the candidate only for the missing `.audio` case. The migrated executable returned `true false`.
+  The legacy conformers, default witnesses and external snapshot initializer passed, including
+  five committed and three reserved rows. The historical tag's `hostNUL` failure was not rerun
+  or exempted on current code.
+- The [T26 inventory](../../../Migration.md#200-work-in-progress) records that bare `store.reserve`
+  and `rates.acquire` references need contextual types. Both untyped references compiled on the tag,
+  both were ambiguous on the candidate and the typed alternatives compiled. Bare policy and
+  snapshot initializers compiled. The public macOS snapshot has 14,946 symbols in 33 modules.
+  Its SHA-256 `0b4c0c0caf6889b215b97cd8f009a093bd3b71adc01d637d09b79afa50738f52` matches
+  the second rejected checkpoint, so its approved-base comparison still applies. Relative to
+  that base there are 25 added IDs, one changed fingerprint and no removals. Against the local
+  tag the comparison finds 87 additions, two changed fingerprints and no removals. The local
+  policy requires a major increment. T26 must still decide the complete consumer migration.
+- Source preflight, the 12-component inventory, disjoint assignment across 34 test targets and
+  product isolation passed. The graph reported 33 products, 33 source targets, eight pinned
+  packages and 845 imports. The split-pool example typechecked, 32 DocC listings matched, and
+  RESTOnly, GatewayBot and DSLBot built independently. All three DSLBot tests passed. Its
+  offline run produced one callback, zero registration requests and zero retained resources.
+- Browser tests passed 38. CI helpers passed 743 of 749 with six Linux-only process tests skipped.
+  This includes both consumer-driver tests. Release helpers passed 236, load helpers 56 and
+  developer tools 106 with 645 invocations. The locked artifact SDK was installed offline.
+  Existing compiler deprecation and redundant `try` warnings and the pinned npm glob deprecation
+  remain separate from strict DocC diagnostics.
+- The first callable audit found two missing getter comments. Commit
+  `699720f9ebc4af0cae4df563ee858fd90c2a4b9d` changed just those comments and formatting in
+  `BodyStream.swift` and `HTTPTransport.swift`. The complete diff, parse and unchanged code
+  tokens were checked. The audit then covered 11,084 callables in 1,017 Swift files with zero
+  missing comments. A clean graph attempt required the root test module. After building tests
+  the affected 182 functions and 436 cases passed again and regenerated public graphs gave
+  the identical normalized snapshot.
+- Both authoring test runs preceded graph emission. Macros passed 34 functions and 124 cases,
+  extensions six functions and six cases. Strict DocC built 36 modules with zero warnings.
+  All 16,986 navigator routes matched render data, including 15 tutorial paths. All 19 changed
+  pages and 124 direct topic destinations resolved. The checks included both snapshot initializers,
+  default and required overloads, the submission gate, six guide texts and 33 embedded files.
+  The cold authoring prerequisite remains open for the planned tooling work.
+
+### Replaying this correction
+
+The Git-common `20261214T004410Z-rework2-receipts` directory retains the exact scripts, filters,
+red and green logs, comparisons, event streams and leaf ledger. See `replay/commands.md`,
+`replay/gate.sh`, `replay/verify.sh` and `checks/selectors.txt`. Run in disposable exports
+with pinned caches, remote Git disabled and no credentials. The native runs used
+`swift build --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --build-tests`
+and `swift test` with the same variant, `--skip-build --no-parallel --event-stream-version 6.4`
+and a distinct event file per selector. The default runner used
+`swift build --force-resolved-versions --jobs 2` and `swift test --force-resolved-versions --jobs 2 --no-parallel`
+with its own scratch path. Both event reconciliation and per-module comparison are required.
+The incoming independent review and commands remain separate from implementation evidence.
+
+Known shared cache and scratch usage began around 13 GiB. One graph ran at a time. The coordinator
+reviewed aggregate usage around 16 GiB with 295 GiB free and released completed products between
+variants. The Git-common handoff records final cleanup and the exact review candidate.
+No independent acceptance, hosted or Linux qualification, native MLS oracle, device check, live
+provider test, adoption, binary compatibility, T29 endurance, publication or release is claimed.
