@@ -35,7 +35,8 @@ unattributed.
   [evidence ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md). Reviewed source
   `cbc1940dd0b5371774d484d37a8ebe67a239bf26`, tree `5aa41d7aa2a3f045eade75d04114e8c58cc1c93d`. Planning base
   and separate review commit `e90d35b9aabad44a6d8f4a8819e379dbfaaf0a41`. Direct local `main` at `.` by
-  request. Record its resulting plan SHA in the handoff. Approval and implementation are pending.
+  request. The resulting approved plan SHA is `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+  That sentence describes the original planning checkpoint; current scope and status are in the linked run state.
 - **One local run.** No invented DKIT issue, tracker sync, KB publication, external calls, vendor update,
   push, release, deployment or MiniCarson change. Treat later hosted and adoption sections as handoff
   requirements. No production experiment, process restart or automatic replay.
@@ -95,6 +96,15 @@ candidate gets independent review across the complete diff.
 For a direct jump from a finding to its tests, open the
 [finding-by-finding ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#review-coverage). All implementation
 choices below are proposed for review. The requested release base and local planning destination are fixed.
+
+**Current checkpoint.** The approved local scope reached T00–T04 on `impl/LOCAL2` at
+`9d921611dc142f822ac68f902993842d2b6eebf0`. Its last independent probe set was interrupted before
+a final review receipt, but reproduced the six Phase 1 counterexamples below on both local Swift runners.
+The original checkboxes preserve the ordered implementation instructions; they do not mean T00–T04
+have never been attempted. The [run state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md) and
+[evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) identify completed attempts and rejected
+candidates. Correct and independently review Phase 1 before entering Phase 2. T26, hosted qualification
+and release remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All
@@ -247,6 +257,45 @@ that disappear after repair. Runner success cannot qualify a fix.
 **Entry** — T00 evidence. Preserve `SchedulingPolicy` defaults of 4,096 metadata entries, 64 concurrent
 requests, eight per identity, 60-second reservations and the existing partitioning. A genuine live restriction
 wins over throughput. Work T01 → T02 → T03 → T04 in this order.
+
+### Corrective acceptance for the current checkpoint
+
+These six counterexamples are required Phase 1 acceptance, not a new product phase. The prior
+observational review of `9d921611` stopped before a final acceptance receipt. Add permanent
+behavioral tests that fail on that candidate, run them on the corrected product with the same
+inputs, and retain positive and negative controls. Record exact test IDs, peer effects and both
+Swift runner results in the run evidence. A green original R finding does not excuse a red
+counterexample. The correction belongs to the existing T01–T04 lineage.
+
+| ID | Owning tasks | Required failing input and corrected outcome |
+| --- | --- | --- |
+| D1 | T03 | A Foundation HTTP/1.1 chunked 429 ends after a complete data chunk without the terminating chunk. The peer previously received two unsafe POSTs, and forwarding the incomplete stream as an upload admitted a new request through either built-in adapter. Require trustworthy completion from the original producer before definite rejection or upload admission. Retain the known restrictive head, report the original mutation as uncertain, permit no retry and no forwarded request. Check complete chunked, verified fixed-length, decoded and intentional-empty controls on Foundation and NIO. Native EOF, a nonnil stream, valid JSON or a coding label alone is insufficient proof. |
+| D2 | T01–T03 | A possible debit with contradictory H/J bucket observations precedes two sibling windows; a later overlapping response or hint withdrawal extends an applicable reset. Neither sibling may spend that debit before its actual safe horizon. Exercise both response orders, both adapters, elapsed sibling windows, uncertain completion, unrelated major progress and exact recovery without a blanket extension. |
+| D3 | T02–T03 | Two late 401/403 replies move a route to J, the second reports zero through 31.201 seconds, then another pending response recreates former hash H. H and J stay restricted as applicable despite the move. Check reversed reply order, 429, timely distinct confirmation, unrelated major and recovery. Preserve bounded admission-time association or equivalent evidence until owners settle. |
+| D4 | T02 and T04 | A known B request is parked behind an unconfirmed sibling and has a deadline at second 4. Timely distinct confirmation at second 1 must wake or recheck B and reach the peer while the clock is held at 1.02. A measured zero or uncertain sibling remains blocked. Keep the original opposite-direction wakeup and one-coordinator FIFO controls. |
+| D5 | T02–T03 | An unmeasured count-only H window expires while its owner remains open and then merges into measured J. The same reply at 1.1 seconds must permit eight J grants whether H admission was at 0.999 or 1.000 seconds, then ten on refill. Keep a possible debit charged once; an actual measured four-unit H ceiling remains binding. Test 200, 401/403, late and stale replies. |
+| D6 | T03 | A complete 429 carries a 30-second global delay only in its body. Cancellation after original EOF but during cleanup must preserve that restriction while retaining the caller's cancellation result. A valid 1,048,577-byte JSON body within the current 8 MiB receive budget must not silently drop the restriction because the generic parser stops at 1 MiB. Define a bounded body-derived rate parsing rule or fail closed, and preserve incomplete-body uncertainty, header controls and recovery at 30 seconds. |
+
+For D1 and D6, distinguish the response producer's whole-transfer evidence from a returned
+head, a decoded prefix and the caller's cancellation result. A peer's complete chunked reply
+may still remain uncertain on Foundation when its native adapter cannot prove that completion;
+never require an unsafe retry from bytes alone. For D2, D3 and D5, preserve
+possible spend across alias moves and window turnover without inventing positive quota.
+For D4, re-enter the shared store before any new grant; a notification only changes when
+the caller asks again. Document the resulting contracts in `Docs/{HTTP,Transport,Migration,Changelog-Draft}.md`
+and affected DocC guides in the same corrective commits.
+
+The corrective source owners are `Sources/DiscordHTTP/{RateLimitStore,RateLimitCoordinator,RESTClient,ResponseCodec}.swift`,
+`Sources/DiscordTransport/{BodyStream,HTTPTransport}.swift` and the built-in Foundation and NIO
+HTTP adapters where their completion evidence is produced. Inspect the generic JSON parser's
+bound without broadening it for unrelated callers. Put the permanent cases in the existing
+`RateWindowRegressionTests`, `RateRetiredAliasRegressionTests`, `RateResponseHorizonRegressionTests`,
+`ResponseCompletionRegressionTests`, `AdmissionNotificationTests`, `MessageUploadTests`,
+`ResponseAdapterRegressionTests` and `FoundationTransportTests` as their contracts require.
+Exercise real loopback peer counts for D1 and scheduler arrival for D4; a store-only grant or
+a mocked response head cannot establish either outcome. Re-run T01–T04 and every prior
+corrective control after the last source edit, then request fresh independent review of the
+complete `ba8fbca` to corrected-tip diff.
 
 ### T01 Reserve the completion before the send
 
@@ -1172,7 +1221,8 @@ The publication workflow retains its certification build metadata.
 ### T26 Seal the source API decision
 
 **AC-R22 part 2a.** Extend `Tools/DiscordKitTools/scripts/{api_baseline,test_api_baseline}.py`,
-`Tools/ci/{teamcity_native,test_teamcity_native,test_release_compatibility}.py` and T00’s fixtures. Create
+`Tools/ci/{teamcity_native,test_teamcity_native,test_release_compatibility}.py`,
+`.teamcity/Builds.kt` and T00’s fixtures. Create
 `Tools/ci/release_compatibility.py`, `Docs/Release/release-line.json`, `Docs/Release/consumer-1.1.69.json` and
 a reviewed `Docs/Release/api-baseline-1.1.69.json` from the shipped source. Preserve earlier snapshots. Edit
 `Sources/DiscordHTTP/RESTClient.swift` and `Tests/DiscordHTTPTests/RESTClientTests.swift` for the versioned
@@ -1213,11 +1263,26 @@ python3 "$checker" check --baseline "$evidence/previous.json" \
   each newly altered public declaration, relationship, availability or requirement. The review’s 14,859 →
   14,921 symbols, 62 additions, one changed fingerprint, zero removals and 80 added relationships describe the
   old pair only. Record measured candidate counts. Run the T00 consumer matrix, including existing policy
-  initializers, injected store and transport conformers, and the migrated exhaustive switch. Under macOS
-  TestCore consume the reviewed tag compilation receipt and snapshot from the same exact toolchain. Compile
-  the candidate fixtures against the verified restored root modules. A different compiler requires a new tag
-  receipt. Keep the tag source build outside the test job. Keep independent macro/extension comparisons at
-  their reviewed `0.15.0` baselines unless their own diffs require a separate version decision.
+  initializers, injected store and transport conformers, and the migrated exhaustive switch. Add external
+  compiler fixtures for bare `store.reserve` and `rates.acquire` method references: the shipped tag accepts
+  them, current overloads make them ambiguous, and explicitly typed references must compile against the
+  candidate. Review the resulting source migration alongside every changed public fingerprint.
+  Under macOS TestCore consume the reviewed tag compilation receipt and snapshot from the same exact
+  toolchain. Compile the candidate fixtures against the verified restored root modules. A different compiler
+  requires a new tag receipt. Keep the tag source build outside the test job. Keep independent
+  macro/extension comparisons at their reviewed `0.15.0` baselines unless their own diffs require a
+  separate version decision.
+- [ ] **Provide the previous-release producer.** The current TeamCity build graph has candidate producers
+  only. Add an independent macOS producer for the immutable, verified shipped tag and peeled revision,
+  admitted after required platform qualification and within the all-builds-before-tests barrier.
+  It builds from an isolated export at the exact compiler, SDK, target and flags used by the candidate
+  graph; no TestCore job performs this build. Publish the normalized graph, compiler and target identity,
+  source/tag/tree and lock digests, consumer fixture results and a bounded build receipt as same-chain
+  artifacts. TestCore verifies producer build ID, revision, toolchain, artifact paths and digests before
+  comparing the candidate. Reject a missing, foreign, stale, partial or mismatched artifact rather than
+  falling back to a pre-1.0 baseline. Budget one additional macOS build producer in the measured CPU,
+  memory, disk and agent schedule, serialize conflicting compiler outputs and record actual admitted
+  capacity. Keep other build siblings independent.
 - [ ] **Seal the result.** In `public_api` use the release-line root version in place of `0.20.0`, retaining
   historical comparisons as additional evidence. Add
   `build_decision(line: dict, baseline: dict, candidate: dict, comparison: dict, fixtures: dict, identity: dict) -> dict`
@@ -1229,9 +1294,12 @@ python3 "$checker" check --baseline "$evidence/previous.json" \
 - [ ] **Green and commit** `LOCAL-2 Compare the 2.0.0 API against the shipped consumer contract`. Repeat both
   Python selectors and `python3 -m unittest discover -s Tools/ci -p 'test_teamcity_native.py'`. Cover
   unchanged patch, additive minor, additive patch rejection, breaking minor rejection, breaking major
-  acceptance, mixed platforms, changed tag, missing module, corrupted digest and stale fixtures. Change the
-  REST default identification version from 0.19.0 to 2.0.0, preserve explicit overrides and verify
-  `check_swift 'RESTClientTests'`. Document the reviewed predecessor, source-only limits and each migration in
+  acceptance, both bare-reference failures and typed migrations, mixed platforms, changed tag, missing
+  producer, missing module, corrupted digest and stale fixtures. Change the REST default identification
+  version from 0.19.0 to 2.0.0, preserve explicit overrides and verify
+  `check_swift 'RESTClientTests'`. Generate and inspect TeamCity Kotlin DSL with the pinned Java, Maven
+  and server API when available; a missing DSL compiler leaves this CI configuration unqualified.
+  Document the reviewed predecessor, source-only limits and each migration in
   `Docs/{Setup,Migration,ReleaseTooling,Release/README}.md`. Label historical 0.19.0 evidence by date and
   distinguish the 2.0.0 candidate from a shipped version.
 
@@ -1249,7 +1317,8 @@ Reuse the macOS TestCore public-api lane. No live publishing command belongs in 
   publish mismatch. Run `python3 -m unittest discover -s Tools/ci -p 'test*release*.py'` and
   `python3 -m unittest discover -s Tools/ci -p 'test_teamcity_gate.py'`.
 - [ ] **Transport the proof.** Publish the macOS decision and its supporting bundle from the same TestCore
-  producer. Add its same-chain dependency to Certification. Verify exact producer build ID, revision, hashes,
+  producer. Bind the separate previous-release producer's verified tag receipt and graph digest inside that
+  decision. Add its same-chain dependency to Certification. Verify exact producer build IDs, revisions, hashes,
   completeness, platform and passing decision in `teamcity_gate.certify`. Bump certification schema to 2 for
   the added required `apiCompatibility` object and bundle digest. Preserve existing prerequisite and DocC
   checks. Require the new evidence for promotion. Older receipts remain historical and require fresh
@@ -1427,9 +1496,12 @@ Implementation may update the command inventory and affected test partitions in
 `Tools/ci/{suite-groups.v1,scheduling-policy.v1}.json` only where actual discovery or new checks require it.
 
 - [ ] **Red** — In an isolated fixture withhold a required test ID, change a candidate hash and omit the API
-  decision in turn. Require aggregate rejection for each. Compare every R and Q row to its owning test,
-  corrective commit, result, negative control, current guide and any exclusion. No `pending` local defect may
-  be labeled passed. A missing required environment stays visible.
+  decision in turn. Require aggregate rejection for each. Compare every R and Q row and every subsequent
+  corrective finding—F01–F06, the seven findings from the second checkpoint, C1–C9 and D1–D6—to its
+  owning test, corrective commit, exact tested revision, result, negative control, current guide and any
+  exclusion. Keep a stable ledger entry even when several findings share a test. Withhold one corrective
+  control at a time and require aggregate rejection. No `pending` local defect may be labeled passed.
+  A missing required environment stays visible.
 - [ ] **Local CI contract first.** Run `python3 Tools/ci/preflight.py source --output .build/preflight/source`
   and `mvn -f .teamcity/pom.xml teamcity-configs:generate` using Java 21, Maven 3.9 and TeamCity 2026.2 DSL.
   Inspect generated barriers, macOS decision artifact handoff, version parameter propagation, exact Prepare
@@ -1498,9 +1570,14 @@ git diff --cached --check
 
 - [ ] **Resolve freshness honestly.** The maintenance record was due 2026-12-13. If overdue, preserve the
   failure and require a fresh semantic review of affected official sources, hashes, dated transition fixtures
-  and recorded classifications through the existing maintenance process before release. No date backdating,
-  fabricated freshness or claim of full API parity. Keep the local task independent of separately authorized
-  upstream service work.
+  and recorded classifications through the existing maintenance process before initial certification.
+  Repeat the freshness check after the seven-day wall-clock run and before MiniCarson adoption; a pre-soak
+  refresh may expire during that run. If the post-soak review changes the sealed source revision, record and
+  verify the exact documentation-only descendant against the soaked product, then recertify the final SHA
+  or rerun affected identity and qualification gates as required. A release promotion also requires current
+  maintenance evidence for its certified SHA, even if adoption is later. Certification and release artifacts
+  identify the actual final SHA. No date backdating, fabricated freshness or claim of full API parity.
+  Keep the local task independent of separately authorized upstream service work.
 - [ ] **Commit and seal** `LOCAL-2 Record 2.0.0 migration and candidate qualification`. Check the entire
   base-to-candidate diff and history, prove all task commits included and run the affected commands on the
   sealed revision. Reuse source results only for verified documentation-only descendants with preserved
@@ -1546,7 +1623,10 @@ implementation handoff. Use the [build-chain guide](../Continuous-Integration.md
   fault schedule, expected eligible count and external resource samples at least once per minute, plus per-day
   progress. Reject unexplained misses, unbounded retention, unexpected replacement, leaked ownership, repeated
   growth after quiescence or any duplicate effect. Reconcile resource plateaus and p50/p95/p99 against matched
-  controls. Restarting hourly would invalidate this test.
+  controls. Record the tested product SHA, tree, pins and executable digest for comparison with the
+  post-soak maintenance review, certified candidate and consumer artifact. Recheck semantic-maintenance
+  freshness after this run and reconcile any descendant with the tested product before adoption; recertify
+  a changed final SHA. Restarting hourly would invalidate this test.
 - [ ] **Promotion and artifact.** With explicit publication authorization promote the intended successful
   nonpersonal default-branch certification at stable base `2.0.0`. Require named TeamCity approval. Verify
   T26b evidence, prepared source archive, checksum and manifest against the selected commit. Recheck
@@ -1567,6 +1647,8 @@ implementation handoff. Use the [build-chain guide](../Continuous-Integration.md
   acceptance probes. Never replay uncertain effects, erase observations, auto-reboot or declare the historic
   incident explained without evidence.
 
-**Planning stop** — The review and this local plan are the only requested deliverables. Implementation begins
-independently after approval of the exact plan SHA. No application fix, qualification result or release is
-claimed by these records.
+**Original planning stop** — Commit `ba8fbca7a5ce75215bca20a478b6f4aba99275de` ended the first
+plan-only request. The current [run state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md) records the
+subsequent approved T00–T04 implementation, rejected review checkpoints and this corrective
+acceptance amendment on the same `impl/LOCAL2` lineage. This amendment does not claim a new
+application fix, independent acceptance, Phase 2 entry, hosted qualification or release.

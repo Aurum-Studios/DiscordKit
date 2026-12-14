@@ -158,3 +158,27 @@ checkout and `impl/LOCAL2` branch for review and any separately authorized rewor
 The user retains standard `main` at the approved plan. No successor was opened and no
 independent acceptance is claimed. Phase 2 requires fresh independent acceptance and
 separate authorization. T26 and delivery remain outside this checkpoint.
+
+## Corrective plan amendment after interrupted review
+
+The user requested finished plan updates and an implementer handoff on the same local
+`LOCAL-2` run. The starting `impl/LOCAL2` tip was the clean
+`9d921611dc142f822ac68f902993842d2b6eebf0`; standard `main` remained clean at
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. A subsequent read-only independent
+review of the implementation tip was interrupted without a final acceptance receipt.
+Its D1–D6 probes identified three P1 and three P2 Phase 1 counterexamples, each
+reproduced on local native and default Swift builds. The complete independent verdict
+is still pending. Do not advance to Phase 2 on the interrupted notes.
+
+The [amended plan](../../../Plans/LOCAL-2.md#corrective-acceptance-for-the-current-checkpoint)
+adds D1–D6 to T01–T04 acceptance and requires all earlier corrective findings in T30.
+It also specifies T26's method-reference migration fixtures and previous-release CI
+producer, and a post-soak maintenance freshness check. This is a plan-and-records-only
+checkpoint on the existing implementation lineage. The exact amendment SHA belongs
+in the post-commit handoff outside its own history. No application source, test,
+CI implementation, tracker, provider, integration or release change is claimed.
+
+**Next action** — The implementation coordinator verifies the amendment SHA and its
+parent, writes failing D1–D6 regressions against the reviewed product, repairs T01–T04,
+and records both Swift runners and prior controls. Request fresh independent review
+of the complete corrected checkpoint. Phase 2 remains separately gated.

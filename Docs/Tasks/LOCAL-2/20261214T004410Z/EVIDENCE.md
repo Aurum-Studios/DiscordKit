@@ -1007,3 +1007,32 @@ Local macOS evidence does not qualify Linux, devices, a hosted build, live servi
 behavior, wall-clock endurance, binary compatibility, production adoption or release.
 This pass stops at T04. Phase 2 requires independent acceptance of the exact candidate
 and separate authorization.
+
+## Corrective plan amendment
+
+The starting implementation tip for this plan-only update is
+`9d921611dc142f822ac68f902993842d2b6eebf0`. Its interrupted independent
+review did not issue an acceptance receipt. Reproduced counterexamples D1–D6
+are now self-contained in the [Phase 1 corrective acceptance](../../../Plans/LOCAL-2.md#corrective-acceptance-for-the-current-checkpoint):
+incomplete original response transfer and forwarded upload (D1), unresolved
+sibling debit across overlapping resets (D2), late former-hash recreation (D3),
+parked eligible work after distinct confirmation (D4), unmeasured count becoming
+a measured zero (D5), and loss of a complete body's 429 restriction at cancellation
+or the JSON parse bound (D6). The observational probe counts and exact replay
+inputs belong to the independent reviewer; their interrupted state is not a
+passing gate. The implementer must create permanent failing controls on this
+candidate and show corrected results with peer effects, recovery and both runners.
+
+The plan amendment also requires T30 to reconcile every earlier F, second-review
+and C finding alongside original R/Q and D1–D6, with exact tested revisions.
+For T26, the current external compile inventory showed bare `store.reserve` and
+`rates.acquire` references becoming ambiguous, while typed references compiled;
+the plan now requires these consumer fixtures and a separate same-toolchain
+shipped-tag CI producer. The release maintenance record was due 2026-12-13;
+the 2026-12-14 local check failed. The plan requires a genuine post-soak
+freshness check and exact candidate reconciliation. These are requirements,
+not completed product or hosted qualifications.
+
+No Swift, build, external provider or tracker command ran for this amendment.
+Documentation and Git hygiene checks, the explicit staged diff and the final
+plan-only commit identity are recorded in the surviving post-commit handoff.
