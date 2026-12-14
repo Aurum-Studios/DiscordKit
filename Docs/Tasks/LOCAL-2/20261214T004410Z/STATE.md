@@ -5,7 +5,9 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 copyright:end -->
 
-# LOCAL-2 · DiscordKit 2.0.0 planning state
+# LOCAL-2 · DiscordKit 2.0.0 run state
+
+See the latest [implementation checkpoint](#implementation-checkpoint). Planning observations below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -59,3 +61,19 @@ unknown concurrent demand require a new measurement before heavy work.
    documentation, any separately authorized integration, certification and consumer acceptance. Keep the exact
    reviewed candidate and later documentation receipt distinct. Final cleanup and Done remain pending until
    source inclusion, applicable delivery, acceptance and the surviving resource inventory are verified.
+
+## Implementation checkpoint
+
+User approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de` on the verified review parent for **T00–T04 only**.
+The implementation coordinator is the sole writer in the attached Git checkout
+`impl/LOCAL2/DiscordKit`, branch `impl/LOCAL2`. The user retains clean standard `main` at the approved plan.
+No predecessor is eligible for retirement. Bounded research was read-only. No distributed lock
+is implied. The initial [planning handoff](#handoff) is historical.
+
+Explicit local-only authorization overrides tracker configuration. No issue, KB publication,
+hosted operation, consumer change, integration or release. Preserve the implementation checkout for
+observational independent checkpoint review and authorized rework. T05 onward requires separate
+authorization after review. Record the exact final tip outside its own history in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase1.md`.
+
+T00 completed locally. Next establish T01 completion-capacity failures before changing admission.

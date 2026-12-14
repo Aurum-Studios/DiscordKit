@@ -11,7 +11,7 @@ copyright:end -->
 
 ## Review coverage
 
-All rows below are **planned and unverified for 2.0.0**. Each finding ID opens the original observation. Each
+The table preserves the **planning** map. See [local execution](#phase-0--ac-r22-part-1) below for tested scope. Each finding ID opens the original observation. Each
 task opens its test, correction and exit criteria. Lettered substeps share the parent acceptance ID. The
 planning record establishes coverage of the review only.
 
@@ -99,3 +99,57 @@ original review materials and evidence outside the repository intact. No impleme
 integration, delivered artifact, tracker change or final-cleanup receipt is claimed here. Use
 [release validation](../../../Release/README.md) and the
 [lifecycle](../../../Air-Workflow/worktree-lifecycle.md) for later receipts.
+
+## Phase 0 · AC-R22 part 1
+
+Implementation base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Verified parent, six plan-only paths,
+plan digest, tag, reviewed tree, lock digest and all 67 companion hashes against the plan and review.
+The local tag is a reproducible anchor. Provider release identity, public API decision and promotion
+remain open for T26 and T26b. Historical graphs, versions and tests are unchanged.
+
+Local macOS 27.2.1 arm64, Xcode 27.2 (27B52), macOS SDK 27.2, Apple Swift 6.4.2, Swift 6,
+Python 3.14.0, Node 24.22.3. Host 36 GiB RAM, 14 logical CPUs. One native graph and serialized tests
+with at most two Swift build jobs. Nearby roots rounded to 13 GiB including 8.6 GiB DerivedData,
+3.7 GiB unrelated review scratch and 242 MiB shared SwiftPM. Prior comparable graph 1.7 GiB, 3 GiB
+incremental allocation with review at 16 GiB aggregate, ceiling 20 GiB, 305 GiB initially available.
+No eviction of unrelated output. Private logs and lists in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-receipts`.
+
+Ran the [three native commands](../../../Reviews/LOCAL-2.md#reproducing-the-results) in order. Use a fresh
+`git archive 8bfc38b5d6956340442cb7e92e66678f25176846` export named `DiscordKit` at `previous`,
+then the clean plan checkout at the same package name. Run each matrix line from the implementation
+root, with `evidence` a new shared output directory. Release the first export after saving its receipt.
+The driver uses the export's SwiftPM target, SDK, module directory and dependency flags without package
+access. Keep the expected negative diagnostic distinct from an import or setup failure.
+
+```bash
+python3 -m unittest discover -s Tools/ci -p 'test_release_compatibility.py'
+python3 Tools/ci/test_release_compatibility.py --matrix --side shipped --package "$previous" --output "$evidence"
+python3 Tools/ci/test_release_compatibility.py --matrix --side candidate --package . --output "$evidence"
+```
+
+A first link warned about a spurious search path. An offline regression counted two framework flags
+instead of one when forwarding a Clang argument. After consuming each argument pair once, repeated
+both matrix commands with fresh output, rebuilding the tag with
+`swift build --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --target DiscordBotDSL`.
+The two JSON receipts matched the earlier pair byte-for-byte. The extra export was released.
+
+Two offline Python tests passed. Swift consumer target `arm64-apple-macosx14.0`. Both legacy consumers compiled on the tag.
+On the approved base the previous initializer compiled. The original switch exited 1 with only
+`switch must be exhaustive` and the missing `.audio` case. The migrated executable printed `true false`
+for audio and article. SHA-256 values follow.
+
+- EmbedSwitch `fc6de9e9d858baff685c39a401b104c78d533f0e5a0d25f339f95b9ed9955b79`
+- EmbedSwitchMigrated `a17339b6be86ee148d605991703078dae1c79329cd4f8b2290fc17c413f828b5`
+- GatewayInitializer `fcd0e9a35ca652c81cd567283e78c48c2c83976a8a0af9d8c01e3efea29bec39`
+- Candidate diagnostic `76c6c6d0cb522f463b9d1591489b641e4a6c4597f7ef97bc30b320168e7280c5`
+- tag native inventory `6983218fb0abb16df3fca3f16c4a97a103f3d337f80d90e67fa2ad665faabb92`
+- base native inventory `ad2b666bc83737fd10cdd3a37d34786b49a9bb588242ac9c0a74a5169093e74b`
+
+The tag executed 2,713 tests in 340 suites with one issue. At HTTPAdapterTests.swift:647,
+`requestValidation` received `connectionFailed` instead of `invalidRequest` for hostNUL. The clean
+approved base passed 2,800 in 348 suites including this assertion, matching the reviewed inventory.
+Both had 34 modules. The 87 additional leaves since the tag include newer Gateway, HTTP, voice and
+model coverage. Build output includes existing deprecation and unnecessary try warnings and the
+native driver deprecation. Removed the 1.8 GiB tag export after the run. Keep the compatible
+implementation build only through local validation.

@@ -7,6 +7,13 @@ copyright:end -->
 
 # Verification record
 
+## Local 2.0.0 work
+
+The [consumer comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1)
+reproduced the shipped exhaustive switch break and executed the audio migration on macOS arm64.
+The tag's host validation mismatch remains a historical failure. The approved base passed all 2,800
+root tests. No provider release or consumer adoption was checked.
+
 ## Native TeamCity benchmarks
 
 Independent source review accepted DKIT-14 candidate

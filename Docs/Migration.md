@@ -7,7 +7,15 @@ https://aurum-studios.com
 
 # Compatibility and migration
 
-The current runtime candidate is **0.19.0**. Package versions are independent of
+## 2.0.0 work in progress
+
+When moving from `v1.1.69`, include `.audio` in exhaustive switches over `MessageEmbedType`.
+The [migrated consumer](../Tests/Fixtures/ReleaseCompatibility/EmbedSwitchMigrated.swift) classifies
+audio with other media. The previous serialized Gateway adapter initializer remains callable.
+[Local comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1) covers these two
+source shapes. Release qualification remains pending.
+
+The historical runtime candidate below was **0.19.0**. Package versions are independent of
 REST/Gateway **v10**, Voice **v8**, RPC **v1**, MLS **1.0** with ciphersuite **2**,
 and DAVE **v1**. Candidate validation does not establish a published package or tag.
 
