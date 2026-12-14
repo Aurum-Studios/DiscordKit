@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [review handoff](#third-phase-1-correction). Earlier checkpoints below are historical.
+See the latest [review handoff](#fourth-phase-1-correction). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -182,3 +182,23 @@ CI implementation, tracker, provider, integration or release change is claimed.
 parent, writes failing D1–D6 regressions against the reviewed product, repairs T01–T04,
 and records both Swift runners and prior controls. Request fresh independent review
 of the complete corrected checkpoint. Phase 2 remains separately gated.
+
+## Fourth Phase 1 correction
+
+The implementation coordinator completed the authorized D1–D6 rework in the
+existing `impl/LOCAL2/DiscordKit` checkout. The clean product commit is
+`6002137270dc0ae609376f1abb66cbd153fddecd`, directly after amendment
+`9bdde31800a6ffa8a9e47046614c0691f42f4e62`. The source, tests and
+affected guides were committed together. The [fourth correction evidence](EVIDENCE.md#fourth-phase-1-correction)
+records the rejected-candidate red selectors, corrected peer effects and
+recovery, both Mac Swift runners, DocC and offline helper outcomes. The final
+record-only commit and exact tree are identified in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework4.md`.
+
+**Next gate** — Retain `impl/LOCAL2` and its checkout for one fresh read-only
+independent `discordkit-review` of the complete approved-base-to-handoff diff,
+including all earlier rejected checkpoints and D1–D6. No acceptance receipt
+has been issued for this product. The standard `main` checkout stays at the
+approved plan. T05/Phase 2 requires independent acceptance and separate user
+authorization; this correction includes no tracker, provider, publication,
+push, integration, deployment or release action.

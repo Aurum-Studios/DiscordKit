@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · Acceptance and evidence ledger
 
-[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Latest correction](#third-phase-1-correction)
+[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Latest correction](#fourth-phase-1-correction)
 
 ## Review coverage
 
@@ -1036,3 +1036,87 @@ not completed product or hosted qualifications.
 No Swift, build, external provider or tracker command ran for this amendment.
 Documentation and Git hygiene checks, the explicit staged diff and the final
 plan-only commit identity are recorded in the surviving post-commit handoff.
+
+## Fourth Phase 1 correction
+
+The corrected product is commit `6002137270dc0ae609376f1abb66cbd153fddecd`
+on `impl/LOCAL2`, parented by the plan amendment `9bdde31800a6ffa8a9e47046614c0691f42f4e62`.
+Its tree is `21f912faf826fbe9088b44a5874fa6b40600013c`. The 26-file
+implementation commit changes the T01–T04 HTTP authority, response completion,
+Foundation adapter, behavioral tests and affected guides. The standard `main`
+checkout stayed clean at approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+The interrupted review of `9d921611` remains observational evidence, not an
+acceptance receipt.
+
+### D1–D6 corrective controls
+
+The rejected product was exported from `9d921611dc142f822ac68f902993842d2b6eebf0`
+to an isolated temporary directory. Permanent test sources were overlaid there;
+the exact overlay and compressed logs are retained under Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework4-receipts`.
+Each red selector exited nonzero for the named behavior while its relevant
+positive controls remained in the test. The same inputs pass on the corrected
+product in the focused and full suites.
+
+| Finding | Permanent red selector and observed old behavior | Corrected behavior |
+| --- | --- | --- |
+| D1 | `peerFINRequiresCompleteRejection` and `responseAsUploadKeepsFraming`: incomplete chunked 429 and forwarded upload produced 22 failed assertions across Foundation/NIO cases. | Foundation requires original end proof, keeps the unsafe mutation uncertain and refuses the forwarded upload; NIO's complete-chunk control remains usable. |
+| D2 | `disputedDebitFollowsLaterSiblingWindows`: two failures when contradictory H/J evidence preceded sibling learning; `conflictingBucketFieldsRetainBothSiblingWindows`: eight failures through both native adapters and field orders. | A possible send stays charged through each plausible sibling's actual window, including later extensions, elapsed windows and hint withdrawal, with unrelated-major progress. |
+| D3 | `overlappingLateRepliesKeepFormerHashZero`: two failures in late invalid-response orders. | Each live claim retains its admission-time bucket association; the former hash and moved hash remain restricted through the applicable zero, then recover. |
+| D4 | `distinctSiblingConfirmationRechecksParkedPeer`: one failure because the parked REST request never reached its scripted peer before the deadline; zero and uncertain controls passed. | Related local completion rechecks the shared store and the peer sees the eligible request by virtual second 1.02, while actual zero and uncertainty still block. |
+| D5 | `countOnlyOwnerDoesNotBecomeMeasuredZero`: five failures at the 0.999-second admission boundary. | Unmeasured counts expire independently of an open owner; the possible debit is charged once on merge. Timely, late, stale and measured-limit controls preserve exact grant counts. |
+| D6 | `cancellationAfterEOFStillCommitsBodyRestriction` and `bodyDelayWithinResponseBudget`: one failure each, losing the complete body's global delay after cancellation or at 1,048,577 bytes. | Complete body evidence is finalized before propagating cancellation. Rate fields parse within the configured response cap; a parser or receive bound latches shared built-in authority unavailable after a conservative 30-day global observation, without replaying an unsafe mutation. |
+
+The complete focused default command used `swift test --force-resolved-versions
+--scratch-path /private/tmp/local2-current-default-build --jobs 2 --no-parallel`
+with a filter covering `RateLimitStoreContractTests`, `RateTurnoverTests`,
+`RateWindowRegressionTests`, `RateRetiredAliasRegressionTests`,
+`AdmissionNotificationTests`, `RateResponseHorizonRegressionTests`,
+`ResponseCompletionRegressionTests`, `ResponseAdapterRegressionTests`,
+`UploadCompletionTests`, `EgressGlobalTests`, `MC29RateAccountingTests` and
+`RateLimitTests`. It passed 11 selected native-adapter tests in two suites and
+117 selected HTTP/rate tests in ten suites. This includes the reusable direct
+and forwarding store contract, native loopback submission counts, exact-window
+recovery, one-partition metadata pressure and the prior Phase 1 controls.
+
+### Local qualification and limits
+
+The host was macOS 27.2.1 arm64 with Xcode 27.2 (27B52) and Apple Swift 6.4.2.
+The default full run used the compiled default scratch root and
+`swift test --force-resolved-versions --skip-build --no-parallel`; it succeeded
+across 32 test runs, 2,891 selected tests and 355 suites, with two opt-in MLS
+tests skipped. The separate native run built tests with
+`--build-system native --disable-experimental-prebuilts --jobs 2 --build-tests`,
+listed test discovery from that build, and ran `swift test --skip-build
+--no-parallel` with the same native flags. Native succeeded with 2,902 selected
+tests in 357 suites, the same two MLS skips and no failures. Native discovery
+included all newly named D1–D6 selectors. Both build roots were isolated and
+the logged source/test contents match the clean product commit tree; the later
+record update changes only documentation.
+
+The DocC archive build emitted current symbol graphs, checked 32 example
+listings, converted public modules with strict diagnostics and merged 36
+public-module archives. The rendered index includes the changed HTTP,
+Foundation, NIO and transport guides. Its first attempt used an invalid output
+suffix; a second attempt found SwiftPM's generated package-test modules absent
+from the documentation build roots. After building those root, macro and
+extension test modules locally, the exact archive command passed. No generated
+output was committed.
+
+Source preflight, `Scripts/sync_copyright.py`, the 32 DocC example snapshots,
+offline Knowledge Base link verification and `git diff --check` passed.
+`node --test Browser/DiscordActivityBridge/*.test.mjs` passed 38 tests.
+The first Python CI unit run had two `groupState: unknown` failures because
+the sandbox denied process inspection. The process-supervisor module passed
+with that inspection available, then the entire configured Python CI suite
+passed 749 tests with eight skips. These are local mocked/offline checks;
+no hosted provider write or publication occurred. The Git-common receipt
+manifest gives SHA-256 digests for each compressed log and the red overlay.
+
+This is a corrected local T00–T04 candidate, not independent acceptance.
+Linux, hosted CI, Apple device, external rate-store deployment, wall-clock
+soak, MiniCarson consumption and release remain unverified. The next gate is
+one fresh read-only independent review of the exact corrected handoff tip
+against approved `ba8fbca` and rejected `97284b8`, `37584e3`, `dd913ae`
+and `9d92161`. Phase 2 still requires that review's acceptance and separate
+authorization.

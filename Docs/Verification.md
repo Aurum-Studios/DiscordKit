@@ -42,6 +42,18 @@ early grants across 48 original and 220 additional scenarios per runner. The rec
 the raw waiter timing and the synchronized comparison separately. These local results and
 the documentation-only changes above the product await fresh independent review.
 
+The [fourth Phase 1 correction](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#fourth-phase-1-correction)
+adds D1–D6 regressions for original response completion, unresolved rate debits,
+late former-hash protection, parked peer arrival, count-only migration and
+body-derived 429 restrictions. Each finding failed on rejected `9d921611`
+with its permanent test input. Product `6002137` passed the focused gate,
+the full default Swift runner (2,891 selected tests, two MLS skips) and the
+native runner (2,902 selected tests, the same two skips) on macOS arm64 with
+Swift 6.4.2. The 36-module DocC archive, configured Python CI unit suite,
+browser Node tests and offline source/documentation checks passed locally.
+The exact log digests and earlier sandbox/DocC setup failures are in the run
+evidence. Independent acceptance and hosted or consumer qualification remain open.
+
 ## Native TeamCity benchmarks
 
 Independent source review accepted DKIT-14 candidate

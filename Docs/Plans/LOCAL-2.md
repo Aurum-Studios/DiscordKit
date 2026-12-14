@@ -97,13 +97,16 @@ For a direct jump from a finding to its tests, open the
 [finding-by-finding ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#review-coverage). All implementation
 choices below are proposed for review. The requested release base and local planning destination are fixed.
 
-**Current checkpoint.** The approved local scope reached T00–T04 on `impl/LOCAL2` at
-`9d921611dc142f822ac68f902993842d2b6eebf0`. Its last independent probe set was interrupted before
-a final review receipt, but reproduced the six Phase 1 counterexamples below on both local Swift runners.
+**Current checkpoint.** The approved local T00–T04 scope now has the D1–D6 corrective
+product at `6002137270dc0ae609376f1abb66cbd153fddecd` on `impl/LOCAL2`.
+Local red/green, default/native Swift and documentation checks are recorded in
+the [run evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#fourth-phase-1-correction).
+The independent probe set for earlier `9d921611` was interrupted before a final
+review receipt; it reproduced the six Phase 1 counterexamples below.
 The original checkboxes preserve the ordered implementation instructions; they do not mean T00–T04
 have never been attempted. The [run state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md) and
 [evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) identify completed attempts and rejected
-candidates. Correct and independently review Phase 1 before entering Phase 2. T26, hosted qualification
+candidates. Independently review this correction before entering Phase 2. T26, hosted qualification
 and release remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
