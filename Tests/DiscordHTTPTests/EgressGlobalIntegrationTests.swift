@@ -14,6 +14,44 @@ import Testing
 /// Synthetic credentials reach only scripted transports; a bounded recording adapter delegates every
 /// admission and completion to the real authority so assertions also verify ownership cleanup.
 @Suite struct EgressGlobalIntegrationTests {
+    /// A three-row authority can learn one live callback. Denial of another must precede the POST.
+    /// - Throws: Unexpected construction, execution or ownership errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func completionFitsOrNothingIsSent() async throws {
+        let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock, policy: .init(maximumMetadata: 3))
+        let step: ScriptedHTTPTransport.Step = { _ in HTTPResponse(status: 204, headers: [
+            .init(name: "X-RateLimit-Bucket", value: "callback"),
+            .init(name: "X-RateLimit-Remaining", value: "1"),
+            .init(name: "X-RateLimit-Reset-After", value: "1")
+        ]) }
+        let peer = try ScriptedHTTPTransport(steps: [step, step])
+        var full = 0, possibleEffects = 0, disabled = false
+        for index in 1...2 {
+            let token = try InteractionToken("test-\(index)")
+            let client = RESTClient(credential: .interaction(token), identity: .init(), transport: peer,
+                                    coordinator: rates, clock: clock)
+            do {
+                _ = try await client.execute(InteractionEndpoints.createResponse(
+                    interactionID: .init(rawValue: UInt64(index)), token: token,
+                    response: .deferredMessage(ephemeral: true), interactionType: .applicationCommand))
+            } catch RateLimitFailure.metadataFull { full += 1 }
+            catch DiscordError.unknownMutationOutcome { possibleEffects += 1 }
+        }
+        do {
+            let probe = try await rates.acquire(.init(identity: .init(), route: "GET /other"))
+            try await rates.release(probe, outcome: .notSent)
+        } catch RateLimitFailure.metadataFull { /* Only one row remains. */ }
+        catch RateLimitFailure.coordinatorUnavailable { disabled = true }
+        let posts = await peer.executionCount
+        print("callback pressure posts=\(posts) uncertain=\(possibleEffects) unavailable=\(disabled) refusals=\(full)")
+        #expect(posts == 1 && possibleEffects == 0 && !disabled)
+        #expect(full == 1)
+        let snapshot = await rates.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.orderedOperationsCount == 0)
+        await rates.close()
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// Header-free operations select the shared IP budget regardless of the client's credential category.
     /// Bot requests retain credential-global admission, while interaction reads retain their outbound-IP
     /// identity for invalid-response protection without consuming either global allowance.

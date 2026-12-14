@@ -92,6 +92,20 @@ including finite rechecks of external capacity; it is not a local handoff delay.
 Closing or losing authority wakes queued callers to reject them. Active operations
 retain caller ownership and must still finish their cleanup.
 
+Each grant pins its scopes and reserves space for the largest supported response before transport.
+A cold exempt callback needs two identity entries for the bucket and its route alias. A bot request
+also needs its global row. A nonempty major needs room for a shared block. Configuring an outbound IP
+adds invalid-response accounting and, when applicable, the IP-global row in place of the bot-global
+row. Collocated requirements combine and overlapping owners share the same keyed credit. Read
+`metadataCount` and `reservedMetadataCount` together. With three entries, a second unrelated callback
+can fail locally with `metadataFull` while the first bucket is live. No request was sent for that
+refusal. A different eligible scope can still proceed.
+
+External authorities must make the same guarantee across clients. Fence changes to overlapping scopes
+between admission checks and grant publication. Match the full reservation, observe a response once and
+retain ownership through finalization. Keep all debits on cancellation. Lost observations require
+reconciliation and block further grants.
+
 Metadata is bounded and learned aliases are retained conservatively. Partition skew
 may refuse discovery before the aggregate cap. Exhaustion never evicts an exhausted
 budget to create new allowance; inability to retain learned restrictions latches the

@@ -50,6 +50,8 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     private var orderingWaiters: [UUID: Waiter] = [:]
     private var orderedOperations: [UUID: RateLimitRequest] = [:]
     private var active: [UUID: RateLimitReservation<C.Instant>] = [:]
+    /// Active owners stay in their FIFO partitions while the authority is suspended.
+    private var finalizing: Set<UUID> = []
     private var admitting: Set<QueuePartition> = []
     private var timerDriver: Task<Void, Never>?
     private var timerSleeper: Task<Void, Error>?
@@ -227,8 +229,12 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     ///   stop new local admissions until the consumer replaces the coordinator.
     public func complete(_ reservation: RateLimitReservation<C.Instant>, status: Int, headers: [HTTPHeader],
                          retryAfter: Duration? = nil, global: Bool = false) async throws {
-        guard active[reservation.id] != nil else { throw RateLimitFailure.unknownReservation }
+        guard let owned = active[reservation.id], reservation.request == owned.request,
+              reservation.expiresAt == owned.expiresAt, finalizing.insert(reservation.id).inserted else {
+            throw RateLimitFailure.unknownReservation
+        }
         defer {
+            finalizing.remove(reservation.id)
             active.removeValue(forKey: reservation.id)
             notifyEligibleWaiters()
         }
@@ -245,8 +251,12 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     ///   - outcome: Explicit uncertainty; neither value refunds server quota.
     /// - Throws: Unknown/expired ownership or authority failure; failure stops new admissions.
     public func release(_ reservation: RateLimitReservation<C.Instant>, outcome: RateLimitReleaseOutcome) async throws {
-        guard active[reservation.id] != nil else { throw RateLimitFailure.unknownReservation }
+        guard let owned = active[reservation.id], reservation.request == owned.request,
+              reservation.expiresAt == owned.expiresAt, finalizing.insert(reservation.id).inserted else {
+            throw RateLimitFailure.unknownReservation
+        }
         defer {
+            finalizing.remove(reservation.id)
             active.removeValue(forKey: reservation.id)
             notifyEligibleWaiters()
         }
@@ -272,9 +282,11 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     /// - Returns: Aggregate counters with no unbounded diagnostic label cardinality.
     public func snapshot() async -> SchedulingSnapshot {
         let authority = await store.snapshot()
-        return SchedulingSnapshot(queuedCount: waiters.count + orderingWaiters.count, queuedBytes: queuedBytes,
+        var result = SchedulingSnapshot(queuedCount: waiters.count + orderingWaiters.count, queuedBytes: queuedBytes,
                                   activeCount: authority.activeCount, metadataCount: authority.metadataCount,
                                   orderedOperationsCount: orderedOperations.count)
+        result.reservedMetadataCount = authority.reservedMetadataCount
+        return result
     }
 
     /// Replaces untrusted external authority errors with a closed diagnostic category.

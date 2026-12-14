@@ -153,3 +153,33 @@ Both had 34 modules. The 87 additional leaves since the tag include newer Gatewa
 model coverage. Build output includes existing deprecation and unnecessary try warnings and the
 native driver deprecation. Removed the 1.8 GiB tag export after the run. Keep the compatible
 implementation build only through local validation.
+
+## Phase 1 · local execution
+
+Each selector below runs on the named parent with the new behavioral tests first, then on the
+implementation including those tests. The next entry names the resulting commit. The final
+post-commit receipt identifies the sealed revision. Build flags and exclusions apply throughout.
+Run each `check_swift` using the [approved Bash helper](../../../Plans/LOCAL-2.md#execution-contract).
+
+### T01 · AC-R01a
+
+Parent `d31d7df6a4fc5755edd8d01a9bb8757231955ecd`. In the run evidence directory, retain
+`t01-red.patch`, `t01-confirm.log` and `t01-green.log` for the following command.
+
+```bash
+check_swift 'EgressGlobalTests|EgressGlobalIntegrationTests|RateLimitTests|RateLimitStoreContractTests|MC29RateAccountingTests'
+```
+
+Before repair, 45 tests in five suites produced 63 issues. At fixed time
+`EgressGlobalIntegrationTests.completionFitsOrNothingIsSent` recorded two POSTs, one uncertain effect,
+a disabled authority and no preflight refusal. Both contract paths admitted below the required capacity.
+A forged expiry also removed the real coordinator owner. After repair all 49 tests in five suites passed.
+The callback case recorded one POST, one refusal, zero uncertain effects and an available authority.
+The one-minute pair with and without a receipt expiry belongs to T02's new overload.
+
+Checked direct and wrapped thresholds (one below, equal, one above), two coordinators with collocated
+major and IP claims, reversed completions, alias migration, a conflicting shared 429 before publication,
+four cancellation edges, forged and duplicate tokens, no-refund and injected lost observation.
+A lost observation still disables the store after a day. Predictable preflight pressure leaves the
+store available. The depleted-budget test now gives the first bot request its three legal slots.
+The two-entry learned alias control remains intact. No external store is qualified.

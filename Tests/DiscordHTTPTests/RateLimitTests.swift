@@ -195,10 +195,34 @@ import Testing
         try await store.release(rotated, outcome: .notSent, now: now.advanced(by: .seconds(10)))
     }
 
+    /// Matching the UUID alone cannot consume ownership or poison the legitimate caller.
+    /// - Throws: Unexpected authority or cleanup errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func forgedScopeCannotFinalize() async throws {
+        let clock = ManualClock(), store = InProcessRateLimitStore<Instant>()
+        let scheduler = RateLimitCoordinator(clock: clock, store: store)
+        let token = try await scheduler.acquire(.init(identity: .init(), route: "GET /owned"))
+        let forged = RateLimitReservation(id: token.id, request: token.request,
+                                           expiresAt: token.expiresAt.advanced(by: .seconds(1)))
+        await #expect(throws: RateLimitFailure.unknownReservation) {
+            try await scheduler.complete(forged, status: 429, headers: [], global: true)
+        }
+        await #expect(throws: RateLimitFailure.unknownReservation) {
+            try await scheduler.release(forged, outcome: .notSent)
+        }
+        #expect(await store.snapshot().activeCount == 1)
+        try await scheduler.release(token, outcome: .uncertain)
+        await #expect(throws: RateLimitFailure.unknownReservation) {
+            try await scheduler.complete(token, status: 204, headers: [])
+        }
+        #expect(await store.snapshot().activeCount == 0)
+        await scheduler.close()
+    }
+
     /// Depleted metadata cannot be evicted to admit a new route; expired provisional state can be reclaimed.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func metadataExhaustionPreservesDepletedBudget() async throws {
-        let store = InProcessRateLimitStore<Instant>(policy: .init(maximumMetadata: 2))
+        let store = InProcessRateLimitStore<Instant>(policy: .init(maximumMetadata: 3))
         let now = Instant()
         let identity = RateLimitIdentity()
         let request = RateLimitRequest(identity: identity, route: "GET /first")

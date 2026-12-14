@@ -45,12 +45,47 @@ struct RateLimitStoreContract<Store: RateLimitStore>: Sendable where Store.Insta
     /// - Throws: Unexpected adapter failures or a failed required admission. Swift Testing
     ///   records quota, isolation, cleanup or closed-error contract violations as issues.
     func verify() async throws {
+        try await verifyCompletionCapacity()
         try await verifyCompetingReservations()
         try await verifyLearnedMajorScopes()
         try await verifyGlobalAndSharedScopes()
         try await verifyUncertainDebits()
         try await verifyValidationAndExpiredOwnership()
         if let setUnavailable { try await verifyOutage(setUnavailable) }
+    }
+
+    /// Cross all cold high-water boundaries on one partition and consume the held growth in a response.
+    /// - Throws: An eligible admission or a supported observation was unexpectedly rejected.
+    private func verifyCompletionCapacity() async throws {
+        let now = Instant(), ip = UUID()
+        let rows: [(RateLimitRequest, Int)] = [
+            (.init(identity: .init(), route: "POST /exempt", usesGlobalLimit: false), 2),
+            (.init(identity: .init(), route: "POST /bot"), 3),
+            (.init(identity: .init(), route: "POST /bot", majorResource: "a"), 4),
+            (.init(identity: .init(), route: "POST /bot", majorResource: "a", egress: ip), 5),
+            (.init(identity: .init(), route: "POST /hook", majorResource: "a", egress: ip,
+                   usesEgressGlobalLimit: true), 5)
+        ]
+        for (request, cost) in rows {
+            for capacity in (cost - 1)...(cost + 1) {
+                for scope in ["shared", "global", "invalid"] {
+                    let store = makeStore(.init(maximumMetadata: capacity))
+                    if capacity < cost {
+                        await #expect(throws: RateLimitFailure.metadataFull) {
+                            _ = try await store.reserve(request, now: now)
+                        }
+                    } else {
+                        let token = try await admit(store, request: request, now: now)
+                        try await store.complete(token, status: scope == "invalid" ? 403 : 429, headers: [
+                            .init(name: "X-RateLimit-Bucket", value: "returned"),
+                            .init(name: "X-RateLimit-Scope", value: scope)
+                        ], retryAfter: .seconds(1), global: scope == "global", now: now)
+                    }
+                    let snapshot = await store.snapshot()
+                    #expect(snapshot.activeCount == 0 && snapshot.metadataCount <= capacity)
+                }
+            }
+        }
     }
 
     /// Proves competing workers cannot double-spend a cold or learned route allowance.
@@ -267,6 +302,35 @@ struct RateLimitStoreContract<Store: RateLimitStore>: Sendable where Store.Insta
 
 /// Exercises the exact same reusable contract against direct and injected forwarding adapters.
 @Suite struct RateLimitStoreContractTests {
+    /// A failed backend observation prevents fresh admission even after a clock advance.
+    /// - Throws: Unexpected fixture or setup failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func lostObservationLatchesAuthorityFailure() async throws {
+        let clock = ManualClock(), base = InProcessRateLimitStore<ManualClock.Instant>()
+        let store = ForwardingRateLimitContractAdapter(base: base)
+        let coordinator = RateLimitCoordinator(clock: clock, store: store)
+        let request = RateLimitRequest(identity: .init(), route: "POST /effect")
+        let token = try await coordinator.acquire(request)
+        await store.setUnavailable(true)
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            try await coordinator.complete(token, status: 429, headers: [], global: true)
+        }
+        try clock.advance(by: .seconds(86_400))
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            _ = try await store.reserve(request, now: clock.now)
+        }
+        await store.setUnavailable(false)
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            _ = try await coordinator.acquire(request)
+        }
+        // Explicit backend reconciliation consumes the retained owner without refunding its possible debit.
+        await #expect(throws: RateLimitFailure.reservationExpired) {
+            try await store.release(token, outcome: .uncertain, now: clock.now)
+        }
+        await coordinator.close()
+        #expect(await base.snapshot().activeCount == 0)
+    }
+
     /// Verifies the common harness is independent of the concrete in-process store type.
     /// - Parameter wrapped: False checks the direct authority; true wraps it behind another
     ///   `RateLimitStore` implementation and also injects a temporary authority outage.

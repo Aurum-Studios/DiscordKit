@@ -14,7 +14,14 @@ Unsafe operations retain their ordered partition through retry and backoff. Shar
 
 Local ownership release notifies the oldest eligible waiter without an ordering poll. One shared timer covers queued deadlines and shared-authority retries. A retry that is already eligible when that timer starts wakes immediately and rechecks the authority; it does not wait for the queue deadline. The authority still decides every rate grant; local notifications never shorten its retry instant or refund quota. ``SchedulingPolicy/fairnessInterval`` bounds minimum authority retry spacing, including rechecks for changes outside this coordinator. Close wakes queued callers to reject them while active operations retain cleanup ownership.
 
-Authority exhaustion or an unavailable store fails closed. Do not respond by creating an independent fresh coordinator that forgets restrictions. External stores must translate clock domains, reserve applicable quotas atomically and survive crashes without minting allowance. Run the reusable `RateLimitStoreContract` test harness and backend-specific transaction/failure tests.
+Include response capacity in the metadata budget. A new exempt callback can need two rows even before its
+first response. While those rows are live a three-row partition cannot fit another cold callback.
+``SchedulingSnapshot/reservedMetadataCount`` reports promised growth beyond committed entries.
+A local ``RateLimitFailure/metadataFull`` refuses the attempt before submission. External authorities
+must pin all applicable scopes until completion, reserve alias and restriction growth together and
+reject duplicate completion without touching the live owner.
+
+An unavailable store fails closed. Do not respond by creating an independent fresh coordinator that forgets restrictions. External stores must translate clock domains, reserve applicable quotas atomically and survive crashes without minting allowance. Run the reusable `RateLimitStoreContract` test harness and backend-specific transaction/failure tests.
 
 ### Replay only documented safe operations
 

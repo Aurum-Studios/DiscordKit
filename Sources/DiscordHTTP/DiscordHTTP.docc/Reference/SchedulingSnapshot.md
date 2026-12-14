@@ -15,6 +15,7 @@
 - ``DiscordHTTP/SchedulingSnapshot/orderedOperationsCount``
 - ``DiscordHTTP/SchedulingSnapshot/queuedBytes``
 - ``DiscordHTTP/SchedulingSnapshot/queuedCount``
+- ``DiscordHTTP/SchedulingSnapshot/reservedMetadataCount``
 
 ## See Also
 

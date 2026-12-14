@@ -61,7 +61,7 @@ import Testing
     /// - Throws: Unexpected authority errors or a missing required admission.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func migrationMovesAliasesAndUnrepresentedSendOnce() async throws {
-        let store = makeStore(), now = Instant(), identity = RateLimitIdentity()
+        let store = makeStore(metadata: 5), now = Instant(), identity = RateLimitIdentity()
         let a = request(identity, route: "GET /migration/a"), b = request(identity, route: "GET /migration/b")
         let c = request(identity, route: "GET /migration/c")
         let first = try await admit(store, a, at: now)
@@ -72,6 +72,7 @@ import Testing
         let uncertain = try await admit(store, c, at: now)
         let destination = try await admit(store, b, at: now)
         try await store.complete(destination, status: 200, headers: headers(bucket: "new", remaining: 7), now: now)
+        #expect(await store.snapshot().reservedMetadataCount == 0)
         try await store.complete(migrating, status: 200, headers: headers(bucket: "new", remaining: 8), now: now)
         try await store.release(uncertain, outcome: .uncertain, now: now)
         try await consume(store, c, count: 6, at: now)

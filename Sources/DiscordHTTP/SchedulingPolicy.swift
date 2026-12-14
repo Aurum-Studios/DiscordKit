@@ -104,7 +104,10 @@ public struct SchedulingSnapshot: Sendable, Equatable {
     public let queuedCount: Int
     public let queuedBytes: Int
     public let activeCount: Int
+    /// Committed records and aliases. Add reservedMetadataCount to measure capacity in use.
     public let metadataCount: Int
+    /// Additional slots promised to live owners, excluding duplicate claims and materialized rows.
+    public internal(set) var reservedMetadataCount = 0
     public let orderedOperationsCount: Int
 
     /// Captures current aggregate resource ownership without identity labels.

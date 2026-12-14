@@ -77,3 +77,6 @@ authorization after review. Record the exact final tip outside its own history i
 `air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase1.md`.
 
 T00 completed locally. Next establish T01 completion-capacity failures before changing admission.
+
+T01 follows T00 `d31d7df6a4fc5755edd8d01a9bb8757231955ecd`. Completion credits and exact ownership
+were checked locally. Learned turnover and the explicit interaction lifetime follow in T02.

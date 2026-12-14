@@ -7,6 +7,7 @@ import DiscordTestSupport
 import DiscordTransport
 import Foundation
 import Testing
+import Synchronization
 @testable import DiscordHTTP
 
 /// Deterministic outbound-IP global admission, independent of credential-global and invalid-response scopes.
@@ -212,33 +213,129 @@ import Testing
         #expect(await store.snapshot().activeCount == 0)
     }
 
-    /// Missing room for route metadata fails closed after IP debit, while expired unowned IP state remains reclaimable.
-    /// Failure to learn a returned route bucket clears all ownership and makes the entire authority unavailable.
-    /// - Throws: Unexpected valid reserve/cleanup failures fail the test; bounded metadata failures are asserted.
+    /// An IP reservation needs a route, alias, IP-global row and invalid-response credit.
+    /// - Throws: Unexpected valid reserve or cleanup failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func metadataFailuresReleaseConcurrencyAndFailClosed() async throws {
-        let now = ManualClock.Instant(), egress = UUID()
-        let request = RateLimitRequest(identity: .init(), route: "POST /bounded", egress: egress, usesEgressGlobalLimit: true)
-        let tiny = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 1))
-        await #expect(throws: RateLimitFailure.metadataFull) { try await tiny.reserve(request, now: now) }
-        #expect(await tiny.snapshot().activeCount == 0)
-        #expect(await tiny.snapshot().metadataCount == 1)
-        let later = now.advanced(by: .seconds(1))
-        let replacement = try await Self.admit(tiny, request: .init(identity: .init(), route: "POST /exempt", usesGlobalLimit: false), now: later)
-        try await tiny.release(replacement, outcome: .notSent, now: later)
-        #expect(await tiny.snapshot().metadataCount == 1)
-
-        for site in ["route-bucket", "invalid-response"] {
-            let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 2))
-            let token = try await Self.admit(store, request: request, now: now)
-            await #expect(throws: RateLimitFailure.metadataFull) {
-                try await store.complete(token, status: site == "route-bucket" ? 200 : 401,
-                    headers: site == "route-bucket" ? [.init(name: "X-RateLimit-Bucket", value: "new-bucket")] : [], now: now)
+    @Test func predictablePressureLeavesAuthorityAvailable() async throws {
+        let now = ManualClock.Instant()
+        let request = RateLimitRequest(identity: .init(), route: "POST /bounded", egress: UUID(), usesEgressGlobalLimit: true)
+        for cap in 1...3 {
+            let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: cap))
+            await #expect(throws: RateLimitFailure.metadataFull) { try await store.reserve(request, now: now) }
+            let snapshot = await store.snapshot()
+            #expect(snapshot.activeCount == 0 && snapshot.metadataCount == 0 && snapshot.reservedMetadataCount == 0)
+            if cap >= 2 {
+                let replacement = try await Self.admit(store, request: .init(identity: .init(), route: "POST /exempt",
+                                                                             usesGlobalLimit: false), now: now)
+                try await store.release(replacement, outcome: .notSent, now: now)
             }
-            #expect(await store.snapshot().activeCount == 0)
-            #expect(await store.snapshot().metadataCount <= 2)
-            await #expect(throws: RateLimitFailure.coordinatorUnavailable) { try await store.reserve(request, now: later) }
         }
+    }
+
+    /// Two schedulers race for the final four entries after deduplicating their common major and IP.
+    /// Reverse completion learns a shared block without sacrificing the independently tracked invalid count.
+    /// - Throws: Unexpected denial or cleanup error at exact capacity.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func overlappingCompletionCredits() async throws {
+        let policy = SchedulingPolicy(maximumMetadata: 6, invalidRequestThreshold: 1)
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: policy)
+        let clock = ManualClock(), ip = UUID()
+        let left = RateLimitCoordinator(clock: clock, store: store)
+        let right = RateLimitCoordinator(clock: clock, store: store)
+        let a = RateLimitRequest(identity: .init(), route: "POST /a", majorResource: "1", egress: ip,
+                                 usesGlobalLimit: false)
+        let b = RateLimitRequest(identity: .init(), route: "POST /b", majorResource: "1", egress: ip,
+                                 usesGlobalLimit: false)
+        async let first = left.acquire(a)
+        async let second = right.acquire(b)
+        let (one, two) = try await (first, second)
+        let pending = await store.snapshot()
+        #expect(pending.metadataCount + pending.reservedMetadataCount == 6)
+        await #expect(throws: RateLimitFailure.metadataFull) {
+            _ = try await store.reserve(.init(identity: .init(), route: "POST /other", usesGlobalLimit: false), now: clock.now)
+        }
+        let header = HTTPHeader(name: "X-RateLimit-Bucket", value: "opaque")
+        try await right.complete(two, status: 429, headers: [header, .init(name: "X-RateLimit-Scope", value: "shared")],
+                                 retryAfter: .seconds(5))
+        try await left.complete(one, status: 401, headers: [header])
+        let end = await store.snapshot()
+        #expect(end.activeCount == 0 && end.metadataCount == 6 && end.reservedMetadataCount == 0)
+        try await Self.expectBlocked(store, request: b, now: clock.now, until: clock.now.advanced(by: .seconds(5)))
+        await left.close()
+        await right.close()
+        #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// Cancellation at each suspension releases all credits while keeping already applied debits.
+    /// - Parameter point: Last completed stage before synchronously cancelling the acquiring task.
+    /// - Throws: Unexpected authority errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [RateLimitStage.acquiring, .prepared, .egressDebited, .routeDebited])
+    func cancellationUnwindsClaims(_ point: RateLimitStage) async throws {
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 5)) { stage in
+            if stage == point { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        let request = RateLimitRequest(identity: .init(), route: "POST /a", majorResource: "a", egress: UUID(),
+                                       usesEgressGlobalLimit: true)
+        let operation = Task { try await store.reserve(request, now: .init()) }
+        await #expect(throws: CancellationError.self) { _ = try await operation.value }
+        let snapshot = await store.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.reservedMetadataCount == 0)
+        #expect(snapshot.metadataCount == (point == .routeDebited ? 2 : point == .egressDebited ? 1 : 0))
+    }
+
+    /// Reentrant observation between the final debit and grant must fence both competing schedulers.
+    /// - Throws: Unexpected setup or release failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func observationInvalidatesUnpublishedGrant() async throws {
+        let ready = TestBarrier(), resume = TestBarrier(), armed = Mutex(false)
+        let now = ManualClock.Instant()
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 5)) { stage in
+            if stage == .routeDebited && armed.withLock({ $0 }) {
+                ready.open()
+                try await resume.wait()
+            }
+        }
+        let request = RateLimitRequest(identity: .init(), route: "POST /a", majorResource: "a", usesGlobalLimit: false)
+        let first = try await Self.admit(store, request: request, now: now)
+        armed.withLock { $0 = true }
+        let other = RateLimitRequest(identity: .init(), route: "POST /b", majorResource: "a", usesGlobalLimit: false)
+        let attempt = Task { try await store.reserve(other, now: now) }
+        defer { resume.open(); attempt.cancel() }
+        try await ready.wait()
+        try await store.complete(first, status: 429, headers: [.init(name: "X-RateLimit-Scope", value: "shared"),
+            .init(name: "X-RateLimit-Bucket", value: "shared")], retryAfter: .seconds(5), now: now)
+        resume.open()
+        guard case .retry = try await attempt.value else { Issue.record("Stale grant escaped"); return }
+        try await Self.expectBlocked(store, request: other, now: now, until: now.advanced(by: .seconds(5)))
+        let snapshot = await store.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.reservedMetadataCount == 0)
+    }
+
+    /// Losing an observation after transport must disable both the observing and independent users.
+    /// - Throws: Unexpected admission errors before the injected storage failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func lostObservationDisablesSharedAuthority() async throws {
+        let clock = ManualClock()
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init()) { stage in
+            if stage == .observing { throw TestSupportFailure.scripted("observation unavailable") }
+        }
+        let first = RateLimitCoordinator(clock: clock, store: store)
+        let other = RateLimitCoordinator(clock: clock, store: store)
+        let token = try await first.acquire(.init(identity: .init(), route: "POST /lost", egress: UUID(),
+                                                  usesEgressGlobalLimit: true))
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            try await first.complete(token, status: 429, headers: [], global: true)
+        }
+        try clock.advance(by: .seconds(86_400))
+        for scheduler in [first, other] {
+            await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                _ = try await scheduler.acquire(.init(identity: .init(), route: "GET /unrelated"))
+            }
+            await scheduler.close()
+        }
+        let snapshot = await store.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.reservedMetadataCount == 0)
     }
 
     /// Cancellation before reservation allocates nothing; cancellation exactly during IP-window allocation releases both actors.

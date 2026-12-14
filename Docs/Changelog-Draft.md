@@ -9,6 +9,10 @@ copyright:end -->
 
 ## Unreleased
 
+- HTTP reserves metadata for the response before granting a send. Small partitions can report
+  `metadataFull` earlier, preserving live quota and avoiding an uncertain mutation after a successful
+  response. [Size the shared authority](HTTP.md#shared-authority-and-ordering)
+
 - Define one on-demand TeamCity benchmark job each for macOS ARM64 and Linux
   x64. Each offers a short default suite, optional stress, soak and recovery
   profiles, and a Markdown summary with a machine-readable manifest. Controlled
