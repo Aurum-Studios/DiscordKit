@@ -82,7 +82,10 @@ public struct HTTPResponse: Sendable, CustomStringConvertible, CustomDebugString
 /// The submission gate remains the authority on whether any transfer could have started.
 package protocol HTTPTransportAdmissionFailure: Error {
     /// True only for a payload-free pool refusal safe to propagate to the caller unchanged.
-    var isCapacityRefusal: Bool { get }
+    var isCapacityRefusal: Bool {
+        /// Classifies only the adapter's local capacity case without exposing native diagnostics.
+        get
+    }
 }
 
 /// A cancellable HTTP exchange with no Discord routes, authentication, or retry policy.

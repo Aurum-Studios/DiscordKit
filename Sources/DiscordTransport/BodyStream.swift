@@ -42,7 +42,10 @@ public struct BodyStream: AsyncSequence, Sendable, TransportResource {
     /// True only when a consumer observed the producer's natural end before any forced close.
     /// Iterators retain their existing terminal nil behavior. Whole-response consumers use this
     /// separate evidence after joining cleanup, even for a response with no declared length.
-    package var reachedEOF: Bool { get async { await storage.reachedEOF } }
+    package var reachedEOF: Bool {
+        /// Reads the terminal decision serialized with pending pulls and explicit closure.
+        get async { await storage.reachedEOF }
+    }
 
     /// A single-pass iterator. An owner abandoning iteration must close its stream.
     public struct AsyncIterator: AsyncIteratorProtocol, Sendable {
