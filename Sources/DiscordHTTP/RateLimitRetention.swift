@@ -47,13 +47,26 @@ struct RateLimitClaim<Instant: InstantProtocol>: Sendable {
     let blockedUntil: Instant?
 }
 
-extension RateLimitRequest {
-    /// Conservative overlap for completion fencing, including aliases and cross-credential restrictions.
-    /// - Parameter other: Scope entering finalization while this request is still acquiring.
-    /// - Returns: Whether the response could change any of this request's admission decisions.
-    func overlaps(_ other: Self) -> Bool {
-        identity == other.identity || (!majorResource.isEmpty && majorResource == other.majorResource)
-            || (egress != nil && egress == other.egress)
+/// The scope of a pending observation. Cross-credential claims conflict only for actual
+/// shared-resource, invalid-request or outbound-IP changes, never for a private success.
+struct RateLimitImpact: Sendable {
+    let request: RateLimitRequest
+    let shared: Bool
+    let global: Bool
+    let invalid: Bool
+
+    /// Returns whether this observation can restrict the given acquiring request.
+    func affects(_ other: RateLimitRequest) -> Bool {
+        let sameIP = request.egress != nil && request.egress == other.egress
+        let sameMajor = request.majorResource == other.majorResource
+        if shared && sameMajor && !request.majorResource.isEmpty { return true }
+        if invalid && sameIP { return true }
+        if global && request.usesGlobalLimit && other.usesGlobalLimit &&
+            request.usesEgressGlobalLimit == other.usesEgressGlobalLimit {
+            if request.usesEgressGlobalLimit ? sameIP : request.identity == other.identity { return true }
+        }
+        // Routes can join a previously unknown bucket within this credential and major.
+        return request.identity == other.identity && sameMajor
     }
 }
 

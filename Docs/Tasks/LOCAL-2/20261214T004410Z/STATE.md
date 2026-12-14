@@ -88,3 +88,10 @@ and continuous real-duration run remain open.
 T03 follows T02 `7d21d2f6d5e8d01c7bed5a0659ec00222d6c9c18`. Gate-aware transport and late
 restriction tests passed on the Mac. Next isolate ordering from active wire slots and exercise split
 capacity for typed initial requests. Normal interaction sink changes remain outside this checkpoint.
+
+T04 started from T03 `c045bc6bdc9f3b510ccd6b562ef65ef4ae6272bc`. This is an intermediate
+implementation checkpoint. The required local gate, resource disposition and final tip are recorded in
+[EVIDENCE](EVIDENCE.md#t04--ac-r09-and-ac-r02-prerequisite) and the Git-common Phase 1 receipt.
+Keep `impl/LOCAL2` at that tip for read-only checkpoint review. Do not open a successor or start T05.
+The implementation coordinator retains the ref and checkout until review and any separately authorized
+rework or phase transition are reconciled. No issue closure or final cleanup is claimed.

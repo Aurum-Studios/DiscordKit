@@ -15,6 +15,12 @@ audio with other media. The previous serialized Gateway adapter initializer rema
 [Local comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1) covers these two
 source shapes. Release qualification remains pending.
 
+Existing rate stores and HTTP transports retain their original call shapes. Qualify any injected store
+against the new [completion and turnover requirements](HTTP.md#shared-authority-and-ordering).
+The [legacy transport fallback](Transport.md#http-submission-and-completion) can tighten response deadlines.
+Separate FIFO retention can increase the number of parked owners up to the configured queue bounds.
+Account for held bytes and opt into protected initial capacity only with an explicit host budget.
+
 The historical runtime candidate below was **0.19.0**. Package versions are independent of
 REST/Gateway **v10**, Voice **v8**, RPC **v1**, MLS **1.0** with ciphersuite **2**,
 and DAVE **v1**. Candidate validation does not establish a published package or tag.

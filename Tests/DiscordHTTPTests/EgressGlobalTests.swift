@@ -313,6 +313,35 @@ import Synchronization
         #expect(snapshot.activeCount == 0 && snapshot.reservedMetadataCount == 0)
     }
 
+    /// A success without cross-credential restrictions cannot park an unrelated acquisition
+    /// on an otherwise quiet manual clock. Shared 429 coverage uses the same interleaving above.
+    /// - Throws: Unexpected admission or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func independentCompletionDoesNotParkForeignRead() async throws {
+        let ready = TestBarrier(), resume = TestBarrier(), armed = Mutex(false)
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init()) { stage in
+            if stage == .routeDebited && armed.withLock({ $0 }) {
+                ready.open()
+                try await resume.wait()
+            }
+        }
+        let a = RateLimitRequest(identity: .init(), route: "GET /read", majorResource: "1")
+        let b = RateLimitRequest(identity: .init(), route: a.route, majorResource: a.majorResource)
+        let now = ManualClock.Instant()
+        let owner = try await Self.admit(store, request: a, now: now)
+        armed.withLock { $0 = true }
+        let foreign = Task { try await store.reserve(b, now: now) }
+        defer { resume.open(); foreign.cancel() }
+        try await ready.wait()
+        try await store.complete(owner, status: 200, headers: [.init(name: "X-RateLimit-Remaining", value: "99")], now: now)
+        resume.open()
+        guard case .admitted(let token) = try await foreign.value else {
+            Issue.record("Unrelated success invalidated the foreign grant"); return
+        }
+        try await store.release(token, outcome: .notSent, now: now)
+        #expect(await store.snapshot().activeCount == 0)
+    }
+
     /// Losing an observation after transport must disable both the observing and independent users.
     /// - Throws: Unexpected admission errors before the injected storage failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

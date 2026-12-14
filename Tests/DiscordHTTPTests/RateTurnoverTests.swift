@@ -160,10 +160,12 @@ import Testing
     }
 
     /// The original deadline applies across distinct routes and follow-ups on the same opaque identity.
+    /// - Parameter capacity: Force a sweep during the follow-up or leave ample idle room.
     /// - Throws: Unexpected setup or cleanup failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func earlierReceiptWins() async throws {
-        let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock)
+    @Test(arguments: [3, 4_096])
+    func earlierReceiptWins(_ capacity: Int) async throws {
+        let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock, policy: .init(maximumMetadata: capacity))
         let token = try InteractionToken("original")
         let peer = try ScriptedHTTPTransport(steps: [{ _ in HTTPResponse(status: 204) }])
         let client = RESTClient(credential: .interaction(token), identity: .init(), transport: peer,
@@ -241,6 +243,40 @@ import Testing
         for shard in shards { await shard.close() }
         let snapshot = await store.snapshot()
         #expect(snapshot.activeCount == 0 && snapshot.metadataCount <= 7 && snapshot.reservedMetadataCount == 0)
+    }
+
+    /// When a route changes its learned hash after retirement, a stale sibling hint cannot prove
+    /// independence from the newly depleted bucket.
+    /// - Throws: Unexpected admission or cleanup failures at the exact single-partition cap.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func hashChangeAfterRetirementFencesSibling() async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: 8))
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let a = RateLimitRequest(identity: identity, route: "GET /first", majorResource: "one", usesGlobalLimit: false)
+        let b = RateLimitRequest(identity: identity, route: "GET /second", majorResource: "one", usesGlobalLimit: false)
+        for request in [a, b] {
+            let grant = try await rates.acquire(request)
+            try await rates.complete(grant, status: 200, headers: [Self.bucket, Self.remaining, Self.reset])
+        }
+        try clock.advance(by: .seconds(1))
+        var held: [RateLimitReservation<ManualClock.Instant>] = []
+        for _ in 1...3 {
+            held.append(try await rates.acquire(.init(identity: .init(), route: "POST /pressure", usesGlobalLimit: false)))
+        }
+        for grant in held { try await rates.release(grant, outcome: .notSent) }
+        try clock.advance(by: .seconds(1))
+        let changed = try await rates.acquire(a)
+        try await rates.complete(changed, status: 429, headers: [.init(name: "X-RateLimit-Bucket", value: "changed")],
+                                 retryAfter: .seconds(5))
+        switch try await store.reserve(b, now: clock.now) {
+        case .admitted(let token):
+            try await store.release(token, outcome: .notSent, now: clock.now)
+            Issue.record("An obsolete grouping hint bypassed a depleted sibling")
+        case .retry(let horizon): #expect(horizon >= clock.now.advanced(by: .seconds(5)))
+        }
+        await rates.close()
+        #expect(await store.snapshot().activeCount == 0)
     }
 
     /// Crosses the 256th channel boundary without disabling unrelated identities after expiry.

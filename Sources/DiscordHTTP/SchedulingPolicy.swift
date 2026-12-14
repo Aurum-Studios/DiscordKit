@@ -20,6 +20,8 @@ public struct SchedulingPolicy: Sendable {
     public let maximumQueuedBytesPerIdentity: Int
     public let maximumConcurrentRequests: Int
     public let maximumConcurrentRequestsPerIdentity: Int
+    /// Active slots exclusively for typed initial responses. Zero keeps one shared pool.
+    public private(set) var reservedInitialRequests: Int = 0
     public let maximumMetadata: Int
     public let maximumQueueAge: Duration
     public let fairnessInterval: Duration
@@ -85,6 +87,69 @@ public struct SchedulingPolicy: Sendable {
         self.invalidRequestThreshold = invalidRequestThreshold
         self.invalidRequestWindow = invalidRequestWindow
     }
+
+    /// Partitions one shared store's wire budget. Use separate bounded coordinators and transports
+    /// when initial responses need independent queue and physical connection capacity as well.
+    /// - Parameters:
+    ///   - reservedInitialRequests: Zero for shared admission, or a positive count strictly below
+    ///     maximumConcurrentRequests. Both shares keep the same per-identity and rate restrictions.
+    ///   - maximumConcurrentRequests: Total wire slots across both shares.
+    ///   - maximumConcurrentRequestsPerIdentity: Combined active ceiling per credential.
+    ///   - maximumQueuedRequests: Waiting count and separate held-operation count.
+    ///   - maximumQueuedRequestsPerIdentity: Corresponding per-identity limits.
+    ///   - maximumQueuedBytes: Waiting and separately held payload limits.
+    ///   - maximumQueuedBytesPerIdentity: Per-identity ceilings for both byte pools.
+    ///   - maximumMetadata: Shared metadata and completion credit ceiling.
+    ///   - maximumQueueAge: Maximum residence at admission.
+    ///   - fairnessInterval: Minimum retry spacing for the shared authority.
+    ///   - reservationLifetime: New-send permission lifetime.
+    ///   - provisionalWindow: Conservative interval for unknown routes.
+    ///   - initialGlobalRequestsPerSecond: Starting global requests per second.
+    ///   - invalidRequestThreshold: Egress pressure limit.
+    ///   - invalidRequestWindow: Required quiet period after invalid traffic.
+    /// - Throws: Invalid request if any bound or share would be unusable.
+    public init(
+        maximumQueuedRequests: Int = 1_024,
+        maximumQueuedRequestsPerIdentity: Int = 128,
+        maximumQueuedBytes: Int = 16 * 1_024 * 1_024,
+        maximumQueuedBytesPerIdentity: Int = 4 * 1_024 * 1_024,
+        maximumConcurrentRequests: Int = 64,
+        maximumConcurrentRequestsPerIdentity: Int = 8,
+        maximumMetadata: Int = 4_096,
+        maximumQueueAge: Duration = .seconds(30),
+        fairnessInterval: Duration = .milliseconds(10),
+        reservationLifetime: Duration = .seconds(60),
+        provisionalWindow: Duration = .seconds(1),
+        initialGlobalRequestsPerSecond: Int = 50,
+        invalidRequestThreshold: Int = 9_000,
+        invalidRequestWindow: Duration = .seconds(600),
+        reservedInitialRequests: Int
+    ) throws {
+        guard reservedInitialRequests >= 0, reservedInitialRequests < maximumConcurrentRequests,
+              maximumQueuedRequests > 0, maximumQueuedRequestsPerIdentity > 0,
+              maximumQueuedBytes >= 0, maximumQueuedBytesPerIdentity >= 0,
+              maximumConcurrentRequestsPerIdentity > 0, maximumMetadata > 0,
+              initialGlobalRequestsPerSecond > 0, invalidRequestThreshold > 0,
+              maximumQueueAge > .zero, fairnessInterval > .zero, reservationLifetime > .zero,
+              provisionalWindow > .zero, invalidRequestWindow > .zero else { throw RateLimitFailure.invalidRequest }
+        self.init(
+            maximumQueuedRequests: maximumQueuedRequests,
+            maximumQueuedRequestsPerIdentity: maximumQueuedRequestsPerIdentity,
+            maximumQueuedBytes: maximumQueuedBytes,
+            maximumQueuedBytesPerIdentity: maximumQueuedBytesPerIdentity,
+            maximumConcurrentRequests: maximumConcurrentRequests,
+            maximumConcurrentRequestsPerIdentity: maximumConcurrentRequestsPerIdentity,
+            maximumMetadata: maximumMetadata,
+            maximumQueueAge: maximumQueueAge,
+            fairnessInterval: fairnessInterval,
+            reservationLifetime: reservationLifetime,
+            provisionalWindow: provisionalWindow,
+            initialGlobalRequestsPerSecond: initialGlobalRequestsPerSecond,
+            invalidRequestThreshold: invalidRequestThreshold,
+            invalidRequestWindow: invalidRequestWindow
+        )
+        self.reservedInitialRequests = reservedInitialRequests
+    }
 }
 
 /// Fail-closed admission failures; none authorize bypassing a shared coordinator.
@@ -109,6 +174,10 @@ public struct SchedulingSnapshot: Sendable, Equatable {
     /// Additional slots promised to live owners, excluding duplicate claims and materialized rows.
     public internal(set) var reservedMetadataCount = 0
     public let orderedOperationsCount: Int
+    /// Bytes charged to held FIFO operations, excluding queued payloads and nested ticket metadata.
+    public internal(set) var orderedBytes = 0
+    /// Rate waiters currently suspended until a future authority retry or earlier queue deadline.
+    public internal(set) var parkedAttemptCount = 0
 
     /// Captures current aggregate resource ownership without identity labels.
     /// - Parameters:

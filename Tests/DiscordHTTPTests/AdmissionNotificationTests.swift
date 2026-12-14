@@ -135,45 +135,92 @@ import Testing
     /// control and ordinary partitions of that identity retain oldest-first access.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func independentIdentityAndSchedulingClassesStayFair() async throws {
-        let entered = TestBarrier(), release = TestBarrier()
         let clock = ManualClock()
         let coordinator = RateLimitCoordinator(clock: clock,
             policy: .init(maximumConcurrentRequests: 2, maximumConcurrentRequestsPerIdentity: 1))
         let hot = RateLimitIdentity(), order = AdmissionNotificationOrder()
-        let owner = Task {
-            try await coordinator.withOrdering(request: .init(identity: hot, route: "POST /hot")) {
-                entered.open()
-                try await release.wait()
-            }
-        }
-        defer { release.open(); owner.cancel() }
-        try await entered.wait()
+        let owner = try await coordinator.acquire(.init(identity: hot, route: "POST /held"))
         let ordinary = Task {
-            try await coordinator.withOrdering(request: .init(identity: hot, route: "POST /hot")) {
-                await order.append(1)
-            }
+            let permission = try await coordinator.acquire(.init(identity: hot, route: "POST /hot"))
+            await order.append(1)
+            try await coordinator.release(permission, outcome: .notSent)
         }
         defer { ordinary.cancel() }
         try await queued(coordinator, count: 1)
         let control = Task {
-            try await coordinator.withOrdering(request: .init(identity: hot, route: "POST /control", schedulingClass: .control)) {
-                await order.append(2)
-            }
+            let permission = try await coordinator.acquire(.init(identity: hot, route: "POST /control", schedulingClass: .control))
+            await order.append(2)
+            try await coordinator.release(permission, outcome: .notSent)
         }
         defer { control.cancel() }
         try await queued(coordinator, count: 2)
-        try await coordinator.withOrdering(request: .init(identity: .init(), route: "POST /hot")) {
-            await order.append(0)
-        }
+        let independent = try await coordinator.acquire(.init(identity: .init(), route: "POST /hot"))
+        await order.append(0)
+        try await coordinator.release(independent, outcome: .notSent)
         #expect(await order.values == [0])
-        release.open()
-        try await owner.value
+        try await coordinator.release(owner, outcome: .notSent)
         try await ordinary.value
         try await control.value
         #expect(await order.values == [0, 1, 2])
         #expect(clock.now.offset == .zero)
         await coordinator.close()
         #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// Four parked FIFO keys share one sleeper. Nested tickets borrow payload credits from their owners.
+    /// - Parameter termination: Timeout, task cancellation or owner closure during a real 429 delay.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["deadline", "cancel", "close"])
+    func parkedOwnersJoin(_ termination: String) async throws {
+        let scheduled = TestBarrier(), clock = ManualClock(onSleepScheduled: scheduled.open)
+        let policy = SchedulingPolicy(maximumQueuedRequests: 4, maximumQueuedRequestsPerIdentity: 4,
+                                      maximumQueuedBytes: 12, maximumQueuedBytesPerIdentity: 12,
+                                      maximumConcurrentRequests: 1, maximumConcurrentRequestsPerIdentity: 1)
+        let rates = RateLimitCoordinator(clock: clock, policy: policy)
+        var tasks: [Task<Void, any Error>] = []
+        defer { tasks.forEach { $0.cancel() } }
+        let identity = RateLimitIdentity(), cutoff = clock.now.advanced(by: .seconds(3))
+        for index in 1...4 {
+            let request = RateLimitRequest(identity: identity, route: "POST /\(index)", queuedBytes: 3)
+            let first = try await rates.acquire(request)
+            try await rates.complete(first, status: 429, headers: [], retryAfter: .seconds(5))
+            tasks.append(Task {
+                try await rates.withOrdering(request: request) {
+                    let grant = try await rates.acquireAttempt(request, deadline: cutoff, interactionExpiresAt: nil,
+                                                               ordered: true)
+                    try await rates.release(grant, outcome: .uncertain)
+                    Issue.record("Early grant")
+                }
+            })
+            // A queued ticket can still be acquiring a store claim. Wait for the actual retry.
+            while await rates.snapshot().parkedAttemptCount != index {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+        }
+        try await scheduled.wait()
+        let parked = await rates.snapshot()
+        #expect(parked.orderedOperationsCount == 4 && parked.orderedBytes == 12 && parked.queuedBytes == 0)
+        #expect(parked.activeCount == 0 && clock.pendingSleepCount == 1)
+        await #expect(throws: RateLimitFailure.queueFull) {
+            try await rates.withOrdering(request: .init(identity: .init(), route: "GET /large", queuedBytes: 13)) {}
+        }
+        switch termination {
+        case "cancel": tasks.forEach { $0.cancel() }
+        case "close": await rates.close()
+        default: try clock.advance(by: .seconds(3))
+        }
+        for task in tasks {
+            do { try await task.value; Issue.record("Missing termination") }
+            catch {
+                if termination == "cancel" { #expect(error is CancellationError) }
+                else { #expect(error as? RateLimitFailure == (termination == "close" ? .closed : .deadlineExceeded)) }
+            }
+        }
+        await rates.close()
+        let joined = await rates.snapshot()
+        #expect(joined.orderedBytes == 0 && joined.queuedBytes == 0 && joined.orderedOperationsCount == 0)
+        #expect(joined.activeCount == 0 && joined.queuedCount == 0 && clock.pendingSleepCount == 0)
     }
 
     /// Local ownership remains asleep across many old polling intervals and only

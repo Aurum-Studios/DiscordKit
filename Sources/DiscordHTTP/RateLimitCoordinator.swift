@@ -37,6 +37,10 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     private struct Waiter {
         let request: RateLimitRequest
         let deadline: C.Instant
+        /// A nested attempt references an already charged whole-operation payload.
+        let ordered: Bool
+        /// Actual queue charge. Preserve the request's original size for the shared store.
+        var charge: Int { ordered ? 0 : request.queuedBytes }
         var blockedUntil: C.Instant
         var continuation: CheckedContinuation<Void, Never>?
     }
@@ -48,6 +52,8 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     private var queuedBytes = 0
     private var orderingQueue: [UUID] = []
     private var orderingWaiters: [UUID: Waiter] = [:]
+    /// Updated atomically with the held FIFO map, independent of active exchanges.
+    private var orderedBytes = 0
     private var orderedOperations: [UUID: RateLimitRequest] = [:]
     private var active: [UUID: RateLimitReservation<C.Instant>] = [:]
     /// Active owners stay in their FIFO partitions while the authority is suspended.
@@ -91,6 +97,19 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     /// - Throws: The same admission failures as ordinary acquisition, including inclusive expiry.
     public func acquire(_ request: RateLimitRequest, deadline: C.Instant?,
                         interactionExpiresAt: C.Instant?) async throws -> RateLimitReservation<C.Instant> {
+        try await acquireAttempt(request, deadline: deadline, interactionExpiresAt: interactionExpiresAt, ordered: false)
+    }
+
+    /// Acquires a wire ticket without charging an already retained FIFO payload twice.
+    /// - Parameters:
+    ///   - request: Original request including its full byte estimate.
+    ///   - deadline: Caller and exchange cutoff.
+    ///   - interactionExpiresAt: Original token cutoff for an interaction.
+    ///   - ordered: True only inside the matching whole-operation lease, one nested ticket per owner.
+    /// - Returns: The shared store's single-use grant.
+    /// - Throws: Any ordinary admission failure, including queue exhaustion and expiry.
+    func acquireAttempt(_ request: RateLimitRequest, deadline: C.Instant?,
+                        interactionExpiresAt: C.Instant?, ordered: Bool) async throws -> RateLimitReservation<C.Instant> {
         try Task.checkCancellation()
         try ensureOpen()
         guard request.queuedBytes >= 0 else { throw RateLimitFailure.invalidRequest }
@@ -98,11 +117,12 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         let limit = now.advanced(by: policy.maximumQueueAge)
         let effectiveDeadline = min(deadline ?? limit, interactionExpiresAt ?? limit, limit)
         guard effectiveDeadline > now else { throw RateLimitFailure.deadlineExceeded }
-        try validateQueueCapacity(request)
+        let waiter = Waiter(request: request, deadline: effectiveDeadline, ordered: ordered, blockedUntil: now)
+        try validateQueueCapacity(request, ordered: ordered)
         let id = UUID()
         queue.append(id)
-        waiters[id] = Waiter(request: request, deadline: effectiveDeadline, blockedUntil: now)
-        queuedBytes += request.queuedBytes
+        waiters[id] = waiter
+        queuedBytes += waiter.charge
         DiscordLog.makeLogger("http.ratelimit").trace("REST admission queued", metadata: ["dk.event": "http.admission.queued", "dk.queued": .stringConvertible(queue.count)])
         let result: Result<RateLimitReservation<C.Instant>, any Error>
         do {
@@ -211,7 +231,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         let id = UUID()
         DiscordLog.makeLogger("http.ordering").trace("REST ordered operation queued", metadata: ["dk.event": "http.ordering.queued", "dk.queued": .stringConvertible(orderingWaiters.count + 1)])
         orderingQueue.append(id)
-        orderingWaiters[id] = Waiter(request: request, deadline: effectiveDeadline, blockedUntil: now)
+        orderingWaiters[id] = Waiter(request: request, deadline: effectiveDeadline, ordered: false, blockedUntil: now)
         queuedBytes += request.queuedBytes
         let result: Result<Value, any Error>
         do {
@@ -224,6 +244,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
                     if eligibleOrderingHead(at: clock.now) == id {
                         removeOrderingWaiter(id, notify: false)
                         orderedOperations[id] = request
+                        orderedBytes += request.queuedBytes
                         notifyEligibleWaiters()
                         DiscordLog.makeLogger("http.ordering").trace("REST ordered operation admitted", metadata: ["dk.event": "http.ordering.admitted", "dk.active": .stringConvertible(orderedOperations.count)])
                         return try await operation()
@@ -235,7 +256,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
             })
         } catch { result = .failure(error) }
         removeOrderingWaiter(id)
-        orderedOperations.removeValue(forKey: id)
+        if let held = orderedOperations.removeValue(forKey: id) { orderedBytes -= held.queuedBytes }
         notifyEligibleWaiters()
         DiscordLog.makeLogger("http.ordering").trace("REST ordered operation released", metadata: ["dk.event": "http.ordering.released", "dk.active": .stringConvertible(orderedOperations.count)])
         await joinIdleTimer()
@@ -316,6 +337,9 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
                                   activeCount: authority.activeCount, metadataCount: authority.metadataCount,
                                   orderedOperationsCount: orderedOperations.count)
         result.reservedMetadataCount = authority.reservedMetadataCount
+        result.orderedBytes = orderedBytes
+        let now = clock.now
+        result.parkedAttemptCount = waiters.values.count { $0.continuation != nil && $0.blockedUntil > now }
         return result
     }
 
@@ -357,16 +381,19 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     }
 
     /// Checks aggregate/per-identity capacity across both ordering and rate queues.
-    /// - Parameter request: Candidate's nonnegative byte estimate and opaque identity.
+    /// - Parameters:
+    ///   - request: Candidate's nonnegative byte estimate and opaque identity.
+    ///   - ordered: Tickets under a held lease have a separate count cap and zero additional payload.
     /// - Throws: queueFull before changing accounting when any finite cap is exceeded.
-    private func validateQueueCapacity(_ request: RateLimitRequest) throws {
-        let all = Array(waiters.values) + Array(orderingWaiters.values)
+    private func validateQueueCapacity(_ request: RateLimitRequest, ordered: Bool = false) throws {
+        let all = waiters.values.filter { $0.ordered == ordered } + (ordered ? [] : Array(orderingWaiters.values))
         let sameIdentity = all.filter { $0.request.identity == request.identity }
-        let identityBytes = sameIdentity.reduce(0) { $0 + $1.request.queuedBytes }
+        let identityBytes = sameIdentity.reduce(0) { $0 + $1.charge }
+        let charge = ordered ? 0 : request.queuedBytes
         guard all.count < policy.maximumQueuedRequests,
               sameIdentity.count < policy.maximumQueuedRequestsPerIdentity,
-              request.queuedBytes <= policy.maximumQueuedBytes - queuedBytes,
-              request.queuedBytes <= policy.maximumQueuedBytesPerIdentity - identityBytes else {
+              charge <= policy.maximumQueuedBytes - queuedBytes,
+              charge <= policy.maximumQueuedBytesPerIdentity - identityBytes else {
             DiscordLog.makeLogger("http.ratelimit").debug("REST admission queue exhausted", metadata: ["dk.event": "http.admission.overloaded", "dk.queued": .stringConvertible(all.count)])
             throw RateLimitFailure.queueFull
         }
@@ -376,15 +403,19 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     /// - Parameter now: Current clock-local instant, excluding expired queue entries.
     /// - Returns: Oldest unlocked, within-budget ordering waiter, or nil.
     private func eligibleOrderingHead(at now: C.Instant) -> UUID? {
-        guard orderedOperations.count < policy.maximumConcurrentRequests else { return nil }
+        guard orderedOperations.count < policy.maximumQueuedRequests else { return nil }
         let held = Set(orderedOperations.values.map(QueuePartition.init))
         var seen: Set<QueuePartition> = []
         for id in orderingQueue {
             guard let waiter = orderingWaiters[id] else { continue }
             let key = QueuePartition(waiter.request)
             guard seen.insert(key).inserted, !held.contains(key), waiter.deadline > now else { continue }
-            if orderedOperations.values.filter({ $0.identity == waiter.request.identity }).count
-                < policy.maximumConcurrentRequestsPerIdentity { return id }
+            let owned = orderedOperations.values.filter { $0.identity == waiter.request.identity }
+            guard owned.count < policy.maximumQueuedRequestsPerIdentity,
+                  waiter.charge <= policy.maximumQueuedBytes - orderedBytes,
+                  waiter.charge <= policy.maximumQueuedBytesPerIdentity - owned.reduce(0, { $0 + $1.queuedBytes })
+            else { continue }
+            return id
         }
         return nil
     }
@@ -528,7 +559,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     ///   - notify: False only while atomically transferring this waiter into ownership.
     private func removeOrderingWaiter(_ id: UUID, notify: Bool = true) {
         guard let waiter = orderingWaiters.removeValue(forKey: id) else { return }
-        queuedBytes -= waiter.request.queuedBytes
+        queuedBytes -= waiter.charge
         orderingQueue.removeAll { $0 == id }
         waiter.continuation?.resume()
         if notify { notifyEligibleWaiters() }
@@ -538,7 +569,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     /// - Parameter id: Waiter identifier, possibly already removed after cancellation.
     private func removeWaiter(_ id: UUID) {
         guard let waiter = waiters.removeValue(forKey: id) else { return }
-        queuedBytes -= waiter.request.queuedBytes
+        queuedBytes -= waiter.charge
         queue.removeAll { $0 == id }
         waiter.continuation?.resume()
         notifyEligibleWaiters()

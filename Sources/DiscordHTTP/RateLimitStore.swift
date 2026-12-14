@@ -31,6 +31,9 @@ public struct RateLimitRequest: Sendable, Hashable, CustomStringConvertible, Cus
     public let usesEgressGlobalLimit: Bool
     public let queuedBytes: Int
     public let schedulingClass: SchedulingClass
+    /// Set only by typed initial callback creation. External authorities can inspect this separately
+    /// from the caller-selectable scheduling class when enforcing a reserved share.
+    public internal(set) var isInitialCallback = false
 
     /// Conceals raw route/resource text, including tokens supplied through raw descriptors.
     public var description: String { "RateLimitRequest(redacted)" }
@@ -326,14 +329,16 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     /// - Throws: Ownership/expiry or metadata errors; original debits are never refunded.
     public func complete(_ reservation: RateLimitReservation<Instant>, status: Int, headers: [HTTPHeader],
                          retryAfter: Duration? = nil, global: Bool = false, now: Instant) async throws {
-        let owned = try await ownership.beginFinalization(reservation, observing: true)
-        let late = now >= owned.expiresAt
+        let late = now >= reservation.expiresAt
+        let observation = RateLimitObservation(status: status, headers: headers, retryAfter: retryAfter, global: global, late: late)
+        let impact = RateLimitImpact(request: reservation.request, shared: status == 429 && observation.shared,
+                                     global: status == 429 && observation.global, invalid: observation.countsInvalid)
+        let owned = try await ownership.beginFinalization(reservation, impact: impact)
         if late && status != 429 && status != 401 && status != 403 {
             await releaseConcurrency(owned.request, carryThrough: now)
             await finish(owned, committed: false)
             throw RateLimitFailure.reservationExpired
         }
-        let observation = RateLimitObservation(status: status, headers: headers, retryAfter: retryAfter, global: global, late: late)
         let request = owned.request
         do {
             try await checkpoint?(.observing)
@@ -345,7 +350,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
                 try await partition(for: request.majorResource).block(.shared(request.majorResource),
                     delay: observation.retryAfter ?? policy.provisionalWindow, now: now)
             }
-            if let egress = request.egress, status == 401 || status == 403 || (status == 429 && !observation.shared) {
+            if let egress = request.egress, observation.countsInvalid {
                 try await partition(for: egress).recordInvalid(egress, now: now)
             }
         } catch {
@@ -366,7 +371,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     ///   - now: Current monotonic instant.
     /// - Throws: Unknown ownership or expired uncertain release. A matched unsent release succeeds at expiry.
     public func release(_ reservation: RateLimitReservation<Instant>, outcome: RateLimitReleaseOutcome, now: Instant) async throws {
-        let owned = try await ownership.beginFinalization(reservation, observing: false)
+        let owned = try await ownership.beginFinalization(reservation, impact: nil)
         await releaseConcurrency(owned.request, carryThrough: outcome == .uncertain ? now : nil)
         await finish(owned, committed: false)
         guard now < owned.expiresAt || outcome == .notSent else { throw RateLimitFailure.reservationExpired }
@@ -416,7 +421,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
 private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duration == Duration {
     let policy: SchedulingPolicy
     /// A conflicting observation invalidates an unpublished version permanently.
-    private enum Phase { case acquiring(UUID?), admitted, finalizing }
+    private enum Phase { case acquiring(UUID?), admitted, finalizing(RateLimitImpact?) }
     private var active: [UUID: (token: RateLimitReservation<Instant>, phase: Phase)] = [:]
     var perIdentity: [RateLimitIdentity: Int] = [:]
     var unavailable = false
@@ -434,10 +439,16 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     func reserve(_ request: RateLimitRequest, now: Instant) throws -> RateLimitReservation<Instant>? {
         guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
         guard !active.values.contains(where: {
-            if case .finalizing = $0.phase { return request.overlaps($0.token.request) }
+            if case .finalizing(let impact) = $0.phase { return impact?.affects(request) == true }
             return false
         }), active.count < policy.maximumConcurrentRequests,
               perIdentity[request.identity, default: 0] < policy.maximumConcurrentRequestsPerIdentity else { return nil }
+        let reserved = policy.reservedInitialRequests
+        if reserved > 0 {
+            let share = request.isInitialCallback ? reserved : policy.maximumConcurrentRequests - reserved
+            let occupied = active.values.count { $0.token.request.isInitialCallback == request.isInitialCallback }
+            guard occupied < share else { return nil }
+        }
         let token = RateLimitReservation(id: UUID(), request: request, expiresAt: now.advanced(by: policy.reservationLifetime))
         active[token.id] = (token, .acquiring(token.id))
         perIdentity[request.identity, default: 0] += 1
@@ -457,16 +468,16 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     /// Validates all fields and fences competing acquisitions before suspending for an observation.
     /// - Parameters:
     ///   - reservation: Unmodified issued permission, possibly past its send horizon.
-    ///   - observing: True if a response could install a new restriction.
+    ///   - impact: Scopes this response may restrict, or nil for release without observation.
     /// - Returns: The unique original owner. A forged or repeated attempt throws without mutation.
-    func beginFinalization(_ reservation: RateLimitReservation<Instant>, observing: Bool) throws -> RateLimitReservation<Instant> {
+    func beginFinalization(_ reservation: RateLimitReservation<Instant>, impact: RateLimitImpact?) throws -> RateLimitReservation<Instant> {
         guard let (token, phase) = active[reservation.id], case .admitted = phase,
               token.request == reservation.request, token.expiresAt == reservation.expiresAt else {
             throw RateLimitFailure.unknownReservation
         }
-        active[token.id]?.phase = .finalizing
-        if observing {
-            for (id, other) in active where token.request.overlaps(other.token.request) {
+        active[token.id]?.phase = .finalizing(impact)
+        if let impact {
+            for (id, other) in active where impact.affects(other.token.request) {
                 if case .acquiring = other.phase { active[id]?.phase = .acquiring(nil) }
             }
         }
@@ -501,6 +512,8 @@ private struct RateLimitObservation: Sendable {
     let shared: Bool
     /// A late observation may only restrict future admission.
     let late: Bool
+    /// Invalid-response pressure is shared independently from credential and route quotas.
+    var countsInvalid: Bool { status == 401 || status == 403 || (status == 429 && !shared) }
 
     /// Parses known headers without depending on header casing or wall-clock epochs.
     /// - Parameters:
@@ -621,6 +634,13 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// - Returns: A refusal horizon or the incremental credit held under this unique version.
     /// - Throws: Insufficient capacity before grant, leaving existing claims untouched.
     func prepare(_ request: RateLimitClaimRequest, now: Instant) throws -> RateLimitClaim<Instant> {
+        // Check the retained identity before a new major can trigger retirement of its last row.
+        // A later supplied expiry cannot make a known-expired follow-up eligible during this sweep.
+        for key in request.keys {
+            if case let .route(identity, _, _) = key, let expiry = expiries[identity], now >= expiry {
+                throw RateLimitFailure.deadlineExceeded
+            }
+        }
         let blocked = request.keys.compactMap { key -> Instant? in
             switch key {
             case .shared, .egress, .global, .egressGlobal: return scopeDelay(key, now: now)
@@ -770,6 +790,12 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             budgets[key] = budget
         }
         if let hash = observation.bucket {
+            let template = RateLimitTemplate(identity: request.identity, route: request.route)
+            if let old = hints[template], old != hash {
+                // The earlier grouping can no longer rule out a collision with any sibling.
+                conservative = true
+                hints.removeAll()
+            }
             let learnedKey = RateLimitKey.bucket(request.identity, hash, request.majorResource)
             if key != learnedKey {
                 refresh(learnedKey, now: now)

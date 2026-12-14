@@ -12,6 +12,16 @@ Share server authority across consumers and reduce requests only where the descr
 
 Unsafe operations retain their ordered partition through retry and backoff. Sharding does not increase REST quotas. Cross-process atomic quota reservation is insufficient to serialize business mutations; assign one ordering owner when multiple workers can update the same resource.
 
+Waiting and held ordered work have independent count and payload ceilings derived from the queue
+settings. A parked retry consumes no active wire slot. Its nested ticket does not double-charge
+the payload. Watch ``SchedulingSnapshot/orderedBytes`` alongside ``SchedulingSnapshot/queuedBytes``.
+
+For opt-in initial headroom use `try SchedulingPolicy(reservedInitialRequests: 2)` on **one shared
+store**. This leaves 62 default active slots for ordinary requests. Give the initial and ordinary
+coordinators their own bounded transports within the host connection budget. Only typed initial
+callbacks may use the reserved share. Public scheduling labels, edits and follow-ups remain ordinary.
+Use zero at a one-slot limit. Shared quotas, per-identity ceilings and metadata pressure still apply.
+
 Local ownership release notifies the oldest eligible waiter without an ordering poll. One shared timer covers queued deadlines and shared-authority retries. A retry that is already eligible when that timer starts wakes immediately and rechecks the authority; it does not wait for the queue deadline. The authority still decides every rate grant; local notifications never shorten its retry instant or refund quota. ``SchedulingPolicy/fairnessInterval`` bounds minimum authority retry spacing, including rechecks for changes outside this coordinator. Close wakes queued callers to reject them while active operations retain cleanup ownership.
 
 Include response capacity in the metadata budget. A new exempt callback can need two rows even before its

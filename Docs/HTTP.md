@@ -82,6 +82,13 @@ owner/order authority where mutation ordering spans processes. Cancellation remo
 queued work. Possible sends never refund quota. Token expiry cannot recall a network
 write already in flight, so adapters must honor deadlines before new sends.
 
+Parked unsafe operations hold FIFO ownership through the entire retry loop. The held count and
+byte limits mirror the waiting limits independently, both overall and per identity. Moving a waiter
+to a held slot transfers its payload charge atomically. A nested wire ticket uses a separate bounded
+count and adds no duplicate payload bytes. `queuedCount` includes both kinds of ticket. Read
+`queuedBytes`, `orderedBytes`, `orderedOperationsCount` and `parkedAttemptCount` together. Only active
+and admitting wire attempts use the concurrency budget.
+
 Local completion and queue removal notify the oldest eligible waiter directly.
 Ordering waiters no longer poll for a released partition. Rate waiters still ask
 the shared store for every grant and respect its retry instant; a local completion
@@ -115,6 +122,41 @@ may refuse discovery before the aggregate cap. Exhaustion never evicts an exhaus
 budget to create new allowance; inability to retain learned restrictions latches the
 shared authority unavailable. Operator recovery must preserve/reset only genuinely
 expired authority state, rather than silently constructing independent budgets.
+
+### Reserve capacity for initial callbacks
+
+The existing initializer keeps one shared active pool. For explicit isolation give two independent
+bounded queues and two physical transports the same rate store. For example, an owner with a budget
+of 64 active requests and 32 NIO connections (eight per origin) can compose these resources.
+
+```swift
+import DiscordHTTP
+import DiscordNIOTransport
+
+let clock = ContinuousClock()
+let policy = try SchedulingPolicy(reservedInitialRequests: 2)
+let store = InProcessRateLimitStore<ContinuousClock.Instant>(policy: policy)
+let initial = RateLimitCoordinator(clock: clock, store: store)
+let ordinary = RateLimitCoordinator(clock: clock, store: store)
+let callbacks = try NIOHTTPTransport(configuration: .init(maximumConnections: 2, maximumConnectionsPerOrigin: 1))
+let general = try NIOHTTPTransport(configuration: .init(maximumConnections: 30, maximumConnectionsPerOrigin: 7))
+```
+
+Bind the initial REST client to `initial` and `callbacks`, and the continuation and bot clients to
+`ordinary` and `general`. Use the same opaque identity for the same interaction token. Close every
+body, both transports and both coordinators when their owner exits. Budget both local queues. Idle
+channels and caller-held response bodies use real connections. Darwin hosts can likewise split the
+total admitted operations between separately owned Foundation adapters.
+
+Only typed initial descriptors, including the validated callback, can spend the two reserved slots.
+Their wire attempts use the control class. Manual FIFO holds on the original ordinary ordering key
+still cover the whole mutation and every retry.
+Ordinary requests retain 62 slots. An arbitrary `control` class, continuation or follow-up gets no
+initial privilege. Both shares enforce per-identity ceilings, pressure and all applicable server
+restrictions. Shared adapters still work without a spare connection guarantee. For a single active
+slot leave the reserve at zero for fair serialization.
+
+### Retry safety
 
 Retries have finite attempt and exponential-delay budgets. A 429 is an explicit
 rejection and goes back through learned admission. Transport failures and 5xx replay

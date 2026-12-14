@@ -146,10 +146,11 @@ for audio and article. SHA-256 values follow.
 - tag native inventory `6983218fb0abb16df3fca3f16c4a97a103f3d337f80d90e67fa2ad665faabb92`
 - base native inventory `ad2b666bc83737fd10cdd3a37d34786b49a9bb588242ac9c0a74a5169093e74b`
 
-The tag executed 2,713 tests in 340 suites with one issue. At HTTPAdapterTests.swift:647,
-`requestValidation` received `connectionFailed` instead of `invalidRequest` for hostNUL. The clean
-approved base passed 2,800 in 348 suites including this assertion, matching the reviewed inventory.
-Both had 34 modules. The 87 additional leaves since the tag include newer Gateway, HTTP, voice and
+The tag inventory had 2,713 tests in 340 suites. Of those, 2,711 passed, one skipped and one failed.
+At HTTPAdapterTests.swift:647, `requestValidation` received `connectionFailed` instead of `invalidRequest`
+for hostNUL. The clean approved base had 2,800 tests in 348 suites, matching the reviewed inventory.
+Of these, 2,798 passed including this assertion and two skipped. Both had 34 modules. The 87 additional
+leaves since the tag include newer Gateway, HTTP, voice and
 model coverage. Build output includes existing deprecation and unnecessary try warnings and the
 native driver deprecation. Removed the 1.8 GiB tag export after the run. Keep the compatible
 implementation build only through local validation.
@@ -251,3 +252,169 @@ The expired egress test previously required discarding a definitive global 429. 
 expired uncertain release still report expiry. Unsent cleanup cannot refund quota. Foundation proves
 transfer to URLSession only. Linux excludes the Darwin suite and has no native receipt in this run.
 The separate multi-candidate connector race is still T10 work.
+
+### T04 · AC-R09 and AC-R02 prerequisite
+
+Parent `c045bc6bdc9f3b510ccd6b562ef65ef4ae6272bc`. The pre-fix input is `t04-red.patch`.
+The FIFO selector is followed by the checkpoint self-review selectors.
+
+```bash
+check_swift 'RateLimitTests|AdmissionNotificationTests|RESTClientTests|HTTPAdapterTests|FoundationTransportTests'
+check_swift 'independentCompletionDoesNotParkForeignRead|hashChangeAfterRetirementFencesSibling|interruptionBeforeSubmissionReportsNoDelivery'
+check_swift 'readsCoalesceWithinIdentity|GatewayBusyResponseTests|observationInvalidatesUnpublishedGrant|parkedMutationDoesNotOwnWire|parkedOwnersJoin|lateRejectionRestrictsBothCoordinators'
+```
+
+The first command initially failed with 12 issues in 92 tests. B missed three seconds with one slot
+and also with two slots under the same credential's one-slot ceiling. A different identity at two
+slots passed. After repair all four interleavings gave A429, B, A, A2 with no retry before five
+seconds. The original fairness test now holds actual wire admission so its per-identity and cross-class
+ordering assertion remains meaningful. An initial test sampled queue entry too early. It now waits
+for the registered retry via `parkedAttemptCount`. Four parked owners, timeout, cancellation, Close,
+count and byte rejection, one timer and zero joined gauges are covered. The T04 selector passed
+97 tests in seven suites. The first T01–T03 repeats passed 51, 11 and 85 tests. Eight repetitions of
+the six race controls ran with the native flags and `--skip-build` using the following filter.
+
+```text
+parkedOwnersJoin|parkedMutationDoesNotOwnWire|initialCapacityUnderOrdinaryLoad|cancellationAndHandoff|lateRejectionRestrictsBothCoordinators|observationInvalidatesUnpublishedGrant
+```
+
+At 64 active slots, ordinary requests used 62 and only typed callbacks could use the two reserved
+slots. At aggregate one the opt-in split is rejected. A separate typed callback and continuation
+test held ordinary work and proved progress and isolation. NIO split 32 connections as 2 + 30
+and eight per origin as 1 + 7. The loopback saw exactly 25 exchanges including 16 actual typed
+initial descriptors and an ordinary read between them. Held bodies exhausted both shares, returned
+capacity was reusable and both pools closed with zero active and idle channels. Two one-operation
+Foundation owners refused excess work and completed seven local exchanges. This covers the HTTP
+prerequisite only. T07 and T08 remain open for trusted ingress and handler admission.
+
+The NIO test target requires existing Core and HTTP products to use real callbacks on loopback.
+The first source preflight rejected the changed manifest digest. Reviewed the test-only delta,
+updated the scheduling inventory digest and compared `swift package dump-package` to all 34 declared
+test targets. No runtime edge, dependency pin, suite assignment or external provider changed.
+The graph audit still reported 33 root products.
+
+### Checkpoint self-review
+
+The first full native run exposed two failures in
+`GatewayBusyResponseTests.interruptionBeforeSubmissionReportsNoDelivery`. Typed control scheduling
+had bypassed an existing ordinary FIFO hold. Preserving the outer ordering class while carrying
+typed control provenance on the nested attempt restored both Stop and expiry assertions unchanged.
+The same run exceeded 60 seconds in `ApplicationCommandIntegrationTests.readsCoalesceWithinIdentity`
+and was stopped after verifying the exact test helper. A barrier reproduced a private 200 invalidating
+a foreign credential's in-progress grant on the same major. Finalization now fences cross-credential
+claims for actual shared or IP effects. The shared 429 negative control still blocks.
+
+A separate forced-retirement test demonstrated a stale template hint could bypass a newly changed
+depleted hash. The partition now switches to conservative rediscovery when a learned hash contradicts
+a hint. Both targeted regressions failed before these repairs. Afterward the second and third
+selectors above passed three and 28 tests respectively. The original architecture review remains
+unchanged. An independent verdict on this checkpoint is still required.
+
+The next full native run (`final-native`) had 2,832 passes and two skips in 350 suites. A further equality check
+then caught the old receipt expiring during a three-row pressure sweep. The larger control already
+passed. Checking retained token expiry **before** the sweep prevents a follow-up with a later hint
+from crossing that boundary. `check_swift 'earlierReceiptWins'` failed on the three-row variant before
+the correction and passed both variants afterward. No tombstones are retained once the entire group
+is gone. The caller must still preserve the actual original expiry on every continuation.
+
+### Local gate and reproduction
+
+All commands are local, from the implementation root. Run the [native build, list and suite](../../../Reviews/LOCAL-2.md#reproducing-the-results)
+with the exact flags above. Distinguish a full native result from default Swift Build, isolated using
+`scratch` under a fresh temporary root. The final receipt at Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase1.md` records the resulting SHA, tree, checks
+on the sealed candidate, exclusions, resource release and any corrections. The selector logs are
+stored alongside the receipt under `20261214T004410Z-receipts`. Use the temporary outputs only for
+the current run. Keep all published and unverified evidence separate.
+
+```bash
+swift build --force-resolved-versions --jobs 2 --scratch-path "$scratch/default"
+swift test --force-resolved-versions --jobs 2 --no-parallel --scratch-path "$scratch/default"
+npm ci --offline --ignore-scripts --no-audit --no-fund --prefix Tools/ci/artifact-sdk
+python3 Tools/ci/preflight.py source --output "$evidence/verified-preflight"
+python3 -m unittest discover -s Tools/ci -v
+node --test Browser/DiscordActivityBridge/*.test.mjs
+python3 -m unittest discover -s Tools/DiscordKitTools/scripts -p 'test_*.py'
+python3 -m unittest discover -s Tools/DiscordKitLoadTests/scripts -p 'test_*.py'
+python3 Tools/DiscordKitTools/scripts/release_check.py graph --repository .
+python3 Tools/ci/documentation_examples.py
+python3 Scripts/sync_copyright.py
+git diff --check
+git diff --cached --check
+```
+
+With the offline cached Node 24.22.1 artifact fixture installation, source preflight passed, all
+38 browser tests passed, CI tooling ran 749 tests with 743 passed and six Linux-only skips,
+and release and load tooling passed 236 and 56 Python tests. The graph and 32 example listings
+passed. No actual preparation, publication or remote service work ran. Use the same compatibility
+driver as T00 in a fresh output directory. No version, historical comparison or lockfile changed.
+
+Generate native graphs for curation and the strict archive using the known R23 test-module
+prerequisite. The following is the checkpoint procedure. It does not implement T27b. Serialize builds
+and release each owned package build after retaining its normalized graphs under `.build/out`.
+The callable audit is a separate developer package. Verify the guide inventory offline at the sealed
+revision. Keep release compatibility enforcement, full release maintenance, hosted CI and external
+acceptance open for their authorized phases.
+
+```bash
+python3 Tools/ci/emit_symbol_graphs.py --repository . --jobs 2
+python3 Tools/ci/curate_docc.py --check
+for package in Packages/DiscordDSLMacros Packages/DiscordDSLExtensions
+do
+  swift test --package-path "$package" --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel
+  python3 Tools/ci/emit_symbol_graphs.py --repository "$package" --jobs 2
+done
+python3 Tools/ci/build_documentation_site.py --archive-only --skip-symbol-graphs --jobs 2 --output "$scratch/DiscordKitLibrary.doccarchive"
+swift test --package-path Tools/DiscordKitTools --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel
+Tools/DiscordKitTools/.build/debug/DiscordKitTools documentation audit --repository .
+python3 Scripts/youtrack_knowledge_base.py verify --root . --revision "$(git rev-parse HEAD)"
+```
+
+After the final deadline correction, T01–T04 selectors passed 52, 12, 85 and 97 tests respectively.
+These overlap and must not be summed as distinct coverage. Native discovery includes 35 additions
+and the replacement of the combined metadata-failure test with separate preflight and authority
+failure witnesses. All 34 original modules remain. The Phase 1 handoff records full regression and
+documentation checks against the exact current tip, outside the commit under test.
+
+### Tested source and verified totals
+
+T04 test revision `e307c4d1c19a4a38cfaf06ba6b34f3f80f54b510`, tree `823a7dc0e5f527a9bb10e48be0d10da1a7490e31`.
+The final evidence correction affects only this run's records and the verification overview. Compare
+the intervening diff in the local handoff before reusing these results. The tested revision and final
+candidate have the same product, test, catalog, manifest, driver and pin inputs.
+
+| Local Swift variant | Discovered | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: | ---: |
+| Native, including final pressure correction | 2,834 | 2,832 | 2 | 0 |
+| Default Swift Build, 34 module results | 2,834 | 2,832 | 2 | 0 |
+
+Both covered 350 suites. Swift's summary includes skipped declarations. Counted individual pass,
+skip and failure events independently, excluding the summary lines. Native inventory SHA-256
+`5f3ad85454925115a4f58a8b4627f30e031e09a8336042bb9b83e53ecb3ea847`.
+The opt-in [native test exclusions](../../../../Tools/ci/native_jobs.py) are
+`MLSNativeDAVEInteropTests.initialCandidateAcceptedByMLSpp` (also skipped on the tag) and
+`MLSLibDAVESelectionTests.selectsEitherApplicableCandidate` (base and candidate only).
+Neither native oracle was configured or found in the local development and task roots.
+No skips affected the Phase 1 scenarios. The candidate consumer JSON matched T00 byte-for-byte.
+The split-pool Swift example type-checked against the native modules. The developer-tool suite
+passed 106 tests. Its audit examined 11,030 callable declarations in 1,012 Swift files with
+zero missing comments. This is a syntax check. The implementation self-review is distinct from
+the requested independent review.
+
+The macro package passed 34 tests and the extension package passed six, with no observed skips.
+Strict conversion merged 33 root, one macro and two extension modules. Inspected the 36-child
+landing page, the umbrella and HTTP sections, all changed guides, the scheduling, request and
+submission references and their topic destinations. No DocC diagnostic blocked conversion.
+
+The five implementation commits retain their planned boundaries. A verified 24 KiB local bundle
+`t04-tested.bundle` in the receipt directory preserves the pre-correction T04 revision over
+`c045bc6bdc9f3b510ccd6b562ef65ef4ae6272bc`. Only the evidence record and verification overview
+changed to reconcile totals and qualification after the runs. No separate implementation approval
+or acceptance is implied. See the post-commit receipt for verification of that diff.
+
+Measured serialized outputs included a 2.0 GiB native root build with graphs, a separate 2.5 GiB
+default build, 423 MiB of tool products, a 1.0 GiB macro build, 629 MiB of extension products and
+a 253 MiB merged archive. The temporary offline package installation used 101 MiB and the existing
+npm cache measured 443 MiB. Released each obsolete variant before the next large allocation.
+Sampled free space stayed above 300 GiB. Retain compact logs, lists and receipts in Git-common
+storage for checkpoint review. Keep previously existing caches and unrelated review material intact.

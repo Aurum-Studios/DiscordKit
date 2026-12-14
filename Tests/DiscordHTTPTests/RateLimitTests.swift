@@ -219,6 +219,39 @@ import Testing
         await scheduler.close()
     }
 
+    /// Both active shares must remain usable. A public control label cannot spend the initial reserve.
+    /// - Throws: Unexpected policy, admission or cleanup failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func reservedSharesAreBounded() async throws {
+        #expect(SchedulingPolicy().reservedInitialRequests == 0)
+        for invalid in [-1, 1, 2] {
+            #expect(throws: RateLimitFailure.invalidRequest) {
+                try SchedulingPolicy(maximumConcurrentRequests: 1, reservedInitialRequests: invalid)
+            }
+        }
+        let policy = try SchedulingPolicy(reservedInitialRequests: 2)
+        let store = InProcessRateLimitStore<Instant>(policy: policy)
+        let now = Instant()
+        var ordinary: [RateLimitReservation<Instant>] = []
+        for _ in 0..<62 {
+            ordinary.append(try await admitted(store, .init(identity: .init(), route: "GET /ordinary"), at: now))
+        }
+        let control = RateLimitRequest(identity: .init(), route: "GET /control", schedulingClass: .control)
+        try await expectRetry(store, control, at: now, until: now.advanced(by: policy.fairnessInterval))
+        var initial = RateLimitRequest(identity: .init(), route: "POST /callback", usesGlobalLimit: false, schedulingClass: .control)
+        initial.isInitialCallback = true
+        let a = try await admitted(store, initial, at: now)
+        var next = RateLimitRequest(identity: .init(), route: "POST /callback", usesGlobalLimit: false, schedulingClass: .control)
+        next.isInitialCallback = true
+        let b = try await admitted(store, next, at: now)
+        #expect(await store.snapshot().activeCount == 64)
+        try await store.release(ordinary.removeLast(), outcome: .notSent, now: now)
+        try await expectRetry(store, initial, at: now, until: now.advanced(by: policy.fairnessInterval))
+        let independent = try await admitted(store, control, at: now)
+        for token in ordinary + [a, b, independent] { try await store.release(token, outcome: .notSent, now: now) }
+        #expect(await store.snapshot().activeCount == 0)
+    }
+
     /// Depleted metadata cannot be evicted to admit a new route; expired provisional state can be reclaimed.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func metadataExhaustionPreservesDepletedBudget() async throws {

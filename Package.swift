@@ -170,7 +170,7 @@ let package = Package(
         .testTarget(name: "DiscordFoundationTransportTests", dependencies: ["DiscordLogging", "DiscordFoundationTransport", "DiscordTransport", "DiscordTestSupport"], swiftSettings: concurrencySettings),
         .testTarget(
             name: "DiscordNIOTransportTests",
-            dependencies: ["DiscordLogging",
+            dependencies: ["DiscordLogging", "DiscordCore", "DiscordHTTP",
                 "DiscordNIOTransport", "DiscordFoundationTransport", "DiscordTransport", "DiscordTestSupport",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),

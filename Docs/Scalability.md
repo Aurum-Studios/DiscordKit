@@ -62,6 +62,11 @@ groups. Unknown lifetimes and stable bot majors can retire after all their windo
 Live skew can still fill a partition. Check committed plus reserved metadata, eligible progress and
 recovery after the last restriction. A quiet queue alone cannot establish progress.
 
+[Dedicated callback capacity](HTTP.md#reserve-capacity-for-initial-callbacks) is opt-in. Size the
+two coordinator queues and physical pools within one host budget, including held response streams
+and idle connections. A parked retry owns one ordered operation and its payload, freeing the wire
+slot for unrelated work. Commands on the same key still wait their turn.
+
 Provide bounded scheduling classes with FIFO within each identity/resource
 partition and a documented fairness policy across eligible identities. Preserve
 required mutation ordering. Reserve control/deadline capacity

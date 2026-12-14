@@ -12,7 +12,9 @@
 
 - ``DiscordHTTP/SchedulingSnapshot/activeCount``
 - ``DiscordHTTP/SchedulingSnapshot/metadataCount``
+- ``DiscordHTTP/SchedulingSnapshot/orderedBytes``
 - ``DiscordHTTP/SchedulingSnapshot/orderedOperationsCount``
+- ``DiscordHTTP/SchedulingSnapshot/parkedAttemptCount``
 - ``DiscordHTTP/SchedulingSnapshot/queuedBytes``
 - ``DiscordHTTP/SchedulingSnapshot/queuedCount``
 - ``DiscordHTTP/SchedulingSnapshot/reservedMetadataCount``

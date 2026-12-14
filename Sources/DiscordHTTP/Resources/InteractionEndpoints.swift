@@ -51,7 +51,7 @@ public enum InteractionEndpoints {
                 authentication: .none, pathCredential: .interaction(token), successStatuses: [204],
                 usesGlobalLimit: false, body: RequestBody(bytes: encodedResponse, contentType: "application/json",
                     maximumBytes: MessageUploadLimits.default.maximumRequestBytes),
-                retrySafety: .unsafe, decode: { try EmptyResponse(data: $0) })
+                retrySafety: .unsafe, decode: { try EmptyResponse(data: $0) }).initialCallback()
         }
     }
 
@@ -203,7 +203,7 @@ public enum InteractionEndpoints {
                 query: withResponse ? [.init(name: "with_response", value: "true")] : [],
                 authentication: .none, pathCredential: .interaction(token), successStatuses: withResponse ? [200] : [204],
                 usesGlobalLimit: false, body: MessageUpload.body(payload: payload, files: files, limits: uploadLimits),
-                retrySafety: .unsafe, decode: decode)
+                retrySafety: .unsafe, decode: decode).initialCallback()
         }
     }
 

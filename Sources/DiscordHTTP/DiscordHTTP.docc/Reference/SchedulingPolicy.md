@@ -7,6 +7,7 @@
 ### Creating a value
 
 - ``DiscordHTTP/SchedulingPolicy/init(maximumQueuedRequests:maximumQueuedRequestsPerIdentity:maximumQueuedBytes:maximumQueuedBytesPerIdentity:maximumConcurrentRequests:maximumConcurrentRequestsPerIdentity:maximumMetadata:maximumQueueAge:fairnessInterval:reservationLifetime:provisionalWindow:initialGlobalRequestsPerSecond:invalidRequestThreshold:invalidRequestWindow:)``
+- ``DiscordHTTP/SchedulingPolicy/init(maximumQueuedRequests:maximumQueuedRequestsPerIdentity:maximumQueuedBytes:maximumQueuedBytesPerIdentity:maximumConcurrentRequests:maximumConcurrentRequestsPerIdentity:maximumMetadata:maximumQueueAge:fairnessInterval:reservationLifetime:provisionalWindow:initialGlobalRequestsPerSecond:invalidRequestThreshold:invalidRequestWindow:reservedInitialRequests:)``
 
 ### Instance properties
 
@@ -24,6 +25,7 @@
 - ``DiscordHTTP/SchedulingPolicy/maximumQueuedRequestsPerIdentity``
 - ``DiscordHTTP/SchedulingPolicy/provisionalWindow``
 - ``DiscordHTTP/SchedulingPolicy/reservationLifetime``
+- ``DiscordHTTP/SchedulingPolicy/reservedInitialRequests``
 
 ## See Also
 

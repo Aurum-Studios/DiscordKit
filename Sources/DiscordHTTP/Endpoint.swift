@@ -72,6 +72,15 @@ public struct Endpoint<Response: Sendable>: Sendable, CustomStringConvertible, C
     /// Optional exact webhook/interaction credential binding. Ordinary diagnostics redact it.
     /// Execute with a client bound to the same credential and a shared opaque rate identity.
     public let pathCredential: Credential?
+    /// Only the typed callback factories confer reserved initial admission. Raw paths cannot opt in.
+    var isInitialCallback = false
+
+    /// Returns this descriptor with initial-response provenance, preserving encoded bytes and decoder.
+    func initialCallback() -> Self {
+        var copy = self
+        copy.isInitialCallback = true
+        return copy
+    }
 
     /// Only a typed token path can carry a receipt-bound lifetime into HTTP admission.
     var isInteraction: Bool {

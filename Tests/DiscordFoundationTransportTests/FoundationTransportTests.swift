@@ -13,6 +13,37 @@ import Testing
 /// Exercises owned Foundation adapters against deterministic local peers only.
 @Suite(.timeLimit(.minutes(1)))
 struct FoundationTransportTests {
+    /// Distinct Foundation owners preserve admission while another response stream is held.
+    /// - Throws: Unexpected loopback, response or cleanup failure.
+    @Test func separateOwnersUnderPressure() async throws {
+        let peer = try FoundationLoopbackPeer(behavior: .response(Data("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc".utf8)))
+        let url = try await peer.start()
+        let ordinary = FoundationHTTPTransport(configuration: try .init(maximumConcurrentOperations: 1))
+        let initial = FoundationHTTPTransport(configuration: try .init(maximumConcurrentOperations: 1))
+        let context = TransportContext(clock: ContinuousClock())
+        let read = HTTPRequest(method: "GET", url: url), post = HTTPRequest(method: "POST", url: url)
+        do {
+            let held = try await ordinary.execute(read, context: context)
+            await #expect(throws: FoundationTransportFailure.admissionRejected) {
+                try await ordinary.execute(read, context: context)
+            }
+            let response = try await initial.execute(post, context: context)
+            await #expect(throws: FoundationTransportFailure.admissionRejected) {
+                try await initial.execute(post, context: context)
+            }
+            await response.body?.close()
+            for _ in 0..<4 {
+                let next = try await initial.execute(post, context: context)
+                await next.body?.close()
+            }
+            await held.body?.close()
+            let recovered = try await ordinary.execute(read, context: context)
+            await recovered.body?.close()
+            #expect(await peer.requestCount == 7)
+        } catch { await ordinary.close(); await initial.close(); await peer.close(); throw error }
+        await initial.close(); await ordinary.close(); await peer.close()
+    }
+
     /// A collected upload may only transfer to URLSession before the grant boundary.
     /// - Parameter milliseconds: Delay on the final producer pull relative to a one-second grant.
     /// - Throws: Unexpected loopback or cleanup failures.

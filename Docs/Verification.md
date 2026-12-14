@@ -11,8 +11,15 @@ copyright:end -->
 
 The [consumer comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1)
 reproduced the shipped exhaustive switch break and executed the audio migration on macOS arm64.
-The tag's host validation mismatch remains a historical failure. The approved base passed all 2,800
-root tests. No provider release or consumer adoption was checked.
+The tag's host validation mismatch remains a historical failure. The approved base had 2,798 passes
+and two opt-in MLS skips out of 2,800 discovered tests. No provider release or consumer adoption was checked.
+
+At the [Phase 1 checkpoint](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-1--local-execution),
+both accelerated weeks acknowledged 5,040 of 5,040 eligible callbacks, with and without rate headers.
+All four header shapes confirmed 6,144 each. Both stable channel arms confirmed 300 of 300.
+The native and default macOS runners each reported 2,832 passes and two opt-in MLS skips across 350
+suites. Manual-clock and loopback tests exercised reservation expiry and FIFO under contention. These results
+leave wall-clock endurance, host incident attribution and live adoption unverified.
 
 ## Native TeamCity benchmarks
 

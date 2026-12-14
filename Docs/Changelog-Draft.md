@@ -9,6 +9,10 @@ copyright:end -->
 
 ## Unreleased
 
+- Keep unrelated HTTP mutations moving while a rejected operation waits for its FIFO retry.
+  [Reserve initial callback capacity](HTTP.md#reserve-capacity-for-initial-callbacks) on the shared
+  store when the host has separate queue and transport budgets.
+
 - HTTP adapters can enforce a single-use submission cutoff independently of response reads.
   Delayed rate rejections still restrict later callers. [Transport contract](Transport.md#http-submission-and-completion)
 

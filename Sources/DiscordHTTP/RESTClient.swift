@@ -350,11 +350,11 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         } }
         if endpoint.retrySafety == .unsafe {
             guard let phaseTiming else {
-                return try await coordinator.withOrdering(request: rateRequest(endpoint), deadline: deadline, operation: operation)
+                return try await coordinator.withOrdering(request: rateRequest(endpoint, ordering: true), deadline: deadline, operation: operation)
             }
             let ordering = phaseTiming.begin(.ordering)
             do {
-                return try await coordinator.withOrdering(request: rateRequest(endpoint), deadline: deadline) {
+                return try await coordinator.withOrdering(request: rateRequest(endpoint, ordering: true), deadline: deadline) {
                     ordering.end()
                     return try await operation()
                 }
@@ -409,8 +409,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         let admission = intervals?.begin(.httpExchange, stage: .admission, attempt: attempt)
         let reservation: RateLimitReservation<C.Instant>
         do {
-            reservation = try await coordinator.acquire(rateRequest(endpoint), deadline: context.deadline,
-                                                        interactionExpiresAt: interactionExpiresAt)
+            reservation = try await coordinator.acquireAttempt(rateRequest(endpoint), deadline: context.deadline,
+                interactionExpiresAt: interactionExpiresAt, ordered: endpoint.retrySafety == .unsafe)
             if let timing, let admissionStarted { timing.record(.httpAdmission, since: admissionStarted) }
             admission?.end()
         } catch {
@@ -592,14 +592,20 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     }
 
     /// Builds the common rate/order partition, including declared global exemptions and egress.
-    /// - Parameter endpoint: Operation carrying normalized route and major-resource identity.
+    /// - Parameters:
+    ///   - endpoint: Operation carrying normalized route and major-resource identity.
+    ///   - ordering: Preserve the existing outer FIFO key used by manual callback holds. The
+    ///     initial control class applies to the nested wire attempt only.
     /// - Returns: Nonsecret bounded admission metadata with retained request byte accounting.
-    private func rateRequest<Response: Sendable>(_ endpoint: Endpoint<Response>) -> RateLimitRequest {
-        RateLimitRequest(identity: identity, route: endpoint.method + " " + endpoint.route,
+    private func rateRequest<Response: Sendable>(_ endpoint: Endpoint<Response>, ordering: Bool = false) -> RateLimitRequest {
+        var request = RateLimitRequest(identity: identity, route: endpoint.method + " " + endpoint.route,
             majorResource: endpoint.majorParameter ?? "", egress: egress,
             usesGlobalLimit: endpoint.usesGlobalLimit,
             usesEgressGlobalLimit: endpoint.authentication == .none && endpoint.usesGlobalLimit && egress != nil,
-            queuedBytes: (endpoint.body?.accountedBytes ?? 0) + endpoint.accountedMetadataBytes)
+            queuedBytes: (endpoint.body?.accountedBytes ?? 0) + endpoint.accountedMetadataBytes,
+            schedulingClass: endpoint.isInitialCallback && !ordering ? .control : .ordinary)
+        request.isInitialCallback = endpoint.isInitialCallback
+        return request
     }
 
     /// Separates wire representations and client/endpoint acceptance and freshness contracts.

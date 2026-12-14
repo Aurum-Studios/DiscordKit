@@ -162,6 +162,127 @@ struct RESTClientTests {
         #expect(await legacy.transfers == 1)
     }
 
+    /// A parked non-global 429 retains A's FIFO partition without starving a three-second mutation.
+    /// - Parameters:
+    ///   - slots: Active exchange ceiling, independent of retained ordering owners.
+    ///   - sameIdentity: Vary only the major on one credential, or also rotate the credential.
+    /// - Throws: Unexpected execution, cleanup or fixture ordering error.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [1, 2], [false, true])
+    func parkedMutationDoesNotOwnWire(_ slots: Int, _ sameIdentity: Bool) async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let rates = RateLimitCoordinator(clock: clock, policy: .init(maximumConcurrentRequests: slots,
+                                                                    maximumConcurrentRequestsPerIdentity: 1))
+        let events = MutationOrder()
+        let reply: ScriptedHTTPTransport.Step = { request in
+            let name = request.url.lastPathComponent
+            await events.append(name)
+            if name != "B" { #expect(clock.now.offset >= .seconds(5)) }
+            if slots == 1 { #expect(await rates.snapshot().activeCount == 1) }
+            return HTTPResponse(status: 204, headers: [.init(name: "X-RateLimit-Remaining", value: "1")])
+        }
+        let peer = try ScriptedHTTPTransport(steps: [{ request in
+            #expect(request.url.lastPathComponent == "A")
+            await events.append("A429")
+            return HTTPResponse(status: 429, headers: [.init(name: "Retry-After", value: "5")])
+        }, reply, reply, reply])
+        let a = RESTClient(credential: .none, identity: identity, transport: peer, coordinator: rates, clock: clock)
+        let b = RESTClient(credential: .none, identity: sameIdentity ? identity : .init(), transport: peer,
+                           coordinator: rates, clock: clock)
+        /// Builds distinct wire paths, sharing only the ordering key intended by this case.
+        @Sendable func endpoint(_ name: String) throws -> Endpoint<Data> {
+            try Endpoint(method: "POST", path: [name], route: "/items/{id}", authentication: .none,
+                         successStatuses: [204], majorParameter: name == "B" ? "2" : "1", decode: { $0 })
+        }
+        let first = Task { try await a.execute(endpoint("A")) }
+        defer { first.cancel() }
+        try await waitForParking(rates, count: 1)
+        let second = Task { try await a.execute(endpoint("A2")) }
+        defer { second.cancel() }
+        try await waitForParking(rates, count: 2)
+        let deadline = clock.now.advanced(by: .seconds(3))
+        let independent = Task { try await b.execute(endpoint("B"), deadline: deadline) }
+        defer { independent.cancel() }
+        // The old scheduler parks all three operations behind one ordering slot. A successful B
+        // records its actual peer arrival. No wall-clock delay advances either virtual deadline.
+        while await events.values.count == 1 {
+            let state = await rates.snapshot()
+            if state.queuedCount == 3 && state.orderedOperationsCount == 1 {
+                try clock.advance(by: .seconds(3))
+                break
+            }
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+        do { _ = try await independent.value } catch { Issue.record("B missed its deadline") }
+        #expect(await events.values == ["A429", "B"])
+        try clock.advance(by: clock.now.duration(to: .init(offset: .milliseconds(4_999))))
+        #expect(await peer.executionCount == 2)
+        try clock.advance(by: .milliseconds(1))
+        _ = try await first.value
+        _ = try await second.value
+        let order = await events.values
+        #expect(order == ["A429", "B", "A", "A2"])
+        await rates.close()
+        let state = await rates.snapshot()
+        #expect(state.orderedOperationsCount == 0 && state.activeCount == 0 && state.queuedBytes == 0)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// Waits for exactly one parked retry plus any queued followers before advancing the manual clock.
+    /// - Parameters:
+    ///   - rates: The shared FIFO and wire scheduler.
+    ///   - count: Number of expected pending registrations.
+    ///   - active: Other held wire grants in the shared store.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func waitForParking(_ rates: RateLimitCoordinator<ManualClock>, count: Int, active: Int = 0) async throws {
+        while true {
+            let state = await rates.snapshot()
+            if state.orderedOperationsCount == 1 && state.activeCount == active && state.queuedCount == count && state.parkedAttemptCount == 1 { return }
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+    }
+
+    /// A typed initial response retains its own slot under ordinary saturation, but the same token's
+    /// continuation and an arbitrary public control cannot use it. Both clients share one authority.
+    /// - Throws: Unexpected configuration or admission failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func initialCapacityUnderOrdinaryLoad() async throws {
+        let policy = try SchedulingPolicy(maximumConcurrentRequests: 2, reservedInitialRequests: 1)
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: policy), clock = ManualClock()
+        let ordinary = RateLimitCoordinator(clock: clock, store: store)
+        let initial = RateLimitCoordinator(clock: clock, store: store)
+        let held = try await ordinary.acquire(.init(identity: .init(), route: "GET /load"))
+        let step: ScriptedHTTPTransport.Step = { _ in HTTPResponse(status: 204) }
+        let peer = try ScriptedHTTPTransport(steps: Array(repeating: step, count: 17))
+        for index in 1...16 {
+            let token = try InteractionToken("callback-\(index)")
+            let endpoint = try InteractionEndpoints.createResponse(interactionID: .init(rawValue: UInt64(index)),
+                token: token, response: .deferredMessage(ephemeral: true))
+            let client = RESTClient(credential: .interaction(token), identity: .init(), transport: peer,
+                                    coordinator: initial, clock: clock)
+            _ = try await client.execute(endpoint)
+            if index == 16 {
+                let follow = RESTClient(credential: .interaction(token), identity: client.identity, transport: peer,
+                                        coordinator: ordinary, clock: clock)
+                let continuation = try InteractionEndpoints.deleteOriginalResponse(applicationID: .init(rawValue: 1), token: token)
+                let pending = Task { try await follow.execute(continuation) }
+                defer { pending.cancel() }
+                try await waitForParking(ordinary, count: 1, active: 1)
+                #expect(await peer.executionCount == 16)
+                try await ordinary.release(held, outcome: .notSent)
+                try clock.advance(by: policy.fairnessInterval)
+                _ = try await pending.value
+            }
+        }
+        #expect(await peer.executionCount == 17)
+        await initial.close()
+        await ordinary.close()
+        #expect(await store.snapshot().activeCount == 0)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// Verifies MainActor adoption, v10 routing, default library identification, bot auth, decoding and ownership.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @MainActor @Test func typedUserAndApplication() async throws {
@@ -443,4 +564,11 @@ private actor HandoffPeer: HTTPTransport {
         try Task.checkCancellation()
         return HTTPResponse(status: 204)
     }
+}
+
+/// Records only the finite synthetic mutation names observed at the script boundary.
+private actor MutationOrder {
+    private(set) var values: [String] = []
+    /// Appends one joined wire attempt in actual arrival order.
+    func append(_ name: String) { values.append(name) }
 }

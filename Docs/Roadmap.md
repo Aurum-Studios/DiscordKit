@@ -7,8 +7,9 @@ copyright:end -->
 
 # Roadmap
 
-- The [2.0.0 plan](Plans/LOCAL-2.md) starts with local HTTP reliability. Independent review,
-  sustained qualification and release remain open. [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
+- The [2.0.0 plan](Plans/LOCAL-2.md) has a local Phase 1 HTTP checkpoint. Trusted ingress,
+  independent review, sustained qualification and release remain open.
+  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

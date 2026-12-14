@@ -3,6 +3,8 @@
 // Copyright (c) 2026 Aurum Studios.
 // https://aurum-studios.com
 
+import DiscordCore
+import DiscordHTTP
 import DiscordLogging
 import Foundation
 import Testing
@@ -116,6 +118,11 @@ private final class HTTPTestHandler: ChannelInboundHandler {
         case .body(let bytes): body.append(contentsOf: bytes.readableBytesView)
         case .end:
             if path.hasPrefix("/closed/") { writeClosedResponse(context: context); return }
+            if path == "/callback", method == .POST {
+                context.write(wrapOutboundOut(.head(HTTPResponseHead(version: .http1_1, status: .noContent))), promise: nil)
+                context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+                return
+            }
             if path == "/hold" {
                 if !arrivalCompleted.withLockedValue({ old in let previous = old; old = true; return previous }) { arrived.succeed(()) }; return
             }
@@ -170,6 +177,62 @@ private final class HTTPTestHandler: ChannelInboundHandler {
 
 /// HTTP/1.1 adapter conformance with real loopback sockets and injected deadlines.
 @Suite struct HTTPAdapterTests {
+    /// Separate bounded pools share a single 2 + 62 rate authority. Retained ordinary response
+    /// streams cannot consume the last initial connection, nor can initial traffic borrow ordinary slots.
+    /// - Throws: Unexpected construction, transport, saturation or shutdown failures.
+    @Test func splitPoolsKeepCallbacksAndOrdinaryProgress() async throws {
+        let peer = try await HTTPTestPeer.open()
+        let initial = try NIOHTTPTransport(configuration: .init(maximumConnections: 2, maximumConnectionsPerOrigin: 1))
+        let ordinary = try NIOHTTPTransport(configuration: .init(maximumConnections: 30, maximumConnectionsPerOrigin: 7))
+        let clock = ContinuousClock()
+        let policy = try SchedulingPolicy(reservedInitialRequests: 2)
+        let store = InProcessRateLimitStore<ContinuousClock.Instant>(policy: policy)
+        let callbacks = RateLimitCoordinator(clock: clock, store: store)
+        let general = RateLimitCoordinator(clock: clock, store: store)
+        let context = TransportContext(clock: clock, deadline: clock.now.advanced(by: .seconds(30)))
+        do {
+            var held: [HTTPResponse] = []
+            let get = HTTPRequest(method: "GET", url: peer.url())
+            for _ in 0..<7 { held.append(try await ordinary.execute(get, context: context)) }
+            #expect(await ordinary.connectionCounts().active == 7)
+            await #expect(throws: NIOAdapterFailure.capacityExceeded) { try await ordinary.execute(get, context: context) }
+            let occupied = try await initial.execute(get, context: context)
+            await #expect(throws: NIOAdapterFailure.capacityExceeded) { try await initial.execute(get, context: context) }
+            _ = try await collect(occupied)
+            let route = PoolPeer(transport: initial, destination: peer.url("/callback"))
+            for index in 1...16 {
+                let token = try InteractionToken("loopback-\(index)")
+                let client = RESTClient(credential: .interaction(token), identity: .init(), transport: route,
+                                        coordinator: callbacks, clock: clock)
+                _ = try await client.execute(InteractionEndpoints.createResponse(interactionID: .init(rawValue: UInt64(index)),
+                    token: token, response: .deferredMessage(ephemeral: true)), deadline: clock.now.advanced(by: .seconds(3)))
+                #expect(await initial.connectionCounts().idle == 1)
+                if index == 8 {
+                    _ = try await collect(held.removeLast())
+                    let client = RESTClient(credential: .none, identity: .init(),
+                                            transport: PoolPeer(transport: ordinary, destination: peer.url()),
+                                            coordinator: general, clock: clock)
+                    let read = try Endpoint(method: "GET", path: ["test"], authentication: .none, decode: { $0 })
+                    #expect(try await client.execute(read) == Data("hello\0world".utf8))
+                }
+            }
+            for response in held { _ = try await collect(response) }
+            #expect(peer.requests.withLockedValue { $0 } == 25)
+            #expect(await ordinary.connectionCounts().idle == 7)
+            #expect(await store.snapshot().activeCount == 0)
+        } catch {
+            await callbacks.close(); await general.close()
+            await ordinary.close(); await initial.close(); await peer.close()
+            throw error
+        }
+        await callbacks.close(); await general.close()
+        await ordinary.close(); await initial.close(); await peer.close()
+        for transport in [initial, ordinary] {
+            let final = await transport.connectionCounts()
+            #expect(final.active == 0 && final.idle == 0)
+        }
+    }
+
     /// Upload collection runs after fresh connect or idle reuse. Count actual request heads at the peer.
     /// - Parameters:
     ///   - milliseconds: One millisecond before, at or after the send cutoff.
@@ -784,5 +847,24 @@ private enum HTTPBackend: CaseIterable, Sendable {
             }
         } catch { await transport.close(); await peer.close(); throw error }
         await peer.close()
+    }
+}
+
+/// Test-only origin substitution. Routes only synthetic payloads to the fixture's loopback listener.
+private struct PoolPeer: HTTPTransport {
+    let transport: NIOHTTPTransport
+    let destination: URL
+
+    /// Legacy calls share the same transfer path and original deadline.
+    func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws -> HTTPResponse
+    where C.Duration == Duration {
+        try await execute(request, context: context, submission: .init(context: context))
+    }
+
+    /// Replaces the fixed API origin while preserving method, upload, grant and ownership.
+    func execute<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>,
+                           submission: HTTPSubmissionGate<C>) async throws -> HTTPResponse where C.Duration == Duration {
+        let local = HTTPRequest(method: request.method, url: destination, body: request.body)
+        return try await transport.execute(local, context: context, submission: submission)
     }
 }

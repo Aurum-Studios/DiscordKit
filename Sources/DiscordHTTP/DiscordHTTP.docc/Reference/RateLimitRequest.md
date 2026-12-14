@@ -15,6 +15,7 @@
 - ``DiscordHTTP/RateLimitRequest/description``
 - ``DiscordHTTP/RateLimitRequest/egress``
 - ``DiscordHTTP/RateLimitRequest/identity``
+- ``DiscordHTTP/RateLimitRequest/isInitialCallback``
 - ``DiscordHTTP/RateLimitRequest/majorResource``
 - ``DiscordHTTP/RateLimitRequest/queuedBytes``
 - ``DiscordHTTP/RateLimitRequest/route``
