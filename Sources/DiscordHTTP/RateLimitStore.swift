@@ -241,9 +241,9 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
             try await checkpoint?(.acquiring)
             for requirement in requirements {
                 try Task.checkCancellation()
-                let claim = try await partitions[requirement.partition].prepare(requirement, now: now)
+                let blockedUntil = try await partitions[requirement.partition].prepare(requirement, now: now)
                 try await checkpoint?(.prepared)
-                if let until = claim.blockedUntil {
+                if let until = blockedUntil {
                     wait = until
                     break
                 }
@@ -265,7 +265,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
                     try Task.checkCancellation()
                     let grant = RateLimitReservation(id: token.id, request: request,
                         expiresAt: min(token.expiresAt, decision.expiry ?? token.expiresAt))
-                    if try await ownership.publish(grant) { return .admitted(grant) }
+                    if try await ownership.publish(grant, relyingOn: decision.hint) { return .admitted(grant) }
                 }
             }
         } catch {
@@ -291,7 +291,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
             groups[index(for: ip), default: []].insert(.egress(ip))
             if r.usesGlobalLimit && r.usesEgressGlobalLimit { groups[index(for: ip)]?.insert(.egressGlobal(ip)) }
         }
-        return groups.map { RateLimitClaimRequest(id: token.id, partition: $0.key, keys: $0.value, version: token.id) }
+        return groups.map { RateLimitClaimRequest(id: token.id, partition: $0.key, keys: $0.value) }
             .sorted { $0.partition < $1.partition }
     }
 
@@ -455,11 +455,15 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     }
 
     /// Linearizes admission only if no overlapping finalization started during preparation or debit.
+    /// - Parameters:
+    ///   - token: Exact acquiring owner with its final expiry.
+    ///   - hint: Partition validity only when a template hint ruled out a sibling on another hash.
     /// - Returns: False for a superseded attempt. Lost authority throws and never publishes.
-    func publish(_ token: RateLimitReservation<Instant>) throws -> Bool {
+    func publish(_ token: RateLimitReservation<Instant>, relyingOn hint: RateLimitHintValidity?) throws -> Bool {
         try Task.checkCancellation()
         guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
-        guard case .acquiring(let version) = active[token.id]?.phase, version == token.id else { return false }
+        guard case .acquiring(let version) = active[token.id]?.phase, version == token.id,
+              hint?.isValid != false else { return false }
         active[token.id] = (token, .admitted)
         return true
     }
@@ -526,81 +530,127 @@ enum RateLimitDelay {
 
 /// Parsed relative server metadata. Malformed values are ignored conservatively.
 private struct RateLimitObservation: Sendable {
-    /// HTTP optional whitespace excludes line breaks and other controls.
-    private static let optionalWhitespace = CharacterSet(charactersIn: " \t")
-
     let status: Int
+    /// Only a single nonblank hash, repeated identically if present more than once, can teach an alias.
     let bucket: String?
+    /// Contradictory bucket fields leave more than one possible target for this debit.
+    let ambiguousBucket: Bool
     let limit: Int?
+    /// An ambiguous limit may tighten a measured bound but never relax it.
+    let consistentLimit: Bool
     let remaining: Int?
+    /// A count must be timely and unambiguous to acknowledge its own send.
+    let acknowledgesDebit: Bool
     let resetAfter: Duration?
     let retryAfter: Duration?
     let global: Bool
     let shared: Bool
     /// A late observation may only restrict future admission.
     let late: Bool
-    /// Invalid-response pressure is shared independently from credential and route quotas.
-    var countsInvalid: Bool { status == 401 || status == 403 || (status == 429 && !shared) }
+    /// Only an unambiguously shared 429 is exempt from independent invalid-request pressure.
+    let countsInvalid: Bool
 
-    /// Parses known headers without depending on header casing or wall-clock epochs.
+    /// Folds the supported fields independently of order, casing and native header coalescing.
     /// - Parameters:
-    ///   - status: HTTP status for 429 treatment.
-    ///   - headers: First matching counts and longest valid relative delays.
-    ///   - retryAfter: Decoded body delay; negative values are ignored.
-    ///   - global: Decoded global flag, combined with known header flags.
+    ///   - status: Final HTTP status for rejection and invalid-response treatment.
+    ///   - headers: Ordered wire metadata or the same fields combined by the native adapter.
+    ///   - retryAfter: Decoded body delay, if available and within the supported interval.
+    ///   - global: Global evidence in the response body. Header evidence can only add a restriction.
     ///   - late: Ignore positive allowance and retain the longest valid relative restriction.
     init(status: Int, headers: [HTTPHeader], retryAfter: Duration?, global: Bool, late: Bool) {
         self.late = late
         self.status = status
-        let bucket = headers.first { $0.name.lowercased() == "x-ratelimit-bucket" }?.value
-        self.bucket = bucket.flatMap { raw in
-            guard raw.utf8.count <= 256 else { return nil }
-            let hash = raw.trimmingCharacters(in: Self.optionalWhitespace)
-            return hash.isEmpty ? nil : hash
+        var hash: String?
+        var inconsistent = false
+        Self.values("x-ratelimit-bucket", in: headers) { value in
+            guard !value.isEmpty, value.utf8.count <= 256 else { inconsistent = true; return }
+            if let hash { inconsistent = inconsistent || hash != value }
+            else { hash = String(value) }
         }
-        self.limit = late ? nil : Self.integer("x-ratelimit-limit", headers: headers).flatMap { $0 > 0 ? $0 : nil }
-        let remaining = Self.integer("x-ratelimit-remaining", headers: headers)
-        self.remaining = late && remaining != 0 ? nil : remaining
-        self.resetAfter = Self.delay("x-ratelimit-reset-after", headers: headers)
+        ambiguousBucket = inconsistent && hash != nil
+        bucket = inconsistent ? nil : hash
+
+        let limits = Self.counts("x-ratelimit-limit", in: headers, minimum: 1)
+        limit = late || ambiguousBucket ? nil : limits.lowest
+        consistentLimit = limits.consistent
+        let available = Self.counts("x-ratelimit-remaining", in: headers, minimum: 0)
+        acknowledgesDebit = !late && !ambiguousBucket && available.consistent && available.lowest != nil
+        if late || ambiguousBucket {
+            remaining = available.lowest == 0 ? 0 : nil
+        } else {
+            // Conflicting counts are not evidence of spare capacity. A malformed field
+            // without any valid count leaves existing debits and the startup guard intact.
+            remaining = available.consistent || available.lowest == nil ? available.lowest : 0
+        }
+        resetAfter = Self.delay("x-ratelimit-reset-after", headers: headers)
         let headerDelay = Self.delay("retry-after", headers: headers)
         let bodyDelay = retryAfter.flatMap(RateLimitDelay.validated)
-        // Treat the longest supported relative delay on a rejection as a conservative
-        // lower bound for its declared scope, regardless of when the grant expired.
-        self.retryAfter = [headerDelay, bodyDelay, status == 429 ? self.resetAfter : nil].compactMap { $0 }.max()
-        let scope = headers.first { $0.name.lowercased() == "x-ratelimit-scope" }?.value.lowercased()
-        self.global = global || scope == "global" || headers.contains {
-            $0.name.lowercased() == "x-ratelimit-global" && $0.value.lowercased() == "true"
+        self.retryAfter = [headerDelay, bodyDelay, status == 429 ? resetAfter : nil].compactMap { $0 }.max()
+
+        var observedShared = false, observedGlobal = global, otherScope = false
+        Self.values("x-ratelimit-scope", in: headers) { scope in
+            if scope.lowercased() == "shared" { observedShared = true }
+            else {
+                otherScope = true
+                if scope.lowercased() == "global" { observedGlobal = true }
+            }
         }
-        self.shared = scope == "shared"
+        Self.values("x-ratelimit-global", in: headers) { flag in
+            if flag.lowercased() == "true" { observedGlobal = true }
+        }
+        self.global = observedGlobal
+        shared = observedShared
+        countsInvalid = status == 401 || status == 403 ||
+            (status == 429 && (!observedShared || otherScope || observedGlobal))
     }
 
-    /// Reads a nonnegative bounded integer, excluding overflow and malformed values.
+    /// Visits one token at a time without building a list of repeated fields. Only rate fields
+    /// with known individual value syntax use this rule. Preserve empty tokens for conflict checks.
     /// - Parameters:
-    ///   - name: Lowercase header name.
-    ///   - headers: Wire metadata.
-    /// - Returns: A count no larger than one billion, or nil for invalid/missing input.
-    private static func integer(_ name: String, headers: [HTTPHeader]) -> Int? {
-        guard let value = headers.first(where: { $0.name.lowercased() == name })?.value,
-              let result = Int(value), result >= 0, result <= 1_000_000_000 else { return nil }
-        return result
+    ///   - name: Lowercase field to read.
+    ///   - headers: Native response fields, including repeated names.
+    ///   - visit: Consumes the next slice stripped of HTTP spaces and tabs.
+    private static func values(_ name: String, in headers: [HTTPHeader], _ visit: (Substring) -> Void) {
+        for header in headers where header.name.lowercased() == name {
+            var rest = header.value[...]
+            while true {
+                let end = rest.firstIndex(of: ",") ?? rest.endIndex
+                var token = rest[..<end]
+                while token.first == " " || token.first == "\t" { token.removeFirst() }
+                while token.last == " " || token.last == "\t" { token.removeLast() }
+                visit(token)
+                if end == rest.endIndex { break }
+                rest = rest[end...].dropFirst()
+            }
+        }
     }
 
-    /// Reads relative seconds from duplicate fields, including values joined by URLSession.
-    /// HTTP dates do not encode relative seconds and fail numeric validation.
+    /// Reads bounded integer fields, tracking disagreement independently of the smallest valid restriction.
+    /// - Parameters:
+    ///   - name: Lowercase limit or remaining field.
+    ///   - headers: All native response fields.
+    ///   - minimum: Zero for remaining counts or one for refill capacity.
+    /// - Returns: Minimum valid count through one billion and whether every token agreed.
+    private static func counts(_ name: String, in headers: [HTTPHeader], minimum: Int) -> (lowest: Int?, consistent: Bool) {
+        var lowest: Int?
+        var consistent = true
+        values(name, in: headers) { token in
+            guard let count = Int(token), (minimum...1_000_000_000).contains(count) else { consistent = false; return }
+            if let previous = lowest, previous != count { consistent = false }
+            lowest = min(lowest ?? count, count)
+        }
+        return (lowest, consistent)
+    }
+
+    /// Reads only relative seconds. HTTP dates fail numeric validation.
     /// - Parameters:
     ///   - name: Lowercase Retry-After or X-RateLimit-Reset-After field name.
-    ///   - headers: Response metadata, potentially containing unrelated comma-separated values.
+    ///   - headers: Native response fields.
     /// - Returns: Longest valid delay through 30 days, or nil if no candidate qualifies.
     private static func delay(_ name: String, headers: [HTTPHeader]) -> Duration? {
         var longest: Duration?
-        for header in headers where header.name.lowercased() == name {
-            var remaining = header.value[...]
-            while !remaining.isEmpty {
-                let end = remaining.firstIndex(of: ",") ?? remaining.endIndex
-                let value = remaining[..<end].trimmingCharacters(in: optionalWhitespace)
-                if let delay = RateLimitDelay.parse(value) { longest = max(longest ?? .zero, delay) }
-                remaining = remaining[end...].dropFirst()
-            }
+        values(name, in: headers) { token in
+            if let delay = RateLimitDelay.parse(String(token)) { longest = max(longest ?? .zero, delay) }
         }
         return longest
     }
@@ -610,21 +660,27 @@ private struct RateLimitObservation: Sendable {
 private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duration == Duration {
     /// One finite allowance floor; startup depletion is distinct from observed quota and explicit 429 restrictions.
     private struct Budget: Sendable {
-        /// Maximum allowance used only when the current bounded window has provably elapsed.
-        var limit: Int
+        /// Known refill capacity. A cold route's one probe is a local guard, never a measured limit.
+        var limit: Int?
         /// Conservative available allowance, including debits made after the last accepted observation.
         var remaining: Int
         /// Monotonic upper bound retained before the next local replenishment.
         var reset: Instant
-        /// Conservative interval used to advance an elapsed window without wall-clock conversion.
-        var window: Duration
+        /// Known recurring interval, distinct from a temporary discovery deadline or a one-off block.
+        var window: Duration?
         /// Owned sends still capable of completing; carried into a replenished window without refunding them.
         var inFlight: Int = 0
         /// Possible sends not acknowledged by their own valid remaining header in this window.
         /// Completed uncertain/missing-header sends remain counted until a proven reset; no per-send registry is added.
         var unrepresented: Int = 0
-        /// Whether an observed remaining header, rather than the one-token startup guard, established this floor.
-        var learned: Bool = false
+        /// A count or refill from an observed limit established this allowance, independently of reset evidence.
+        var learned = false
+        /// Replies already in flight during migration cannot relax the combined recurring bounds.
+        var preserveRefill = false
+        /// A one-off deadline can bind even if the observation cannot teach the next interval.
+        var observedReset = false
+        /// Preserve binding deadlines independently of any reported remaining count.
+        var hasHorizon: Bool { observedReset || learned || blocked }
         /// Whether a rejection or late zero must survive subsequent metadata until the retained reset.
         var blocked: Bool = false
         /// Invalid responses retained by the independent outbound-IP quiet-window protection.
@@ -635,6 +691,58 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         var ambiguousUntil: Instant?
         /// Window carried by a rediscovery probe until its hash is known or its possible debit expires.
         var rediscoveryWindow: Duration?
+
+        /// Applies response evidence to one refreshed row after transferring aliases and debits.
+        /// - Parameters:
+        ///   - observation: Independently validated counts, timing and status.
+        ///   - moved: This response changed the grant's current bucket association.
+        ///   - lateProbeReset: Latest plausible sibling horizon for an expired discovery attempt.
+        ///   - now: Response receipt time on the shared monotonic clock.
+        ///   - policy: Local fallback and minimum retry spacing, never server quota.
+        mutating func apply(_ observation: RateLimitObservation, moved: Bool, lateProbeReset: Instant?,
+                            now: Instant, policy: SchedulingPolicy) {
+            let unresolvedProbe = rediscoveryWindow != nil
+            let authoritative = learned || blocked || observation.late || unresolvedProbe
+            let keepReset = hasHorizon || observation.late || unresolvedProbe
+            if moved && inFlight > 1 { preserveRefill = true }
+            // Only a later, uncontested confirmation of the current hash can replace the
+            // recurring policy. A shorter partial reset still cannot move a live deadline back.
+            let confirmed = observation.bucket != nil && !moved && !observation.late
+                && !blocked && !preserveRefill && inFlight == 1
+            if let limit = observation.limit, !unresolvedProbe || self.limit != nil {
+                self.limit = confirmed && observation.consistentLimit ? limit : min(self.limit ?? limit, limit)
+            }
+            if let delay = observation.resetAfter {
+                let interval = max(delay, policy.fairnessInterval)
+                // Late or unconfirmed observations can extend a current deadline, but must
+                // not speed up startup or turn its local fallback into a measured interval.
+                let restrictiveOnly = observation.late || unresolvedProbe || observation.ambiguousBucket
+                if !restrictiveOnly || window != nil || interval >= policy.provisionalWindow {
+                    window = confirmed ? interval : max(window ?? interval, interval)
+                }
+                let until = now.advanced(by: delay)
+                reset = keepReset ? max(reset, until) : until
+                observedReset = true
+            }
+            if let until = lateProbeReset { reset = max(reset, until) }
+            if let remaining = observation.remaining {
+                let candidate = max(0, remaining - unrepresented)
+                self.remaining = authoritative ? min(self.remaining, candidate) : candidate
+                // An expired grant conveys only a zero floor. It cannot acknowledge a send
+                // or teach the next refill a positive allowance.
+                if observation.late { blocked = true }
+                else if !unresolvedProbe { learned = true }
+            }
+            if let limit {
+                remaining = min(remaining, max(0, limit - unrepresented))
+            }
+            if observation.status == 429 {
+                remaining = 0
+                let retry = now.advanced(by: observation.retryAfter ?? policy.provisionalWindow)
+                reset = keepReset || observation.resetAfter != nil ? max(reset, retry) : retry
+                blocked = true
+            }
+        }
     }
 
     /// Related scopes can delay a probe or extend its possible debit beyond its provisional reset.
@@ -642,6 +750,8 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         var retryAt: Instant?
         var siblingReset: Instant?
         var siblingWindow: Duration?
+        /// Non-nil only when a retained cross-major hint excluded a potentially related row.
+        var hint: RateLimitHintValidity?
     }
 
     private let policy: SchedulingPolicy
@@ -653,9 +763,11 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// Only previously retired major scopes need template hints. They never carry positive quota.
     private var hints: [RateLimitTemplate: String] = [:]
     /// Losing even one hint requires conservative discovery without per-resource tombstones.
-    private var conservative = false
-    /// Cheap fast path until a delayed rejection makes bucket identity uncertain.
-    private var hasLateRestriction = false
+    private var hintValidity: RateLimitHintValidity? = RateLimitHintValidity()
+    /// Conservative mode persists for the rest of this fixed partition's lifetime.
+    private var conservative: Bool { hintValidity == nil }
+    /// Fast path until a late restriction or conflicting hash makes bucket identity uncertain.
+    private var hasAmbiguity = false
     /// Logical route pins follow hash migration. Shared keys are charged once across all their owners.
     private var claims: [UUID: Set<RateLimitKey>] = [:]
 
@@ -668,23 +780,31 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// Recomputes the finite union so shared credits survive whichever owner releases first.
     /// - Returns: Actual rows and worst additional growth still promised to live attempts.
     func usage() -> (committed: Int, credits: Int) {
-        let required = claims.values.reduce(into: Set<RateLimitKey>()) { $0.formUnion($1) }
-        let credits = required.reduce(0) { count, key in
+        (metadataCount(), credits(for: pinnedKeys()))
+    }
+
+    /// Returns each logical scope exactly once even when several active owners share a row.
+    private func pinnedKeys() -> Set<RateLimitKey> {
+        claims.values.reduce(into: Set<RateLimitKey>()) { $0.formUnion($1) }
+    }
+
+    /// Counts only growth still needed by the pinned scopes. An unaliased route may also need an alias.
+    private func credits(for required: Set<RateLimitKey>) -> Int {
+        required.reduce(0) { count, key in
             if aliases[key] != nil { return count }
             let missing = budgets[key] == nil ? 1 : 0
             if case .route = key { return count + missing + 1 }
             return count + missing
         }
-        return (metadataCount(), credits)
     }
 
     /// Pins every possible response scope before any rate debit. Existing blocks win over pressure.
     /// - Parameters:
     ///   - request: The union of required logical rows in this partition.
     ///   - now: Observation time used for independent shared and invalid-request blocks.
-    /// - Returns: A refusal horizon or the incremental credit held under this unique version.
+    /// - Returns: A refusal horizon, or nil when this partition owns the pins and credits.
     /// - Throws: Insufficient capacity before grant, leaving existing claims untouched.
-    func prepare(_ request: RateLimitClaimRequest, now: Instant) throws -> RateLimitClaim<Instant> {
+    func prepare(_ request: RateLimitClaimRequest, now: Instant) throws -> Instant? {
         // Check the retained identity before a new major can trigger retirement of its last row.
         // A later supplied expiry cannot make a known-expired follow-up eligible during this sweep.
         for key in request.keys {
@@ -698,24 +818,18 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             default: return nil
             }
         }.max()
-        if let blocked {
-            return RateLimitClaim(pinned: [], incrementalCredits: 0, observedVersion: request.version, blockedUntil: blocked)
-        }
-        let existing = usage().credits
+        if let blocked { return blocked }
         claims[request.id] = request.keys
-        let total = usage().credits
+        let pins = pinnedKeys()
+        let total = credits(for: pins)
         do {
-            if metadataCount() + total > capacity {
-                let pins = claims.values.reduce(into: Set<RateLimitKey>()) { $0.formUnion($1) }
-                try makeRoom(for: total, now: now, preserving: pins)
-            }
+            try makeRoom(for: total, now: now, preserving: pins)
         } catch {
             claims.removeValue(forKey: request.id)
             throw error
         }
-        assert(total - existing <= request.maximumGrowth)
-        return RateLimitClaim(pinned: request.keys, incrementalCredits: total - existing,
-                              observedVersion: request.version, blockedUntil: nil)
+        assert(metadataCount() + total <= capacity)
+        return nil
     }
 
     /// Removes only this attempt's pins. Materialized rows and all applied debits survive either exit.
@@ -732,23 +846,23 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     ///   - request: Opaque identity/major-resource scopes.
     ///   - now: Admission time.
     ///   - interactionExpiresAt: Original token expiry, when known.
-    /// - Returns: Required retry instant and earliest known credential cutoff.
+    /// - Returns: Required retry instant, credential cutoff and any hint dependency for publication.
     /// - Throws: Metadata exhaustion; existing depleted state remains retained.
     func reserve(_ request: RateLimitRequest, now: Instant,
-                 interactionExpiresAt: Instant?) throws -> (wait: Instant?, expiry: Instant?) {
+                 interactionExpiresAt: Instant?) throws -> (wait: Instant?, expiry: Instant?, hint: RateLimitHintValidity?) {
         let expiry = [expiries[request.identity], interactionExpiresAt].compactMap { $0 }.min()
         if let expiry, expiry <= now { throw RateLimitFailure.deadlineExceeded }
         let route = RateLimitKey.route(request.identity, request.route, request.majorResource)
         let key = aliases[route] ?? route
         let discovery = rediscovery(request, key: key, now: now)
-        if let wait = discovery.retryAt { return (wait, expiry) }
+        if let wait = discovery.retryAt { return (wait, expiry, nil) }
         let global = RateLimitKey.global(request.identity)
         let credentialGlobal = request.usesGlobalLimit && !request.usesEgressGlobalLimit
         let required = [key] + (credentialGlobal ? [global] : [])
         try makeRoom(for: required.filter { budgets[$0] == nil }.count, now: now, preserving: Set(required))
         if budgets[key] == nil {
-            budgets[key] = Budget(limit: 1, remaining: 1, reset: now.advanced(by: policy.provisionalWindow),
-                                  window: policy.provisionalWindow)
+            budgets[key] = Budget(limit: nil, remaining: 1, reset: now.advanced(by: policy.provisionalWindow),
+                                  window: nil)
         }
         if credentialGlobal, budgets[global] == nil {
             budgets[global] = Budget(limit: policy.initialGlobalRequestsPerSecond,
@@ -762,7 +876,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             }
         }
         if let expiry { expiries[request.identity] = expiry }
-        if let wait { return (max(wait, now.advanced(by: policy.fairnessInterval)), expiry) }
+        if let wait { return (max(wait, now.advanced(by: policy.fairnessInterval)), expiry, nil) }
         if let reset = discovery.siblingReset, let window = discovery.siblingWindow, var budget = budgets[key] {
             // A probe may be spending the last unit in any of these siblings.
             // Keep their latest horizon on its own bounded row until the hash is known.
@@ -777,7 +891,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             budgets[budgetKey]?.inFlight += 1
             budgets[budgetKey]?.unrepresented += 1
         }
-        return (nil, expiry)
+        return (nil, expiry, discovery.hint)
     }
 
     /// Reserves the outbound-IP global startup window before an independently partitioned route.
@@ -844,7 +958,8 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// - Throws: Unexpected metadata failure. The store releases both debits after finalization.
     func complete(_ request: RateLimitRequest, observation: RateLimitObservation, now: Instant) throws {
         let route = RateLimitKey.route(request.identity, request.route, request.majorResource)
-        var key = aliases[route] ?? route
+        let original = aliases[route] ?? route
+        var key = original
         refreshForJoin(request, key: key, now: now)
         if request.usesGlobalLimit && !request.usesEgressGlobalLimit {
             // Completion may be the first operation to observe the reset. Carry this owner across it.
@@ -855,19 +970,14 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         let lateProbeReset: Instant? = observation.late ? budgets[key].flatMap {
             $0.rediscoveryWindow == nil ? nil : $0.reset
         } : nil
-        if !observation.late, observation.remaining != nil, var budget = budgets[key],
+        if observation.acknowledgesDebit, var budget = budgets[key],
            budget.rediscoveryWindow == nil || observation.bucket != nil {
             // Ownership admits this completion once. Its own header represents this send, never another pending send.
             budget.unrepresented = max(0, budget.unrepresented - 1)
             budgets[key] = budget
         }
         if let hash = observation.bucket {
-            let template = RateLimitTemplate(identity: request.identity, route: request.route)
-            if let old = hints[template], old != hash {
-                // The earlier grouping can no longer rule out a collision with any sibling.
-                conservative = true
-                hints.removeAll()
-            }
+            reconcileHint(for: route, with: hash)
             let learnedKey = RateLimitKey.bucket(request.identity, hash, request.majorResource)
             if key != learnedKey {
                 refresh(learnedKey, now: now)
@@ -876,10 +986,13 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
                 try makeRoom(for: max(0, added - (budgets[key] == nil ? 0 : 1)), now: now)
                 if let previous = budgets.removeValue(forKey: key) {
                     if let existing = budgets[learnedKey] {
-                        budgets[learnedKey] = merge(existing, previous, late: observation.late)
+                        budgets[learnedKey] = merge(existing, previous)
                     } else { budgets[learnedKey] = previous }
                     // Existing aliases can still point at an older learned bucket after a hash change.
-                    for alias in aliases.keys where aliases[alias] == key { aliases[alias] = learnedKey }
+                    for alias in aliases.keys where aliases[alias] == key {
+                        reconcileHint(for: alias, with: hash)
+                        aliases[alias] = learnedKey
+                    }
                 }
                 aliases[route] = learnedKey
                 key = learnedKey
@@ -888,40 +1001,28 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         if var budget = budgets[key] {
             budget.lastEffect = now
             if observation.bucket != nil { budget.rediscoveryWindow = nil }
-            let unresolvedProbe = budget.rediscoveryWindow != nil
-            let authoritative = budget.learned || budget.blocked || observation.late || unresolvedProbe
-            if let limit = observation.limit {
-                budget.limit = unresolvedProbe ? min(budget.limit, limit) : limit
-            }
-            if let reset = observation.resetAfter {
-                let observedWindow = max(reset, policy.fairnessInterval)
-                budget.window = observation.late ? max(budget.window, observedWindow) : observedWindow
-                budget.reset = authoritative ? max(budget.reset, now.advanced(by: reset)) : now.advanced(by: reset)
-            }
-            if let until = lateProbeReset {
-                hasLateRestriction = true
-                budget.reset = max(budget.reset, until)
-                // A late zero can exhaust any plausible sibling through the new reset.
-                let horizon = observation.remaining == 0 ? budget.reset : until
-                budget.ambiguousUntil = max(budget.ambiguousUntil ?? horizon, horizon)
-            }
-            if let remaining = observation.remaining {
-                let candidate = max(0, remaining - budget.unrepresented)
-                budget.remaining = authoritative ? min(budget.remaining, candidate) : candidate
-                // An expired grant conveys only a zero floor. It cannot acknowledge a send
-                // or teach the next refill a positive allowance.
-                if observation.late { budget.blocked = true }
-                else if !unresolvedProbe { budget.learned = true }
-            }
-            if observation.status == 429 {
-                budget.remaining = 0
-                let retry = now.advanced(by: observation.retryAfter ?? policy.provisionalWindow)
-                budget.reset = authoritative || observation.resetAfter != nil ? max(budget.reset, retry) : retry
-                budget.blocked = true
-                if observation.late {
-                    hasLateRestriction = true
-                    budget.ambiguousUntil = budget.reset
+            budget.apply(observation, moved: original != key, lateProbeReset: lateProbeReset, now: now, policy: policy)
+            if observation.ambiguousBucket {
+                // Charge the possible send across its whole bounded group. Do not turn a
+                // comma-joined string into a new bucket or create any additional metadata.
+                discardHints()
+                let horizon = budgets.reduce(budget.reset) { until, row in
+                    row.key.group == key.group ? max(until, row.value.reset) : until
                 }
+                budget.remaining = 0
+                budget.blocked = true
+                budget.reset = horizon
+                budget.ambiguousUntil = horizon
+                hasAmbiguity = true
+            }
+            // An outstanding operation can recreate a former hash even after its row was
+            // removed. Retain the restrictive zero on the surviving group through its reset.
+            let movedBucket = original != route && original != key
+            if observation.late && (observation.status == 429 || lateProbeReset != nil ||
+                                     (observation.remaining == 0 && movedBucket)) {
+                hasAmbiguity = true
+                let horizon = budget.blocked ? budget.reset : lateProbeReset ?? budget.reset
+                budget.ambiguousUntil = max(budget.ambiguousUntil ?? horizon, horizon)
             }
             budgets[key] = budget
         }
@@ -936,33 +1037,32 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// - Parameters:
     ///   - existing: Current destination bucket, already refreshed at the observation instant.
     ///   - incoming: Removed source bucket, whose aliases and ownership move to the destination together.
-    ///   - late: A stale hash cannot replace either bucket's restrictions with more generous ones.
     /// - Returns: A finite merged allowance retaining every outstanding owner and unrepresented debit.
-    private func merge(_ existing: Budget, _ incoming: Budget, late: Bool) -> Budget {
-        let existingAuthority = existing.learned || existing.blocked
-        let incomingAuthority = incoming.learned || incoming.blocked
+    private func merge(_ existing: Budget, _ incoming: Budget) -> Budget {
         var merged = existing
-        if (!existing.learned && incoming.learned) || (!existingAuthority && incomingAuthority) { merged = incoming }
-        // Count, refill time and recurring capacity are independent evidence. Even a bucket
-        // with no remaining header can impose a longer reset or a lower recurring limit.
-        if late {
-            merged.limit = min(existing.limit, incoming.limit)
-            merged.window = max(existing.window, incoming.window)
-        }
-        if late || (existingAuthority && incomingAuthority) {
-            merged.remaining = min(max(0, existing.remaining - incoming.unrepresented),
-                                   max(0, incoming.remaining - existing.unrepresented))
-            merged.reset = max(existing.reset, incoming.reset)
-        } else if existingAuthority {
-            merged.remaining = max(0, existing.remaining - incoming.unrepresented)
-        } else if incomingAuthority {
-            merged.remaining = max(0, incoming.remaining - existing.unrepresented)
-        } else {
-            merged.remaining = min(existing.remaining, incoming.remaining)
-            merged.reset = max(existing.reset, incoming.reset)
+        // Compare measured fields independently. Neither a startup guard nor an inherited
+        // rediscovery deadline establishes the confirmed bucket's next refill policy.
+        merged.limit = [existing.limit, incoming.limit].compactMap { $0 }.min()
+        merged.window = [existing.window, incoming.window].compactMap { $0 }.max()
+        if incoming.hasHorizon && !existing.hasHorizon { merged.reset = incoming.reset }
+        else if existing.hasHorizon == incoming.hasHorizon { merged.reset = max(existing.reset, incoming.reset) }
+
+        // Each floor already includes its own owners. Charge only the opposite row's possible
+        // sends, once. Without any measured allowance, keep the more restrictive startup guard.
+        let existingAllowance = existing.learned || existing.blocked
+        let incomingAllowance = incoming.learned || incoming.blocked
+        let left = max(0, existing.remaining - incoming.unrepresented)
+        let right = max(0, incoming.remaining - existing.unrepresented)
+        switch (existingAllowance, incomingAllowance) {
+        case (true, true): merged.remaining = min(left, right)
+        case (true, false): merged.remaining = left
+        case (false, true): merged.remaining = right
+        case (false, false): merged.remaining = min(existing.remaining, incoming.remaining)
         }
         merged.inFlight = existing.inFlight + incoming.inFlight
         merged.unrepresented = existing.unrepresented + incoming.unrepresented
+        merged.observedReset = existing.observedReset || incoming.observedReset
+        merged.preserveRefill = existing.preserveRefill || incoming.preserveRefill
         merged.learned = existing.learned || incoming.learned
         merged.blocked = existing.blocked || incoming.blocked
         merged.ambiguousUntil = [existing.ambiguousUntil, incoming.ambiguousUntil].compactMap { $0 }.max()
@@ -987,6 +1087,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
         }
         if var budget = budgets[key] {
             budget.inFlight = max(0, budget.inFlight - 1)
+            if budget.inFlight == 0 { budget.preserveRefill = false }
             budgets[key] = budget
         }
         let global = RateLimitKey.global(request.identity)
@@ -1073,11 +1174,16 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     private func refresh(_ key: RateLimitKey, now: Instant) {
         guard var budget = budgets[key], budget.reset <= now else { return }
         if budget.inFlight == 0 { budget.rediscoveryWindow = nil }
-        let limit = budget.rediscoveryWindow == nil ? budget.limit : min(budget.limit, 1)
-        budget.remaining = max(0, limit - budget.inFlight)
+        let measured = budget.rediscoveryWindow == nil ? budget.limit : nil
+        budget.remaining = max(0, (measured ?? 1) - budget.inFlight)
+        // A previous count expires with its window. Preserve an outstanding owner's
+        // conservative floor, but a fresh one-probe fallback is never an observed capacity.
+        budget.learned = measured != nil || (budget.learned && budget.inFlight > 0)
         budget.unrepresented = budget.inFlight
         budget.blocked = false
-        budget.reset = now.advanced(by: max(budget.window, budget.rediscoveryWindow ?? budget.window))
+        budget.observedReset = budget.window != nil
+        let interval = budget.window ?? policy.provisionalWindow
+        budget.reset = now.advanced(by: max(interval, budget.rediscoveryWindow ?? interval))
         budgets[key] = budget
     }
 
@@ -1090,7 +1196,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     /// - Returns: A delay for live sibling restrictions and bounds for retaining any unresolved probe debit.
     private func rediscovery(_ request: RateLimitRequest, key: RateLimitKey, now: Instant, joinedAt: Instant? = nil) -> Rediscovery {
         var result = Rediscovery()
-        guard conservative || !hints.isEmpty || hasLateRestriction else { return result }
+        guard conservative || !hints.isEmpty || hasAmbiguity else { return result }
         let template = RateLimitTemplate(identity: request.identity, route: request.route)
         let hint = hints[template]
         for (sibling, budget) in budgets where sibling != key && sibling.group == key.group {
@@ -1101,16 +1207,23 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             switch (key, sibling) {
             case (.bucket, .bucket): continue
             case let (.route, .bucket(_, hash, _)) where !conservative && hint != nil && hint != hash:
+                result.hint = hintValidity
                 continue
             default: break
             }
-            if budget.inFlight > 0 || (budget.reset > now &&
-                (budget.remaining == 0 || budget.unrepresented > 0 || budget.blocked)) {
-                let horizon = max(budget.reset, now.advanced(by: policy.fairnessInterval))
-                result.retryAt = max(result.retryAt ?? horizon, horizon)
+            // An open owner can confirm spare headroom well before its reset. Ask the store
+            // again after one interval. A settled debit or actual depletion keeps its own horizon.
+            let settled = budget.unrepresented > budget.inFlight
+            let depleted = budget.remaining == 0 && (budget.learned || budget.inFlight == 0)
+            if budget.reset > now && (budget.blocked || depleted || settled) {
+                result.retryAt = max(result.retryAt ?? budget.reset, budget.reset)
+            } else if budget.inFlight > 0 {
+                let recheck = now.advanced(by: policy.fairnessInterval)
+                result.retryAt = max(result.retryAt ?? recheck, recheck)
             }
             if case .route = key {
-                let window = max(budget.window, budget.rediscoveryWindow ?? budget.window)
+                let interval = budget.window ?? policy.provisionalWindow
+                let window = max(interval, budget.rediscoveryWindow ?? interval)
                 var reset = budget.reset > now ? budget.reset : now.advanced(by: window)
                 if let joinedAt, joinedAt >= reset { reset = joinedAt.advanced(by: window) }
                 result.siblingReset = max(result.siblingReset ?? reset, reset)
@@ -1118,6 +1231,23 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             }
         }
         return result
+    }
+
+    /// Invalidates unpublished discoveries before forgetting the last trustworthy grouping.
+    private func discardHints() {
+        hintValidity?.invalidate()
+        hintValidity = nil
+        hints.removeAll()
+    }
+
+    /// Checks the reporting route and every indirectly moved alias against its retired template.
+    /// - Parameters:
+    ///   - route: Logical credential, method template and major whose mapping is moving.
+    ///   - hash: Newly reported grouping. It carries no allowance across majors.
+    private func reconcileHint(for route: RateLimitKey, with hash: String) {
+        guard !hints.isEmpty, case let .route(identity, name, _) = route,
+              let old = hints[RateLimitTemplate(identity: identity, route: name)] else { return }
+        if old != hash { discardHints() }
     }
 
     /// Finds complete unowned groups before refreshing elapsed windows. Live owners, resets and
@@ -1159,9 +1289,14 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
                    case let .bucket(_, hash, _) = aliases.removeValue(forKey: key),
                    !conservative, expiries[identity] == nil {
                     let template = RateLimitTemplate(identity: identity, route: route)
-                    if major.isEmpty || (hints[template] != nil && hints[template] != hash) {
-                        conservative = true
-                        hints.removeAll()
+                    // A different major may already have moved before this hint existed.
+                    let conflicts = aliases.contains { alias, target in
+                        guard case let .route(owner, name, _) = alias, owner == identity, name == route,
+                              case let .bucket(_, live, _) = target else { return false }
+                        return live != hash
+                    }
+                    if major.isEmpty || conflicts || (hints[template] != nil && hints[template] != hash) {
+                        discardHints()
                     } else { hints[template] = hash }
                 }
                 budgets.removeValue(forKey: key)
@@ -1176,8 +1311,7 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
             expiries = expiries.filter { retained.contains($0.key) }
         }
         if metadataCount() + additional > capacity && !hints.isEmpty {
-            conservative = true
-            hints.removeAll()
+            discardHints()
         }
         guard metadataCount() + additional <= capacity else { throw RateLimitFailure.metadataFull }
     }

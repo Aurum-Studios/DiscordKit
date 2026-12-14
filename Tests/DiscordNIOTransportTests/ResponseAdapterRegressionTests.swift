@@ -335,3 +335,159 @@ extension ResponseAdapterRegressionTests {
         }
     }
 }
+
+/// Drive repeated singleton fields through actual native normalization before exercising the authority.
+extension ResponseAdapterRegressionTests {
+    /// Test single and repeated facts on complete replies and through the failed-head handoff.
+    /// - Parameters:
+    ///   - platform: Foundation may coalesce fields that NIO delivers separately.
+    ///   - mode: Exact restriction or stale-success control to observe after the exchange.
+    /// - Throws: Unexpected admission, classification or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ResponseAdapterRegressionTests.platforms,
+          ["shared", "bot", "egress", "global", "remaining", "forbidden", "invalid", "stale", "bucket"])
+    func repeatedRateFacts(_ platform: String, _ mode: String) async throws {
+        for times in 1...2 {
+            if mode == "bucket" {
+                try await metadata(platform, mode, times: times, milliseconds: 0, cap: 64)
+            } else {
+                for ms in [999, 1_000, 1_001] {
+                    for cap in [1, 64] {
+                        try await metadata(platform, mode, times: times, milliseconds: ms, cap: cap)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Builds one synthetic response and checks the exact blocked scope and equality recovery.
+    /// - Parameters:
+    ///   - platform: Native adapter that owns the loopback request.
+    ///   - mode: One field varied independently of the other metadata.
+    ///   - times: Number of identical copies sent on the wire.
+    ///   - milliseconds: Virtual delivery time from the submitted grant.
+    ///   - cap: Either one byte for a refused body or adequate space for the whole response.
+    /// - Throws: An unexpected native, REST or rate-authority error.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func metadata(_ platform: String, _ mode: String, times: Int, milliseconds: Int, cap: Int) async throws {
+        let clock = ManualClock(), id = RateLimitIdentity()
+        let ip = mode == "egress" || mode == "invalid" ? UUID() : nil
+        let major = ["shared", "bucket", "remaining", "forbidden", "stale"].contains(mode) ? "m" : ""
+        let status: HTTPResponseStatus
+        let field: (String, String)
+        switch mode {
+        case "shared", "bot", "egress":
+            status = .tooManyRequests
+            field = ("X-RateLimit-Scope", mode == "shared" ? "shared" : "global")
+        case "global":
+            status = .tooManyRequests
+            field = ("X-RateLimit-Global", "true")
+        case "bucket":
+            status = .ok
+            field = ("X-RateLimit-Bucket", "H")
+        default:
+            status = mode == "stale" ? .ok : mode == "forbidden" ? .forbidden : .unauthorized
+            field = ("X-RateLimit-Remaining", "0")
+        }
+        let payload = Data(#"{"retry_after":2}"#.utf8)
+        var fields = HTTPHeaders(Array(repeating: field, count: times))
+        if mode != "bucket" {
+            fields.add(name: status == .tooManyRequests ? "Retry-After" : "X-RateLimit-Reset-After", value: "30")
+        }
+        fields.add(name: "Content-Length", value: String(payload.count))
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init(maximumMetadata: mode == "bucket" ? 8 : 4_096,
+            reservationLifetime: .seconds(1), invalidRequestThreshold: mode == "invalid" ? 1 : 9_000))
+        let request = RateLimitRequest(identity: id, route: "POST /b", majorResource: major, usesGlobalLimit: false)
+        let sibling = RateLimitRequest(identity: id, route: "POST /a", majorResource: major, usesGlobalLimit: false)
+        /// Obtain a real setup permission, leaving its completion or release to the caller.
+        func grant(_ item: RateLimitRequest) async throws -> RateLimitReservation<ManualClock.Instant> {
+            guard case .admitted(let token) = try await store.reserve(item, now: clock.now) else {
+                throw TestSupportFailure.scripted("Metadata setup refused")
+            }
+            return token
+        }
+        /// Supply an explicit count to distinguish the current response from startup depletion.
+        func seed(_ item: RateLimitRequest, limit: Int, reset: Int) async throws {
+            let token = try await grant(item)
+            try await store.complete(token, status: 200, headers: [
+                .init(name: "X-RateLimit-Bucket", value: "H"),
+                .init(name: "X-RateLimit-Limit", value: String(limit)),
+                .init(name: "X-RateLimit-Remaining", value: String(limit - 1)),
+                .init(name: "X-RateLimit-Reset-After", value: String(reset))
+            ], now: clock.now)
+        }
+        if mode == "bucket" {
+            try await seed(sibling, limit: 2, reset: 1)
+            try await seed(request, limit: 2, reset: 1)
+            try clock.advance(by: .seconds(1))
+            var held: [RateLimitReservation<ManualClock.Instant>] = []
+            do {
+                for i in 0..<4 { held.append(try await grant(.init(identity: .init(), route: "pad\(i)", usesGlobalLimit: false))) }
+            } catch {
+                for token in held { try? await store.release(token, outcome: .notSent, now: clock.now) }
+                throw error
+            }
+            for token in held { try await store.release(token, outcome: .notSent, now: clock.now) }
+            try clock.advance(by: .seconds(1))
+            try await seed(sibling, limit: 2, reset: 30)
+        } else if status != .tooManyRequests {
+            try await seed(request, limit: 3, reset: 10)
+        }
+        let endpoint = try Endpoint(method: "POST", path: ["b"], route: "/b", authentication: .none,
+                                    majorParameter: major.isEmpty ? nil : major, usesGlobalLimit: status == .tooManyRequests,
+                                    retrySafety: .unsafe, decode: { $0 })
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let peer = try await HTTPTestPeer.open(rejection: .init(headers: fields, body: payload, status: status))
+        let adapter: any HTTPTransport & TransportResource
+        do { adapter = try owner(platform, limit: cap) }
+        catch { await peer.close(); throw error }
+        let hop = ResponseLoopbackAdapter(adapter: adapter, local: peer.url(), onReturn: { _ in
+            try clock.advance(by: .milliseconds(milliseconds))
+        })
+        let client = RESTClient(credential: .none, identity: id, transport: hop, coordinator: rates, clock: clock, egress: ip)
+        let evidence = HTTPSubmissionEvidence()
+        do {
+            _ = try await client.executeSingleAttempt(endpoint, deadline: .init(offset: .seconds(60)), evidence: evidence)
+            #expect(status == .ok && cap > 1 && milliseconds < 1_000)
+        } catch let error as APIResponseError {
+            #expect(error.status == Int(status.code) && cap > 1 && (milliseconds < 1_000 || status == .tooManyRequests))
+        } catch DiscordError.unknownMutationOutcome {
+            #expect(cap == 1 || (status != .tooManyRequests && milliseconds >= 1_000))
+        } catch {
+            await adapter.close()
+            await rates.close()
+            await peer.close()
+            throw error
+        }
+        await adapter.close()
+        await rates.close()
+        await peer.close()
+        #expect(evidence.snapshot() == (status == .tooManyRequests && cap > 1 ? .rateRejected : .possiblySubmitted))
+        #expect(peer.requests.withLockedValue { $0 } == 1)
+        let probe: RateLimitRequest
+        switch mode {
+        case "bucket": probe = sibling
+        case "invalid": probe = .init(identity: .init(), route: "GET /ip", egress: ip, usesGlobalLimit: false)
+        case "remaining", "forbidden", "stale": probe = request
+        default:
+            probe = .init(identity: mode == "shared" || mode == "egress" ? .init() : id, route: "GET /other",
+                          majorResource: mode == "shared" ? major : "other", egress: ip, usesEgressGlobalLimit: ip != nil)
+        }
+        let early = clock.now.advanced(by: .seconds(mode == "bucket" ? 1 : 2))
+        let end = clock.now.advanced(by: .seconds(mode == "invalid" ? 600 : 30))
+        let ignored = mode == "stale" && milliseconds >= 1_000
+        switch try await store.reserve(probe, now: early) {
+        case .retry(let until): #expect(!ignored && until == end)
+        case .admitted(let token):
+            try await store.release(token, outcome: .notSent, now: early)
+            #expect(ignored, "Early grant for \(mode) repeated \(times) at \(milliseconds) ms with cap \(cap)")
+        }
+        switch try await store.reserve(probe, now: end) {
+        case .admitted(let token): try await store.release(token, outcome: .notSent, now: end)
+        case .retry: Issue.record("Lost recovery at the exact restriction boundary")
+        }
+        let state = await rates.snapshot()
+        #expect(state.queuedCount == 0 && state.activeCount == 0 && state.orderedOperationsCount == 0)
+        #expect(state.reservedMetadataCount == 0 && clock.pendingSleepCount == 0)
+    }
+}

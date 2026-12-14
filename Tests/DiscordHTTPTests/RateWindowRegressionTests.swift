@@ -9,6 +9,7 @@ import DiscordCore
 import DiscordTestSupport
 import DiscordTransport
 import Foundation
+import Synchronization
 import Testing
 @testable import DiscordHTTP
 
@@ -248,5 +249,630 @@ struct RateWindowRegressionTests {
         let end = now.advanced(by: .seconds(30))
         #expect(try await retry(store, a, at: .init(offset: .seconds(12))) == end)
         #expect(try await retry(store, a, at: end) == nil)
+    }
+}
+
+/// Keep reset, capacity and spend independent even when the server omits one of the three.
+extension RateWindowRegressionTests {
+    /// A rejection that identifies an existing bucket cannot replace its measured 30-second horizon.
+    /// - Parameters:
+    ///   - milliseconds: Receipt relative to the one-second grant.
+    ///   - field: No delay, a short retry, or a short reset.
+    /// - Throws: Unexpected setup or authority failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [0, 999, 1_000, 1_001], ["none", "Retry-After", "X-RateLimit-Reset-After"])
+    func coldRejectionPreservesReset(_ milliseconds: Int, _ field: String) async throws {
+        for count in [nil, 0] as [Int?] {
+            let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+            let id = RateLimitIdentity(), a = route(id, "a")
+            try await learn(store, a, "H", limit: 1, remaining: count, reset: 30)
+            let token = try await grant(store, route(id, "b"), at: .init())
+            var fields = [HTTPHeader(name: "X-RateLimit-Bucket", value: "H")]
+            if field != "none" { fields.append(.init(name: field, value: "1")) }
+            try await observe(store, token, 429, fields, at: .init(offset: .milliseconds(milliseconds)))
+            let end = Instant(offset: .seconds(30))
+            #expect(try await retry(store, a, at: .init(offset: .milliseconds(2_100))) == end)
+            #expect(try await retry(store, a, at: end) == nil)
+            await expectSettled(store)
+        }
+    }
+
+    /// The same short rejection must preserve either longer-lived side with or without a remaining header.
+    /// - Parameters:
+    ///   - status: A zero on a 401/403 or an explicit 429 without a remaining count.
+    ///   - milliseconds: Receipt one millisecond before, at or after expiry.
+    /// - Throws: Unexpected setup, response accounting or recovery failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [401, 403, 429], [999, 1_000, 1_001])
+    func migrationKeepsEitherReset(_ status: Int, _ milliseconds: Int) async throws {
+        for source in [false, true] {
+            for remaining in [nil, 0] as [Int?] {
+                let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+                let id = RateLimitIdentity(), a = route(id, "a"), b = route(id, "b")
+                let start = Instant(offset: .seconds(source ? 10 : 0))
+                let longer = source ? a : b
+                try await learn(store, longer, source ? "H" : "J", limit: 1, remaining: remaining, reset: source ? 10 : 30)
+                try await learn(store, source ? b : a, source ? "J" : "H", limit: 2, remaining: 1, reset: 2, at: start)
+                let token = try await grant(store, a, at: start)
+                var fields = [HTTPHeader(name: "X-RateLimit-Bucket", value: "J"),
+                              HTTPHeader(name: "X-RateLimit-Reset-After", value: "1")]
+                if status != 429 { fields.append(.init(name: "X-RateLimit-Remaining", value: "0")) }
+                try await observe(store, token, status, fields, at: start.advanced(by: .milliseconds(milliseconds)))
+                let end = Instant(offset: .seconds(source ? 20 : 30))
+                #expect(try await retry(store, longer, at: start.advanced(by: .seconds(3))) == end)
+                #expect(try await retry(store, longer, at: end) == nil)
+                await expectSettled(store)
+            }
+        }
+    }
+
+    /// Two spent units cannot become a third just because neither original observation included a count.
+    /// - Parameters:
+    ///   - counts: Original rows carrying a remaining header.
+    ///   - outcome: Whether the second send is still pending, settled uncertain or past grant expiry.
+    /// - Throws: Unexpected setup, release or authority failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["", "H", "J", "HJ"], ["pending", "uncertain", "late"])
+    func mergedDebitsStayCharged(_ counts: String, _ outcome: String) async throws {
+        for migrate in [true, false] {
+            let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+            let id = RateLimitIdentity(), a = route(id, "a"), b = route(id, "b")
+            for (request, hash) in [(a, "H"), (b, "J")] {
+                try await learn(store, request, hash, limit: 2, remaining: counts.contains(hash) ? 1 : nil, reset: 10)
+            }
+            let start = Instant(offset: .seconds(10)), end = Instant(offset: .seconds(20))
+            let p = try await grant(store, a, at: start)
+            let q = try await grant(store, b, at: start)
+            let now = start.advanced(by: .milliseconds(outcome == "late" ? 1_001 : 200))
+            if outcome == "uncertain" { try await store.release(q, outcome: .uncertain, now: start.advanced(by: .milliseconds(100))) }
+            try await observe(store, p, outcome == "late" ? 401 : 200,
+                              [.init(name: "X-RateLimit-Bucket", value: migrate ? "J" : "H")], at: now)
+            #expect(try await retry(store, b, at: now) == (migrate ? end : nil))
+            if outcome == "late" {
+                await #expect(throws: RateLimitFailure.reservationExpired) {
+                    try await store.release(q, outcome: .uncertain, now: now)
+                }
+            } else if outcome == "pending" { try await store.release(q, outcome: .uncertain, now: now) }
+            #expect(try await retry(store, a, at: now) == (migrate ? end : nil))
+            #expect(try await retry(store, b, at: end) == nil)
+            await expectSettled(store)
+        }
+    }
+
+    /// An already-admitted success cannot shorten a partially learned destination's reset in either order.
+    /// - Parameters:
+    ///   - status: Late rejection or invalid response moving H to J.
+    ///   - before: Whether the overlapping reply arrives before the migration.
+    /// - Throws: Unexpected owner, expiry or admission failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [401, 403, 429], [true, false])
+    func priorReplyCannotShortenMigration(_ status: Int, _ before: Bool) async throws {
+        for known in [false, true] {
+            for extra in ["none", "reset", "zero"] {
+                let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+                let id = RateLimitIdentity(), a = route(id, "a"), b = route(id, "b")
+                try await learn(store, a, "H", limit: 2, remaining: known ? 1 : nil, reset: 10)
+                try await learn(store, b, "J", limit: 1, remaining: known ? 0 : nil, reset: 30)
+                let p = try await grant(store, a, at: .init(offset: .seconds(10)))
+                let q = try await grant(store, a, at: .init(offset: .milliseconds(10_500)))
+                let short = HTTPHeader(name: "X-RateLimit-Reset-After", value: "1")
+                let fields = extra == "none" ? [] : [short]
+                if before { try await observe(store, q, 200, fields, at: .init(offset: .milliseconds(10_900))) }
+                var movement = [HTTPHeader(name: "X-RateLimit-Bucket", value: "J"), short]
+                if extra == "zero" { movement.append(.init(name: "X-RateLimit-Remaining", value: "0")) }
+                try await observe(store, p, status, movement, at: .init(offset: .milliseconds(11_001)))
+                if !before { try await observe(store, q, 200, fields, at: .init(offset: .milliseconds(11_200))) }
+                let end = Instant(offset: .seconds(30))
+                #expect(try await retry(store, b, at: .init(offset: .seconds(13))) == end)
+                #expect(try await retry(store, b, at: end) == nil)
+                await expectSettled(store)
+            }
+        }
+    }
+
+    /// Reverse the two replies with measured and uncounted windows. A reset-only reply must keep
+    /// ten seconds and a limit-only reply must keep two units, whichever bucket supplied the tighter bound.
+    /// - Parameters:
+    ///   - status: Late status that moves H to J.
+    ///   - field: Overlapping partial metadata with or without the older operation's bucket label.
+    /// - Throws: Unexpected setup, expiry or cleanup errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [401, 403, 429], ["none", "reset", "limit", "oldReset", "oldLimit"])
+    func priorReplyCannotRaiseRefill(_ status: Int, _ field: String) async throws {
+        for sourceTighter in [false, true] {
+            for before in [false, true] {
+                for counted in [false, true] {
+                    let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+                    let id = RateLimitIdentity(), a = route(id, "a"), b = route(id, "b")
+                    let start = Instant(offset: .seconds(counted ? 0 : 10))
+                    let low = sourceTighter ? 2 : 10, high = sourceTighter ? 10 : 2
+                    try await learn(store, a, "H", limit: low, remaining: counted ? 1 : nil, reset: 10)
+                    try await learn(store, b, "J", limit: high, remaining: counted ? high - 1 : nil, reset: 2,
+                                    at: .init(offset: .seconds(counted ? 0 : 8)))
+                    let p = try await grant(store, a, at: start)
+                    let q = try await grant(store, b, at: start.advanced(by: .milliseconds(500)))
+                    var extra = [HTTPHeader]()
+                    if field.hasPrefix("old") { extra.append(.init(name: "X-RateLimit-Bucket", value: "J")) }
+                    if field == "reset" || field == "oldReset" {
+                        extra.append(.init(name: "X-RateLimit-Reset-After", value: "0.8"))
+                    }
+                    if field == "limit" || field == "oldLimit" {
+                        extra.append(.init(name: "X-RateLimit-Limit", value: String(high)))
+                    }
+                    if before { try await observe(store, q, 200, extra, at: start.advanced(by: .milliseconds(900))) }
+                    try await observe(store, p, status, [.init(name: "X-RateLimit-Bucket", value: "J"),
+                        .init(name: "X-RateLimit-Reset-After", value: "1")], at: start.advanced(by: .milliseconds(1_001)))
+                    if !before { try await observe(store, q, 200, extra, at: start.advanced(by: .milliseconds(1_200))) }
+                    let refill = start.advanced(by: .seconds(10)), next = start.advanced(by: .seconds(20))
+                    #expect(try await retry(store, b, at: refill) == nil)
+                    #expect(try await retry(store, a, at: refill) == nil)
+                    #expect(try await retry(store, a, at: start.advanced(by: .seconds(11))) == next)
+                    #expect(try await retry(store, b, at: next) == nil)
+                    await expectSettled(store)
+                }
+            }
+        }
+    }
+
+    /// A rediscovery reply without a hash cannot seed a future confirmed bucket with spare quota.
+    /// - Parameter confirmed: A timely hash can establish the reported limit for later refills.
+    /// - Throws: Unexpected admission, settlement or recovery failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func onlyConfirmedProbeTeachesRefill(_ confirmed: Bool) async throws {
+        let store = Store(policy: .init(maximumMetadata: 8))
+        let id = RateLimitIdentity(), b = route(id, "b")
+        try await retire(store, id)
+        let start = Instant(offset: .seconds(2))
+        try await learn(store, route(id, "a"), "H", limit: 2, remaining: 1, reset: 10, at: start)
+        let token = try await grant(store, b, at: start)
+        let j = HTTPHeader(name: "X-RateLimit-Bucket", value: "J")
+        var fields = [HTTPHeader(name: "X-RateLimit-Limit", value: "9"),
+                      HTTPHeader(name: "X-RateLimit-Remaining", value: "8"),
+                      HTTPHeader(name: "X-RateLimit-Reset-After", value: "10")]
+        if confirmed { fields.append(j) }
+        try await store.complete(token, status: 200, headers: fields, now: start)
+        let next = Instant(offset: .seconds(12))
+        let later = try await grant(store, b, at: next)
+        try await store.complete(later, status: 200, headers: [j], now: next)
+        try await expectAllowance(store, b, at: .init(offset: .seconds(22)), count: confirmed ? 9 : 1,
+                                  until: .init(offset: .seconds(32)))
+        await expectSettled(store, cap: 8)
+    }
+
+    /// Even when the startup guard is the only prior interval, a late reply cannot speed its refill.
+    /// - Parameter status: Late rejection or invalid response with just a shorter relative reset.
+    /// - Throws: Incorrect expiry handling or lost authority.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [401, 403, 429])
+    func lateReplyCannotAccelerateStartup(_ status: Int) async throws {
+        let store = Store(policy: .init(reservationLifetime: .seconds(1), provisionalWindow: .seconds(10)))
+        let item = route(.init(), "cold")
+        let token = try await grant(store, item, at: .init())
+        try await observe(store, token, status, [.init(name: "X-RateLimit-Reset-After", value: "1")],
+                          at: .init(offset: .milliseconds(1_001)))
+        let start = Instant(offset: .seconds(10)), end = Instant(offset: .seconds(20))
+        #expect(try await retry(store, item, at: .init(offset: .seconds(3))) == start)
+        #expect(try await retry(store, item, at: start) == nil)
+        #expect(try await retry(store, item, at: .init(offset: .seconds(11))) == end)
+        #expect(try await retry(store, item, at: end) == nil)
+        await expectSettled(store)
+    }
+
+    /// An outstanding cold request can recreate the hash abandoned by a late migration.
+    /// - Parameters:
+    ///   - status: Late zero, explicit rejection, or ignored stale success.
+    ///   - before: Order the original-hash reply on either side of the migration.
+    /// - Throws: Unexpected setup, response or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [200, 401, 403, 429], [true, false])
+    func recreatedFormerHashKeepsZero(_ status: Int, _ before: Bool) async throws {
+        for count in [0, 99] {
+            let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+            let id = RateLimitIdentity(), a = route(id, "a"), b = route(id, "b"), c = route(id, "c")
+            try await learn(store, a, "H", limit: 3, remaining: 2, reset: 10)
+            try await learn(store, b, "J", limit: 3, remaining: 2, reset: 10)
+            let p = try await grant(store, a, at: .init())
+            let q = try await grant(store, c, at: .init(offset: .milliseconds(500)))
+            let fields = [HTTPHeader(name: "X-RateLimit-Bucket", value: "H"),
+                          HTTPHeader(name: "X-RateLimit-Limit", value: "3"),
+                          HTTPHeader(name: "X-RateLimit-Remaining", value: "1"),
+                          HTTPHeader(name: "X-RateLimit-Reset-After", value: before ? "9.1" : "8.8")]
+            if before { try await observe(store, q, 200, fields, at: .init(offset: .milliseconds(900))) }
+            try await observe(store, p, status, [.init(name: "X-RateLimit-Bucket", value: "J"),
+                .init(name: "X-RateLimit-Remaining", value: String(count)),
+                .init(name: "X-RateLimit-Reset-After", value: "30")], at: .init(offset: .milliseconds(1_001)))
+            if !before { try await observe(store, q, 200, fields, at: .init(offset: .milliseconds(1_200))) }
+            let early = Instant(offset: .seconds(2)), end = Instant(offset: .milliseconds(31_001))
+            let first = try await retry(store, a, at: early)
+            let second = try await retry(store, b, at: early)
+            let third = try await retry(store, c, at: early)
+            if status == 200 {
+                // The 8.8-second field can round a fraction of a nanosecond above the
+                // existing 10-second deadline. Neither order can shorten that deadline.
+                let until = try #require(first)
+                #expect(until.offset >= .seconds(10) && until.offset < .seconds(10) + .nanoseconds(1))
+                #expect(second == nil && third == first)
+            } else if status == 429 || count == 0 || before {
+                #expect(first == end && second == end && third == end)
+            } else {
+                #expect(first == nil && second == end && third == nil)
+            }
+            #expect(try await retry(store, route(id, "c", major: "other"), at: early) == nil)
+            #expect(try await retry(store, c, at: end) == nil)
+            await expectSettled(store)
+        }
+    }
+
+    /// Only a real limit of one can constrain a measured ten-unit refill. Without that evidence,
+    /// nine remaining less the possible alias submission leaves eight permits in the current window.
+    /// - Parameters:
+    ///   - status: Expired successes are ignored. Invalid responses can restrict, and 429s always block.
+    ///   - milliseconds: Either side of grant expiry, including equality.
+    /// - Throws: Unexpected setup, response or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [200, 401, 403, 429], [999, 1_000, 1_001])
+    func startupIsNotMeasuredQuota(_ status: Int, _ milliseconds: Int) async throws {
+        for measured in [false, true] {
+            for zero in [false, true] {
+                let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+                let id = RateLimitIdentity(), a = route(id, "a"), b = route(id, "b")
+                try await learn(store, b, "J", limit: 10, remaining: 9, reset: 30)
+                if measured { try await learn(store, a, "H", limit: 1, remaining: nil, reset: 1) }
+                let start = Instant(offset: .seconds(measured ? 1 : 0))
+                let token = try await grant(store, a, at: start)
+                var fields = [HTTPHeader(name: "X-RateLimit-Bucket", value: "J")]
+                if zero { fields.append(.init(name: "X-RateLimit-Remaining", value: "0")) }
+                try await observe(store, token, status, fields, at: start.advanced(by: .milliseconds(milliseconds)))
+                let ignored = status == 200 && milliseconds >= 1_000
+                let expected = ignored ? 9 : measured || zero || status == 429 ? 0 : 8
+                let refill = Instant(offset: .seconds(30))
+                let early = Instant(offset: .seconds(3))
+                try await expectAllowance(store, b, at: early, count: expected, until: refill)
+                try await expectAllowance(store, b, at: refill, count: measured && !ignored ? 1 : 10,
+                                          until: .init(offset: .seconds(60)))
+                await expectSettled(store)
+            }
+        }
+    }
+
+    /// A count from an elapsed window supplies no recurring limit. The next provisional
+    /// send must cost exactly one unit if it joins a measured ten-unit bucket.
+    /// - Parameters:
+    ///   - count: Earlier zero or positive headroom, both stale after one second.
+    ///   - milliseconds: Receipt time relative to the second grant, including exact expiry.
+    /// - Throws: Unexpected setup, grant, finalization or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [0, 3], [999, 1_000, 1_001])
+    func priorCountDoesNotTurnStartupIntoQuota(_ count: Int, _ milliseconds: Int) async throws {
+        let store = Store(policy: .init(reservationLifetime: .seconds(1)))
+        let id = RateLimitIdentity(), a = route(id, "a"), b = route(id, "b")
+        try await learn(store, b, "J", limit: 10, remaining: 9, reset: 30)
+        let first = try await grant(store, a, at: .init())
+        try await store.complete(first, status: 200, headers: [
+            .init(name: "X-RateLimit-Bucket", value: "H"),
+            .init(name: "X-RateLimit-Remaining", value: String(count)),
+            .init(name: "X-RateLimit-Reset-After", value: "1")
+        ], now: .init())
+        let start = Instant(offset: .seconds(1))
+        let next = try await grant(store, a, at: start)
+        try await observe(store, next, 401, [.init(name: "X-RateLimit-Bucket", value: "J")],
+                          at: start.advanced(by: .milliseconds(milliseconds)))
+        try await expectAllowance(store, b, at: .init(offset: .seconds(3)), count: 8, until: .init(offset: .seconds(30)))
+        try await expectAllowance(store, b, at: .init(offset: .seconds(30)), count: 10, until: .init(offset: .seconds(60)))
+        await expectSettled(store)
+    }
+
+    /// Spends a bounded ten-unit allowance, then checks both the count and the first refusal horizon.
+    /// - Throws: Unexpected authority or grant cleanup errors.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func expectAllowance(_ store: Store, _ request: RateLimitRequest, at now: Instant,
+                                 count: Int, until end: Instant) async throws {
+        for spent in 0...10 {
+            if let until = try await retry(store, request, at: now) {
+                #expect(spent == count)
+                #expect(until == end)
+                return
+            }
+        }
+        Issue.record("Exceeded the measured limit of ten")
+    }
+
+    /// Verifies the public authority has returned every concurrency slot and response credit.
+    /// - Parameters:
+    ///   - store: Same instance used throughout the test, including its recovery probe.
+    ///   - cap: Configured maximum for the partition under test.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func expectSettled(_ store: Store, cap: Int = 4_096) async {
+        let snapshot = await store.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.reservedMetadataCount == 0 && snapshot.metadataCount <= cap)
+    }
+}
+
+/// Cross-major hints can exclude a collision only while every retained mapping remains consistent.
+extension RateWindowRegressionTests {
+    /// Retire the old major under one partition's worth of claims, then release every claim.
+    /// - Parameters:
+    ///   - store: Authority containing exactly the previously seeded learning.
+    ///   - count: Number of two-row cold owners needed to force retirement.
+    ///   - cap: Expected peak including promised credits and any retained hint.
+    /// - Throws: Unexpected setup or authority failure. A partial acquisition unwinds its owners.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func applyPressure(_ store: Store, count: Int, cap: Int) async throws {
+        let now = Instant(offset: .seconds(1))
+        var held = [RateLimitReservation<Instant>]()
+        do {
+            for i in 0..<count { held.append(try await grant(store, route(.init(), "pad\(i)", major: ""), at: now)) }
+            let peak = await store.snapshot()
+            let charged = peak.metadataCount + peak.reservedMetadataCount
+            #expect(charged <= cap && charged >= 12)
+            if count == 6 { #expect(charged == cap) }
+        } catch {
+            for token in held { try? await store.release(token, outcome: .notSent, now: now) }
+            throw error
+        }
+        for token in held { try await store.release(token, outcome: .notSent, now: now) }
+    }
+
+    /// Compare the reporting alias with an indirectly retargeted one under both hint-retention policies.
+    /// - Parameters:
+    ///   - cap: Twelve rows discard all hints. Thirteen allow the old A-to-H hint to survive.
+    ///   - reporter: Either alias can report the move from H to J.
+    /// - Throws: Unexpected setup, cleanup or admission failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [12, 13], ["a", "b"])
+    func movingAliasesReconcilesHints(_ cap: Int, _ reporter: String) async throws {
+        for hash in ["H", "J"] {
+            for count in [0, 3] {
+                let store = Store(policy: .init(maximumMetadata: cap))
+                let id = RateLimitIdentity(), ax = route(id, "a", major: "x")
+                let now = Instant(offset: .seconds(2)), early = Instant(offset: .seconds(3)), end = Instant(offset: .seconds(32))
+                try await learn(store, ax, "H", limit: 2, remaining: 1, reset: 1)
+                try await applyPressure(store, count: 6, cap: cap)
+                try await learn(store, route(id, "a", major: "y"), "H", limit: 5, remaining: 4, reset: 30, at: now)
+                try await learn(store, route(id, "b", major: "y"), "H", limit: 5, remaining: 3, reset: 30, at: now)
+                try await learn(store, route(id, reporter, major: "y"), hash, limit: 5, remaining: 2, reset: 30, at: now)
+                try await learn(store, route(id, "c", major: "x"), "J", limit: 5, remaining: count, reset: 30, at: now)
+                let blocked = count == 0 && (cap == 12 || hash == "J")
+                #expect(try await retry(store, ax, at: early) == (blocked ? end : nil))
+                #expect(try await retry(store, route(id, "a", major: "z"), at: early) == nil)
+                #expect(try await retry(store, ax, at: end) == nil)
+                await expectSettled(store, cap: cap)
+            }
+        }
+    }
+
+    /// An unpublished debit relying on a retained hint must be reconsidered when another
+    /// major invalidates that hint. A distinct major with no live sibling must still publish.
+    /// - Parameter reliesOnHint: Whether J is depleted on the acquiring major.
+    /// - Throws: Unexpected authority failure or registration timeout after joining the child.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func aliasChangeFencesUnpublishedDiscovery(_ reliesOnHint: Bool) async throws {
+        let hold = Mutex(false), parked = TestBarrier()
+        let store = Store(policy: .init(maximumMetadata: 13)) { stage in
+            if case .routeDebited = stage, hold.withLock({ $0 }) { try await parked.wait() }
+        }
+        let id = RateLimitIdentity(), ax = route(id, "a", major: "x")
+        let now = Instant(offset: .seconds(2)), at = Instant(offset: .seconds(3))
+        let by = route(id, "b", major: "y")
+        try await learn(store, ax, "H", limit: 2, remaining: 1, reset: 1)
+        try await applyPressure(store, count: 6, cap: 13)
+        try await learn(store, route(id, "a", major: "y"), "H", limit: 5, remaining: 4, reset: 30, at: now)
+        try await learn(store, by, "H", limit: 5, remaining: 3, reset: 30, at: now)
+        try await learn(store, route(id, "c", major: "x"), "J", limit: 5, remaining: 0, reset: 30, at: now)
+        let token = try await grant(store, by, at: at)
+        hold.withLock { $0 = true }
+        let request = reliesOnHint ? ax : route(id, "a", major: "z")
+        let child = Task { try await retry(store, request, at: at) }
+        do {
+            try await waitForRESTEvent("unpublished cross-major discovery") { parked.waitingCount == 1 }
+            try await store.complete(token, status: 200, headers: [.init(name: "X-RateLimit-Bucket", value: "J")], now: at)
+            parked.open()
+            let wait = try await child.value
+            #expect((wait != nil) == reliesOnHint)
+        } catch {
+            child.cancel()
+            parked.open()
+            _ = await child.result
+            try? await store.release(token, outcome: .notSent, now: at)
+            throw error
+        }
+        if reliesOnHint {
+            #expect(try await retry(store, ax, at: .init(offset: .seconds(4))) == .init(offset: .seconds(32)))
+        }
+        #expect(try await retry(store, ax, at: .init(offset: .seconds(32))) == nil)
+        await expectSettled(store, cap: 13)
+    }
+
+    /// Retirement itself may be the first point at which two majors disagree about a template.
+    /// - Throws: Authority errors, failed setup or unexpected early admission.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func retirementChecksStillLiveAliases() async throws {
+        let store = Store(policy: .init(maximumMetadata: 13))
+        let id = RateLimitIdentity(), ax = route(id, "a", major: "x")
+        try await learn(store, ax, "H", limit: 2, remaining: 1, reset: 1)
+        try await learn(store, route(id, "a", major: "y"), "J", limit: 2, remaining: 1, reset: 30)
+        try await applyPressure(store, count: 5, cap: 13)
+        try await learn(store, route(id, "c", major: "x"), "J", limit: 2, remaining: 0, reset: 30,
+                        at: .init(offset: .seconds(2)))
+        let end = Instant(offset: .seconds(32))
+        #expect(try await retry(store, ax, at: .init(offset: .seconds(3))) == end)
+        #expect(try await retry(store, ax, at: end) == nil)
+        await expectSettled(store, cap: 13)
+    }
+
+    /// A transient sibling can clear well before its reset. Keep the clock still until the queued
+    /// operation has either rechecked the authority or finished, then advance to its deadline.
+    /// - Parameters:
+    ///   - outcome: Timely spare capacity, actual depletion or unresolved debit.
+    ///   - waiterFirst: Whether the cold route already waits when the sibling finishes.
+    /// - Throws: Unexpected setup, registration or cleanup failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["clear", "depleted", "uncertain"], [true, false])
+    func siblingConfirmationWakesParkedOwner(_ outcome: String, _ waiterFirst: Bool) async throws {
+        for pressure in [false, true] {
+            let clock = ManualClock(), id = RateLimitIdentity()
+            let policy = SchedulingPolicy(maximumMetadata: pressure ? 4 : 8)
+            let store = Store(policy: policy)
+            let rates = RateLimitCoordinator(clock: clock, store: store, policy: policy)
+            for old in ["old1", "old2"] {
+                try await learn(store, route(.init(), old, major: ""), "old", limit: 2, remaining: 1, reset: 1)
+            }
+            try clock.advance(by: .seconds(1))
+            let b = route(id, "b", major: ""), c = route(id, "c", major: "")
+            try await learn(store, b, "B", limit: 10, remaining: 9, reset: 60, at: clock.now)
+            let token = try await rates.acquire(b)
+            /// Finish the original sibling once, using its own reservation in every ordering.
+            func finishSibling() async throws {
+                if outcome == "uncertain" { try await rates.release(token, outcome: .uncertain) }
+                else {
+                    try await rates.complete(token, status: 200, headers: [.init(name: "X-RateLimit-Bucket", value: "B"),
+                        .init(name: "X-RateLimit-Remaining", value: outcome == "clear" ? "8" : "0"),
+                        .init(name: "X-RateLimit-Reset-After", value: "60")])
+                }
+            }
+            if !waiterFirst { try await finishSibling() }
+            let done = Mutex(false)
+            let child = Task {
+                defer { done.withLock { $0 = true } }
+                let permit = try await rates.acquire(c, deadline: .init(offset: .seconds(4)))
+                let at = clock.now
+                try await rates.release(permit, outcome: .notSent)
+                return at
+            }
+            /// Requires either a completed child or an actual suspended registration with its timer.
+            func settle() async throws {
+                try await waitForRESTEvent("sibling recheck") {
+                    if done.withLock({ $0 }) { return true }
+                    return await rates.snapshot().parkedAttemptCount == 1 && clock.pendingSleepCount == 1
+                }
+            }
+            do {
+                try await settle()
+                if waiterFirst {
+                    if pressure { #expect(!done.withLock { $0 }) }
+                    try await finishSibling()
+                }
+                try clock.advance(by: .milliseconds(20))
+                try await settle()
+                let eligible = !pressure || outcome == "clear"
+                #expect(done.withLock { $0 } == eligible)
+                try clock.advance(by: .milliseconds(2_980))
+                switch await child.result {
+                case .success(let at): #expect(eligible && at.offset <= .milliseconds(1_020))
+                case .failure(let error): #expect(!eligible && error as? RateLimitFailure == .deadlineExceeded)
+                }
+                let end = Instant(offset: .seconds(61))
+                // A successful C already spent its sole provisional unit. Its release never refunds it.
+                #expect(try await retry(store, c, at: clock.now) == (pressure ? end : nil))
+                #expect(try await retry(store, c, at: end) == nil)
+            } catch {
+                child.cancel()
+                if waiterFirst { try? await rates.release(token, outcome: .notSent) }
+                await rates.close()
+                _ = await child.result
+                throw error
+            }
+            await rates.close()
+            let state = await rates.snapshot()
+            #expect(state.queuedCount == 0 && state.orderedOperationsCount == 0 && clock.pendingSleepCount == 0)
+            await expectSettled(store, cap: policy.maximumMetadata)
+        }
+    }
+}
+
+/// Exercise conflicting field groups in separate and coalesced representations, in both orders.
+extension RateWindowRegressionTests {
+    /// Builds either a single normalized field or ordered wire duplicates, including HTTP whitespace.
+    /// - Returns: Synthetic fields suitable for the public completion API.
+    private func repeated(_ name: String, _ values: [String], combined: Bool) -> [HTTPHeader] {
+        let fields = combined ? [values.joined(separator: ",\t ")] : values
+        return fields.map { HTTPHeader(name: name, value: $0) }
+    }
+
+    /// Conflicting scope evidence must preserve each restriction and cannot claim a shared-only exemption.
+    /// - Parameters:
+    ///   - combined: Whether a platform combined the wire fields.
+    ///   - reverse: Deliver the competing values in reverse order.
+    /// - Throws: Setup, completion or release errors on the same store.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true], [false, true])
+    func conflictingScopesRetainEachRestriction(_ combined: Bool, _ reverse: Bool) async throws {
+        for mode in ["scope", "flag", "shared"] {
+            let store = Store(policy: .init(invalidRequestThreshold: 1))
+            let id = RateLimitIdentity(), ip = UUID()
+            let request = RateLimitRequest(identity: id, route: "POST /a", majorResource: "m", egress: ip)
+            let token = try await grant(store, request, at: .init())
+            var scopes = ["ShArEd", mode == "scope" ? "GLOBAL" : "shared"]
+            var global = ["false", mode == "flag" ? "TRUE" : "false"]
+            if reverse { scopes.reverse(); global.reverse() }
+            let fields = repeated("X-RateLimit-Scope", scopes, combined: combined)
+                + repeated("X-RateLimit-Global", global, combined: combined)
+            try await store.complete(token, status: 429, headers: fields, retryAfter: .seconds(30), now: .init())
+            let early = Instant(offset: .seconds(2)), end = Instant(offset: .seconds(30))
+            let shared = route(.init(), "b"), other = RateLimitRequest(identity: id, route: "GET /x", majorResource: "x")
+            let invalid = RateLimitRequest(identity: .init(), route: "GET /ip", egress: ip, usesGlobalLimit: false)
+            #expect(try await retry(store, shared, at: early) == end)
+            #expect(try await retry(store, other, at: early) == (mode == "shared" ? nil : end))
+            let quiet = Instant(offset: .seconds(600))
+            #expect(try await retry(store, invalid, at: early) == (mode == "shared" ? nil : quiet))
+            #expect(try await retry(store, shared, at: end) == nil)
+            #expect(try await retry(store, other, at: end) == nil)
+            #expect(try await retry(store, invalid, at: quiet) == nil)
+            await expectSettled(store)
+        }
+    }
+
+    /// A zero wins against a positive count, conflicting counts cannot bootstrap allowance and
+    /// disagreeing valid limits retain the smaller capacity at the next refill.
+    /// - Parameters:
+    ///   - combined: Use combined or separate fields.
+    ///   - reverse: Reverse count and limit order together.
+    /// - Throws: Unexpected admission, response or cleanup failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true], [false, true])
+    func repeatedCountsCannotCreateCredit(_ combined: Bool, _ reverse: Bool) async throws {
+        for mode in ["equal", "zero", "different", "malformed"] {
+            let store = Store(), request = route(.init(), "a")
+            let token = try await grant(store, request, at: .init())
+            var limits = [mode == "equal" ? "2" : "10", "2"]
+            var counts = ["1", mode == "equal" ? "1" : mode == "zero" ? "0" : mode == "different" ? "2" : "bad"]
+            if reverse { limits.reverse(); counts.reverse() }
+            let fields = repeated("X-RateLimit-Limit", limits, combined: combined)
+                + repeated("X-RateLimit-Remaining", counts, combined: combined)
+                + [HTTPHeader(name: "X-RateLimit-Reset-After", value: "10")]
+            try await store.complete(token, status: 200, headers: fields, now: .init())
+            let end = Instant(offset: .seconds(10))
+            try await expectAllowance(store, request, at: .init(), count: mode == "equal" ? 1 : 0, until: end)
+            try await expectAllowance(store, request, at: end, count: 2, until: .init(offset: .seconds(20)))
+            await expectSettled(store)
+        }
+    }
+
+    /// A contradictory hash cannot prove separation from either possible sibling or donate headroom.
+    /// - Parameters:
+    ///   - combined: Use Foundation-shaped or NIO-shaped duplicates.
+    ///   - reverse: Exchange the apparent first choice of hash.
+    /// - Throws: Unexpected setup, admission or release failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true], [false, true])
+    func contradictoryHashesKeepPossibleDebit(_ combined: Bool, _ reverse: Bool) async throws {
+        let store = Store(), id = RateLimitIdentity()
+        let a = route(id, "a"), b = route(id, "b"), c = route(id, "c")
+        try await learn(store, a, "H", limit: 2, remaining: 1, reset: 10)
+        try await learn(store, b, "J", limit: 2, remaining: 1, reset: 20)
+        let token = try await grant(store, c, at: .init())
+        let fields = repeated("X-RateLimit-Bucket", reverse ? ["J", "H"] : ["H", "J"], combined: combined)
+            + [HTTPHeader(name: "X-RateLimit-Remaining", value: "9"),
+               HTTPHeader(name: "X-RateLimit-Reset-After", value: "1")]
+        try await store.complete(token, status: 200, headers: fields, now: .init())
+        let end = Instant(offset: .seconds(20)), early = Instant(offset: .seconds(2))
+        for request in [a, b, c] {
+            #expect(try await retry(store, request, at: early) == end)
+        }
+        #expect(try await retry(store, route(id, "c", major: "other"), at: early) == nil)
+        #expect(try await retry(store, c, at: end) == nil)
+        await expectSettled(store)
     }
 }

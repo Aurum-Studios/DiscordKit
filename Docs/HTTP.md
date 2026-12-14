@@ -26,8 +26,10 @@ must send once and reject redirects; the owned adapters satisfy that requirement
 JSON, URL-encoded form and multipart bodies have explicit complete-byte bounds.
 Replayable stream factories create a fresh pull source for each attempt, enforcing
 a total-byte cap; streaming bodies cannot enter read coalescing/cache keys.
-Each retry obtains a newly owned body source. Multipart framing validates boundary
-collisions, names, filenames, byte limits and controls. Response bodies are consumed
+Each retry obtains a newly owned body source. Both native adapters require natural EOF
+before submission, including from every wrapped producer and multipart file. An interrupted
+upload fails locally with the adapter's `invalidRequest`. A natural zero-byte upload is valid.
+Multipart framing validates boundary collisions, names, filenames, byte limits and controls. Response bodies are consumed
 or closed on success, cancellation, malformed JSON, overload and errors. Empty/204
 responses require an explicit empty decoder. Unknown Discord numeric codes and
 nested validation trees survive in `APIResponseError` with bounded raw evidence.
@@ -91,11 +93,12 @@ and admitting wire attempts use the concurrency budget.
 
 Local completion and queue removal notify the oldest eligible waiter directly.
 Ordering waiters no longer poll for a released partition. Rate waiters still ask
-the shared store for every grant and respect its retry instant; a local completion
+the shared store for every grant and respect its retry instant. A local completion
 cannot shorten a learned reset or reveal another process's completion. One shared
-earliest-wake timer covers queued deadlines and authority retries. The existing
-`fairnessInterval` remains the minimum retry spacing for authority responses,
-including finite rechecks of external capacity; it is not a local handoff delay.
+timer covers queued deadlines and authority retries. While an outstanding sibling
+alone prevents discovery, the in-process store requests another check after
+`fairnessInterval` (10 ms by default). On each check the store still enforces any
+actual depletion, unresolved debit or shared block. The coordinator enforces the caller deadline.
 Closing or losing authority wakes queued callers to reject them. Active operations
 retain caller ownership and must still finish their cleanup.
 
@@ -115,9 +118,12 @@ reconciliation and block further grants.
 
 On pressure the store retires complete identity and major groups only after their debits, pins,
 restrictions and any known token lifetime end. Missing lifetime information allows safe idle retirement.
-Bounded template hints retain grouping across majors without copying positive quota. Lost hints trigger
-conservative sibling probes. A blank bucket name cannot confirm a mapping. While a probe is
-unresolved, the store keeps the sibling group together. If a sibling could have refilled
+Bounded template hints retain grouping across majors without copying positive quota. The store
+compares each retired template with live aliases and rechecks every alias that moves to another hash.
+A contradiction discards the hints and requires conservative discovery. A pending grant that relied
+on a discarded hint must return through admission. A blank bucket name cannot confirm a mapping.
+
+While a probe is unresolved, the store keeps the sibling group together. If a sibling could have refilled
 before the probe finished, its debit stays charged through a full interval from completion or
 uncertain release. A longer window that has yet to refill keeps its original horizon. Unrelated majors remain independently eligible.
 A completed send carries its open credential-global or egress-global debit into an elapsed window
@@ -160,8 +166,9 @@ Ordinary requests retain 62 slots. An arbitrary `control` class, continuation or
 initial privilege. Both shares enforce per-identity ceilings, pressure and all applicable server
 restrictions. Shared adapters still work without a spare connection guarantee. For a single active
 slot leave the reserve at zero and send competing work through **one coordinator** for fair
-serialization. Separate coordinators share rate decisions, but each orders its own waiters.
-There is no FIFO across coordinators.
+serialization. Match that coordinator's total and per-identity active limits to the intended
+store limits so it orders the contenders while they wait for capacity. Separate coordinators
+share rate decisions but order only their own waiters. There is no FIFO across coordinators.
 
 When a built-in pool refuses an operation before submission, typed REST propagates
 `NIOAdapterFailure.capacityExceeded` or `FoundationTransportFailure.admissionRejected` without
@@ -173,16 +180,37 @@ Retries have finite attempt and exponential-delay budgets. A complete 429 preser
 valid relative delay from `Retry-After`, `retry_after` in the response body and
 `X-RateLimit-Reset-After`. All three use the same 30-day validation bound. For a shared or global
 restriction identified by the response, using the reset delay is a conservative client policy.
-Separate and comma-joined numeric delay fields follow the same rule. Invalid neighbors do not
-hide a valid delay. A late 401, 403 or 429 that names another bucket preserves the later absolute
-reset, longer interval and smaller allowance, even when one remaining count is absent. A late
-401 or 403 can exhaust a window with a zero count. It cannot add quota or acknowledge another send.
+Separate fields and comma-joined values have the same meaning for the supported rate headers.
+The in-process authority applies the following rules without parsing arbitrary headers as lists.
+
+| Evidence | Admission decision |
+| --- | --- |
+| Repeated relative delays | Use the longest valid delay. Ignore malformed competitors and HTTP dates. |
+| Scope and global flag | Apply every indicated shared and global restriction. Only an unambiguously shared 429 avoids the invalid-response counter. A 401 or 403 always counts when egress accounting is configured. |
+| Remaining and limit | Identical counts agree. A zero wins. Conflicting counts give no new allowance or acknowledgment. Multiple valid limits use the smallest one. |
+| Bucket hash | Identical nonblank hashes agree. Contradictory hashes cannot prove separation. Hold the possible debit across the same identity and major through the latest applicable reset. |
+
+The store tracks remaining allowance, absolute reset and recurring capacity separately. On a
+hash change it retains measured bounds from both rows and charges possible sends once, even
+without a remaining header. The one-request startup guard cannot become a recurring server
+limit. A remaining count expires with its window. The next refill uses a measured limit or
+the startup guard. A rediscovery reply missing the hash cannot teach a larger refill, and
+a late reset cannot speed up the provisional interval. A later uncontested confirmation
+of the current hash can update the refill policy. An older overlapping reply cannot erase
+restrictions brought in by migration.
+
+A late 401 or 403 with zero remaining still exhausts the window. When a late change abandons a
+hash, that zero also covers an older request that re-creates the hash. A stale 200 cannot teach
+new allowance. A rejection's restrictive fields survive loss of the response body.
 
 An eligible retry goes back through admission. A complete rejection after grant expiry ends the
 unsafe attempt. Forced close, inconsistent framing or an oversized reply keeps a submitted mutation
-uncertain, even if its 429 headers already restrict the store. Only explicitly safe operations may
-replay transport failures and 5xx responses. Reconcile uncertain mutations before retrying. Local validation and known HTTP failures
-remain distinct. Operation deadlines bound admission, retries, transport and body EOF.
+uncertain, even if its 429 headers already restrict the store. A coding name alone cannot explain
+a length mismatch. See [HTTP submission and completion](Transport.md#http-submission-and-completion)
+for decoded responses and the Foundation evidence boundary. Only explicitly safe operations may
+replay transport failures and 5xx responses. Reconcile uncertain mutations before retrying.
+Local validation and known HTTP failures remain distinct. Operation deadlines bound admission,
+retries, transport and body EOF.
 
 ## Coalescing, freshness and bounded ownership
 

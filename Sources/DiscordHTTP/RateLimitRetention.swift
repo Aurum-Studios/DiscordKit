@@ -27,24 +27,21 @@ struct RateLimitClaimRequest: Sendable {
     let id: UUID
     let partition: Int
     let keys: Set<RateLimitKey>
-    /// Invalidation is irreversible during acquisition. Each new owner starts with its own version.
-    let version: UUID
-
-    /// A cold route can turn into both a bucket and an alias. All other rows cost one.
-    var maximumGrowth: Int {
-        keys.reduce(0) { count, key in
-            if case .route = key { return count + 2 }
-            return count + 1
-        }
-    }
 }
 
-/// One partition's response capacity, pinned until the last observation is applied or admission aborts.
-struct RateLimitClaim<Instant: InstantProtocol>: Sendable {
-    let pinned: Set<RateLimitKey>
-    let incrementalCredits: Int
-    let observedVersion: UUID
-    let blockedUntil: Instant?
+/// One irreversible flag per partition, never one per retired route. The partition revokes
+/// the flag when its hints cease to be reliable. A grant that excluded a sibling using a hint
+/// checks the flag synchronously at publication without suspending between the two actors.
+final class RateLimitHintValidity: @unchecked Sendable {
+    /// Protects only the monotonic validity bit across the partition and ownership actors.
+    private let lock = NSLock()
+    private var valid = true
+
+    /// Withdraws trust before the partition discards hints. Repeated withdrawal is harmless.
+    func invalidate() { lock.withLock { valid = false } }
+
+    /// Reads the partition's decision at the admission linearization point.
+    var isValid: Bool { lock.withLock { valid } }
 }
 
 /// The scope of a pending observation. Cross-credential claims conflict only for actual

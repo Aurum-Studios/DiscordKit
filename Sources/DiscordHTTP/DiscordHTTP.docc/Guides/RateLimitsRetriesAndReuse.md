@@ -20,8 +20,9 @@ For opt-in initial headroom use `try SchedulingPolicy(reservedInitialRequests: 2
 store**. This leaves 62 default active slots for ordinary requests. Give the initial and ordinary
 coordinators their own bounded transports within the host connection budget. Only typed initial
 callbacks may use the reserved share. Public scheduling labels, edits and follow-ups remain ordinary.
-At a one-slot limit use zero and a common coordinator for fair serialization. Independent
-coordinators order only their own waiters. Shared quotas, per-identity ceilings and metadata
+At a one-slot limit use zero and a common coordinator for fair serialization. Match its
+active limits to the intended store limits, including per identity. Independent coordinators
+order only their own waiters. Shared quotas, per-identity ceilings and metadata
 pressure still apply. Before submission, typed REST returns the adapter's pool refusal directly,
 without retrying.
 
@@ -48,8 +49,15 @@ change preserves the later reset and tighter limit even with a missing remaining
 on a late 401 or 403 can still exhaust the window. The store evaluates repeated numeric delays
 individually, including fields combined by URLSession.
 
-A forced close or oversized response leaves an unsafe submission uncertain. The adapter still
-passes known restrictions to the shared authority. Reconcile the operation before trying again.
+Identical repeated bucket, count, scope and global fields keep their meaning when a native
+adapter combines them. Conflicting scopes retain each indicated restriction. A zero remaining
+count takes precedence and disagreement cannot grant credit. Conflicting bucket hashes hold
+the possible debit through the latest applicable reset for that identity and major.
+
+A forced close, unverified encoded length or oversized response leaves an unsafe submission
+uncertain. The adapter still passes known restrictions to the shared authority. Reconcile
+the operation before trying again. An interrupted upload fails before either native adapter
+claims submission, even if its first chunk was valid.
 
 A deadline bounds admission, backoff, transport and body EOF. An expiry or cancellation after possible submission cannot recall network bytes. Preserve that uncertainty in application state and reconcile against a fresh authoritative read.
 
@@ -77,13 +85,23 @@ debit covers a full possible interval from the time it joins. Only a timely, non
 confirms the mapping. A completed request also carries open global ownership into
 an elapsed credential or egress window, even when no competing caller has refreshed that window.
 
+A moved alias invalidates a contradictory retired hint, including when a sibling reports the
+change. A grant that depended on that hint rechecks admission before publication. While an
+outstanding sibling alone prevents discovery, the authority schedules a bounded recheck after
+one ``SchedulingPolicy/fairnessInterval``. A settled uncertain debit or genuine block still
+holds through the applicable reset. A late zero also protects a former hash that an older
+response brings back.
+
 External authorities can report committed rows and separate response capacity through a
 ``SchedulingSnapshot`` initialized with `reservedMetadataCount`. The original initializer remains
 available and reports zero reserved rows.
 
 A consumed provisional startup token is distinct from learned exhaustion and an
 explicit 429 restriction. Discovering another route alias does not import its
-startup zero into an existing bucket. Every possible send not acknowledged by its
+startup zero into an existing bucket. Migration retains the longer measured interval and
+the smaller measured limit independently of remaining counts. A count expires with its
+window. Only a confirmed discovery can teach positive refill capacity. A reply already in
+flight cannot undo the merged bounds. Every possible send not acknowledged by its
 own valid remaining header stays charged across alias migration, including
 uncertain or not-sent release under the existing no-refund contract. The bounded
 store uses scalar counters, not a new send-history registry. Proven elapsed

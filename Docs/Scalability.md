@@ -66,8 +66,10 @@ recovery after the last restriction. A quiet queue alone cannot establish progre
 two coordinator queues and physical pools within one host budget, including held response streams
 and idle connections. A parked retry owns one ordered operation and its payload, freeing the wire
 slot for unrelated work. Within one coordinator, commands on the same key wait their turn.
-At one active slot, use a common coordinator for fair ordering. Sharing a store across queues
-enforces the same limits without creating a single FIFO.
+At one active slot, use a common coordinator with matching local and store concurrency limits
+for fair ordering. Sharing a store across queues enforces the same limits without creating a
+single FIFO. A transient sibling conflict schedules a bounded authority recheck. Already
+depleted windows still prevent a grant until recovery.
 
 Provide bounded scheduling classes with FIFO within each identity/resource
 partition and a documented fairness policy across eligible identities. Preserve
