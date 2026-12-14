@@ -33,3 +33,4 @@ Use [staging qualification](../Qualify/README.md) for deployed Worker acceptance
 - [DKIT-11 · Game deauthorization and relationships](DKIT-11.md)
 - [DKIT-13 · Same-epoch DAVE commit selection](DKIT-13.md)
 - [DKIT-14 · On-demand macOS and Linux benchmarks](DKIT-14.md)
+- [LOCAL-2 · DiscordKit reliability and architecture review for 2.0.0](LOCAL-2.md)
