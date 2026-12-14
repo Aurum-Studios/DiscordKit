@@ -81,7 +81,10 @@ public struct HTTPResponse: Sendable, CustomStringConvertible, CustomDebugString
 /// Common response framing at native EOF and at the final REST consumer. Parsing retains
 /// only a finite decision and length, never response header strings or a native task.
 package enum HTTPBodyFraming: Sendable {
-    /// No count to compare, including representation metadata on bodyless replies.
+    /// HEAD, 204, 205, 304 and successful CONNECT transfer no HTTP message-body bytes.
+    /// Representation length metadata does not change this delivery contract.
+    case bodyless
+    /// A bodyful response with no declared length; natural producer EOF supplies completion.
     case unrestricted
     /// The transport must deliver a stream that signals transfer completion.
     case streamed
@@ -96,8 +99,8 @@ package enum HTTPBodyFraming: Sendable {
     ///   - status: Final HTTP status.
     ///   - headers: Raw or normalized fields. Repeated lengths must agree exactly as numbers.
     package init(method: String, status: Int, headers: [HTTPHeader]) {
-        guard method != "HEAD", status >= 200, status != 204, status != 304,
-              !(method == "CONNECT" && status < 300) else { self = .unrestricted; return }
+        guard method != "HEAD", status >= 200, status != 204, status != 205, status != 304,
+              !(method == "CONNECT" && status < 300) else { self = .bodyless; return }
         let transfer = headers.contains { $0.name.lowercased() == "transfer-encoding" }
         let whitespace = CharacterSet(charactersIn: " \t")
         var declared: Int?
@@ -125,6 +128,7 @@ package enum HTTPBodyFraming: Sendable {
     /// - Returns: True only for consistent framing with the required stream evidence.
     package func accepts(delivered: Int?, encodedLength: (@Sendable (Int) -> Int64?)?) -> Bool {
         switch self {
+        case .bodyless: return delivered == nil || delivered == 0
         case .unrestricted: return true
         case .streamed: return delivered != nil
         case .invalid: return false
@@ -144,6 +148,14 @@ package protocol HTTPTransportAdmissionFailure: Error {
         /// Classifies a local failure without exposing native diagnostics.
         get
     }
+}
+
+/// Marks a native receive bound that can conceal a 429 body's global restriction.
+/// REST uses this only after observing a final 429 head; upload and pool limits
+/// cannot make an unreadable response body authoritative.
+package protocol HTTPTransportResponseLimitFailure: Error {
+    /// Whether a response byte bound, rather than an unrelated adapter failure, ended the read.
+    var isResponseLimitExceeded: Bool { get }
 }
 
 /// A cancellable HTTP exchange with no Discord routes, authentication, or retry policy.

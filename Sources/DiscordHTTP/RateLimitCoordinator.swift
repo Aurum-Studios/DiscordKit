@@ -275,7 +275,9 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     public func complete(_ reservation: RateLimitReservation<C.Instant>, status: Int, headers: [HTTPHeader],
                          retryAfter: Duration? = nil, global: Bool = false) async throws {
         guard let owned = active[reservation.id], reservation.request == owned.request,
-              reservation.expiresAt == owned.expiresAt, finalizing.insert(reservation.id).inserted else {
+              reservation.expiresAt == owned.expiresAt,
+              reservation.observationExpiresAt == owned.observationExpiresAt,
+              finalizing.insert(reservation.id).inserted else {
             throw RateLimitFailure.unknownReservation
         }
         defer {
@@ -304,7 +306,9 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     ///   indicate authority loss and stop new admissions.
     public func release(_ reservation: RateLimitReservation<C.Instant>, outcome: RateLimitReleaseOutcome) async throws {
         guard let owned = active[reservation.id], reservation.request == owned.request,
-              reservation.expiresAt == owned.expiresAt, finalizing.insert(reservation.id).inserted else {
+              reservation.expiresAt == owned.expiresAt,
+              reservation.observationExpiresAt == owned.observationExpiresAt,
+              finalizing.insert(reservation.id).inserted else {
             throw RateLimitFailure.unknownReservation
         }
         defer {
@@ -335,9 +339,9 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     }
 
     /// Quarantines admission when a completed rate response exceeds the bounded body parser.
-    /// The built-in shared store closes to every coordinator. Injected stores first receive
-    /// the conservative completion restriction and must honor that shared observation;
-    /// this coordinator then refuses new work until its owner replaces it.
+    /// The built-in shared store closes to every coordinator before completion can
+    /// suspend. An injected store must honor the following conservative completion
+    /// across its clients; this coordinator refuses new local work until replacement.
     func invalidateRateEvidence() async {
         if let local = store as? InProcessRateLimitStore<C.Instant> {
             await local.invalidateAuthority()

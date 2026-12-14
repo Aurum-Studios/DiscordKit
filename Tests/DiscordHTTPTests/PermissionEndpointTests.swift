@@ -122,11 +122,11 @@ import Testing
         await coordinator.close()
     }
 
-    /// API denials, missing resources, exhausted rate/server failures and undocumented 2xx statuses preserve status evidence.
+    /// API denials preserve status evidence; a bodyful 204 is rejected at framing before status classification.
     /// - Parameters:
     ///   - index: Every computed-permission route.
     ///   - status: Independently scripted response status outside the documented HTTP 200 success.
-    /// - Throws: Unexpected setup/execution failures fail the test; the exact API status is asserted.
+    /// - Throws: Setup failures fail the test; the API status or safe 204 framing failure is asserted.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: 0..<4, [202, 204, 400, 401, 403, 404, 429, 500])
     func apiFailures(index: Int, status: Int) async throws {
@@ -139,8 +139,11 @@ import Testing
             transport: transport, coordinator: coordinator, clock: clock, retryPolicy: .init(maximumAttempts: 1))
         do { _ = try await client.execute(endpoint); Issue.record("Expected API status failure") }
         catch let error as APIResponseError {
-            #expect(error.status == status)
+            #expect(status != 204 && error.status == status)
             #expect(!String(reflecting: error).contains("private-permission"))
+        }
+        catch let error as DiscordError {
+            #expect(status == 204 && error == .transport(.invalidResponse))
         }
         #expect(await transport.executionCount == 1)
         #expect(await coordinator.snapshot().activeCount == 0)

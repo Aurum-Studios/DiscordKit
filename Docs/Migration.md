@@ -31,7 +31,11 @@ For a complete 429 within the configured response-byte limit, REST applies body-
 rate delays before returning a cancellation that arrived during post-EOF cleanup.
 If a 429 exceeds the receive or JSON parser resource bounds, replace the affected
 coordinator and built-in shared authority only after reconciling its rate state.
-The attempted response records a conservative shared restriction first.
+The built-in authority closes before another grant and records a conservative
+shared restriction for the attempted response.
+An interaction token expiry prevents a new send; it does not shorten response
+collection for a send that began in time. Keep the caller's response deadline
+separate when passing the original token expiry.
 
 Foundation HTTP requests `Accept-Encoding: identity` by default. Update outbound-header fixtures
 and account for potentially larger transfers. An explicit preference is honored. A compressed

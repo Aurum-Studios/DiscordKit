@@ -76,6 +76,9 @@ public struct RateLimitReservation<Instant: InstantProtocol>: Sendable, CustomSt
     public let id: UUID
     public let request: RateLimitRequest
     public let expiresAt: Instant
+    /// Internal observation horizon. A shorter interaction send cutoff does not stale a
+    /// response that arrives while the store's original reservation is still live.
+    let observationExpiresAt: Instant
 
     /// Conceals ownership tokens and potentially sensitive raw request scopes.
     public var description: String { "RateLimitReservation(redacted)" }
@@ -91,6 +94,18 @@ public struct RateLimitReservation<Instant: InstantProtocol>: Sendable, CustomSt
     ///   - expiresAt: Clock-local inclusive expiration; caller and store share a time domain.
     public init(id: UUID, request: RateLimitRequest, expiresAt: Instant) {
         self.id = id; self.request = request; self.expiresAt = expiresAt
+        observationExpiresAt = expiresAt
+    }
+
+    /// Preserves the built-in store's original completion horizon behind a shorter send cutoff.
+    /// - Parameters:
+    ///   - id: Original ownership token.
+    ///   - request: Exact admitted scope.
+    ///   - expiresAt: Inclusive cutoff for a new send.
+    ///   - observationExpiresAt: Original ownership cutoff for positive response evidence.
+    init(id: UUID, request: RateLimitRequest, expiresAt: Instant, observationExpiresAt: Instant) {
+        self.id = id; self.request = request; self.expiresAt = expiresAt
+        self.observationExpiresAt = observationExpiresAt
     }
 }
 
@@ -144,7 +159,9 @@ public protocol RateLimitStore<Instant>: Sendable {
     /// ordinary global admission; response capacity is reserved before the original send.
     /// - Parameters:
     ///   - reservation: Exact issued token. A late 429 must retain its restrictions even after
-    ///     the new-send deadline. An adapter unable to record it must fail closed.
+    ///     the new-send deadline. A shorter interaction send cutoff leaves the original
+    ///     observation lease intact for a complete response. An adapter unable to record
+    ///     a late restriction must fail closed.
     ///   - status: HTTP response status.
     ///   - headers: Ordered wire headers, matched case-insensitively.
     ///   - retryAfter: Decoded 429 body delay, if valid; combined conservatively with headers.
@@ -267,7 +284,8 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
                     try await checkpoint?(.routeDebited)
                     try Task.checkCancellation()
                     let grant = RateLimitReservation(id: token.id, request: request,
-                        expiresAt: min(token.expiresAt, decision.expiry ?? token.expiresAt))
+                        expiresAt: min(token.expiresAt, decision.expiry ?? token.expiresAt),
+                        observationExpiresAt: token.expiresAt)
                     if try await ownership.publish(grant, relyingOn: decision.hint) { return .admitted(grant) }
                 }
             }
@@ -344,7 +362,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     /// - Throws: Ownership/expiry or metadata errors; original debits are never refunded.
     public func complete(_ reservation: RateLimitReservation<Instant>, status: Int, headers: [HTTPHeader],
                          retryAfter: Duration? = nil, global: Bool = false, now: Instant) async throws {
-        let late = now >= reservation.expiresAt
+        let late = now >= reservation.observationExpiresAt
         let observation = RateLimitObservation(status: status, headers: headers, retryAfter: retryAfter, global: global, late: late)
         let ignored = late && status != 429 && status != 401 && status != 403
         let impact = RateLimitImpact(request: reservation.request, shared: status == 429 && observation.shared,
@@ -509,7 +527,8 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     /// - Returns: The unique original owner. A forged or repeated attempt throws without mutation.
     func beginFinalization(_ reservation: RateLimitReservation<Instant>, impact: RateLimitImpact?) throws -> RateLimitReservation<Instant> {
         guard let (token, phase) = active[reservation.id], case .admitted = phase,
-              token.request == reservation.request, token.expiresAt == reservation.expiresAt else {
+              token.request == reservation.request, token.expiresAt == reservation.expiresAt,
+              token.observationExpiresAt == reservation.observationExpiresAt else {
             throw RateLimitFailure.unknownReservation
         }
         active[token.id]?.phase = .finalizing(impact)

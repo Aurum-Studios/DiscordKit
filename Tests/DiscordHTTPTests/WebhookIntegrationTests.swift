@@ -75,7 +75,7 @@ import Testing
         await coordinator.close()
     }
 
-    /// All production decoders reject malformed bodies and unrelated 2xx statuses at the client boundary.
+    /// Malformed bodies and unrelated 2xx statuses fail; a bodyful 204 unsafe response remains uncertain.
     /// - Parameter index: Every route variant, including strict-empty deletes and nullable-string Slack responses.
     /// - Throws: Unexpected setup errors fail this test; sanitized schema and unlisted-status failures are asserted.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -91,7 +91,11 @@ import Testing
                 transport: transport, coordinator: coordinator, clock: clock, egress: UUID())
             do { _ = try await client.execute(endpoint); Issue.record("Expected invalid response/status") }
             catch let error as APIResponseError { #expect(status == 202 && error.status == 202) }
-            catch let error as DiscordError { #expect(status != 202 && error == .transport(.invalidResponse)) }
+            catch let error as DiscordError {
+                let expected: DiscordError = status == 204 && endpoint.retrySafety == .unsafe
+                    ? .unknownMutationOutcome(.connectionLostAfterSubmission) : .transport(.invalidResponse)
+                #expect(status != 202 && error == expected)
+            }
             #expect(await transport.executionCount == 1)
             #expect(await coordinator.snapshot().activeCount == 0)
             #expect(clock.pendingSleepCount == 0)

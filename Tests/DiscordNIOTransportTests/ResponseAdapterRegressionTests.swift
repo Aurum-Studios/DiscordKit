@@ -328,6 +328,65 @@ struct ResponseAdapterRegressionTests {
         }
     }
 
+    /// A native receive cap cannot hide body-only global 429 fields from the shared rate authority.
+    /// - Parameters:
+    ///   - platform: Built-in adapter with its own smaller response cap.
+    ///   - mode: Refusal at the declared length or while consuming a streamed body.
+    /// - Throws: Unexpected peer, adapter, authority or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ResponseAdapterRegressionTests.platforms, ["declared", "streamed"])
+    func nativeCapClosesBodyOnlyGlobalEvidence(_ platform: String, _ mode: String) async throws {
+        let payload = Data(#"{"global":true,"retry_after":30}"#.utf8)
+        let fields = HTTPHeaders([
+            (mode == "declared" ? "Content-Length" : "Transfer-Encoding",
+             mode == "declared" ? String(payload.count) : "chunked"),
+            ("Connection", "close")
+        ])
+        let peer = try await HTTPTestPeer.open(rejection: .init(headers: fields, body: payload, finishConnection: true))
+        let adapter: any HTTPTransport & TransportResource
+        do { adapter = try owner(platform, limit: 16) }
+        catch { await peer.close(); throw error }
+        let hop = ResponseLoopbackAdapter(adapter: adapter, local: peer.url(), onReturn: { _ in })
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let other = RateLimitCoordinator(clock: clock, store: store)
+        let client = RESTClient(credential: .none, identity: identity, transport: hop,
+                                coordinator: rates, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let input = try Endpoint(method: "POST", path: ["limited"], authentication: .none,
+                                 retrySafety: .unsafe, decode: { $0 })
+        do {
+            await #expect(throws: DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)) {
+                try await client.execute(input)
+            }
+            #expect(peer.requests.withLockedValue { $0 } == 1)
+            let probe = RateLimitRequest(identity: identity, route: "GET /unrelated")
+            var unavailable = false
+            do {
+                let decision = try await store.reserve(probe, now: clock.now.advanced(by: .seconds(2)))
+                if case .admitted(let grant) = decision {
+                    try await store.release(grant, outcome: .notSent, now: clock.now.advanced(by: .seconds(2)))
+                }
+                Issue.record("Native response limit lost the body-only global restriction")
+            } catch RateLimitFailure.coordinatorUnavailable {
+                unavailable = true
+            }
+            #expect(unavailable)
+            if unavailable {
+                await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                    _ = try await other.acquire(probe)
+                }
+            }
+        } catch {
+            await other.close(); await rates.close(); await adapter.close(); await peer.close()
+            throw error
+        }
+        await other.close(); await rates.close(); await adapter.close(); await peer.close()
+        let snapshot = await rates.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.queuedCount == 0 && snapshot.reservedMetadataCount == 0)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// A forwarding adapter can lose ownership after receiving the final head but before
     /// transferring the stream to REST. The joined failure must retain the known restriction.
     /// - Parameter platform: Native transport which observes the response before interruption.
@@ -420,7 +479,9 @@ struct ResponseAdapterRegressionTests {
             let probe = RateLimitRequest(identity: scope == "bot" ? identity : .init(), route: "GET /second",
                                          majorResource: major, egress: ip, usesEgressGlobalLimit: ip != nil)
             let instant = clock.now.advanced(by: .seconds(2))
-            if mode == "caller" {
+            if ["caller", "declared", "chunked"].contains(mode) {
+                // Either REST's own cap or the native receive cap may hide
+                // body-only fields after the known 429 head.
                 await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
                     _ = try await store.reserve(probe, now: instant)
                 }
@@ -611,15 +672,26 @@ extension ResponseAdapterRegressionTests {
         let early = clock.now.advanced(by: .seconds(mode == "bucket" ? 1 : 2))
         let end = clock.now.advanced(by: .seconds(mode == "invalid" ? 600 : 30))
         let ignored = mode == "stale" && milliseconds >= 1_000
-        switch try await store.reserve(probe, now: early) {
-        case .retry(let until): #expect(!ignored && until == end)
-        case .admitted(let token):
-            try await store.release(token, outcome: .notSent, now: early)
-            #expect(ignored, "Early grant for \(mode) repeated \(times) at \(milliseconds) ms with cap \(cap)")
-        }
-        switch try await store.reserve(probe, now: end) {
-        case .admitted(let token): try await store.release(token, outcome: .notSent, now: end)
-        case .retry: Issue.record("Lost recovery at the exact restriction boundary")
+        if status == .tooManyRequests && cap == 1 {
+            // A native receive cap leaves 429 body fields unknown even when
+            // the head contains its own restriction.
+            await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                _ = try await store.reserve(probe, now: early)
+            }
+            await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                _ = try await store.reserve(probe, now: end)
+            }
+        } else {
+            switch try await store.reserve(probe, now: early) {
+            case .retry(let until): #expect(!ignored && until == end)
+            case .admitted(let token):
+                try await store.release(token, outcome: .notSent, now: early)
+                #expect(ignored, "Early grant for \(mode) repeated \(times) at \(milliseconds) ms with cap \(cap)")
+            }
+            switch try await store.reserve(probe, now: end) {
+            case .admitted(let token): try await store.release(token, outcome: .notSent, now: end)
+            case .retry: Issue.record("Lost recovery at the exact restriction boundary")
+            }
         }
         let state = await rates.snapshot()
         #expect(state.queuedCount == 0 && state.activeCount == 0 && state.orderedOperationsCount == 0)

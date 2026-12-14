@@ -469,3 +469,29 @@ swift test --force-resolved-versions --build-system native --disable-experimenta
 **Limits.** The review did not run a live bot, contact Discord using a bot account, change MiniCarson, exercise production storage, publish a release or inspect private customer payloads. No new hosted, Linux, device, binary ABI, long wall-clock soak, full example build matrix or independent media-interoperability qualification is claimed. Local timing observations do not measure hosted throughput. The recommended repair order is an engineering judgment. Actual incident attribution requires the missing progress evidence.
 
 **Disposition.** Retain these observations for issue planning and independent verification of the next candidate. The findings apply to the revisions named here. No tracked review record, implementation patch, tracker change, push, deployment or publication was made.
+
+## Phase 1 checkpoint review · 14 December 2026
+
+The independent read-only checkpoint review examined `71fba1afe71a5099d0a52c643aa0b04b5305fb77`
+against approved base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`, including T00–T04,
+the prior rejected checkpoints and D1–D6. The verdict for **that exact candidate** is
+**changes required**. Rate-state and scheduling reviewers found no additional confirmed
+defect in their assigned scopes. The transport reviewer found CR1–CR3; a separate
+read-only patch check exposed CR4–CR5 before a replacement candidate was sealed.
+No reviewer edited source or ran a compiler. The implementation coordinator owns
+the regressions, repair, validation and request for fresh exact-revision review.
+
+| ID | Severity | Trigger and consequence | Required disposition |
+| --- | --- | --- | --- |
+| CR1 | P1 | A built-in adapter rejects a 429 at its own response cap. REST retains the head but misses a body-only global delay, allowing another coordinator to admit. | Classify native receive caps and latch shared authority after a conservative global observation. Exercise both adapters and both head-time and body-read limits. |
+| CR2 | P2 | A typed interaction send begins before token expiry, but the response arrives afterward. The token cutoff cancels the response context and reports an uncertain mutation. | Use the token horizon for admission and first write only; retain the caller's response deadline and the store's original observation lease. |
+| CR3 | P2 | A custom adapter returns payload bytes on HEAD, 204 or 304. Framing accepts them and may pass bytes to a decoder or classify an unsafe success incorrectly. | Require zero delivered body bytes while preserving valid representation metadata. |
+| CR4 | P1 | A returned 429 body stream exceeds its per-chunk receive bound. The unrecognized `chunkTooLarge` error leaves body-only global evidence unread and the shared authority available. | Apply the same bounded-429 fail-closed rule to this explicit stream limit. |
+| CR5 | P2 | A custom adapter supplies bytes on HTTP 205, another bodyless success status. The generic framing check accepts them. | Include 205 in the bodyless check and retain a protocol-valid empty-body status fixture. |
+
+The original fourth-correction logs use different aggregate SwiftPM summary counts for
+default and native runners. Reconciliation of their saved logs found the same 2,899
+named passing terminal test events and the same two MLS skips in both. This explains
+the count difference without claiming hosted or consumer qualification. The repair
+evidence and the next exact-SHA verdict belong in the
+[run ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md).

@@ -62,22 +62,27 @@ import Testing
     /// Malformed success bodies fail rather than bypassing the original identity/profile schemas.
     /// Null, wrong roots and incomplete owned nested objects are rejected at the transport-policy boundary.
     /// - Parameter index: Every read and mutation, including optional profile bodies and strictly empty deletion responses.
-    /// - Throws: Unexpected descriptor/setup failures fail the test; sanitized schema failures are asserted.
+    /// - Throws: Setup failures fail the test. A bodyful 204 after an unsafe send is
+    ///   uncertain; other malformed successes report invalidResponse.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: 0..<5) func malformedSuccessBodies(index: Int) async throws {
         let endpoint = try ApplicationIdentityEndpointTests.catalog()[index].0
         var malformed = [Data("null".utf8), Data("{}".utf8), Data("[{}]".utf8)]
         if !endpoint.successStatuses.contains(204) { malformed.append(Data()) }
+        let responseStatus = endpoint.successStatuses.contains(201) ? 201 : endpoint.successStatuses.first!
         for bytes in malformed {
             let transport = try ScriptedHTTPTransport(steps: [{ request in
                 await request.body?.close()
-                return try Self.response(bytes, status: (endpoint.successStatuses.contains(201) ? 201 : endpoint.successStatuses.first!))
+                return try Self.response(bytes, status: responseStatus)
             }])
             let clock = ManualClock()
             let coordinator = RateLimitCoordinator(clock: clock)
             let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
                 transport: transport, coordinator: coordinator, clock: clock, retryPolicy: .init(maximumAttempts: 1))
-            await #expect(throws: DiscordError.transport(.invalidResponse)) { try await client.execute(endpoint) }
+            let expected: DiscordError = responseStatus == 204 && !bytes.isEmpty &&
+                endpoint.retrySafety == .unsafe
+                ? .unknownMutationOutcome(.connectionLostAfterSubmission) : .transport(.invalidResponse)
+            await #expect(throws: expected) { try await client.execute(endpoint) }
             #expect(await transport.executionCount == 1)
             #expect(await coordinator.snapshot().activeCount == 0)
             #expect(await coordinator.snapshot().orderedOperationsCount == 0)
@@ -86,11 +91,11 @@ import Testing
         }
     }
 
-    /// An unlisted 2xx status remains an API error even when its body matches the operation's model.
+    /// An unlisted 2xx status remains an API error with valid framing; 205 carries no body.
     /// This prevents identity deletion or profile updates from accepting undocumented success/status combinations.
     /// - Parameters:
     ///   - index: All five current operations.
-    ///   - status: Explicitly unaccepted success-class status, independent of response body validity.
+    ///   - status: Unaccepted success-class status; 205 uses an empty response body.
     /// - Throws: Unexpected descriptor/setup errors fail the test; the exact API status is asserted.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: 0..<5, [202, 205, 206])
@@ -98,7 +103,7 @@ import Testing
         let (endpoint, bytes) = try ApplicationIdentityEndpointTests.catalog()[index]
         let transport = try ScriptedHTTPTransport(steps: [{ request in
             await request.body?.close()
-            return try Self.response(bytes, status: status)
+            return try Self.response(status == 205 ? Data() : bytes, status: status)
         }])
         let clock = ManualClock()
         let coordinator = RateLimitCoordinator(clock: clock)
@@ -373,11 +378,11 @@ import Testing
         await coordinator.close()
     }
 
-    /// Both written update statuses accept bodyless success, and an optional supplied profile is validated exactly.
+    /// Both update statuses accept bodyless success; a 201 profile is decoded, while a bodyful 204 is uncertain.
     /// - Parameters:
     ///   - status: First-write 201 or subsequent-write 204, as documented by Discord.
     ///   - hasBody: Whether this compatibility fixture supplies the profile object promised by introductory prose.
-    /// - Throws: Unexpected setup/execution failures fail the test; exact decoded result and cleanup are asserted.
+    /// - Throws: Unexpected setup fails the test; decoded results or bodyful-204 uncertainty and cleanup are asserted.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: [201, 204], [false, true])
     func profileUpdateSuccessVariants(status: Int, hasBody: Bool) async throws {
@@ -393,8 +398,14 @@ import Testing
         let clock = ManualClock(), coordinator = RateLimitCoordinator(clock: clock)
         let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
             transport: transport, coordinator: coordinator, clock: clock)
-        let result = try await client.execute(endpoint)
-        #expect(result == (hasBody ? .value(try ApplicationIdentityProfile(data: bytes)) : .null))
+        if status == 204 && hasBody {
+            await #expect(throws: DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)) {
+                try await client.execute(endpoint)
+            }
+        } else {
+            let result = try await client.execute(endpoint)
+            #expect(result == (hasBody ? .value(try ApplicationIdentityProfile(data: bytes)) : .null))
+        }
         #expect(await transport.executionCount == 1)
         #expect(await coordinator.snapshot().activeCount == 0)
         #expect(await coordinator.snapshot().orderedOperationsCount == 0)

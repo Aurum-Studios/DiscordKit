@@ -28,7 +28,11 @@ copyright:end -->
   store when the host has separate queue and transport budgets.
 
 - HTTP adapters can enforce a single-use submission cutoff independently of response reads.
-  Delayed rate rejections still restrict later callers. [Transport contract](Transport.md#http-submission-and-completion)
+  A response to a timely interaction send keeps its separate deadline and rate
+  observation lifetime after token expiry. Delayed rate rejections still restrict
+  later callers. Native response caps close shared rate admission when an unreadable
+  429 may hide body-only global fields. Bodyless replies reject payload bytes from
+  custom adapters. [Transport contract](Transport.md#http-submission-and-completion)
 
 - HTTP reserves metadata for the response before granting a send. Small partitions can report
   `metadataFull` earlier, preserving live quota and avoiding an uncertain mutation after a successful

@@ -53,6 +53,7 @@ Keep the egress label opaque and free of credentials and user identifiers.
 For a typed interaction path, pass the original monotonic token expiry to
 ``RESTClient/execute(_:deadline:interactionExpiresAt:)`` along with any shorter operation deadline.
 Reuse one opaque identity for that token across retries and follow-ups. Use a new identity on rotation.
+A timely send may complete after token expiry under its separate response deadline.
 A nil hint permits conservative idle reclamation. Stable bot resources can turn over independently
 on the same authority after their restrictions end. Never persist a local clock instant across hosts.
 

@@ -87,11 +87,11 @@ import Testing
         }
     }
 
-    /// An unlisted 2xx status remains an API error even when its body matches the operation's model.
+    /// An unlisted 2xx status remains an API error with valid framing; 205 carries no body.
     /// This prevents creation, synchronization or deletion from silently accepting undocumented success/status combinations.
     /// - Parameters:
     ///   - index: All six current operations.
-    ///   - status: Explicitly unaccepted success-class status, independent of response body validity.
+    ///   - status: Unaccepted success-class status; 205 uses an empty response body.
     /// - Throws: Unexpected descriptor/setup errors fail the test; the exact API status is asserted.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: 0..<6, [202, 205, 206])
@@ -99,7 +99,7 @@ import Testing
         let (endpoint, bytes) = try GuildTemplateEndpointTests.catalog()[index]
         let transport = try ScriptedHTTPTransport(steps: [{ request in
             await request.body?.close()
-            return try Self.response(bytes, status: status)
+            return try Self.response(status == 205 ? Data() : bytes, status: status)
         }])
         let clock = ManualClock()
         let coordinator = RateLimitCoordinator(clock: clock)

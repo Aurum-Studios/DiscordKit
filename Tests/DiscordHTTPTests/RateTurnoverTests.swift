@@ -187,6 +187,68 @@ import Testing
         #expect(clock.pendingSleepCount == 0)
     }
 
+    /// A token cutoff stops new writes while an already submitted callback retains its response budget.
+    /// - Throws: Unexpected admission, response, deadline or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func submittedCallbackCompletesAfterTokenCutoff() async throws {
+        let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock)
+        let entered = TestBarrier(), finish = TestBarrier()
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in
+            entered.open()
+            try await finish.wait()
+            return HTTPResponse(status: 204)
+        }])
+        let token = try InteractionToken("cutoff")
+        let client = RESTClient(credential: .interaction(token), identity: .init(),
+                                transport: peer, coordinator: rates, clock: clock)
+        let endpoint = try InteractionEndpoints.createResponse(interactionID: .init(rawValue: 1),
+            token: token, response: .deferredMessage(ephemeral: true))
+        let tokenCutoff = clock.now.advanced(by: .seconds(1))
+        let responseDeadline = clock.now.advanced(by: .seconds(5))
+        let operation = Task {
+            try await client.execute(endpoint, deadline: responseDeadline, interactionExpiresAt: tokenCutoff)
+        }
+        do {
+            try await entered.wait()
+            try clock.advance(by: .seconds(1))
+            finish.open()
+            _ = try await operation.value
+            await #expect(throws: RateLimitFailure.deadlineExceeded) {
+                try await client.execute(endpoint, deadline: responseDeadline, interactionExpiresAt: tokenCutoff)
+            }
+            #expect(await peer.executionCount == 1)
+        } catch {
+            finish.open()
+            operation.cancel()
+            _ = await operation.result
+            await rates.close()
+            throw error
+        }
+        await rates.close()
+        #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// A send cutoff does not discard a complete response received under the original store lease.
+    /// - Throws: Unexpected grant, observation or token-reuse failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func tokenCutoffKeepsTimelyObservation() async throws {
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let identity = RateLimitIdentity()
+        let request = RateLimitRequest(identity: identity, route: "POST /callback", usesGlobalLimit: false)
+        let start = ManualClock.Instant(), cutoff = start.advanced(by: .seconds(1))
+        guard case .admitted(let grant) = try await store.reserve(request, now: start,
+                                                                   interactionExpiresAt: cutoff) else {
+            throw TestSupportFailure.scripted("Initial interaction was refused")
+        }
+        #expect(grant.expiresAt == cutoff)
+        try await store.complete(grant, status: 200, headers: [Self.bucket, Self.remaining, Self.reset], now: cutoff)
+        #expect(await store.snapshot().activeCount == 0)
+        await #expect(throws: RateLimitFailure.deadlineExceeded) {
+            _ = try await store.reserve(request, now: cutoff,
+                                        interactionExpiresAt: cutoff.advanced(by: .seconds(900)))
+        }
+    }
+
     /// An unresolved send still owns its group after a reset. A joined uncertain send must consume
     /// an allowance in that new window even when no competing caller refreshed the row first.
     /// - Throws: Unexpected preflight or cleanup failures.

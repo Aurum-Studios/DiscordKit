@@ -127,11 +127,8 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                 // without access to the producer's original message boundary.
                 let hasProvableEnd: Bool
                 switch framing {
-                case .declared: hasProvableEnd = true
-                case .unrestricted:
-                    hasProvableEnd = request.method == "HEAD" || response.statusCode == 204 ||
-                        response.statusCode == 304 || (request.method == "CONNECT" && response.statusCode < 300)
-                case .streamed, .invalid: hasProvableEnd = false
+                case .declared, .bodyless: hasProvableEnd = true
+                case .unrestricted, .streamed, .invalid: hasProvableEnd = false
                 }
                 let measure: (@Sendable (Int) -> Int64?)?
                 if let coding = response.value(forHTTPHeaderField: "Content-Encoding"),

@@ -17,6 +17,8 @@ retains the bounded response head for rate accounting. Closing a partial body ca
 a retry of an unsafe operation. The adapter delivers raw bytes, so a content coding cannot
 excuse a short response. If an upload producer closes before natural EOF, the adapter returns
 `NIOAdapterFailure.invalidRequest` without entering the submission gate or writing a prefix.
+When a 429 exceeds the native receive cap, typed REST applies the maximum supported
+global hold and closes the shared built-in rate authority before another grant.
 For a chunked reply, the decoder must observe the message end. A peer close
 after a data chunk without the terminator leaves the response incomplete,
 even if the JSON payload looks valid. A forwarded body retains that failure and

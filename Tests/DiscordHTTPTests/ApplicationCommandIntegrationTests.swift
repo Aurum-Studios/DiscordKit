@@ -63,7 +63,8 @@ import Testing
     /// Malformed success bodies fail rather than bypassing the original command/envelope/empty-response schema.
     /// Null, wrong roots and incomplete nested command lists are rejected at the transport-policy boundary.
     /// - Parameter index: Every read and mutation, including the deleted command response.
-    /// - Throws: Unexpected descriptor/setup failures fail the test; sanitized schema failures are asserted.
+    /// - Throws: Setup failures fail the test. A bodyful 204 after an unsafe send is
+    ///   uncertain; other malformed successes report invalidResponse.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: 0..<15) func malformedSuccessBodies(index: Int) async throws {
         let endpoint = try ApplicationCommandEndpointTests.catalog()[index].0
@@ -78,7 +79,10 @@ import Testing
             let coordinator = RateLimitCoordinator(clock: clock)
             let client = RESTClient(credential: .bearer(try BearerToken("synthetic")), identity: RateLimitIdentity(),
                 transport: transport, coordinator: coordinator, clock: clock, retryPolicy: .init(maximumAttempts: 1))
-            await #expect(throws: DiscordError.transport(.invalidResponse)) { try await client.execute(endpoint) }
+            let expected: DiscordError = endpoint.successStatuses.contains(204) && !bytes.isEmpty &&
+                endpoint.retrySafety == .unsafe
+                ? .unknownMutationOutcome(.connectionLostAfterSubmission) : .transport(.invalidResponse)
+            await #expect(throws: expected) { try await client.execute(endpoint) }
             #expect(await transport.executionCount == 1)
             #expect(await coordinator.snapshot().activeCount == 0)
             #expect(await coordinator.snapshot().orderedOperationsCount == 0)
@@ -87,11 +91,11 @@ import Testing
         }
     }
 
-    /// An unlisted 2xx status remains an API error even when its body matches the operation's model.
+    /// An unlisted 2xx status remains an API error with valid framing; 205 carries no body.
     /// This prevents registration, replacement or deletion from silently accepting undocumented success/status combinations.
     /// - Parameters:
     ///   - index: All 15 current operations.
-    ///   - status: Explicitly unaccepted success-class status, independent of response body validity.
+    ///   - status: Unaccepted success-class status; 205 uses an empty response body.
     /// - Throws: Unexpected descriptor/setup errors fail the test; the exact API status is asserted.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: 0..<15, [202, 205, 206])
@@ -99,7 +103,7 @@ import Testing
         let (endpoint, bytes) = try ApplicationCommandEndpointTests.catalog()[index]
         let transport = try ScriptedHTTPTransport(steps: [{ request in
             await request.body?.close()
-            return try Self.response(bytes, status: status)
+            return try Self.response(status == 205 ? Data() : bytes, status: status)
         }])
         let clock = ManualClock()
         let coordinator = RateLimitCoordinator(clock: clock)

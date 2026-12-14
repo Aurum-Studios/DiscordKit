@@ -66,7 +66,8 @@ import Testing
 
     /// Every operation rejects malformed success bodies using its original typed model or strict empty decoder.
     /// - Parameter index: Every callback/original/follow-up descriptor.
-    /// - Throws: Unexpected setup errors fail the test; safe invalid-response errors are asserted.
+    /// - Throws: Setup failures fail the test. A bodyful 204 after an unsafe send is
+    ///   uncertain; other malformed successes report invalidResponse.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: 0..<9) func malformedSuccess(index: Int) async throws {
         let endpoint = try InteractionEndpointTests.catalog()[index].0
@@ -78,7 +79,9 @@ import Testing
             let clock = ManualClock(), coordinator = RateLimitCoordinator(clock: clock)
             let client = RESTClient(credential: .interaction(try InteractionEndpointTests.token()), identity: RateLimitIdentity(),
                 transport: transport, coordinator: coordinator, clock: clock, retryPolicy: .init(maximumAttempts: 1))
-            await #expect(throws: DiscordError.transport(.invalidResponse)) { try await client.execute(endpoint) }
+            let expected: DiscordError = endpoint.successStatuses.contains(204) && endpoint.retrySafety == .unsafe
+                ? .unknownMutationOutcome(.connectionLostAfterSubmission) : .transport(.invalidResponse)
+            await #expect(throws: expected) { try await client.execute(endpoint) }
             #expect(await transport.executionCount == 1)
             #expect(await coordinator.snapshot().activeCount == 0)
             #expect(await coordinator.snapshot().orderedOperationsCount == 0)

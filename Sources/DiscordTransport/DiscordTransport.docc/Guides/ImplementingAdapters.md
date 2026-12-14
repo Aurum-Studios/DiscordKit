@@ -26,6 +26,9 @@ fail collection before the submission gate, including after a partial file. A na
 producer is valid. If your adapter decodes content, verify the original length before
 reporting completion and normalize the delivered length. A coding header by itself cannot
 prove that a byte count changed. Bodyless replies can still describe a selected representation.
+For HEAD, 204, 205 and 304, transfer no payload bytes even when metadata describes a representation.
+If a built-in adapter's receive cap ends a 429, report that bounded failure distinctly so
+REST can quarantine shared rate admission before another caller is granted.
 Forward the original stream when rebuilding response metadata. An adapter that replaces
 the stream must propagate any producer failure, even after delivering a prefix.
 

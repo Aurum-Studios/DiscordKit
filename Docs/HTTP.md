@@ -86,7 +86,11 @@ hold their partition through retries/backoff. Cross-process rate reservation alo
 does not serialize application mutations across workers: consumers must assign one
 owner/order authority where mutation ordering spans processes. Cancellation removes
 queued work. Possible sends never refund quota. Token expiry cannot recall a network
-write already in flight, so adapters must honor deadlines before new sends.
+write already in flight, so adapters must honor it before new sends. A response
+to a timely send retains its separate caller and exchange deadline.
+The shared store retains its original response-observation lease when a shorter
+interaction token cutoff governs the send. A response received before that lease
+ends can still update rate state after the token stops new writes.
 
 Parked unsafe operations hold FIFO ownership through the entire retry loop. The held count and
 byte limits mirror the waiting limits independently, both overall and per identity. Moving a waiter
@@ -238,7 +242,8 @@ a length mismatch. See [HTTP submission and completion](Transport.md#http-submis
 for decoded responses and the Foundation evidence boundary. Only explicitly safe operations may
 replay transport failures and 5xx responses. Reconcile uncertain mutations before retrying.
 Local validation and known HTTP failures remain distinct. Operation deadlines bound admission,
-retries, transport and body EOF.
+retries, transport and body EOF. A known native receive cap on a 429 also closes
+shared built-in rate admission and records the maximum supported global hold.
 
 ## Coalescing, freshness and bounded ownership
 

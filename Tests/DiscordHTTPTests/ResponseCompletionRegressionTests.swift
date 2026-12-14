@@ -252,6 +252,74 @@ struct ResponseCompletionRegressionTests {
         await rates.close()
         #expect(await peer.executionCount == 1 && clock.pendingSleepCount == 0)
     }
+
+    /// HEAD, 204, 205 and 304 cannot make a custom adapter's payload a complete bodyless reply.
+    /// - Parameter mode: Response status and replay-safety variant at the transport boundary.
+    /// - Throws: Unexpected construction, classification or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["head", "noContent", "resetContent", "notModified", "unsafeNoContent"])
+    func bodylessResponseRejectsPayload(_ mode: String) async throws {
+        let clock = ManualClock(), rates = RateLimitCoordinator(clock: clock)
+        let status = mode == "head" ? 200 : mode == "notModified" ? 304 : mode == "resetContent" ? 205 : 204
+        let method = mode == "head" ? "HEAD" : mode == "notModified" ? "GET" : "POST"
+        let unsafe = mode == "unsafeNoContent"
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in
+            let stream = try RequestBody(bytes: Data("x".utf8), contentType: "text/plain").makeStream()
+            let fields = mode == "head" || mode == "notModified"
+                ? [HTTPHeader(name: "Content-Length", value: "100")] : []
+            return HTTPResponse(status: status, headers: fields, body: stream)
+        }])
+        let client = RESTClient(credential: .none, identity: .init(), transport: peer,
+                                coordinator: rates, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let endpoint = try Endpoint(method: method, path: ["bodyless"], authentication: .none,
+                                    successStatuses: [status == 304 ? 200 : status],
+                                    retrySafety: unsafe ? .unsafe : .safe, decode: { $0 })
+        do {
+            _ = try await client.execute(endpoint)
+            Issue.record("Accepted payload bytes on a bodyless response")
+        } catch DiscordError.transport(.invalidResponse) where !unsafe {
+        } catch DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission) where unsafe {
+        } catch {
+            await rates.close()
+            throw error
+        }
+        #expect(await peer.executionCount == 1)
+        await rates.close()
+        #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// A response chunk larger than its declared receive bound can hide body-only global 429 fields.
+    /// - Throws: Unexpected transport, rate observation or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func oversized429ResponseChunkClosesAuthority() async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let stream = try BodyStream(maximumChunkBytes: 1, next: { Data("{}".utf8) }, close: {})
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in HTTPResponse(status: 429, body: stream) }])
+        let client = RESTClient(credential: .none, identity: identity, transport: peer,
+                                coordinator: rates, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let endpoint = try Endpoint(method: "POST", path: ["bounded"], authentication: .none,
+                                    retrySafety: .unsafe, decode: { $0 })
+        await #expect(throws: DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)) {
+            try await client.execute(endpoint)
+        }
+        do {
+            let decision = try await store.reserve(.init(identity: identity, route: "GET /other"),
+                                                   now: clock.now.advanced(by: .seconds(2)))
+            if case .admitted(let grant) = decision {
+                try await store.release(grant, outcome: .notSent, now: clock.now.advanced(by: .seconds(2)))
+            }
+            Issue.record("Oversized response chunk left shared admission available")
+        } catch RateLimitFailure.coordinatorUnavailable {
+        } catch {
+            await rates.close()
+            throw error
+        }
+        #expect(await peer.executionCount == 1)
+        await rates.close()
+        #expect(await store.snapshot().activeCount == 0 && clock.pendingSleepCount == 0)
+    }
 }
 
 extension ResponseCompletionRegressionTests {

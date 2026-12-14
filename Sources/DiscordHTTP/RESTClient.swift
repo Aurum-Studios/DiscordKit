@@ -188,8 +188,9 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                                                       allowsRetries: Bool, evidence: HTTPSubmissionEvidence) async throws -> Response {
         return try await DiscordLog.withOperation("http.execution", event: "http.operation") {
             DiscordLog.makeLogger("http.execution").debug("REST execution started", metadata: ["dk.event": "http.execute.started"])
-            let cutoff = [deadline, interactionExpiresAt].compactMap { $0 }.min()
-            let context = TransportContext(clock: clock, deadline: cutoff)
+            // Token expiry fences a new send, but a timely submitted response keeps
+            // the caller's separate completion deadline.
+            let context = TransportContext(clock: clock, deadline: deadline)
             try context.check()
             try endpoint.validateCredential(credential)
             if case .webhook = endpoint.pathCredential, endpoint.usesGlobalLimit, egress == nil {
@@ -217,9 +218,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                     let exchange: @Sendable () async throws -> (data: Data, value: Response) = {
                         let generation = await self.cache?.generation()
                         let exchangeLimit = self.clock.now.advanced(by: self.maximumExchangeDuration)
-                        let maximumDeadline = min(exchangeLimit, interactionExpiresAt ?? exchangeLimit)
                         let shared = endpoint.readPolicy?.coalescing == true && self.coalescer != nil
-                        let sharedDeadline = shared ? maximumDeadline : min(deadline ?? maximumDeadline, maximumDeadline)
+                        let sharedDeadline = shared ? exchangeLimit : min(deadline ?? exchangeLimit, exchangeLimit)
                         let started = self.clock.now
                         let reply = try await self.perform(endpoint, deadline: sharedDeadline, interactionExpiresAt: interactionExpiresAt, evidence: evidence,
                                                            allowsRetries: allowsRetries)
@@ -350,12 +350,15 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             }
         } }
         if endpoint.retrySafety == .unsafe {
+            // The outer FIFO lease may wait for token expiry; an acquired lease
+            // does not shorten completion of a send that already began.
+            let orderingDeadline = min(deadline, interactionExpiresAt ?? deadline)
             guard let phaseTiming else {
-                return try await coordinator.withOrdering(request: rateRequest(endpoint, ordering: true), deadline: deadline, operation: operation)
+                return try await coordinator.withOrdering(request: rateRequest(endpoint, ordering: true), deadline: orderingDeadline, operation: operation)
             }
             let ordering = phaseTiming.begin(.ordering)
             do {
-                return try await coordinator.withOrdering(request: rateRequest(endpoint, ordering: true), deadline: deadline) {
+                return try await coordinator.withOrdering(request: rateRequest(endpoint, ordering: true), deadline: orderingDeadline) {
                     ordering.end()
                     return try await operation()
                 }
@@ -421,7 +424,8 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             admission?.end(Self.intervalOutcome(for: error))
             throw error
         }
-        let gate = HTTPSubmissionGate(context: context, expiresAt: reservation.expiresAt)
+        let gate = HTTPSubmissionGate(context: context,
+            expiresAt: min(reservation.expiresAt, interactionExpiresAt ?? reservation.expiresAt))
         gate.captureResponseHead()
         let request: HTTPRequest
         let construction = phaseTiming?.begin(.construction)
@@ -473,8 +477,13 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             do {
                 if let head = gate.takeResponseHead() {
                     // Even an unreadable body can carry a binding restriction in its final head.
-                    // Keep the original submission uncertainty and bypass the rejection retry path.
-                    try await coordinator.complete(reservation, status: head.status, headers: head.headers)
+                    // A native receive cap may also conceal a body-only global delay.
+                    // Close shared admission before another coordinator can use that missing evidence.
+                    let bounded429 = head.status == 429 && isResponseLimitFailure(error)
+                    if bounded429 { await coordinator.invalidateRateEvidence() }
+                    try await coordinator.complete(reservation, status: head.status, headers: head.headers,
+                                                   retryAfter: bounded429 ? .seconds(2_592_000) : nil,
+                                                   global: bounded429)
                 } else {
                     try await coordinator.release(reservation, outcome: submitted ? .uncertain : .notSent)
                 }
@@ -513,10 +522,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             // A 429 body that exceeds the agreed receive bound may conceal a
             // longer or global restriction. Apply its head, then stop new
             // admissions rather than silently learning a shorter allowance.
-            let bodyExceededLimit: Bool
-            if let error = error as? DiscordError, case .transport(.limitExceeded) = error {
-                bodyExceededLimit = response.status == 429
-            } else { bodyExceededLimit = false }
+            let bodyExceededLimit = response.status == 429 && isResponseLimitFailure(error)
             if let timing, let bodyStarted {
                 timing.record(.httpBody, since: bodyStarted, outcome: OperationTiming.outcome(for: failure))
             }
@@ -644,6 +650,15 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         if expired { return TransportFailure.deadlineExceeded }
         if let error = error as? DiscordError { return error }
         return DiscordError.transport(.connectionFailed)
+    }
+
+    /// Identifies a bounded response read whose unread bytes may conceal rate fields.
+    /// - Parameter error: REST collection or a built-in adapter's redacted receive failure.
+    /// - Returns: True only for an explicit response-size limit, not a connection loss or upload refusal.
+    private func isResponseLimitFailure(_ error: any Error) -> Bool {
+        if let error = error as? DiscordError, case .transport(.limitExceeded) = error { return true }
+        if let failure = error as? TransportFailure, case .chunkTooLarge = failure { return true }
+        return (error as? any HTTPTransportResponseLimitFailure)?.isResponseLimitExceeded == true
     }
 
     /// Builds the common rate/order partition, including declared global exemptions and egress.

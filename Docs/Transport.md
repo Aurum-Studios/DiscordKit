@@ -62,9 +62,11 @@ transparent request replay or socket migration.
 
 ## HTTP submission and completion
 
-A rate grant controls when a new send may begin. An earlier caller, exchange or interaction cutoff
-wins. The gate closes at equality. After upload collection NIO claims the gate on the event loop
-immediately before submitting the first request head. Foundation claims it at transfer to URLSession,
+A rate grant controls when a new send may begin. The earliest caller, exchange, grant or interaction
+cutoff wins for that new send. The gate closes at equality. A timely interaction send can finish
+after token expiry under its separate caller and exchange response deadline. After upload
+collection NIO claims the gate on the event loop immediately before submitting the first
+request head. Foundation claims it at transfer to URLSession,
 the last observable boundary. That cannot establish when a physical packet left the device.
 Neither adapter shortens the remaining response read budget to the grant lifetime.
 
@@ -84,7 +86,8 @@ keeps its cancellation result. Neither path permits the adapter to transmit a pr
 
 A closed iterator can return `nil` after either natural completion or forced termination. Only
 a natural end can establish completion. REST also checks framing. A bodyless HEAD or 304 can
-describe another representation. Otherwise a positive `Content-Length` requires a stream,
+describe another representation; 204 and [205](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.6)
+also transfer no content. Otherwise a positive `Content-Length` requires a stream,
 and raw bytes must match the declared count even if a coding is present. A chunked response
 needs proof of its final boundary from the original producer. URLSession can normalize a
 chunked response to an identity-coded stream with no declared length and return EOF after
@@ -123,11 +126,14 @@ error-diagnostic retention limit does not truncate this rate observation. If can
 arrives after natural EOF while producer cleanup joins, REST commits the complete
 restriction before returning the caller's cancellation outcome. Incomplete bodies remain
 uncertain and can contribute only trustworthy restrictions from the response head. If a
-429 body exceeds the configured receive cap, or complete JSON exceeds the bounded parser's
-depth or node limits, REST commits its trustworthy head with the maximum supported
-30-day global hold, invalidates the shared built-in authority and permits no automatic
-retry. A complete rejection remains inspectable as
-an API error; an interrupted oversized body keeps mutation uncertainty.
+429 body exceeds REST's, a built-in adapter's, or the source stream's receive cap, or complete JSON
+exceeds the bounded parser's depth or node limits, REST closes shared built-in
+admission before another grant and commits the trustworthy head with the maximum
+supported 30-day global hold. It permits no automatic retry. A complete rejection remains
+inspectable as an API error; an interrupted oversized body keeps mutation uncertainty.
+For HEAD, 204, 205 and 304, a returned body stream must reach natural EOF with zero
+bytes. A representation `Content-Length` on HEAD or 304 does not authorize
+payload delivery from a custom adapter.
 
 Report a full pool before entering the gate. Typed REST preserves the built-in pool error without
 retrying. Once submission begins, the same certainty about non-delivery is unavailable.

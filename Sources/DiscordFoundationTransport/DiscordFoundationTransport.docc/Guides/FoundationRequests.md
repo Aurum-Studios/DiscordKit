@@ -15,6 +15,8 @@ entered. It is emitted when that call returns or throws, before processing its r
 If all operation slots are in use, typed REST preserves `FoundationTransportFailure.admissionRejected`.
 If an advertised body exceeds the cap after submission, the adapter retains the normalized response
 head for rate accounting. REST considers each numeric delay when URLSession combines repeated fields.
+For a 429 at the native receive cap, REST applies the maximum supported global hold and
+closes shared built-in admission because unread body fields may be more restrictive.
 Closing the session while a response is incomplete leaves a submitted mutation uncertain.
 Closing the upload source before natural EOF fails locally with `FoundationTransportFailure.invalidRequest`.
 

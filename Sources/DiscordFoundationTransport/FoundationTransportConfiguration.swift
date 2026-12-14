@@ -73,6 +73,14 @@ extension FoundationTransportFailure: HTTPTransportAdmissionFailure {
     package var isPreflightRefusal: Bool { self == .admissionRejected || self == .invalidRequest }
 }
 
+extension FoundationTransportFailure: HTTPTransportResponseLimitFailure {
+    /// After a final response head, this case identifies a receive cap; upload caps have no head.
+    package var isResponseLimitExceeded: Bool {
+        if case .bodyLimitExceeded = self { return true }
+        return false
+    }
+}
+
 /// Converts platform errors to stable numeric diagnostics without NSError userInfo.
 /// - Parameter error: Original failure, potentially containing a sensitive URL.
 /// - Returns: Cancellation and owned failures unchanged, otherwise a numeric failure.
