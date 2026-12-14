@@ -120,8 +120,10 @@ On pressure the store retires complete identity and major groups only after thei
 restrictions and any known token lifetime end. Missing lifetime information allows safe idle retirement.
 Bounded template hints retain grouping across majors without copying positive quota. The store
 compares each retired template with live aliases and rechecks every alias that moves to another hash.
-A contradiction discards the hints and requires conservative discovery. A pending grant that relied
-on a discarded hint must return through admission. A blank bucket name cannot confirm a mapping.
+A contradiction discards the hints and requires conservative discovery. A grant that uses a hint
+must recheck admission when a conflicting observation is pending or the hint was withdrawn.
+A hint can allow one probe. Its possible debit remains charged against plausible sibling windows
+until a timely hash confirms where the send belongs. A blank bucket name cannot confirm a mapping.
 
 While a probe is unresolved, the store keeps the sibling group together. If a sibling could have refilled
 before the probe finished, its debit stays charged through a full interval from completion or
@@ -200,8 +202,10 @@ of the current hash can update the refill policy. An older overlapping reply can
 restrictions brought in by migration.
 
 A late 401 or 403 with zero remaining still exhausts the window. When a late change abandons a
-hash, that zero also covers an older request that re-creates the hash. A stale 200 cannot teach
-new allowance. A rejection's restrictive fields survive loss of the response body.
+hash, that zero also covers an older request that re-creates the hash. An explicit lower limit
+on a late 401, 403 or 429 can tighten a measured bucket. A late reply cannot raise the limit
+or supply a cold route with positive refill capacity. A stale 200 cannot teach new allowance.
+The authority retains known restrictive headers even if the response body fails.
 
 An eligible retry goes back through admission. A complete rejection after grant expiry ends the
 unsafe attempt. Forced close, inconsistent framing or an oversized reply keeps a submitted mutation

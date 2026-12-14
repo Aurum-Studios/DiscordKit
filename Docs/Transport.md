@@ -93,13 +93,18 @@ NIO bounds headers at the decoder. Foundation exposes URLSession's normalized fi
 
 Foundation requests `Accept-Encoding: identity` unless the caller sets a preference. This avoids
 requesting a transformation by default and can increase transfer size. URLSession may still
-decode a response. For a coded response with a declared length, typed REST requires matching
-wire and delivered byte counts from the same task after EOF. The adapter uses an available
-single HTTP/1 transaction measurement when framing permits a byte comparison. It stores
+decode a response. For a coded response with a declared length, the producer checks the wire
+count against the header and the decoded count against the bytes it read. It uses an available
+single HTTP/1 transaction measurement when framing permits a byte comparison. It retains
 counts and the task identifier only. Protocol framing can make other measurements incomparable.
-Missing or inconclusive evidence leaves an unsafe operation uncertain. For custom transports
-that decode content, validate the original framing first and supply metadata consistent with
-the bytes transferred to REST.
+
+URLSession may surface a network failure first. If it reports EOF on a short stream or
+the producer cannot verify the declared size, the read fails with
+`FoundationTransportFailure.invalidResponse`. A caller forwarding that stream as an upload
+must abandon the new request. Rebuilding an `HTTPResponse` with that same stream
+preserves its measurement for typed REST. An unsafe operation with an unverified reply stays
+uncertain. Custom decoders must validate the original framing and supply metadata consistent
+with the bytes transferred to REST.
 
 When `URLSession.bytes(for:delegate:)` throws before returning a head, REST retains the debit
 and uncertainty. A separate metrics observer may see response metadata on some systems.

@@ -10,8 +10,9 @@ copyright:end -->
 ## Unreleased
 
 - Reject interrupted uploads before sending any bytes. A short or unverified 429 leaves
-  an unsafe write uncertain. Foundation HTTP requests identity encoding by default and
-  honors explicit preferences. See the [migration notes](Migration.md#200-work-in-progress).
+  an unsafe write uncertain. Foundation checks the original stream before an upload can
+  reuse it. HTTP requests use identity encoding by default on Foundation and honor explicit
+  preferences. See the [migration notes](Migration.md#200-work-in-progress).
 
 - Preserve rate restrictions across duplicate fields, overlapping bucket changes and
   alias retirement. Recheck queued requests when an in-flight sibling can confirm spare

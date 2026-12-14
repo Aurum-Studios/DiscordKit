@@ -31,9 +31,10 @@ after submission still requires reconciliation, even if the server sent a 429 he
 Foundation HTTP requests `Accept-Encoding: identity` by default. Update outbound-header fixtures
 and account for potentially larger transfers. An explicit preference is honored. A compressed
 reply with a declared length requires comparable wire and decoded byte counts for typed REST
-to accept it. When native evidence is unavailable, an unsafe write stays uncertain. Custom
-decoders should validate the original representation and report framing that matches their
-delivered bytes. See [transport completion](Transport.md#http-submission-and-completion).
+to accept it. When native evidence is unavailable, an unsafe write stays uncertain. Expect
+a failed body read if Foundation cannot verify a declared length. Forward the original stream
+when rebuilding response metadata. If you transform the body, validate its original framing,
+propagate read failures and report the size of the delivered bytes. See [transport completion](Transport.md#http-submission-and-completion).
 
 Keep rate metadata intact across adapter boundaries. Identical duplicates and comma-joined
 rate fields are equivalent. Conflicting observations can delay admission until the latest
