@@ -31,7 +31,17 @@ This example opens no connection. ``GatewayShard`` owns actual injected socket w
 
 ``GatewayEndpoints`` exposes authenticated discovery, and ``GatewayDiscovery`` validates the recommended shard count and session-start limit. Choose a fixed subset of indices and a finite local maximum. Public bot identity, topology generation, shard index and shard count form a complete source identity.
 
-All workers for a bot credential share startup admission and opcode authority. Identify consumes server allowance before the write and is not refunded after uncertain submission. Resume follows its distinct retained-session path. A discovery reset is not an indefinitely recurring replenishment timer; refresh current discovery when required by the coordinator.
+All workers for a bot credential share startup admission and opcode authority. Identify consumes server allowance before the write and is not refunded after uncertain submission. Resume follows its distinct retained-session path. A failed dial before any socket is established keeps the validated session ID, sequence and Resume URL, so bounded replacements still target Resume. An established generic socket continues to require fresh Identify after close; explicit invalidation and close codes 4007/4009 retain their existing reset rule. A discovery reset is not an indefinitely recurring replenishment timer; refresh current discovery when required by the coordinator.
+
+``GatewayShardSnapshot/awaitingReadyFor`` measures time since a successful Identify
+or Resume adapter write while that generation awaits READY or RESUMED. Heartbeat
+ACKs alone leave the phase identifying or resuming and do not trigger another
+Identify or replenish its start allowance. Call
+``GatewayShardSnapshot/isReadinessDelayed(after:)`` with a positive threshold
+for an operator alert; equality qualifies. Before write, after readiness, and
+at retirement the age is nil. A quiet ready shard therefore stays ready with
+no waiting age, while reconnecting and draining shards report degraded state.
+The snapshot is sampled, so inspect live ownership again before admitting work.
 
 Use one lease authority to prevent duplicate shard ownership. Distributed workers need a common atomic, fail-closed store with expiry and fencing. Before changing shard count/topology, drain old owners explicitly; assigning another generation label alone does not stop an old socket.
 

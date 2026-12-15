@@ -9,6 +9,13 @@ copyright:end -->
 
 ## Unreleased
 
+- Retain a validated Gateway Resume session and last sequence across failed
+  pre-socket dials, without consuming another Identify start. Snapshot readiness
+  age begins only after a confirmed Identify or Resume write; 180 ACKs alone do
+  not imply READY or start a new authentication loop. Caller-selected positive
+  thresholds expose a delayed wait while quiet ready shards stay clear.
+  [Gateway readiness](Gateway.md#sharded-gateway-lifecycle-dispatches-and-requests)
+
 - Serialize Gateway lease renewal with frame, heartbeat and application
   validation. Capped external leases renew against their issued expiry;
   old-ticket expiry retires readiness and wakes waiters before a held return.

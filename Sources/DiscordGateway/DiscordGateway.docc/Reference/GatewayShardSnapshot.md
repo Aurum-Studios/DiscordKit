@@ -7,6 +7,7 @@
 ### Instance properties
 
 - ``DiscordGateway/GatewayShardSnapshot/applicationWrites``
+- ``DiscordGateway/GatewayShardSnapshot/awaitingReadyFor``
 - ``DiscordGateway/GatewayShardSnapshot/bufferedBytes``
 - ``DiscordGateway/GatewayShardSnapshot/bufferedEvents``
 - ``DiscordGateway/GatewayShardSnapshot/hasResumableSession``
@@ -14,6 +15,10 @@
 - ``DiscordGateway/GatewayShardSnapshot/phase``
 - ``DiscordGateway/GatewayShardSnapshot/sequence``
 - ``DiscordGateway/GatewayShardSnapshot/socketGeneration``
+
+### Instance methods
+
+- ``DiscordGateway/GatewayShardSnapshot/isReadinessDelayed(after:)``
 
 ## See Also
 

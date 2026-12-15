@@ -32,6 +32,8 @@ public enum GatewayFailure: Error, Equatable, Sendable {
 }
 
 /// Explicit phases for one socket/session lifecycle, independently testable without I/O.
+/// `identifying` and `resuming` remain pending through heartbeat ACKs until READY or
+/// RESUMED; neither ACK receipt nor elapsed waiting time starts another Identify.
 public enum GatewayPhase: String, Sendable, CaseIterable {
     case disconnected, connecting, awaitingHello, identifying, resuming, ready
     case reconnecting, draining, stopped

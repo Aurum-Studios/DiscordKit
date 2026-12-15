@@ -70,9 +70,22 @@ control contract permits. Outgoing application commands use the finite typed
 Disconnects use a finite total-run retry budget by default and capped jittered
 backoff. An explicit healthy-session policy can renew that local budget as described
 below. Session IDs, last sequence and trusted resume URLs support Resume; invalid
-sessions choose Resume or fresh Identify according to the server's boolean. Fatal authentication,
+sessions choose Resume or fresh Identify according to the server's boolean. A
+failed dial before any socket is established retains the validated session ID,
+last sequence and Resume URL; bounded retries keep targeting that URL without
+spending another Identify. An established generic socket still clears Resume
+state, as do a non-resumable opcode 9 and close codes 4007/4009. Fatal authentication,
 intent, version and shard configuration close codes terminate instead of consuming
 starts indefinitely. Unknown codes follow conservative reconnect behavior.
+
+`GatewayShardSnapshot.awaitingReadyFor` is a sampled duration since a successful
+Identify or Resume adapter write while that generation waits for READY or RESUMED.
+It is nil before the write, after readiness and at retirement. ACK-only traffic
+keeps `.identifying` or `.resuming`; it does not create a timeout-driven Identify
+loop or refill startup quota. `isReadinessDelayed(after:)` accepts a caller-chosen
+positive threshold and reports true at equality. Operators can distinguish a
+waiting generation from `.ready`, and a retired `.reconnecting` or `.draining`
+generation from either. A quiet ready shard remains ready without a waiting age.
 
 The optional transport `WebSocketSessionConnection` exposes peer numeric close codes
 and reconnect closure. Foundation and NIO implement it and preserve peer codes through

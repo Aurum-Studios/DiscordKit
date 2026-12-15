@@ -75,15 +75,27 @@ public struct GatewayShardConfiguration: Sendable {
 }
 
 /// Nonsecret operational state; it deliberately excludes token, session ID, URL and payloads.
+/// A sampled waiting age is distinct from READY and carries no automatic retry policy.
 public struct GatewayShardSnapshot: Sendable {
     public let phase: GatewayPhase
     public let socketGeneration: UInt64
     public let sequence: Int64?
     public let hasResumableSession: Bool
+    /// Time since the current generation's successful Identify or Resume adapter write,
+    /// while awaiting READY or RESUMED. Nil before write, after readiness or retirement.
+    public let awaitingReadyFor: Duration?
     public let bufferedEvents: Int
     public let bufferedBytes: Int
     public let pendingRequests: Int
     public let applicationWrites: Int
+
+    /// Applies a caller-selected positive readiness alert threshold to this snapshot.
+    /// - Parameter threshold: Strictly positive age to flag; nonpositive values return false.
+    /// - Returns: True at equality or above while Identify or Resume awaits readiness.
+    public func isReadinessDelayed(after threshold: Duration) -> Bool {
+        guard threshold > .zero, let awaitingReadyFor else { return false }
+        return awaitingReadyFor >= threshold
+    }
 }
 
 /// First terminal origin fixes whether a later Stop may replace a peer or owner failure.
@@ -188,6 +200,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     private var sessionID: String?
     private var resumeURL: URL?
     private var sequence: Int64?
+    /// Successful authentication write time in the injected clock domain; never a retry timer.
+    private var awaitingReadySince: C.Instant?
     private var heartbeatPending = false
     /// Optional bounded same-generation certificate; absent under the compatible total-run default.
     private var recoveryHealth: GatewayRecoveryHealth<C.Instant>?
@@ -348,11 +362,17 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     }
 
     /// Returns a nonsecret snapshot without suspending or running handlers.
-    /// - Returns: Current lifecycle/generation/sequence and bounded event accounting.
+    /// Readiness age is sampled from the injected clock only after a confirmed auth write.
+    /// - Returns: Current lifecycle/generation/sequence, readiness age and bounded event accounting.
     public func snapshot() -> GatewayShardSnapshot {
-        GatewayShardSnapshot(phase: state.phase, socketGeneration: generation, sequence: sequence,
+        let awaitingReadyFor: Duration?
+        if (state.phase == .identifying || state.phase == .resuming),
+           retiredGeneration != generation, let awaitingReadySince {
+            awaitingReadyFor = max(.zero, awaitingReadySince.duration(to: clock.now))
+        } else { awaitingReadyFor = nil }
+        return GatewayShardSnapshot(phase: state.phase, socketGeneration: generation, sequence: sequence,
             hasResumableSession: sessionID != nil && sequence != nil && resumeURL != nil,
-            bufferedEvents: events.count, bufferedBytes: bufferedBytes,
+            awaitingReadyFor: awaitingReadyFor, bufferedEvents: events.count, bufferedBytes: bufferedBytes,
             pendingRequests: requests.pending.count, applicationWrites: applicationWrites)
     }
 
@@ -549,6 +569,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
 
     /// Owns sequential socket generations and a finite retry allowance under the explicitly selected policy.
     /// Healthy-session credit never bypasses fatal/ownership/continuity classification or shared startup admission.
+    /// Pre-socket dial failures retain validated Resume state; established generic sockets do not.
     /// - Throws: Cancellation or terminal protocol/ownership failures; transient errors consume retries.
     private func connectionLoop() async throws {
         var retries = 0
@@ -557,6 +578,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             guard generation < UInt64.max else { throw GatewayFailure.staleGeneration }
             generation += 1
             retiredGeneration = nil
+            awaitingReadySince = nil
             retirementOrigin = nil
             DiscordLog.makeLogger("gateway.session").debug("Gateway connection attempt started", metadata: ["dk.event": "gateway.connection.started"])
             requests.reset(); sentAt.removeAll(); presenceSentAt.removeAll()
@@ -584,7 +606,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                 let code = await (socket as? any WebSocketSessionConnection)?.peerCloseCode()
                 await closingConnection?.value
                 closingConnection = nil
-                if !(socket is any WebSocketSessionConnection) { clearSession() }
+                // A failed dial has no socket to invalidate a previously validated Resume session.
+                // An established generic socket still requires a fresh Identify after ordinary close.
+                if let socket, !(socket is any WebSocketSessionConnection) { clearSession() }
                 connection = nil
                 DiscordLog.makeLogger("gateway.session").trace("Gateway connection generation cleaned up", metadata: ["dk.event": "gateway.connection.cleaned", "dk.resumable": .stringConvertible(sessionID != nil && sequence != nil && resumeURL != nil)])
                 if firstOrigin == .failure {
@@ -810,6 +834,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                 DiscordLog.makeLogger("gateway.session").notice("Gateway session resumed", metadata: ["dk.event": "gateway.session.resumed"])
             }
             if name == "READY" || name == "RESUMED" {
+                awaitingReadySince = nil
                 recoveryHealth?.ready(at: clock.now)
                 reconnectInterval?.end(); reconnectInterval = nil
             }
@@ -904,6 +929,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         if retiredGeneration != active {
             retiredGeneration = active
             retirementOrigin = draining ? .stop : cancelled ? .cancellation : .failure
+            awaitingReadySince = nil
             recoveryHealth?.end(at: instant)
             requests.reset()
             wakeRenewalWaiters()
@@ -1002,6 +1028,13 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         sentAt.append(now)
         try await socket.send(.text(String(decoding: bytes, as: UTF8.self)), context:
             TransportContext(clock: clock, deadline: clock.now.advanced(by: configuration.writeTimeout)))
+        // The adapter-confirmed authentication write starts observation only if its
+        // generation still waits. READY/RESUMED may have arrived during the await.
+        if (opcode == 2 && state.phase == .identifying) || (opcode == 6 && state.phase == .resuming) {
+            if running, generation == active, retiredGeneration != active, awaitingReadySince == nil {
+                awaitingReadySince = clock.now
+            }
+        }
         // Start only at adapter-confirmed write completion. An ACK already received before
         // confirmation has no honest measurable confirmation-to-ACK interval.
         if observeHeartbeat, heartbeatPending {
@@ -1374,7 +1407,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         for entry in events { entry.interval?.end(.cancelled) }
         heartbeatInterval?.end(.cancelled); heartbeatInterval = nil
         reconnectInterval?.end(interruptedOutcome); reconnectInterval = nil
-        events.removeAll(); bufferedBytes = 0; heartbeatPending = false; recoveryHealth = nil; clearSession()
+        events.removeAll(); bufferedBytes = 0; heartbeatPending = false; recoveryHealth = nil
+        awaitingReadySince = nil; clearSession()
         terminalOwnershipFailure = nil
         if state.phase == .draining { _ = try? state.apply(.closed) }
         else if state.phase != .stopped { _ = try? state.apply(.fatal) }

@@ -87,6 +87,271 @@ struct GatewayRuntimeTests {
         #expect(fixture.clock.pendingSleepCount == 0)
     }
 
+    /// A failed pre-socket dial cannot discard a validated Resume session or spend another Identify.
+    /// Two finite dial failures follow one READY and a later dispatch before the successful replacement.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func failedDialRetainsResume() async throws {
+        let identified = TestBarrier(), resumed = TestBarrier(), completed = TestBarrier(), idle = TestBarrier()
+        let first = GatewayTestSocket(steps: [
+            { .text(helloPayload) },
+            { try await identified.wait(); return .text(readyPayload) },
+            { .text(#"{"op":0,"s":2,"t":"FUTURE","d":null}"#) },
+            { .text(#"{"op":7,"d":null}"#) }
+        ], onSend: { if $0.opcode == 2 { identified.open() } })
+        let last = GatewayTestSocket(steps: [
+            { .text(helloPayload) },
+            { try await resumed.wait(); return .text(#"{"op":0,"s":3,"t":"RESUMED","d":{}}"#) },
+            { try await idle.wait(); return nil }
+        ], onSend: { if $0.opcode == 6 { resumed.open() } })
+        let discovery = try GatewayDiscovery(json: JSONValue.parse("""
+        {"url":"wss://gateway.discord.gg/","shards":2,"session_start_limit":
+        {"total":1,"remaining":1,"reset_after":0,"max_concurrency":1}}
+        """))
+        let fixture = try makeRuntime(sockets: [first, last], retries: 3, jitter: 0,
+            failedAttempts: [1, 2], discovery: discovery)
+        let run = Task {
+            defer { completed.open() }
+            try await fixture.shard.run()
+        }
+        let resumeSubmitted = await withTaskGroup(of: Bool.self) { group in
+            group.addTask { try? await resumed.wait(); return true }
+            group.addTask { try? await completed.wait(); return false }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        let firstSent = await first.sent, lastSent = await last.sent
+        let authenticate = (firstSent + lastSent).filter { $0.opcode == 2 || $0.opcode == 6 }
+        let opcodes = authenticate.map(\.opcode)
+        let identifyRemaining = await fixture.startup.remainingStarts()
+        var lastSequencePreserved = false
+        if let resume = authenticate.last, case .object(let body) = resume.data {
+            lastSequencePreserved = body["seq"] == gatewayNumber(2)
+        }
+        #expect(resumeSubmitted && opcodes == [2, 6] && identifyRemaining == 0 && lastSequencePreserved)
+        let urls = await fixture.transport.urls
+        #expect(urls.count == 4 && urls.first?.host == "gateway.discord.gg")
+        #expect(urls.dropFirst().allSatisfy { $0.host == "resume.discord.gg" })
+        if resumeSubmitted {
+            var ready = false
+            for _ in 0..<10_000 {
+                if await fixture.shard.snapshot().phase == .ready { ready = true; break }
+                await Task.yield()
+            }
+            #expect(ready)
+            #expect(await fixture.shard.snapshot().socketGeneration == 4)
+            await fixture.shard.stop()
+            try await run.value
+        } else { _ = try? await run.value }
+        #expect(await fixture.leases.retainedLeaseCount() == 0)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// One hundred eighty ACKs without READY/RESUMED do not restart authentication.
+    /// The observed age starts only at the confirmed Identify or Resume adapter write.
+    /// - Parameter resuming: Exercises Resume after an initial READY when true.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func ackOnlyIdentifyIsObservable(resuming: Bool) async throws {
+        let startACKs = TestBarrier(), acksDrained = TestBarrier(), completed = TestBarrier(), idle = TestBarrier()
+        let readyGate = TestBarrier(onWaitScheduled: { acksDrained.open() })
+        var steps: [GatewayTestSocket.Step] = [{ .text(quietHelloPayload) }]
+        for _ in 0..<180 {
+            steps.append({ try await startACKs.wait(); return .text(#"{"op":11,"d":null}"#) })
+        }
+        steps.append({ try await readyGate.wait(); return .text(resuming
+            ? #"{"op":0,"s":3,"t":"RESUMED","d":{}}"# : readyPayload) })
+        steps.append({ try await idle.wait(); return nil })
+        let waitingSocket = GatewayTestSocket(steps: steps)
+        let initialAuthenticated = TestBarrier()
+        let first = GatewayTestSocket(steps: [
+            { .text(quietHelloPayload) },
+            { try await initialAuthenticated.wait(); return .text(readyPayload) },
+            { .text(#"{"op":0,"s":2,"t":"FUTURE","d":null}"#) },
+            { .text(#"{"op":7,"d":null}"#) }
+        ], onSend: { if $0.opcode == 2 { initialAuthenticated.open() } })
+        let configuration = try GatewayShardConfiguration(maximumReconnectAttempts: resuming ? 1 : 0,
+            leaseLifetime: .seconds(3_600))
+        let fixture = try makeRuntime(sockets: resuming ? [first, waitingSocket] : [waitingSocket],
+            jitter: 0, configuration: configuration)
+        let run = Task {
+            defer { completed.open() }
+            try await fixture.shard.run()
+        }
+        do {
+            let expected: GatewayPhase = resuming ? .resuming : .identifying
+            let initial = try await waitForRuntimeSnapshot(fixture.shard) {
+                $0.phase == expected && $0.awaitingReadyFor != nil
+            }
+            #expect(initial.socketGeneration == (resuming ? 2 : 1))
+            #expect(initial.awaitingReadyFor == .zero)
+            startACKs.open()
+            let allACKsProcessed = await withTaskGroup(of: Bool.self) { group in
+                group.addTask { try? await acksDrained.wait(); return true }
+                group.addTask { try? await completed.wait(); return false }
+                let first = await group.next() ?? false
+                group.cancelAll()
+                return first
+            }
+            guard allACKsProcessed else { throw TestSupportFailure.scripted("ACK-only run ended before READY gate") }
+            #expect(readyGate.waitingCount == 1)
+            #expect(await waitingSocket.readIndex == 182)
+            let waiting = await fixture.shard.snapshot()
+            #expect(waiting.phase == expected && waiting.socketGeneration == initial.socketGeneration)
+            #expect(waiting.awaitingReadyFor == .zero)
+            try fixture.clock.advance(by: .seconds(180))
+            let delayed = await fixture.shard.snapshot()
+            #expect(delayed.phase == expected && delayed.socketGeneration == initial.socketGeneration)
+            #expect(delayed.awaitingReadyFor == .seconds(180))
+            #expect(delayed.isReadinessDelayed(after: .seconds(180)))
+            #expect(!delayed.isReadinessDelayed(after: .seconds(181)))
+            #expect(!delayed.isReadinessDelayed(after: .zero))
+            let initialSent = await first.sent, waitingSent = await waitingSocket.sent
+            let opcodes = (initialSent + waitingSent).filter { $0.opcode == 2 || $0.opcode == 6 }.map(\.opcode)
+            #expect(opcodes == (resuming ? [2, 6] : [2]))
+            #expect(await fixture.startup.remainingStarts() == 99)
+            readyGate.open()
+            let ready = try await waitForRuntimeSnapshot(fixture.shard) { $0.phase == .ready }
+            #expect(ready.awaitingReadyFor == nil)
+            #expect(!ready.isReadinessDelayed(after: .seconds(1)))
+            await fixture.shard.stop()
+            try await run.value
+        } catch {
+            await fixture.shard.stop()
+            _ = try? await run.value
+            throw error
+        }
+        #expect(await fixture.leases.retainedLeaseCount() == 0)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// A quiet READY shard has no readiness age even as virtual time advances.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func quietReadyShardHasNoReadinessAge() async throws {
+        let authenticated = TestBarrier(), idle = TestBarrier()
+        let socket = GatewayTestSocket(steps: [
+            { .text(quietHelloPayload) },
+            { try await authenticated.wait(); return .text(readyPayload) },
+            { try await idle.wait(); return nil }
+        ], onSend: { if $0.opcode == 2 { authenticated.open() } })
+        let fixture = try makeRuntime(sockets: [socket], retries: 0,
+            configuration: try GatewayShardConfiguration(maximumReconnectAttempts: 0,
+                leaseLifetime: .seconds(3_600)))
+        let run = Task { try await fixture.shard.run() }
+        do {
+            let ready = try await waitForRuntimeSnapshot(fixture.shard) { $0.phase == .ready }
+            #expect(ready.awaitingReadyFor == nil)
+            try fixture.clock.advance(by: .seconds(180))
+            let quiet = await fixture.shard.snapshot()
+            #expect(quiet.phase == .ready && quiet.awaitingReadyFor == nil)
+            #expect(!quiet.isReadinessDelayed(after: .seconds(1)))
+            await fixture.shard.stop()
+            try await run.value
+        } catch {
+            await fixture.shard.stop()
+            _ = try? await run.value
+            throw error
+        }
+        #expect(await fixture.leases.retainedLeaseCount() == 0)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// READY or RESUMED can arrive while the adapter has recorded but not confirmed
+    /// the authentication write; its later completion cannot restart readiness age.
+    /// - Parameter resuming: Races the second generation's Resume when true.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func readyRacesAuthenticationConfirmation(resuming: Bool) async throws {
+        let authEntered = TestBarrier(), sendHeld = TestBarrier(), authReturned = TestBarrier()
+        let authGate = TestBarrier(onWaitScheduled: { sendHeld.open() })
+        let completed = TestBarrier(), idle = TestBarrier()
+        let final = GatewayTestSocket(steps: [
+            { .text(quietHelloPayload) },
+            { try await authEntered.wait(); return .text(resuming
+                ? #"{"op":0,"s":2,"t":"RESUMED","d":{}}"# : readyPayload) },
+            { try await idle.wait(); return nil }
+        ], authenticationSendGate: authGate, authenticationReturned: authReturned,
+           onSend: { if $0.opcode == (resuming ? 6 : 2) { authEntered.open() } })
+        let initialAuthenticated = TestBarrier()
+        let first = GatewayTestSocket(steps: [
+            { .text(quietHelloPayload) },
+            { try await initialAuthenticated.wait(); return .text(readyPayload) },
+            { .text(#"{"op":7,"d":null}"#) }
+        ], onSend: { if $0.opcode == 2 { initialAuthenticated.open() } })
+        let configuration = try GatewayShardConfiguration(maximumReconnectAttempts: resuming ? 1 : 0,
+            leaseLifetime: .seconds(3_600))
+        let fixture = try makeRuntime(sockets: resuming ? [first, final] : [final], jitter: 0,
+            configuration: configuration)
+        let run = Task {
+            defer { completed.open() }
+            try await fixture.shard.run()
+        }
+        do {
+            let writeHeld = await withTaskGroup(of: Bool.self) { group in
+                group.addTask { try? await sendHeld.wait(); return true }
+                group.addTask { try? await completed.wait(); return false }
+                let first = await group.next() ?? false
+                group.cancelAll()
+                return first
+            }
+            guard writeHeld else { throw TestSupportFailure.scripted("Authentication send ended before hold") }
+            let ready = try await waitForRuntimeSnapshot(fixture.shard) {
+                $0.phase == .ready && $0.socketGeneration == (resuming ? 2 : 1)
+            }
+            #expect(ready.awaitingReadyFor == nil)
+            authGate.open()
+            try await authReturned.wait()
+            let confirmed = await fixture.shard.snapshot()
+            #expect(confirmed.phase == .ready && confirmed.awaitingReadyFor == nil)
+            let firstSent = await first.sent, finalSent = await final.sent
+            let opcodes = (firstSent + finalSent).filter { $0.opcode == 2 || $0.opcode == 6 }.map(\.opcode)
+            #expect(opcodes == (resuming ? [2, 6] : [2]))
+            #expect(await fixture.startup.remainingStarts() == 99)
+            await fixture.shard.stop()
+            try await run.value
+        } catch {
+            authGate.open()
+            await fixture.shard.stop()
+            _ = try? await run.value
+            throw error
+        }
+        #expect(await fixture.leases.retainedLeaseCount() == 0)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// Retirement clears age for an Identify that never received READY.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func readinessAgeClearsOnRetirement() async throws {
+        let idle = TestBarrier()
+        let socket = GatewayTestSocket(steps: [
+            { .text(quietHelloPayload) },
+            { try await idle.wait(); return nil }
+        ])
+        let fixture = try makeRuntime(sockets: [socket], retries: 0,
+            configuration: try GatewayShardConfiguration(maximumReconnectAttempts: 0,
+                leaseLifetime: .seconds(3_600)))
+        let run = Task { try await fixture.shard.run() }
+        do {
+            let waiting = try await waitForRuntimeSnapshot(fixture.shard) {
+                $0.phase == .identifying && $0.awaitingReadyFor != nil
+            }
+            #expect(waiting.awaitingReadyFor == .zero)
+            try fixture.clock.advance(by: .seconds(30))
+            #expect(await fixture.shard.snapshot().isReadinessDelayed(after: .seconds(30)))
+            await fixture.shard.stop()
+            try await run.value
+            let retired = await fixture.shard.snapshot()
+            #expect(retired.awaitingReadyFor == nil)
+            #expect(!retired.isReadinessDelayed(after: .seconds(1)))
+        } catch {
+            await fixture.shard.stop()
+            _ = try? await run.value
+            throw error
+        }
+        #expect(await fixture.leases.retainedLeaseCount() == 0)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
     /// Drives a missed ACK with an injected clock; only one supervised reconnect is permitted.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func missedACK() async throws {
@@ -388,6 +653,7 @@ struct GatewayRuntimeTests {
 }
 
 private let helloPayload = #"{"op":10,"d":{"heartbeat_interval":10000}}"#
+private let quietHelloPayload = #"{"op":10,"d":{"heartbeat_interval":3600000}}"#
 private let readyPayload = #"{"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"wss://resume.discord.gg/"}}"#
 
 @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -403,6 +669,24 @@ struct RuntimeFixture {
     let transport: GatewayTestTransport
 }
 
+/// Polls one actor snapshot without advancing virtual time or guessing wall-clock delays.
+/// - Parameters:
+///   - shard: Runtime under test, whose completion is otherwise joined by the caller.
+///   - predicate: Required observable state in this same socket generation.
+/// - Returns: First matching snapshot.
+/// - Throws: A fixed fixture failure if the state does not appear within finite yields.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private func waitForRuntimeSnapshot(
+    _ shard: RuntimeShard, where predicate: (GatewayShardSnapshot) -> Bool
+) async throws -> GatewayShardSnapshot {
+    for _ in 0..<20_000 {
+        let snapshot = await shard.snapshot()
+        if predicate(snapshot) { return snapshot }
+        await Task.yield()
+    }
+    throw TestSupportFailure.scripted("Gateway state did not reach the required phase")
+}
+
 /// Creates isolated bounded ownership/startup/transport state for a single shard.
 /// - Parameters:
 ///   - sockets: Finite connections returned on successive upgrades.
@@ -412,6 +696,8 @@ struct RuntimeFixture {
 ///   - jitter: Deterministic heartbeat/retry fraction, default one.
 ///   - connectGate: Optional cooperative upgrade gate for stale-completion tests.
 ///   - connectEntered: Optional observation gate opened before waiting on upgrade.
+///   - failedAttempts: Zero-based transient dials that return no socket.
+///   - discovery: Optional exact startup snapshot; default test discovery.
 ///   - intents: Explicit test intent bits, default guilds only.
 ///   - configuration: Optional custom bounds, otherwise the existing queue/retry arguments apply.
 ///   - identifyConfiguration: Optional initial presence/capabilities, default portable values.
@@ -422,15 +708,17 @@ struct RuntimeFixture {
 func makeRuntime(sockets: [GatewayTestSocket], retries: Int = 2, maximumEvents: Int = 8,
                          onSleep: @escaping @Sendable () -> Void = {}, jitter: Double = 1,
                          connectGate: TestBarrier? = nil, connectEntered: TestBarrier? = nil,
+                         failedAttempts: Set<Int> = [], discovery suppliedDiscovery: GatewayDiscovery? = nil,
                          intents: UInt64 = 1, configuration: GatewayShardConfiguration? = nil,
                          identifyConfiguration: GatewayIdentifyConfiguration = .default,
                          commandCoordinator: (any GatewayCommandCoordinator)? = nil,
                          intervals: DiscordIntervalTiming? = nil) throws -> RuntimeFixture {
     let clock = ManualClock(onSleepScheduled: onSleep)
     let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 4)
-    let discovery = try makeDiscovery()
+    let discovery = try suppliedDiscovery ?? makeDiscovery()
     let startup = InProcessGatewayStartupCoordinator(botID: UserID(rawValue: 1), limit: discovery.sessionStartLimit, clock: clock)
-    let transport = GatewayTestTransport(sockets: sockets, connectGate: connectGate, connectEntered: connectEntered)
+    let transport = GatewayTestTransport(sockets: sockets, connectGate: connectGate,
+        connectEntered: connectEntered, failedAttempts: failedAttempts)
     let shard = GatewayShard(identity: try ShardIdentity(botID: UserID(rawValue: 1), topologyGeneration: 0, index: 0, count: 2),
         token: try BotToken("test-token"), intents: intents, discovery: discovery, transport: transport,
         clock: clock, leases: leases, startup: startup,
@@ -445,6 +733,8 @@ actor GatewayTestTransport: WebSocketTransport {
     let sockets: [GatewayTestSocket]
     let connectGate: TestBarrier?
     let connectEntered: TestBarrier?
+    /// Attempt indices that fail before returning an established connection.
+    let failedAttempts: Set<Int>
     private(set) var urls: [URL] = []
     /// Reports consumed upgrades without retaining request payloads.
     var connectionCount: Int { urls.count }
@@ -454,8 +744,11 @@ actor GatewayTestTransport: WebSocketTransport {
     ///   - sockets: Scripted connections; exhaustion is a transport error.
     ///   - connectGate: Optional cancellation-aware hold before completing upgrade.
     ///   - connectEntered: Optional signal marking entry into held upgrade.
-    init(sockets: [GatewayTestSocket], connectGate: TestBarrier? = nil, connectEntered: TestBarrier? = nil) {
+    ///   - failedAttempts: Zero-based dials that fail before a socket transfers.
+    init(sockets: [GatewayTestSocket], connectGate: TestBarrier? = nil,
+         connectEntered: TestBarrier? = nil, failedAttempts: Set<Int> = []) {
         self.sockets = sockets; self.connectGate = connectGate; self.connectEntered = connectEntered
+        self.failedAttempts = failedAttempts
     }
 
     /// Records an upgrade after cancellation/deadline validation.
@@ -466,8 +759,13 @@ actor GatewayTestTransport: WebSocketTransport {
     /// - Throws: Cancellation, deadline or script exhaustion.
     func connectWebSocket<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws -> any WebSocketConnection where C.Duration == Duration {
         try context.check()
-        guard urls.count < sockets.count else { throw TransportFailure.scriptExhausted }
-        let socket = sockets[urls.count]; urls.append(request.url)
+        let index = urls.count
+        guard index < sockets.count + failedAttempts.count else { throw TransportFailure.scriptExhausted }
+        urls.append(request.url)
+        if failedAttempts.contains(index) { throw TransportFailure.scriptExhausted }
+        let socketIndex = index - failedAttempts.filter { $0 < index }.count
+        guard socketIndex < sockets.count else { throw TransportFailure.scriptExhausted }
+        let socket = sockets[socketIndex]
         connectEntered?.open()
         try await connectGate?.wait()
         return socket
@@ -482,6 +780,10 @@ actor GatewayTestSocket: WebSocketSessionConnection {
     let onSend: @Sendable (GatewayEnvelope) -> Void
     let peerCode: Int?
     let applicationSendGate: TestBarrier?
+    /// Optional hold after an Identify or Resume enters the adapter, before write confirmation.
+    let authenticationSendGate: TestBarrier?
+    /// Optional signal after the held authentication send returns from the adapter.
+    let authenticationReturned: TestBarrier?
     let closedGate = TestBarrier()
     var readIndex = 0
     private(set) var sent: [GatewayEnvelope] = []
@@ -493,9 +795,15 @@ actor GatewayTestSocket: WebSocketSessionConnection {
     ///   - steps: Ordered cooperative receive steps.
     ///   - peerCode: Optional numeric peer disconnect cause.
     ///   - applicationSendGate: Optional cooperative hold after recording an opcode-eight write.
+    ///   - authenticationSendGate: Optional hold after recording Identify or Resume.
+    ///   - authenticationReturned: Optional signal after that hold completes.
     ///   - onSend: Fast nonblocking test synchronization hook, default no-op.
-    init(steps: [Step], peerCode: Int? = nil, applicationSendGate: TestBarrier? = nil, onSend: @escaping @Sendable (GatewayEnvelope) -> Void = { _ in }) {
-        self.steps = steps; self.peerCode = peerCode; self.applicationSendGate = applicationSendGate; self.onSend = onSend
+    init(steps: [Step], peerCode: Int? = nil, applicationSendGate: TestBarrier? = nil,
+         authenticationSendGate: TestBarrier? = nil, authenticationReturned: TestBarrier? = nil,
+         onSend: @escaping @Sendable (GatewayEnvelope) -> Void = { _ in }) {
+        self.steps = steps; self.peerCode = peerCode; self.applicationSendGate = applicationSendGate
+        self.authenticationSendGate = authenticationSendGate; self.authenticationReturned = authenticationReturned
+        self.onSend = onSend
     }
 
     /// Records bounded parsed output and signals test gates without changing virtual time.
@@ -509,6 +817,10 @@ actor GatewayTestSocket: WebSocketSessionConnection {
         let envelope = try GatewayEnvelope(message, maximumBytes: 4096)
         sent.append(envelope); onSend(envelope)
         if envelope.opcode == 8 { try await applicationSendGate?.wait() }
+        if envelope.opcode == 2 || envelope.opcode == 6 {
+            try await authenticationSendGate?.wait()
+            authenticationReturned?.open()
+        }
     }
 
     /// Races one cooperative input against explicit close, awaiting cancelled sibling cleanup.

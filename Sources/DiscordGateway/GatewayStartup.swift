@@ -94,8 +94,10 @@ public enum GatewayStartAdmission: Sendable, Equatable {
 ///
 /// All processes sharing one bot credential must use the same logical coordinator.
 /// Reservations consume quota before the socket write and are never refunded: ambiguous
-/// sends may already have reached Discord. Resume never calls this boundary. External
-/// stores must make admission atomic, bound metadata and fail closed during outages.
+/// sends may already have reached Discord. Resume never calls this boundary.
+/// Gateway heartbeat ACKs do not restore starts or imply READY. A slow initial
+/// Identify consumes one start, and ACK-only waiting never reserves another.
+/// External stores must make admission atomic, bound metadata and fail closed during outages.
 public protocol GatewayStartupCoordinator: Sendable {
     /// Reserves one immediate Identify or returns its earliest permitted retry delay.
     /// - Parameter shard: Fixed topology source; budgets must survive topology changes.
