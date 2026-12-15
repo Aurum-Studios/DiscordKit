@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [review handoff](#fourth-phase-1-correction). Earlier checkpoints below are historical.
+See the latest [review handoff](#sixth-phase-1-review-repair). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
