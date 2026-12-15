@@ -1496,3 +1496,124 @@ skips**. Its source and test contents match the earlier widened 115-test run;
 the latter was not rerun after commit. The strict DocC build used the same
 product and guide content before the commit. This record-only descendant
 changes no source, tests, manifest or reader-facing guide.
+
+## Phase 2 T08 · deadline-aware trusted admission
+
+**AC-R02b.** T08 entered the existing clean `impl/LOCAL2` worktree at
+`3b14748d6e31b2281cf7b334f916f430860e2d1b`, the T07 record-only tip.
+The approved base is `ba8fbca7a5ce75215bca20a478b6f4aba99275de`;
+the accepted T07 source product was `40295b2c95e4d77a5597c29eab6cd4a9ee8dbbf6`.
+The coherent T08 source, test, API and guide commit is
+`88a87e0379fa246a571bac4ea54d79c0c7cf02b8` (tree
+`cfbf9f614eb03e6bdc2e0e2f8fbe525ae01d3a35`). T09 is next; this is
+local implementation evidence, not independent checkpoint acceptance.
+
+### Failing controls and correction
+
+An isolated exact-`3b14748` export overlaid only
+`Tests/DiscordBotDSLTests/GatewayBusyResponseTests.swift` (patch SHA-256
+`d23076057316f68e152cb3795e15b7dc320523037355af8f9cf80afea672d16e`).
+The native selector below, using separate owned scratch, executed **52 tests
+in six existing suites** with exactly two intended issues:
+`fifthCommandWithFourDeferredOwners` at line 124 and
+`heldProjectionRefusesBeforeRoute` at line 149. Both expected a fifth
+private callback after four confirmed type-5 defers; the legacy queue or
+busy path had only four posts while the earlier reducer was held. No fifth
+business route entered. The new `GatewayDeadlineTests` suite did not yet
+exist on that base. A sandboxed initial attempt could not compile the
+manifest/module cache and ran stale compiled tests. Two further fixture
+attempts failed before the target assertion because the synthetic defers
+shared one token/rate identity and a public type-5 defer has no `data` body.
+Those setup failures are not red evidence.
+
+```sh
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --scratch-path /private/tmp/local2-t08-red-build --filter 'GatewayDeadlineTests|GatewayBusyResponseTests|RecoveryTests|MC29GatewayTimingTests|EventHandlerOverloadTests|CommandRouterTests|CommandPolicyTests'
+```
+
+The explicit `GatewayInteractionDeadlinePolicy` selects T07 split intake.
+The adapter requires receipt-time READY and the private projection
+capability; a public copy with receipt age alone fails the private receiver.
+The dispatcher decides once on predecessor, shard, local, FIFO-aware
+shared, router and initial-ticket admission. Valid slash, user-menu and
+message-menu commands can use one ephemeral mentions-disabled refusal
+child. Full refusal/retained input, unsupported kinds and expired receipts
+are counted without invented replies. The closed outcome keeps the **first**
+blocking reason with joined delivery, including later expiry or ambiguity.
+Malformed/foreign input remains terminal. A confirmed callback releases
+only the initial ticket; the same application task retains other permits
+until cleanup. The router's package reservation is single-use across actor
+hops. The effect fence runs after preparation, policy/concurrency/middleware
+waits and the terminal claim, and immediately before raw, typed or manual
+family handlers. Pending work is exclusive at three seconds; confirmed defer
+work uses the original 900-second token horizon.
+
+Green controls cover the original two races, one refusal slot with sixth
+unserved and seventh recovery, shared with spare local, router versus
+initial capacity, serial versus concurrent same-shard dispatch, exact
+retained count/encoded byte limits, autocomplete/unknown/foreign/malformed
+and menu shapes, started autocomplete joined on Stop, pending and token
+cutoff equality, predicate/middleware at −1 ns/equality/+1 ns, raw wrapper
+delay, route reservation reuse, safe diagnostics, original receipt timing
+and uncertain callback recovery. The O/M/A/P matrix ran **four singles,
+six pairs and all four together**; an extra O+P loss arm proved no second
+POST/fallback. Each row holds four confirmed defers, uses local 4/shared 8
+with 16 configured shared waiters, and checks first reason, delivery, exact
+four or five initial POSTs, zero fifth route entry and zero retained bytes,
+credits and waiters after Stop. O holds and successfully joins the bot
+coordinator's sole ordinary slot: this is **local ordinary-pool
+saturation**. M fills live restrictive metadata in the fifth token's exact
+shared-store partition until `metadataFull`. A holds four real callback
+credits after the normal defers confirm. P holds the prior projection.
+Separately, `sharedStoreProtectsInitialLane` proved that a shared
+2-total/1-reserved store blocks a second ordinary grant but admits one
+control callback.
+
+### Corrective T07 edge and local qualification
+
+An intermediate T08 selector exposed one P-only Stop race: releasing a
+held projection immediately before shutdown could surface T07's
+`OrderedProjectionFailure.closed` as a client failure. That run had **70
+tests in seven suites with one issue**. `DiscordClient.offerSplitEvents` and
+`publishSplitEvents` now translate queue closure only when their task is
+actually cancelled; genuine transfer/projection failures remain visible.
+The complete T07 `ClientRegressionTests|ClientCacheProjectionTests|BridgeTests`
+selector passed **26 tests in three suites** on clean T08 product `88a87e0`,
+zero issues/skips. Earlier `40295b2` is no longer the final tested split
+source.
+
+Source preflight initially found inherited T07 inventory drift: its
+`Package.swift` addition of existing `DiscordInteractions`/`DiscordModels`
+test dependencies had not refreshed the `Tools/ci/scheduling-policy.v1.json`
+root manifest digest. T08 changed only that digest to current SHA-256
+`424a40c15e5ecda8957e794be2da628f18e0a3434b20f0ee97ca5df1df38b54e`.
+No new runtime dependency, pin or product target was introduced. Preflight
+then passed 12 components, 34 declared root targets and 32 DocC examples.
+
+On clean commit `88a87e0`, the exact seven-suite selector without export
+scratch passed **77 tests in seven suites, zero issues/skips**. The offline
+`Examples/DSLBot` package passed **three tests** with one shared rate store,
+one protected initial lane, one opaque identity for its one synthetic token
+across response clients, separate callback capacity and explicit deadline
+policy. Copyright coverage, `git diff --check`, `git show --check`,
+DiscordBotDSL public reference curation and offline Knowledge Base source
+verification passed with zero link warnings. Strict DocC conversion was
+rerun on clean product `88a87e0` and merged
+**36 public modules**; rendered policy, reason, outcome, adapter,
+HostingModules and InvocationRecovery routes were present. The only build
+warning was the established SwiftPM native-build-system deprecation.
+Git-common `air-workflow/handoffs/LOCAL-2/20261214T004410Z-t08-receipts/manifest.json`
+retains seven compressed logs, read back against raw/compressed SHA-256
+(manifest SHA-256
+`5dbedd67431d4400a8244495c22c5273c7ddf9da5cd06aa9876e67fa413ba068`).
+
+The host was macOS 27.2.1 arm64, Xcode 27.2 (27B52), Apple Swift 6.4.2.
+These are local scripted/loopback checks. Both full-root Swift runners are
+reserved for the combined T09 checkpoint and are not claimed here. Linux,
+hosted CI, Apple devices, external stores, wall-clock soak, MiniCarson
+consumption and release remain open. T07's capability is rechecked at each
+available effect boundary, but its async observation cannot atomically
+exclude a generation change between the last check and a queued callback's
+physical first write. T11 owns early socket retirement and that later
+qualification. No replay or fallback is authorized by this limit. No
+tracker, provider, push, publication, integration, deployment, consumer or
+release activity occurred.

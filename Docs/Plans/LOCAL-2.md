@@ -97,20 +97,26 @@ For a direct jump from a finding to its tests, open the
 [finding-by-finding ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#review-coverage). All implementation
 choices below are proposed for review. The requested release base and local planning destination are fixed.
 
-**Current checkpoint.** The local T00–T04 CR6 repair is sealed at
+**Phase 0–1 entry checkpoint.** The local T00–T04 CR6 repair is sealed at
 `9811f9b1836da0829b070c24fd23be41c01d3bc3` on `impl/LOCAL2`, after the
 [rejected checkpoint re-review](../Reviews/LOCAL-2.md#independent-re-review-of-the-sealed-checkpoint).
 The [sixth correction evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#sixth-phase-1-review-repair)
 records red/green controls, both full local Swift runners and the refreshed DocC archive.
 The earlier D1–D6 and CR1–CR5 products and checks remain in the same run history.
 Independent source and record review [accepted this local checkpoint](../Reviews/LOCAL-2.md#accepted-phase-01-checkpoint-receipt)
-at product `9811f9b` and record tip `c4431ad`. The Phase 2 entry gate is open;
-T05 is the next implementation task.
+at product `9811f9b` and record tip `c4431ad`. That review opened the Phase 2
+entry gate; T05 was the next task at that time.
 The original checkboxes preserve the ordered implementation instructions; they do not mean T00–T04
 have never been attempted. The [run state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md) and
 [evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) identify completed attempts and rejected
 candidates. T26, hosted qualification
 and release remain open.
+
+**Phase 2 progress.** T05–T08 have local implementation receipts in the same
+run. The T08 source product is `88a87e0379fa246a571bac4ea54d79c0c7cf02b8`;
+the [T08 evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-2-t08--deadline-aware-trusted-admission)
+records its exact affected checks and remaining limit. T09 is next. The
+combined checkpoint still needs T09's gates and independent review.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All

@@ -333,3 +333,21 @@ The exact tested T07 product is `40295b2c95e4d77a5597c29eab6cd4a9ee8dbbf6`
 three-suite selector rerun successfully on that clean commit. Its
 [revision-bound evidence](EVIDENCE.md#exact-t07-product-receipt) is a
 records-only descendant; T08 begins from that descendant after this handoff.
+
+## Phase 2 T08 local implementation
+
+T08 / AC-R02b completed from clean predecessor
+`3b14748d6e31b2281cf7b334f916f430860e2d1b` in the existing
+`impl/LOCAL2` worktree. The [T08 receipt](EVIDENCE.md#phase-2-t08--deadline-aware-trusted-admission)
+records the exact pre-fix failing controls, the explicit deadline policy,
+T07 Stop-race and manifest-inventory corrections, affected tests, docs,
+offline example, local limits and remaining generation-to-wire race.
+Coherent product `88a87e0379fa246a571bac4ea54d79c0c7cf02b8` (tree
+`cfbf9f614eb03e6bdc2e0e2f8fbe525ae01d3a35`) passed the exact T08
+seven-suite selector with 77 tests and the T07 three-suite selector with
+26 tests on its clean commit. T09 is the next and final authorized Phase 2
+step before the independent checkpoint review. Preserve this branch and
+worktree for T09; the standard `main` checkout remains untouched. Full
+combined local gates, independent review, Phase 3, tracker, provider, push,
+integration, publication, deployment, consumer and release work are not
+claimed by this T08 handoff.

@@ -80,6 +80,17 @@ external-store pre-completion fencing remain unqualified. Independent exact-SHA
 source and record review accepted product `9811f9b` and record tip `c4431ad` for
 the local Phase 2 entry gate. Hosted and consumer acceptance remain open.
 
+The [Phase 2 T08 local receipt](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-2-t08--deadline-aware-trusted-admission)
+binds the original two failing controls at pre-fix `3b14748` to clean
+product `88a87e0`. The exact native seven-suite selector passed 77 tests;
+the T07 split regression selector passed 26 after correcting a Stop race.
+The local O/M/A/P pressure matrix covered four singles, six pairs and all
+four together, with a separate ambiguous-loss arm. The offline DSLBot
+consumer passed three tests, source preflight and 32 DocC examples passed,
+and strict DocC merged 36 modules. These are macOS arm64 scripted checks;
+the full combined Swift runners remain for T09. Async generation observation
+still leaves a last-check-to-physical-write interval for T11 qualification.
+
 ## Native TeamCity benchmarks
 
 Independent source review accepted DKIT-14 candidate
