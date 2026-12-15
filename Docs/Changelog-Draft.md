@@ -9,6 +9,12 @@ copyright:end -->
 
 ## Unreleased
 
+- Preserve initial callback certainty across the built-in REST sink and trusted
+  Gateway bridge. Proven local refusals leave a live responder pending, while a
+  lost second attempt after a complete 429 stays indeterminate. Normal callbacks
+  reuse exact validated bytes and original receipt deadlines; busy replies still
+  send at most once. [Interaction response ownership](Interactions.md#response-ownership-and-deadlines)
+
 - Reject interrupted uploads before sending any bytes. A short or unverified 429 leaves
   an unsafe write uncertain. Foundation checks the original stream before an upload can
   reuse it. URLSession responses without a provable body boundary also stay uncertain.

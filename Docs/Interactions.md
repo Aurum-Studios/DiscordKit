@@ -132,6 +132,27 @@ rate authority. Separate queues do not bypass learned route/resource limits. The
 typed callback endpoint is global-limit exempt; explicit rejected 429 responses
 retain the client's finite retry policy. Ambiguous callback submission is never retried.
 
+The built-in REST sink submits the responder's already validated bytes and retains
+fresh submission evidence for each manual claim. A trusted Gateway bridge samples
+its transport and response clocks before reading socket age, then binds both the
+three-second callback and 900-second token cutoffs to that one receipt observation.
+The public `InteractionResponseSink.rest` entry point has no trusted socket age:
+it treats each responder-supplied remaining duration as a ceiling and leaves the
+unknown token scope to the rate authority's bounded reclamation.
+
+| Observed initial delivery | Response owner after joined cleanup | New callback |
+| --- | --- | --- |
+| Local queue, ordering, metadata or pre-send refusal with proof | Pending while before receipt + 3 seconds; otherwise expired | Explicit manual claim while pending |
+| Complete 429 | Pending while live; normal REST may make a bounded retry before returning | Explicit claim if its finite retry ended without another send |
+| Complete non-429 4xx rejection | Pending while live, except code 10062 expires and 40060 remains indeterminate | Only while pending |
+| Timely confirmed 204 | Acknowledged | No second initial callback |
+| Ambiguous body, transport, timeout or cancellation after handoff; unsafe 5xx | Indeterminate | None; reconcile externally |
+
+The busy refusal path permits one wire attempt. A complete 429 on that path never
+starts its normal retry policy. If a retry does begin after a normal 429, the new
+wire handoff replaces the old rejection proof with possible submission. Custom
+sinks without positive no-send evidence retain conservative uncertainty.
+
 ```swift
 // `interaction` comes from trusted Gateway delivery. Capture actual receipt time
 // in this shared clock domain before slow decoding or dispatch work.

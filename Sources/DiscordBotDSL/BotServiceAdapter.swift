@@ -66,47 +66,58 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     }
 
     /// Creates exact-token HTTP callback and continuation mechanics after trusted dispatch admission.
-    /// - Parameter interaction: Validated application-owned snapshot from the private Gateway bridge.
+    /// - Parameters:
+    ///   - interaction: Validated application-owned snapshot from the private Gateway bridge.
+    ///   - deadlines: Trusted socket cutoffs; nil preserves the responder's remaining duration as a ceiling.
     /// - Returns: Sink retaining one initial client and one continuation context for this invocation.
     /// All callbacks preserve receipt-relative responder deadlines and existing REST uncertainty.
     /// Factories must be inert and terminating; they execute off client ingestion and control work.
-    package func responseSink(for interaction: Interaction) -> InteractionResponseSink {
+    package func responseSink(for interaction: Interaction,
+                              deadlines: InteractionDeadlines<C.Instant>? = nil) -> InteractionResponseSink {
         let initial = initialClient(interaction)
         let continuations = continuationServices(interaction)
         let clock = self.clock
-        return InteractionResponseSink(initial: { response, timeout in
-            _ = try await initial.execute(InteractionEndpoints.createResponse(interactionID: interaction.id,
-                token: interaction.token, response: response, interactionType: interaction.type.knownValue),
-                deadline: clock.now.advanced(by: timeout))
+        return InteractionResponseSink(encodedInitialWithEvidence: { bytes, timeout, evidence in
+            let now = clock.now
+            let deadline = min(deadlines?.initial ?? now.advanced(by: timeout), now.advanced(by: timeout))
+            let token = deadlines?.token
+            let endpoint = try InteractionEndpoints.createValidatedResponse(interactionID: interaction.id,
+                token: interaction.token, encodedResponse: bytes)
+            _ = try await initial.executeCallback(endpoint, deadline: deadline,
+                interactionExpiresAt: token, allowsRetries: true, evidence: evidence)
         }, editOriginal: { request, timeout in
-            try await continuations.execute(InteractionEndpoints.editOriginalResponse(
+            let now = clock.now, deadline = min(deadlines?.token ?? now.advanced(by: timeout), now.advanced(by: timeout))
+            return try await continuations.execute(InteractionEndpoints.editOriginalResponse(
                 applicationID: interaction.applicationID, token: interaction.token, request: request),
-                deadline: clock.now.advanced(by: timeout))
+                deadline: deadline, interactionExpiresAt: deadlines?.token)
         }, followup: { request, timeout in
-            try await continuations.execute(InteractionEndpoints.createFollowup(
+            let now = clock.now, deadline = min(deadlines?.token ?? now.advanced(by: timeout), now.advanced(by: timeout))
+            return try await continuations.execute(InteractionEndpoints.createFollowup(
                 applicationID: interaction.applicationID, token: interaction.token, request: request),
-                deadline: clock.now.advanced(by: timeout))
+                deadline: deadline, interactionExpiresAt: deadlines?.token)
         }, deleteOriginal: { timeout in
+            let now = clock.now, deadline = min(deadlines?.token ?? now.advanced(by: timeout), now.advanced(by: timeout))
             _ = try await continuations.execute(InteractionEndpoints.deleteOriginalResponse(
                 applicationID: interaction.applicationID, token: interaction.token),
-                deadline: clock.now.advanced(by: timeout))
+                deadline: deadline, interactionExpiresAt: deadlines?.token)
         })
     }
 
     /// Binds only one initial callback attempt, without constructing any continuation capability.
     /// - Parameters:
     ///   - interaction: Trusted, validated application-owned interaction.
-    ///   - deadline: Absolute original receipt cutoff in the shared transport clock.
+    ///   - deadlines: Both absolute original receipt cutoffs in the shared transport clock.
     ///   - evidence: Fresh submission evidence retained across the joined response deadline.
     /// - Returns: An inert sink which asks for the exact-token client only after responder admission.
     /// A definitive 429 still updates the existing coordinator and never starts another attempt.
-    package func refusalSink(for interaction: Interaction, deadline: C.Instant,
+    package func refusalSink(for interaction: Interaction, deadlines: InteractionDeadlines<C.Instant>,
                              evidence: HTTPSubmissionEvidence) -> InteractionResponseSink {
         InteractionResponseSink(encodedInitial: { bytes, _ in
-            guard clock.now < deadline else { throw TransportFailure.deadlineExceeded }
+            guard clock.now < deadlines.initial else { throw TransportFailure.deadlineExceeded }
             let endpoint = try InteractionEndpoints.createValidatedResponse(interactionID: interaction.id,
                 token: interaction.token, encodedResponse: bytes)
-            _ = try await initialClient(interaction).executeSingleAttempt(endpoint, deadline: deadline, evidence: evidence)
+            _ = try await initialClient(interaction).executeCallback(endpoint, deadline: deadlines.initial,
+                interactionExpiresAt: deadlines.token, allowsRetries: false, evidence: evidence)
         }, interactionType: interaction.type.knownValue, initialSubmissionEvidence: evidence)
     }
 }

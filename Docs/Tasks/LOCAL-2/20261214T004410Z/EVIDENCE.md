@@ -1282,3 +1282,52 @@ entry gate is satisfied. T05 implementation and all later qualification remain
 open. The final documentation-only receipt has a separate exact-SHA read-only
 verdict in Git-common
 `air-workflow/handoffs/LOCAL-2/20261214T004410Z-final-doc-review.md`.
+
+## Phase 2 T05 — callback delivery certainty
+
+**AC-R10** was implemented on `impl/LOCAL2` from clean checkpoint tip
+`4fe07a135619fd6127e330145fff8ada6a54d058`. This is a local, offline
+macOS arm64 test receipt. Apple Swift 6.4.2 from Xcode 27.2 on macOS 27.2.1
+used the committed SwiftPM pins. No provider, tracker or network acceptance is
+claimed. The implementation writer owns only the existing checkout's `.build`
+reuse (1.7 GiB after the focused run); 285 GiB was available before its cold
+build. Other cache roots and their ownership were not changed.
+
+The pre-fix control `localRefusalLeavesPending` used a valid application-command
+interaction, a zero-byte initial rate queue and the public REST response sink.
+The original `RateLimitFailure.queueFull` and zero transport posts were
+observed. The required selector below ran **39 tests in five suites** and failed
+with exactly two expected assertions at
+`Tests/DiscordInteractionsTests/InteractionRESTSinkTests.swift`: pending before
+expiry and expired at exactly three seconds. A separate first sandbox attempt
+failed manifest compilation because SwiftPM and Clang caches were unwritable;
+that setup failure was not counted as red. The same command then ran with
+authorized cache access and established the behavioral red.
+
+```sh
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'InteractionRESTSinkTests|InteractionEncodingReuseTests|InteractionOperationFailureTests|BridgeTests|GatewayBusyResponseTests'
+```
+
+The fixed source routes one responder serialization through the validated
+callback endpoint. Every normal claim has fresh joined submission evidence;
+the trusted bridge binds initial and token deadlines to one socket-age sample.
+An unknown legacy token horizon stays unknown to the rate authority. A complete
+429 remains a rejection through cancellation, while a second handoff replaces
+that evidence with possible submission. Busy refusal still permits one attempt.
+
+The identical selector after the final source and test edits passed **42 tests
+in five suites, zero issues and zero skips**. It included the local queue red
+control, exact encoded-byte/byte-admission coverage, both REST sinks, held busy
+ordering, busy at-most-once rate refusal, pre/post-write cancellation, a
+definitely unsent manual retry, 429 followed by a canceled retry wait, and 429
+followed by a lost second write. The latter is indeterminate with two posts;
+the canceled retry is pending with one post. The intermediate manual-retry test
+initially exceeded its one-minute suite limit because its virtual clock held a
+provisional rate credit after a known unsent first attempt. Advancing that
+finite one-second window before the explicit second claim fixed the fixture;
+the final selector above is the passing receipt. Existing bridge tests cover
+continuation invalidation and token expiry. `Docs/Interactions.md`, the
+RespondingToInteractions DocC guide and the changelog draft record the behavior.
+`python3 Scripts/sync_copyright.py` reported zero drift and `git diff --check`
+passed before staging. Full local and documentation gates, independent review,
+Linux, hosted and native-device qualification remain for the checkpoint owner.

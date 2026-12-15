@@ -319,17 +319,22 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             try Task.checkCancellation()
             guard !stopped else { throw CancellationError() }
             let dispatcher = self.dispatcher, applicationID = self.applicationID, services = self.services
-            let clock = self.clock, admission = self.admission, router = self.router, limits = self.limits
+            let clock = self.clock, transportClock = self.transportClock
+            let admission = self.admission, router = self.router, limits = self.limits
             let policy = failurePolicy, observer = failureObserver, timing = self.timing, intervals = self.intervals
             let overload = try makeOverload()
             let task = Task {
                 try await dispatcher.run(subscription: subscription, overload: overload) { event in
                     do {
                         DiscordLog.makeLogger("bot.interactions").trace("Decoding trusted Gateway interaction envelope", metadata: ["dk.event": "bot_dsl.interactions.decoding"])
+                        let transportOrigin = transportClock.now
                         let responseNow = clock.now
                         guard let age = event.elapsedSinceReceipt, age >= .zero else {
                             throw GatewayInteractionFailure.untrustedEvent
                         }
+                        let deadlines = InteractionDeadlines(
+                            initial: transportOrigin.advanced(by: InteractionResponder.initialResponseWindow - age),
+                            token: transportOrigin.advanced(by: .seconds(900) - age))
                         let receivedAt = responseNow - age
                         if let timing { timing.record(.gatewayReceiveToAdmission, elapsed: age) }
                         guard let dispatch = try event.decodeDispatch(limits: limits),
@@ -342,7 +347,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                         }
                         DiscordLog.makeLogger("bot.interactions").trace("Trusted interaction provenance and application validated", metadata: ["dk.event": "bot_dsl.interactions.validated"])
                         let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
-                            clock: clock, sink: services.responseSink(for: interaction), admission: admission,
+                            clock: clock, sink: services.responseSink(for: interaction, deadlines: deadlines), admission: admission,
                             receivedAt: receivedAt, timing: timing, intervals: intervals)
                         if timing != nil, let admittedAt = OperationTimingScope.gatewayAdmission {
                             await responder.installGatewayTiming(receiptAge: { clock.now - receivedAt }, admittedAt: admittedAt)
@@ -430,13 +435,15 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             let responseNow = clock.now
             guard let age = event.elapsedSinceReceipt, age >= .zero else { throw GatewayInteractionFailure.untrustedEvent }
             let interaction = try Self.busyInteraction(event, applicationID: applicationID, limits: limits)
-            let deadline = transportOrigin.advanced(by: InteractionResponder.initialResponseWindow - age)
+            let deadlines = InteractionDeadlines(
+                initial: transportOrigin.advanced(by: InteractionResponder.initialResponseWindow - age),
+                token: transportOrigin.advanced(by: .seconds(900) - age))
             let evidence = HTTPSubmissionEvidence()
             let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway, clock: clock,
-                sink: services.refusalSink(for: interaction, deadline: deadline, evidence: evidence), admission: admission,
+                sink: services.refusalSink(for: interaction, deadlines: deadlines, evidence: evidence), admission: admission,
                 receivedAt: responseNow - age, intervals: intervals)
             try await Self.sendBusy(message, responder: responder, evidence: evidence, clock: transportClock,
-                                    deadline: deadline, observe: observe, failureObserver: observer)
+                                    deadline: deadlines.initial, observe: observe, failureObserver: observer)
         }, drop: { _ in observe?(.capacityExceeded) })
     }
 

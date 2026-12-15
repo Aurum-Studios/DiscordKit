@@ -283,3 +283,15 @@ deployment or production write occurred. The final documentation-only receipt
 is subject to an exact-SHA read-only follow-up. Its verdict is recorded outside
 the sealed history in Git-common
 `air-workflow/handoffs/LOCAL-2/20261214T004410Z-final-doc-review.md`.
+
+## Phase 2 T05 local implementation
+
+The explicit checkpoint-2 authorization resumed the verified clean
+`impl/LOCAL2` tip `4fe07a135619fd6127e330145fff8ada6a54d058` in its existing
+worktree. T05 / AC-R10 is locally green with the focused 42-test selector and
+same-phase interaction documentation; the [receipt](EVIDENCE.md#phase-2-t05--callback-delivery-certainty)
+records its red control, exact command, result and limits. T06 is the next
+authorized implementation step. Preserve this branch and worktree for the
+remaining Phase 2 tasks and independent checkpoint review. No Phase 3, tracker,
+provider, push, integration, publication, deployment, consumer or release work
+is included in this local handoff.

@@ -43,6 +43,26 @@ HTTP and Gateway are alternative configured receipt modes. Gateway-delivered int
 
 Inline HTTP responses and external callback endpoints have different original-request acknowledgement mechanics. The supplied HTTP application uses inline JSON; a custom sink owns its matching response behavior.
 
+The built-in REST sink reuses the responder's validated bytes and charges exactly
+that serialization to acknowledgement admission. Each normal callback claim gets
+new submission evidence. Trusted Gateway composition binds its callback and
+continuation cutoffs to one socket receipt observation before queueing; the public
+REST sink uses the responder's remaining duration as its local ceiling when socket
+age is unavailable.
+
+| Joined callback result | Responder state | Next action |
+| --- | --- | --- |
+| Proven local queue, ordering, metadata or pre-send refusal | Pending until the original three-second cutoff, then expired | A new explicit claim may run while pending. |
+| Complete 429 | Pending while live | Normal REST can use its bounded completed-rejection retry; a busy refusal sends once. |
+| Complete other 4xx | Pending while live, except 10062 expired and 40060 uncertain | Retry only a pending owner. |
+| Confirmed 204 | Acknowledged | Use continuations within the original token lifetime. |
+| Incomplete response, unsafe 5xx, or loss after handoff | Indeterminate | Reconcile; never replay the initial callback. |
+
+A second normal attempt after a complete 429 begins with new possible-submission
+evidence. Cancellation or connection loss after that handoff cannot reuse the
+first attempt's rejection as proof that the callback was not delivered. Custom
+sinks keep conservative state unless they supply positive no-send evidence.
+
 ### Handle auto-defer and uncertainty explicitly
 
 ``InteractionAutoDeferPolicy`` owns a bounded handler/timer pair through `runWithAutoDefer`. A manual response reservation wins without a second callback. Message mode requires an explicit visibility choice; update mode requires a compatible message-associated trigger. PING, autocomplete and unknown kinds are not automatically deferred.

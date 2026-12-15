@@ -166,6 +166,7 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
             let encodedResponse = try response.jsonValue(interactionType: kind).serialized()
             let bytes = encodedResponse.count
             DiscordLog.makeLogger("interactions.response").trace("Initial response validated and encoded", metadata: ["dk.event": "interactions.response.validated", "dk.bytes": .stringConvertible(bytes)])
+            let evidence = sink.initialSubmissionEvidence?()
             state = .acknowledging
             DiscordLog.makeLogger("interactions.response").trace("Initial interaction response reserved", metadata: ["dk.event": "interactions.response.reserved"])
             let reservation: UUID
@@ -196,7 +197,7 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
                 try await clock.run(until: acknowledgementDeadline) {
                     try await Self.withCallbackContext(responseContext) {
                         try await InteractionFailureScope.withResponseStage(.acknowledgement) {
-                            try await self.sink.initial(response, kind, encodedResponse, timeout)
+                            try await self.sink.initial(response, kind, encodedResponse, timeout, evidence)
                         }
                     }
                 }
@@ -217,7 +218,7 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
                 await InteractionFailureScope.clear()
                 if let timing, let responseStarted { timing.record(.interactionInitialResponse, since: responseStarted) }
             } catch {
-                state = stateAfterInitialFailure(error)
+                state = stateAfterInitialFailure(error, evidence: evidence)
                 DiscordLog.makeLogger("interactions.response").debug("Initial interaction response failed", metadata: ["dk.event": "interactions.response.failed"])
                 if state == .indeterminate {
                     DiscordLog.makeLogger("interactions.response").warning("Initial response delivery outcome is uncertain", metadata: ["dk.event": "interactions.response.indeterminate"])
@@ -573,18 +574,23 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
     }
 
     /// Classifies positive rejection evidence while retaining known remote acknowledgement/expiry signals.
-    /// - Parameter error: Adapter error; arbitrary error text is never logged or retained.
+    /// - Parameters:
+    ///   - error: Adapter error; arbitrary error text is never logged or retained.
+    ///   - evidence: This claim's proof, read only after delivery and deadline work joined.
     /// - Returns: Pending only for explicit no-send/rejection evidence; known expired tokens become expired,
     ///   already acknowledged remote state becomes indeterminate, and ambiguous failures remain indeterminate.
-    private func stateAfterInitialFailure(_ error: any Error) -> InteractionResponseState {
+    private func stateAfterInitialFailure(_ error: any Error, evidence: HTTPSubmissionEvidence?) -> InteractionResponseState {
         if (error as? InteractionDeliveryError) == .notSubmitted { return .pending }
         if let api = error as? APIResponseError {
             if api.code == 10062 { return .expired }
             if api.code == 40060 { return .indeterminate }
             if (400...499).contains(api.status) { return .pending }
         }
-        if case .validation = error as? DiscordError { return .pending }
-        if let evidence = sink.initialSubmissionEvidence?.snapshot(), evidence != .possiblySubmitted {
+        if let proof = evidence?.snapshot(), proof != .possiblySubmitted {
+            if let rate = error as? RateLimitFailure,
+               rate == .coordinatorUnavailable || rate == .unknownReservation || rate == .closed {
+                return .indeterminate
+            }
             return .pending
         }
         return .indeterminate

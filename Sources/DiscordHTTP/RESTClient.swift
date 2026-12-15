@@ -138,6 +138,28 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         return try await execute(endpoint, deadline: deadline, allowsRetries: false, evidence: evidence)
     }
 
+    /// Executes one responder-validated initial callback with its original receipt deadlines and claim evidence.
+    /// - Parameters:
+    ///   - endpoint: Package-created empty-result callback carrying the responder's exact validated bytes.
+    ///   - deadline: Exclusive initial acknowledgement cutoff in this client's clock domain.
+    ///   - interactionExpiresAt: Original token cutoff when trusted receipt provenance exists. Nil keeps
+    ///     unknown-scope reclamation in the rate owner rather than recording a guessed token expiry.
+    ///   - allowsRetries: True permits only the existing bounded completed-429 retry; false sends at most once.
+    ///   - evidence: Fresh evidence for this responder claim, read only after its execution joins.
+    /// - Returns: Confirmed empty callback response.
+    /// - Throws: Local validation/admission, definite API rejection or conservative unknown mutation outcome.
+    package func executeCallback(_ endpoint: Endpoint<EmptyResponse>, deadline: C.Instant,
+                                 interactionExpiresAt: C.Instant?, allowsRetries: Bool,
+                                 evidence: HTTPSubmissionEvidence) async throws -> EmptyResponse {
+        guard endpoint.isInitialCallback, endpoint.isInteraction, endpoint.retrySafety == .unsafe,
+              endpoint.readPolicy == nil else {
+            throw RateLimitFailure.invalidRequest
+        }
+        if let interactionExpiresAt, clock.now >= interactionExpiresAt { throw RateLimitFailure.deadlineExceeded }
+        return try await execute(endpoint, deadline: deadline, allowsRetries: allowsRetries,
+                                 interactionExpiresAt: interactionExpiresAt, evidence: evidence)
+    }
+
     /// Observes one joined execution while applying the caller's explicit attempt policy.
     /// - Parameters:
     ///   - endpoint: Validated operation descriptor.
@@ -463,8 +485,13 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             catch { await recordOwnerFailure(error) }
             throw error
         }
+        let previousDisposition = evidence.snapshot()
         do {
             DiscordLog.makeLogger("http.execution").trace("REST request submitted to transport", metadata: ["dk.event": "http.request.submitted"])
+            // An earlier complete 429 is only proof about that earlier attempt.
+            // Once the next transport call begins, deadline races must conservatively
+            // describe this new handoff until the adapter proves it never began.
+            evidence.markSubmitted()
             response = try await withTaskCancellationHandler {
                 try await transport.execute(request, context: context, submission: gate)
             } onCancel: { gate.cancel() }
@@ -480,7 +507,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         catch {
             gate.cancel()
             let submitted = gate.didBegin
-            if submitted { evidence.markSubmitted() }
+            if !submitted { evidence.restore(previousDisposition) }
             await request.body?.close()
             do {
                 if let head = gate.takeResponseHead() {
@@ -586,15 +613,15 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             // The complete 429 proves rejection, but the configured parser
             // cannot interpret all of its possible rate fields. Shared
             // admission was already invalidated before completion suspended.
-            if Task.isCancelled { throw submissionFailure(CancellationError(), safety: endpoint.retrySafety) }
             evidence.markRejected()
+            if Task.isCancelled { throw submissionFailure(CancellationError(), safety: endpoint.retrySafety) }
             throw APIResponseError(status: response.status, headers: response.headers, body: data)
         }
         // The body can reach natural EOF before cancellation interrupts joined
         // cleanup. Its restriction is now committed, but the caller still owns
         // the cancellation outcome and must not enter the retry path.
-        if Task.isCancelled { throw submissionFailure(CancellationError(), safety: endpoint.retrySafety) }
         if response.status == 429 { evidence.markRejected() }
+        if Task.isCancelled { throw submissionFailure(CancellationError(), safety: endpoint.retrySafety) }
         return WireReply(expiredGrant: clock.now >= reservation.expiresAt,
                          status: response.status, headers: response.headers, data: data)
     }
@@ -805,8 +832,12 @@ package final class HTTPSubmissionEvidence: @unchecked Sendable {
     /// Creates fresh evidence before the REST operation or its outer timer starts.
     package init() {}
 
-    /// Records an entered adapter submission after the transport call has joined.
+    /// Conservatively records a new adapter handoff before suspension, including a retry after 429.
     fileprivate func markSubmitted() { lock.withLock { disposition = .possiblySubmitted } }
+
+    /// Restores the preceding proven state only when the transport gate confirms no wire handoff.
+    /// - Parameter previous: This execution's disposition immediately before the attempted call.
+    fileprivate func restore(_ previous: Disposition) { lock.withLock { disposition = previous } }
 
     /// Records complete rejection once the shared rate owner has observed the 429.
     fileprivate func markRejected() { lock.withLock { disposition = .rateRejected } }
