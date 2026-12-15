@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [Phase 4 checkpoint](#phase-4-t16-local-implementation). Earlier checkpoints below are historical.
+See the latest [Phase 4 checkpoint](#phase-4-t17-and-combined-local-gate). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -607,3 +607,39 @@ T17 / AC-R14 is next, beginning with its deterministic red control. Preserve
 the same implementation ref and checkout; Phase 5 and all tracker, provider,
 push, integration, publication, deployment, consumer and release work remain
 outside this authorization.
+
+## Phase 4 T17 and combined local gate
+
+T17 / AC-R14 followed clean T16 records tip
+`94b17776f9eb3feda7d4c9678cb7bc93b950b233` on the existing sole-writer
+`impl/LOCAL2` worktree. The coherent source, test and guide commit is
+`60201b32ccc68bd355c9ae21328494d69aa7651f`, tree
+`2004429145b3ff8f7b3164ca951abc3af9ccd282`. Its
+[red/green receipt](EVIDENCE.md#phase-4-t17--integration-webhook-cascade)
+includes completed, in-flight, foreign-identity and failure controls.
+
+The complete Phase 4 local gate tested that exact product SHA. The default
+root log has 34 passing target summaries totaling 3,050 tests/358 suites;
+its shell exit line was unavailable after the session handle expired. The
+native root runner exited `0` with the same totals. Both reported two
+opt-in MLS skips and no failed summary. Nine T03, T07/T08 and T10–T14
+preservation selectors passed; Python CI helpers, Node, source preflight,
+copyright, offline documentation examples and Knowledge Base links also
+passed. Strict 36-module DocC required a documentation-only correction to
+generated enum navigation and one cross-module guide link, committed as
+`5e3982bd7358e0d1ab1d9ebe906e5b9ba5c600c9`. Fresh exact-product
+symbol graphs were reused for the final passing archive. The
+[combined qualification](EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
+records commands, counts, log hashes, skips and limits. No product source,
+tests, package manifest or resolved dependency changed after `60201b3`.
+
+This final status update is a documentation-only descendant of the tested
+product and DocC correction. Its sealed SHA/tree belong in the post-commit
+Git-common `20261214T004410Z-phase4.md` handoff. The next gate is a fresh
+read-only independent `discordkit-review` against approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`, inspecting the complete
+base-to-candidate diff, Phase 4 controls and final documentation-only
+descendant. Retain `impl/LOCAL2` clean for review or authorized repair;
+standard `main` remains untouched at the approved base. No Phase 5, tracker,
+provider, push, integration, publication, deployment, consumer or release
+work was performed or authorized.

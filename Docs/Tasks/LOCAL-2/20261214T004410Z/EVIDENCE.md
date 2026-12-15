@@ -2599,9 +2599,11 @@ git diff --exit-code a17b644ad110f0c019f56cf69183f2d7b2e82743 -- Package.swift P
 
 The documentation example check passed 32 listings; `git diff --check` and
 unchanged package pins passed before the coherent commit. The exact-commit
-selector log is `/private/tmp/local2-phase4-t15-exact.log` (SHA-256
+selector log is Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase4-receipts/t15-exact.log.gz`
+(raw SHA-256
 `3cc2e2f08664c1f5e0533d6fa9ea51d4060f0cb5486385d14c2497db41e9b151`);
-it is local scratch,
+it is private local evidence,
 not hosted evidence. This is macOS arm64 scripted/embedded qualification only.
 The complete Phase 4 gate, independent review, Linux/devices, hosted CI,
 external stores, live Discord and sustained qualification remain pending.
@@ -2648,7 +2650,174 @@ Documentation examples passed 32 listings; the diff and unchanged pins checks
 passed before commit. The scripted red witness changes two formerly cached
 stale-name hits into one loader call each. That is the measured local hit-rate
 effect; no production hit-rate sample was taken or inferred. The exact-commit
-selector log is `/private/tmp/local2-phase4-t16-exact.log`. This is local
+selector log is Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase4-receipts/t16-exact.log.gz`. This is local
 macOS arm64 virtual-time qualification. The complete Phase 4 gate,
 independent review, hosted CI, Linux/devices, external stores, live Discord
 and sustained qualification remain pending.
+
+## Phase 4 T17 — integration webhook cascade
+
+T17 began at clean T16 records tip
+`94b17776f9eb3feda7d4c9678cb7bc93b950b233`. The native red selector on
+that source plus an uncommitted `integrationDeleteInvalidatesWebhookCatalog`
+fixture ran **33 tests/three suites** with one expected issue: two seconds
+after accepted integration DELETE 204, the second guild webhook list still
+returned the cached one-element result after only two exchanges. Red log
+SHA-256: `4eb3d6be1515aaca557c35b39dca609140dce8c3d5ff8a497a7b3adab4803924`.
+
+Product commit `60201b32ccc68bd355c9ae21328494d69aa7651f`, tree
+`2004429145b3ff8f7b3164ca951abc3af9ccd282`, shares the existing
+`webhook-catalog` tag at module scope. Only `deleteIntegration` adds it to
+the guild mutation tags through the documented helper parameter. The common
+REST success path invalidates completed entries and T15 tagged flights after
+confirmed success; rejected or uncertain mutation outcomes do not invalidate
+or replay. The exact product SHA passed the native T17 selector: **40
+tests/three suites, zero issues and zero skips**.
+
+The green cases cover guild/channel webhook lists and individual gets, one
+held in-flight list superseded while an unrelated user GET completes, a
+separate identity's retained list, ordinary guild-only and direct webhook
+mutation behavior, no completed cache, rejected 403, uncertain submitted 500,
+one DELETE send on each outcome, and no stale cache entry after the successful
+cascade. The test uses transport-entry barriers before DELETE to prevent
+scripted request-slot overtaking. Local invalidation is independent of when
+Discord finishes its provider-side cascade.
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'GuildEndpointTests|WebhookIntegrationTests|ReadSafetyTests' --scratch-path /private/tmp/local2-t10-native-green-build
+python3 Tools/ci/documentation_examples.py
+git diff --check
+git diff --exit-code 94b17776f9eb3feda7d4c9678cb7bc93b950b233 -- Package.swift Package.resolved
+```
+
+Documentation examples passed 32 listings and the diff/pins checks passed
+before the coherent commit. This is local scripted/embedded behavior, not a
+live provider cascade or externally shared cache qualification.
+
+## Phase 4 checkpoint — combined local qualification
+
+The unchanged approved base was
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. T15 source/test/guide
+`ec8ecbf`, T16 `8a656e9`, and T17 `60201b3` form the ordered Phase 4
+product lineage, with T15/T16 record commits `659cf9f` and `94b1777`.
+The complete local product gate tested **exact** T17 product
+`60201b32ccc68bd355c9ae21328494d69aa7651f` on macOS arm64,
+Apple Swift 6.4.2/Xcode 27.2. The standard `main` checkout remained clean
+at the approved base. The three task selectors were also rerun on their
+exact committed source SHAs before the combined gate.
+
+| Exact-product root check | Outcome |
+| --- | --- |
+| Default `swift build` | Passed; compatible owned scratch, 9.03-second incremental build. |
+| Complete default `swift test` | All 34 target summaries passed, totaling **3,050 tests/358 suites**; zero failed summaries, two opt-in MLS skips. The shell session handle expired after the complete log, so its wrapper exit line was unavailable; the unfiltered log contains every target summary. |
+| Native `swift build --build-tests` | Passed, status file `0`. |
+| Native `swift test list --skip-build` | Passed, status `0`; 3,050 discovered test entries. |
+| Complete native `swift test --skip-build` | Passed, status `0`; **3,050 tests/358 suites**, zero issues, the same two opt-in MLS skips. |
+| Python CI helpers | Passed **749 tests, eight skips** with host process visibility and closed loopback HTTP proxies. Release-looking lines are mocked fixtures; no provider write occurred. |
+| Node browser bridge | Passed **38 tests**, zero failures/skips. |
+| Source preflight | Passed **12 components/34 declared root targets**; this is source inventory, not test-leaf discovery. |
+| Documentation examples and offline KB | Passed **32 listings** and **30 sources/40 pages**, zero drift/link warnings. The KB command performed no provider operation. |
+| Copyright | Passed **202 inline/4,466 central or independent** notices. |
+| Strict DocC | Passed a **36 public-module** local archive and rendered navigation inspection after the documented correction below. |
+
+Exact root commands, with separate compatible output roots, were:
+
+```bash
+swift build --force-resolved-versions --jobs 2 --scratch-path /private/tmp/local2-t12-default-build
+swift test --force-resolved-versions --jobs 2 --no-parallel --scratch-path /private/tmp/local2-t12-default-build
+swift build --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --build-tests --scratch-path /private/tmp/local2-t10-native-green-build
+swift test list --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build --scratch-path /private/tmp/local2-t10-native-green-build
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build --no-parallel --scratch-path /private/tmp/local2-t10-native-green-build
+```
+
+Every preservation run used that native `swift test` command with the listed
+`--filter` value. They overlap the full suites; counts must not be added.
+
+| Control | Exact filter | Tests/suites | Status |
+| --- | --- | ---: | --- |
+| T03 first-write certainty | `AdmissionAuthorityRaceTests|RESTClientTests|MC29RateAccountingTests|HTTPAdapterTests|SharedHTTPConformanceTests|FoundationTransportTests` | 97/8 | 0 |
+| T07 trusted projection | `ClientRegressionTests|ClientCacheProjectionTests|BridgeTests` | 35/3 | 0 |
+| T08 deadline admission | `GatewayDeadlineTests|GatewayBusyResponseTests|RecoveryTests|MC29GatewayTimingTests|EventHandlerOverloadTests|CommandRouterTests|CommandPolicyTests` | 80/7 | 0 |
+| T10 NIO dial | `ConnectionAttemptTests|WebSocketAdapterTests|HTTPAdapterTests` | 53/5 | 0 |
+| T10b accept transfer | `IngressAdapterTests|TransportContractTests` | 27/2 | 0 |
+| T11 retirement | `GatewayReconnectBudgetTests|GatewayRuntimeTests|GatewayRequestTests|ClientRegressionTests|GatewayDeadlineTests` | 98/6 | 0 |
+| T12 lease renewal | `LeaseReceiptControlTests|GatewayReconnectBudgetTests|ShardOwnershipTests` | 39/3 | 0 |
+| T13 Resume/readiness | `GatewayRuntimeTests|GatewayStartupTests|GatewayReconnectBudgetTests` | 61/4 | 0 |
+| T14 request keys | `GatewayRequestTests|GatewayCommandTests` | 51/2 | 0 |
+
+T03/REST, T12 lease and T14 key controls rechecked finite retry and
+first-write certainty, committed renewal and joined release, and
+proven-unsent request-key release without mutation replay. T07/T08 and
+T10–T13 rechecked trusted admission, physical close/accept ownership,
+retirement and Resume. All selectors returned status `0` with no issues or
+skips. The full test and selector runs joined their owned transports,
+handlers, refreshes, leases and request registrations; no test-owned
+compiler/server process was retained. The Phase 4 diff from `a17b644` has
+no `Package.swift` or `Package.resolved` change, and `git diff --check`
+passed.
+
+The offline helper commands were `python3 Tools/ci/preflight.py source
+--output /private/tmp/local2-phase4-static-preflight`,
+`python3 Tools/ci/documentation_examples.py`,
+`python3 Scripts/youtrack_knowledge_base.py verify --root . --revision
+60201b32ccc68bd355c9ae21328494d69aa7651f`,
+`python3 Scripts/sync_copyright.py`, and
+`node --test Browser/DiscordActivityBridge/*.test.mjs`. The Python CI command
+was `python3 -m unittest discover -s Tools/ci -v` with `HTTP_PROXY`,
+`HTTPS_PROXY`, `ALL_PROXY` and lowercase equivalents set to
+`http://127.0.0.1:9`, and `NO_PROXY`/`no_proxy` set to
+`localhost,127.0.0.1,::1`.
+
+Strict DocC initially stopped on two stale generated enum reference pages.
+`curate_docc.py --write` refreshed exactly `BotFailureCategory` and
+`HTTPReadFailure` navigation. The next conversion exposed one cross-module
+link in the BotDSL guide, changed to a code-formatted external type name.
+These three documentation-only files were committed as
+`5e3982bd7358e0d1ab1d9ebe906e5b9ba5c600c9`. The final archive command
+passed with fresh exact-product symbol graphs reused from the preceding
+attempts:
+
+```bash
+python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2 --skip-symbol-graphs --output /private/tmp/local2-phase4.doccarchive
+```
+
+The archive is a local 36-module `.doccarchive`; its rendered navigation and
+data contain InvocationRecovery, RateLimitsRetriesAndReuse, ScopedEntityState,
+the `HTTPReadFailure.superseded` case and `httpReadSuperseded` category.
+Native SwiftPM emitted its known `--build-system native` deprecation warning;
+the configured package tests retained the two opt-in MLS skips. No other
+new compiler or DocC error remains after correction.
+
+Git-common private receipts under
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase4-receipts/` contain
+**32** gzip logs, individually decompressed and byte-compared with their raw
+sources, plus seven hash-checked source-preflight files. `manifest.json` SHA-256 is
+`bfb784f2e025f00925778d9c913756453060ad661123dbcb24aeef3af3401ab3`;
+it records raw/compressed hashes, byte counts, the approved base and exact
+tested product. Raw default and native complete-test log SHA-256 values are
+`e0c5380ab79af6995eb9bad1c77ae33ceebc1ba6b1dd0adf23c32c43f6b87226`
+and `018b0a6e4193a4db14fa090fe2e0897fe549907d24661971ed2adfc7c3fc9ca2`.
+The first three DocC failure logs are retained as diagnostic history; only
+the final archive is a passing DocC result.
+
+At handoff, process inspection found no owned Swift compiler, test, DocC,
+server or helper process still running. The prior compatible worktree `.build`
+(2.0 GiB), native scratch (1.7 GiB), default scratch (2.6 GiB), and local
+rendered DocC archive (254 MiB) remain under the implementation coordinator
+for possible review repair and navigation inspection. They are ignored or
+outside Git and have 270 GiB host free space after qualification. Their
+cleanup trigger is independent review acceptance or the next authorized
+phase transition; the successor coordinator must verify ownership before
+removal. After all 32 compressed logs and seven preflight files were
+decompressed or byte/hash verified, 69 owned raw log/status files and the
+temporary preflight output were removed (15,941,155 raw bytes). The private
+receipts remain readable for review.
+
+This local gate does not establish Linux, device/simulator execution, hosted
+CI, distributed lease/rate stores, real DNS/outages, live Discord provider
+cascade, seven-day endurance, production acceptance, consumer adoption or
+release. Downstream consumer, tracker, provider, push, integration,
+publication, deployment, Phase 5 and release commands were excluded by the
+user's scope. The next gate is fresh independent read-only review of the
+final documentation-only descendant against the full approved-base diff.

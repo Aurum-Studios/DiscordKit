@@ -9,6 +9,21 @@ copyright:end -->
 
 ## Unreleased
 
+- Keep tagged read supersession local to affected callers. Unrelated mutations
+  leave current-user reads and their runtime alive, while a superseded read has
+  a fixed safe diagnostic and its old exchange is joined before replacement.
+  [HTTP reuse](HTTP.md#coalescing-freshness-and-bounded-ownership)
+
+- Bound a sparse entity patch by the oldest available observation it inherits.
+  A topic-only update no longer renews an old channel name or completeness;
+  a full replacement receives a new TTL.
+  [Client cache](Client.md#optional-entity-projections)
+
+- Invalidate completed and in-flight webhook catalog reads after confirmed
+  integration deletion in the same identity. Rejected or uncertain deletion
+  retains local snapshots for explicit reconciliation.
+  [Guild integration deletion](Guilds.md#request-reduction-and-explicit-bulk-work)
+
 - Release Gateway correlation keys when intent, routing, rate, cancellation or
   another local check proves an operation was not submitted. A nonce or ambiguous
   scope is retained only after the socket adapter call begins; raw sends fence at

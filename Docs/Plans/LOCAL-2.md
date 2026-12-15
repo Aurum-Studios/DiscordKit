@@ -130,8 +130,17 @@ ran both complete Swift runners and the affected preservation selectors at
 sealed `81252f5` then required selected-dial handoff and provenance repairs.
 The [local repair](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-review-repair--selected-dial-handoff-and-provenance)
 is tested at `1d538f77fac0fe66a1c01e8668437834aa7d2eaf` against the same
-approved base. Fresh independent review is next. Hosted, external-store,
-device, consumer and release qualification remain open.
+approved base. Fresh independent review was the next gate at that checkpoint.
+Hosted, external-store, device, consumer and release qualification remain open.
+
+**Phase 4 local candidate.** The user supplied read-only acceptance of the
+clean Phase 3 `a17b644ad110f0c019f56cf69183f2d7b2e82743` tip; no separate
+stored acceptance verdict was found in the run or Git-common records. T15–T17
+now have ordered source/test/documentation commits and exact local receipts on
+the same `impl/LOCAL2` lineage. The complete [Phase 4 qualification](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
+tested product `60201b32ccc68bd355c9ae21328494d69aa7651f` against approved
+base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Independent review of
+the final documentation-only descendant is next. Phase 5 remains unopened.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All

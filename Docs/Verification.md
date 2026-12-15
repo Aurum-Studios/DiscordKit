@@ -9,6 +9,27 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 4 T15–T17 product `60201b32ccc68bd355c9ae21328494d69aa7651f`
+followed the clean Phase 3 `a17b644` tip that the user identified as accepted
+by read-only independent review. This checkout has no separate stored Phase 3
+acceptance receipt, so the run records preserve that provenance. The approved
+base is `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+
+On macOS arm64 with Apple Swift 6.4.2/Xcode 27.2, the default root log has
+34 passing target summaries totaling **3,050 tests in 358 suites** with two
+opt-in MLS interoperability skips. Its shell exit line was not retained after
+the session handle expired. The native runner exited `0` and reported the
+same **3,050 tests/358 suites**, skips and zero issues. T15–T17 selectors and the
+T03, T07/T08, T10/T10b and T11–T14 preservation selectors passed on the
+exact product. Python CI helpers passed 749 tests with eight skips; Node 38,
+source preflight, 32 DocC examples, offline Knowledge Base links and copyright
+checks passed. Strict DocC merged **36 public modules** after a
+documentation-only symbol-navigation and link correction at `5e3982b`.
+The [Phase 4 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
+names exact commands, receipts, scope and limits. Independent review of the
+sealed local candidate is next; hosted, Linux/device, external-store, live
+Discord, sustained, consumer and release qualification remain open.
+
 The independent Phase 3 review of `81252f5c0d4549b05201d6b5546f4017179df562`
 returned changes required for a selected Gateway dial socket lost during
 cancellation and for the test-provenance sentence below. Repair product
@@ -21,9 +42,9 @@ selectors, Python CI helpers, Node, preflight, offline links, copyright and
 strict 36-module DocC also passed locally. The exact source-tested SHA and
 readable red/green logs are in the
 [repair evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-review-repair--selected-dial-handoff-and-provenance).
-A fresh independent review of the sealed repair against approved `ba8fbca7`
-is next; hosted, other-platform, external-store, live and release qualification
-remain open.
+At that checkpoint a fresh independent review of the sealed repair against
+approved `ba8fbca7` was next; hosted, other-platform, external-store, live and
+release qualification remained open.
 
 Phase 3 T10, T10b and T11–T14 have a clean locally qualified candidate
 on `impl/LOCAL2`; the combined checks tested records tip
@@ -40,8 +61,9 @@ passed 749 tests with eight skips, Node 38/38, source preflight 12 components/34
 and strict DocC merged 36 public modules. Macros and extensions passed their
 offline package tests. Automatic approval review rejected a DSLBot example
 test because this task explicitly excludes consumer work; it was not run.
-Fresh independent Phase 3 review of the repair and other-platform, hosted,
-external-store, live, consumer, sustained and release qualification remain open.
+At that checkpoint fresh independent Phase 3 review of the repair and
+other-platform, hosted, external-store, live, consumer, sustained and release
+qualification remained open.
 [Combined Phase 3 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-checkpoint--combined-local-qualification)
 
 Phase 3 T12 product `29dfa257b429859217005f3b6a2edc5f1a0b7df4`
