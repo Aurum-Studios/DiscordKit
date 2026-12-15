@@ -95,6 +95,7 @@ actor RPCPeer: RPCConnection {
         try context.check(); guard !closed else { throw RPCFailure.closed }
         enteredWrites += 1
         DiscordLog.makeLogger("rpc.test_transport").trace("Synthetic transport send entered", metadata: ["dk.event": "test.rpc.transport.send"])
+        if holdingWrites { heldWriteBytes = frame.payload.count }
         if let waiter = boundedSentWaiter {
             boundedSentWaiter = nil
             waiter.continuation.resume(returning: frame)
@@ -105,7 +106,6 @@ actor RPCPeer: RPCConnection {
             sent.append(frame)
         }
         if holdingWrites {
-            heldWriteBytes = frame.payload.count
             await withCheckedContinuation { heldWrite = $0 }
             heldWriteBytes = 0
         }

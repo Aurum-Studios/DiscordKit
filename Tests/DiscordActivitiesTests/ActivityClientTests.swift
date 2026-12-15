@@ -50,9 +50,9 @@ actor ActivityPeer: ActivityTransport {
         } else { kind = "control" }
         DiscordLog.makeLogger("activities.test_transport").trace("Synthetic transport send entered", metadata: [
             "dk.event": "test.activities.transport.send", "test.kind": .string(kind)])
+        if holdingWrites { heldWriteBytes = data.count }
         if let observer { self.observer = nil; observer.resume(returning: data) } else { sent.append(data) }
         if holdingWrites {
-            heldWriteBytes = data.count
             await withCheckedContinuation { heldWrite = $0 }
             heldWriteBytes = 0
         }
