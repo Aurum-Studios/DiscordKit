@@ -12,6 +12,19 @@ import Testing
 
 /// Guild REST descriptors are checked against independent API v10 method/path/status/auth fixtures.
 @Suite struct GuildEndpointTests {
+    /// Only integration deletion extends guild invalidation into the shared webhook catalog.
+    /// - Throws: Unexpected endpoint descriptor construction failure.
+    @Test func integrationDeletionTargetsWebhookTagsOnly() throws {
+        let guild = GuildID(rawValue: 1)
+        let integration = try GuildEndpoints.deleteIntegration(guildID: guild, integrationID: .init(rawValue: 2))
+        let ordinary = try GuildEndpoints.addMemberRole(guildID: guild, userID: .init(rawValue: 3), roleID: .init(rawValue: 4))
+        let webhook = try WebhookEndpoints.delete(webhookID: .init(rawValue: 5))
+        #expect(integration.invalidates == guildTags(guild).union(webhookTags))
+        #expect(!ordinary.invalidates.contains("webhook-catalog"))
+        #expect(webhook.invalidates == webhookTags)
+        #expect(integration.retrySafety == .unsafe)
+    }
+
     /// Every documented operation has an exact v10 route, conservative replay policy and original decoder.
     /// - Throws: Unexpected fixture, request, descriptor or decoder errors fail this test.
     @Test func completeCatalog() throws {

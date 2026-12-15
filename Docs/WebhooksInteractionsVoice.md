@@ -30,6 +30,13 @@ Audit headers are exposed only where documented. Token-authorized modification
 cannot move the webhook to a different channel. Webhook stores its typed secret
 and URL behind explicit unsafe inspectors and redacts ordinary diagnostics.
 Follower source guild/channel projections and related user coverage remain explicit.
+Webhook guild/channel lists and individual reads share a bounded
+`webhook-catalog` dependency within their authentication identity. A confirmed
+integration deletion through `GuildEndpoints.deleteIntegration` invalidates
+completed webhook entries and supersedes matching in-flight reads, independently
+of provider cascade timing. Failed or uncertain deletion does not claim a local
+state change; callers reconcile it without replaying the unsafe DELETE.
+Other credential identities and unrelated user reads remain separate.
 
 Native execution distinguishes an unconfirmed empty 204 from a confirmed 200 Message.
 With wait=false Discord can discard an unsaved message without returning an error;

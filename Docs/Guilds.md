@@ -160,6 +160,14 @@ conservative tags cover membership/role effects on channels whose IDs are not
 locally available, with stale-completion fencing in the common pipeline. Foreign
 identities remain separate. Unobserved external changes can remain stale until TTL
 expiry. Public widgets omit credentials even when called by an authenticated client.
+Confirmed HTTP 204 from `deleteIntegration` also invalidates the shared webhook
+catalog tag in that bot identity. Completed guild/channel webhook lists and
+individual webhook reads are removed; matching in-flight reads receive explicit
+supersession and join before deletion returns. Other identities and unrelated
+user reads continue. A rejected or uncertain deletion leaves local webhook
+snapshots unchanged for explicit reconciliation, and the mutation is never
+replayed to force the cascade. This local invalidation does not assert when
+Discord finishes deleting associated provider webhooks.
 
 `GuildOperations.memberPages` and `banPages` use lazy exclusive ascending IDs, at
 most 1,000 items per page and 10,000 requests. They continue after short pages and

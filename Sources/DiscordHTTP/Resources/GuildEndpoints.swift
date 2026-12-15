@@ -597,12 +597,14 @@ public enum GuildEndpoints {
     ///   - guildID: Guild major rate partition.
     ///   - integrationID: Exact integration identifier, without an integration-list request.
     ///   - auditReason: Optional supported reason, at most 512 Unicode scalars.
-    /// - Returns: An unsafe DELETE descriptor requiring empty HTTP 204 success.
+    /// - Returns: An unsafe DELETE descriptor requiring empty HTTP 204 success;
+    ///   confirmed success invalidates both guild and webhook catalog reads.
     /// - Throws: Descriptor/audit errors; API/transport or uncertain mutation failures during execution.
     public static func deleteIntegration(guildID: GuildID, integrationID: GuildIntegrationID,
                                           auditReason: String? = nil) throws -> Endpoint<EmptyResponse> {
         try guildEmpty("DELETE", guildID, suffix: ["integrations", integrationID.description],
-            route: "/guilds/{guild.id}/integrations/{integration.id}", auditReason: auditReason)
+            route: "/guilds/{guild.id}/integrations/{integration.id}", auditReason: auditReason,
+            additionalInvalidations: webhookTags)
     }
 
     /// Gets a public PNG widget without sending authorization or following asset redirects.
@@ -679,16 +681,19 @@ func guildRead<T: Sendable>(_ guildID: GuildID, suffix: [String], route: String,
 ///   - auditReason: Optional supported reason, at most 512 Unicode scalars; default nil.
 ///   - successStatuses: Exact accepted success statuses; default 200.
 ///   - bulk: Optional documented bulk contract; default nil, never automatically combines operations.
+///   - additionalInvalidations: Extra resource-family tags for a proven mutation cascade.
 ///   - decode: Complete bounded response decoder specific to the endpoint.
 /// - Returns: One unsafe descriptor; mutation ordering/retry/cancellation is applied at execution.
 /// - Throws: JSON/body/descriptor/audit validation errors before I/O; API/transport or uncertain outcomes later.
 func guildMutation<T: Sendable>(_ method: String, _ guildID: GuildID, suffix: [String], route: String,
                                payload: JSONValue? = nil, auditReason: String? = nil,
                                successStatuses: Set<Int> = [200], bulk: BulkOperationMetadata? = nil,
+                               additionalInvalidations: Set<String> = [],
                                decode: @escaping @Sendable (Data) throws -> T) throws -> Endpoint<T> {
     try Endpoint(method: method, path: ["guilds", guildID.description] + suffix, route: route,
         authentication: .bot, successStatuses: successStatuses, majorParameter: guildID.description,
-        auditReason: auditReason, body: payload.map { try guildJSON($0) }, invalidates: guildTags(guildID),
+        auditReason: auditReason, body: payload.map { try guildJSON($0) },
+        invalidates: guildTags(guildID).union(additionalInvalidations),
         bulk: bulk, decode: decode)
 }
 
@@ -700,12 +705,15 @@ func guildMutation<T: Sendable>(_ method: String, _ guildID: GuildID, suffix: [S
 ///   - route: Stable normalized admission route.
 ///   - payload: Optional validated JSON; nil sends no body.
 ///   - auditReason: Optional supported reason, at most 512 Unicode scalars.
+///   - additionalInvalidations: Extra resource-family tags for a proven mutation cascade.
 /// - Returns: One unsafe descriptor requiring no response bytes; no I/O happens at construction.
 /// - Throws: Body/descriptor/audit validation errors; API/transport or uncertain mutation failures later.
 func guildEmpty(_ method: String, _ guildID: GuildID, suffix: [String], route: String,
-                payload: JSONValue? = nil, auditReason: String? = nil) throws -> Endpoint<EmptyResponse> {
+                payload: JSONValue? = nil, auditReason: String? = nil,
+                additionalInvalidations: Set<String> = []) throws -> Endpoint<EmptyResponse> {
     try guildMutation(method, guildID, suffix: suffix, route: route, payload: payload,
-        auditReason: auditReason, successStatuses: [204], decode: { try EmptyResponse(data: $0) })
+        auditReason: auditReason, successStatuses: [204], additionalInvalidations: additionalInvalidations,
+        decode: { try EmptyResponse(data: $0) })
 }
 
 /// Decodes a bounded JSON collection while preserving numeric spellings for each model decoder.

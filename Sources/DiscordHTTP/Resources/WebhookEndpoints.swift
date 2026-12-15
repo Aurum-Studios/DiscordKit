@@ -246,8 +246,8 @@ public enum WebhookEndpoints {
     }
 }
 
-/// Broad authentication-scoped invalidation covers webhook objects/lists/messages without retaining unbounded IDs.
-private let webhookTags: Set<String> = ["webhook-catalog"]
+/// Shared authentication-scoped tag covers webhook objects/lists/messages, including guild integration deletion.
+let webhookTags: Set<String> = ["webhook-catalog"]
 
 /// Constructs complete webhook lists through normal bot policy without pagination or hidden reads.
 /// - Parameters:

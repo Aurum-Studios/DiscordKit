@@ -13,6 +13,233 @@ import Testing
 
 /// All webhook routes traverse the real bounded REST policy with finite injected transports and a manual clock.
 @Suite(.timeLimit(.minutes(1))) struct WebhookIntegrationTests {
+    /// Successful integration deletion removes an opted-in completed guild webhook list.
+    /// - Throws: Unexpected descriptor, scripted response, or REST failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func integrationDeleteInvalidatesWebhookCatalog() async throws {
+        let clock = ManualClock()
+        let cache = ReadCache(clock: clock)
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let transport = try ScriptedHTTPTransport(steps: [
+            { _ in try Self.response(Data("[\(WebhookEndpointTests.webhook)]".utf8), status: 200) },
+            { _ in HTTPResponse(status: 204) },
+            { _ in try Self.response(Data("[]".utf8), status: 200) }
+        ])
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
+            transport: transport, coordinator: coordinator, clock: clock, cache: cache)
+        let guild = GuildID(rawValue: 1)
+        let list = try WebhookEndpoints.guild(guildID: guild, readPolicy: .init(timeToLive: .seconds(30)))
+        #expect(try await client.execute(list).count == 1)
+        _ = try await client.execute(GuildEndpoints.deleteIntegration(guildID: guild, integrationID: .init(rawValue: 2)))
+        try clock.advance(by: .seconds(2))
+        let second = try await client.execute(list)
+        let exchanges = await transport.executionCount
+        #expect(second.isEmpty && exchanges == 3)
+        await coordinator.close()
+    }
+
+    /// One successful integration deletion refreshes each webhook read shape in its identity.
+    /// - Parameter view: Guild list, channel list, or individual webhook representation.
+    /// - Throws: Unexpected descriptor, scripted response, or REST failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["guild", "channel", "get"])
+    func integrationDeletionRefreshesWebhookView(_ view: String) async throws {
+        let clock = ManualClock(), guild = GuildID(rawValue: 1)
+        let cache = ReadCache(clock: clock)
+        let webhook = WebhookEndpointTests.webhook
+        let old = Data((view == "get" ? webhook : "[\(webhook)]").utf8)
+        let new = Data((view == "get" ? webhook.replacingOccurrences(of: "private-name", with: "new-name") : "[]").utf8)
+        let transport = try ScriptedHTTPTransport(steps: [
+            { _ in try Self.response(old, status: 200) },
+            { _ in HTTPResponse(status: 204) },
+            { _ in try Self.response(new, status: 200) }
+        ])
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
+            transport: transport, coordinator: coordinator, clock: clock, cache: cache)
+        let policy = ReadPolicy(timeToLive: .seconds(30))
+        let endpoint: Endpoint<Data> = switch view {
+        case "guild": try WebhookEndpointTests.erase(WebhookEndpoints.guild(guildID: guild, readPolicy: policy))
+        case "channel": try WebhookEndpointTests.erase(WebhookEndpoints.channel(channelID: .init(rawValue: 2), readPolicy: policy))
+        default: try WebhookEndpointTests.erase(WebhookEndpoints.get(webhookID: .init(rawValue: UInt64.max), readPolicy: policy))
+        }
+        #expect(try await client.execute(endpoint) == old)
+        _ = try await client.execute(GuildEndpoints.deleteIntegration(guildID: guild, integrationID: .init(rawValue: 2)))
+        try clock.advance(by: .seconds(2))
+        #expect(try await client.execute(endpoint) == new)
+        #expect(await transport.executionCount == 3)
+        await coordinator.close()
+    }
+
+    /// A successful deletion changes only its own identity's webhook entries, not user reads.
+    /// - Throws: Unexpected descriptor, fixture response, or REST failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func integrationDeletionPreservesForeignAndUserSnapshots() async throws {
+        let clock = ManualClock(), guild = GuildID(rawValue: 1)
+        let cache = ReadCache(clock: clock)
+        let old = Data("[\(WebhookEndpointTests.webhook)]".utf8)
+        let user = Data(#"{"id":"42","username":"bot","discriminator":"0","global_name":null,"avatar":null}"#.utf8)
+        let transport = try ScriptedHTTPTransport(steps: [
+            { _ in try Self.response(old, status: 200) },
+            { _ in try Self.response(old, status: 200) },
+            { _ in try Self.response(user, status: 200) },
+            { _ in HTTPResponse(status: 204) },
+            { _ in try Self.response(Data("[]".utf8), status: 200) }
+        ])
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let own = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
+            transport: transport, coordinator: coordinator, clock: clock, cache: cache)
+        let foreign = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
+            transport: transport, coordinator: coordinator, clock: clock, cache: cache)
+        let list = try WebhookEndpoints.guild(guildID: guild, readPolicy: .init(timeToLive: .seconds(30)))
+        let current = try UserEndpoints.current(readPolicy: .init(timeToLive: .seconds(30)))
+        #expect(try await own.execute(list).count == 1)
+        #expect(try await foreign.execute(list).count == 1)
+        #expect(try await own.execute(current).id.rawValue == 42)
+        _ = try await own.execute(GuildEndpoints.deleteIntegration(guildID: guild, integrationID: .init(rawValue: 2)))
+        #expect(try await own.execute(list).isEmpty)
+        #expect(try await foreign.execute(list).count == 1)
+        #expect(try await own.execute(current).id.rawValue == 42)
+        #expect(await transport.executionCount == 5)
+        #expect(await cache.snapshot().entries == 3)
+        await coordinator.close()
+    }
+
+    /// Rejected and uncertain integration deletions keep prior cache state and send once.
+    /// - Parameter status: Explicit rejected 403 or submitted uncertain 500 response.
+    /// - Throws: Unexpected descriptor, fixture response, or REST failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [403, 500])
+    func failedIntegrationDeletionDoesNotInvalidate(_ status: Int) async throws {
+        let clock = ManualClock(), guild = GuildID(rawValue: 1)
+        let cache = ReadCache(clock: clock)
+        let old = Data("[\(WebhookEndpointTests.webhook)]".utf8)
+        let transport = try ScriptedHTTPTransport(steps: [
+            { _ in try Self.response(old, status: 200) },
+            { _ in try Self.response(Data(#"{"code":50035,"message":"synthetic"}"#.utf8), status: status) }
+        ])
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
+            transport: transport, coordinator: coordinator, clock: clock, cache: cache,
+            retryPolicy: .init(maximumAttempts: 1))
+        let list = try WebhookEndpoints.guild(guildID: guild, readPolicy: .init(timeToLive: .seconds(30)))
+        #expect(try await client.execute(list).count == 1)
+        let deletion = try GuildEndpoints.deleteIntegration(guildID: guild, integrationID: .init(rawValue: 2))
+        if status == 403 {
+            await #expect(throws: APIResponseError.self) { _ = try await client.execute(deletion) }
+        } else {
+            await #expect(throws: DiscordError.unknownMutationOutcome(.serverErrorAfterSubmission)) {
+                _ = try await client.execute(deletion)
+            }
+        }
+        #expect(try await client.execute(list).count == 1)
+        #expect(await transport.executionCount == 2)
+        #expect(await cache.snapshot().entries == 1)
+        await coordinator.close()
+    }
+
+    /// The integration cascade also works when no completed response cache is installed.
+    /// - Throws: Unexpected descriptor, fixture response, or REST failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func integrationDeletionWithoutCacheKeepsReadsOptional() async throws {
+        let clock = ManualClock(), guild = GuildID(rawValue: 1)
+        let transport = try ScriptedHTTPTransport(steps: [
+            { _ in try Self.response(Data("[\(WebhookEndpointTests.webhook)]".utf8), status: 200) },
+            { _ in HTTPResponse(status: 204) },
+            { _ in try Self.response(Data("[]".utf8), status: 200) }
+        ])
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
+            transport: transport, coordinator: coordinator, clock: clock)
+        let list = try WebhookEndpoints.guild(guildID: guild)
+        #expect(try await client.execute(list).count == 1)
+        _ = try await client.execute(GuildEndpoints.deleteIntegration(guildID: guild, integrationID: .init(rawValue: 2)))
+        #expect(try await client.execute(list).isEmpty)
+        #expect(await transport.executionCount == 3)
+        await coordinator.close()
+    }
+
+    /// Ordinary guild writes preserve the webhook cache; webhook writes keep their existing invalidation.
+    /// - Parameter family: Guild-only role write or direct webhook deletion.
+    /// - Throws: Unexpected descriptor, scripted response, or REST failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["guild", "webhook"])
+    func otherMutationFamiliesKeepTheirWebhookPolicy(_ family: String) async throws {
+        let clock = ManualClock(), guild = GuildID(rawValue: 1)
+        let cache = ReadCache(clock: clock)
+        let expectedMethod = family == "guild" ? "PUT" : "DELETE"
+        let transport = try ScriptedHTTPTransport(steps: [
+            { _ in try Self.response(Data("[\(WebhookEndpointTests.webhook)]".utf8), status: 200) },
+            { request in
+                #expect(request.method == expectedMethod)
+                return HTTPResponse(status: 204)
+            },
+            { _ in try Self.response(Data("[]".utf8), status: 200) }
+        ])
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
+            transport: transport, coordinator: coordinator, clock: clock, cache: cache)
+        let list = try WebhookEndpoints.guild(guildID: guild, readPolicy: .init(timeToLive: .seconds(30)))
+        let mutation: Endpoint<EmptyResponse> = switch family {
+        case "guild": try GuildEndpoints.addMemberRole(guildID: guild, userID: .init(rawValue: 3), roleID: .init(rawValue: 4))
+        default: try WebhookEndpoints.delete(webhookID: .init(rawValue: UInt64.max))
+        }
+        #expect(try await client.execute(list).count == 1)
+        _ = try await client.execute(mutation)
+        let after = try await client.execute(list)
+        let exchanges = await transport.executionCount
+        #expect(family == "guild" ? (after.count == 1 && exchanges == 2) : (after.isEmpty && exchanges == 3))
+        await coordinator.close()
+    }
+
+    /// A tagged in-flight webhook list is superseded while an unrelated user GET completes.
+    /// - Throws: Unexpected descriptor, controlled transport, or REST failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func integrationDeletionSupersedesInFlightWebhookOnly() async throws {
+        let clock = ManualClock(), guild = GuildID(rawValue: 1)
+        let cache = ReadCache(clock: clock), coalescer = RequestCoalescer()
+        let webhookStarted = TestBarrier(), webhookHeld = TestBarrier()
+        let userStarted = TestBarrier(), userHeld = TestBarrier()
+        let user = Data(#"{"id":"42","username":"bot","discriminator":"0","global_name":null,"avatar":null}"#.utf8)
+        let transport = try ScriptedHTTPTransport(steps: [
+            { request in
+                #expect(request.url.path == "/api/v10/guilds/1/webhooks")
+                webhookStarted.open()
+                try await webhookHeld.wait()
+                return try Self.response(Data("[\(WebhookEndpointTests.webhook)]".utf8), status: 200)
+            },
+            { request in
+                #expect(request.url.path == "/api/v10/users/@me")
+                userStarted.open()
+                try await userHeld.wait()
+                return try Self.response(user, status: 200)
+            },
+            { request in
+                #expect(request.method == "DELETE")
+                return HTTPResponse(status: 204)
+            }
+        ])
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: RateLimitIdentity(),
+            transport: transport, coordinator: coordinator, clock: clock, cache: cache, coalescer: coalescer)
+        let list = try WebhookEndpoints.guild(guildID: guild, readPolicy: .init(timeToLive: .seconds(30)))
+        let current = try UserEndpoints.current()
+        let oldList = Task { try await client.execute(list) }
+        try await webhookStarted.wait()
+        let userRead = Task { try await client.execute(current) }
+        try await userStarted.wait()
+        _ = try await client.execute(GuildEndpoints.deleteIntegration(guildID: guild, integrationID: .init(rawValue: 2)))
+        webhookHeld.open()
+        await #expect(throws: HTTPReadFailure.superseded) { _ = try await oldList.value }
+        userHeld.open()
+        #expect(try await userRead.value.id.rawValue == 42)
+        #expect(await coalescer.snapshot().flights == 0)
+        #expect(await coalescer.snapshot().waiters == 0)
+        #expect(await cache.snapshot().entries == 0)
+        #expect(await transport.executionCount == 3)
+        await coordinator.close()
+    }
+
     /// Every route transmits the exact versioned path/query/header/body and returns its independently typed response.
     /// - Parameter index: Stable index into the complete webhook catalog, including compatibility wait variants.
     /// - Throws: Unexpected descriptor, request, response or resource-cleanup errors fail the test.
