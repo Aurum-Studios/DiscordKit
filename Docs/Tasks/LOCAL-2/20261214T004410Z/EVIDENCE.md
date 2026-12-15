@@ -1859,6 +1859,67 @@ declared root targets (not discovered test leaves) and verified 32 DocC
 example listings. Local macOS arm64, Apple Swift 6.4.2 and Xcode 27.2
 with embedded and loopback peers establish this checkpoint. The pinned NIO
 initializer's earlier pre-initializer interval, hosted/Linux/device execution
-and live outage
-behavior remain unqualified. T10b is next; no Phase 3 combined gate or
-independent review is claimed by this task receipt.
+and live outage behavior remain unqualified. T10b is next; no Phase 3
+combined gate or independent review is claimed by this task receipt.
+
+## Phase 3 T10b — HTTP ingress ownership transfer
+
+T10b / AC-Q03 began from clean T10 records tip
+`23349960a9fa83bda884e68896ba98efaeded648`, on product predecessor
+`f7e12440d5faa3289c51ff461c542228b61b776c`. A per-listener
+test-only gate on the original `NIOHTTPIngress.accept` handoff held its
+operation child after registry transfer but before the outer
+`TransportContext.run` returned. Caller cancellation made the exact
+native plan selector
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel
+--scratch-path /private/tmp/local2-t10-native-green-build
+--filter 'IngressAdapterTests|TransportContractTests'`
+fail as expected: **24 tests in two suites, two issues**. The caller received
+no responder, while the server channel remained active and the unreturned
+request body was still readable. The red log
+`/private/tmp/local2-t10b-red.log` has SHA-256
+`b83bf7dc5dbc919ad50ef0eea81240628efeed1ad94c17a234c3c25f038d24d7`.
+The red source was the clean T10b predecessor with the per-listener
+observation seam and one failing test; no production transfer fix was present.
+
+Coherent product commit
+`d3d657af55d39320479302943db1f2b5010f8c21` (tree
+`3409d5ca927fc0b24464841ac3d61578485c9654`) keeps the dequeued
+exchange under a per-accept cleanup slot until the outer deadline race
+returns. A final cancellation/inclusive deadline check immediately precedes
+the synchronous registry handoff and return. Loss closes the request body
+and responder, joins native socket closure and leaves no transferred owner.
+A whole-operation reservation rejects competing accepts while the first
+handoff is pending. Instance-local test gates do not affect uninstrumented
+listeners. API comments, the NIO server guide, transport guide and
+changelog explain the observed ownership contract.
+
+The exact product native selector reused
+`/private/tmp/local2-t10-native-green-build` and passed **27 tests in two
+suites**, including six cancellation/expiry interleavings at dequeue,
+before the outer race returns and at final handoff. Listener Close first,
+successful caller-owned response through repeated Close, capacity reservation
+and peer/body cleanup
+also passed. Log `/private/tmp/local2-t10b-exact-native.log` has SHA-256
+`6771c8c574c3c2e32110d7385b1ed2272b07a6bb05504a7c8cc06c6196939f19`.
+The exact product default selector used the same filter in one command
+with `--scratch-path /private/tmp/local2-t10-build` but
+reported **13 TransportContractTests cases in one suite** and **14
+IngressAdapterTests cases in one suite** as separate Swift Testing runs,
+both passing; log `/private/tmp/local2-t10b-exact-default.log` has
+SHA-256 `511b7da22683b5e0050026a0be9308a539d731143edb89a401494285dfb9f03e`.
+Neither selected suite reported skips or issues. SwiftPM emitted only its
+`--build-system native` deprecation warning in the native run.
+
+Exact-revision source preflight under `/private/tmp/local2-t10b-preflight`
+validated 12 components and 34 declared root targets (not discovered
+test leaves); documentation examples verified 32 DocC listings. Offline Knowledge Base verification on `d3d657a`
+checked 30 source documents and 38 planned pages with zero link warnings.
+Copyright coverage and Git whitespace checks passed. These are local
+macOS arm64, Apple Swift 6.4.2, Xcode 27.2, scripted/loopback results.
+The registry count covers accepted child channels that own request handlers:
+zero registered channels after joined closure is the handler cleanup proxy,
+not an independent handler allocation measurement. Linux, devices, hosted
+CI, live Discord/proxy ingress and the Phase 3 combined local gate remain
+unqualified. T11 is next on this same implementation lineage.

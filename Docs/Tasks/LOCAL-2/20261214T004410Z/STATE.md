@@ -416,3 +416,18 @@ implementation coordinator handed sole writer ownership in the existing
 validation process stopped. T10b / AC-Q03 is next. Preserve the clean
 implementation lineage and standard `main` at the approved base; later
 Phase 3 tasks and combined gates remain pending.
+
+## Phase 3 T10b local implementation
+
+T10b / AC-Q03 followed clean T10 records tip
+`23349960a9fa83bda884e68896ba98efaeded648`. Its coherent
+source/test/documentation commit
+`d3d657af55d39320479302943db1f2b5010f8c21` (tree
+`3409d5ca927fc0b24464841ac3d61578485c9654`) is locally green
+on the exact native and default focused selectors. The
+[transfer receipt](EVIDENCE.md#phase-3-t10b--http-ingress-ownership-transfer)
+records the pre-fix orphan, six controlled cancellation/expiry interleavings,
+Close and concurrent-accept orders, counts and local limits. The next
+authorized task is T11 / AC-R04. Keep `impl/LOCAL2` on this lineage and
+the standard `main` checkout untouched; full Phase 3 qualification and
+independent checkpoint review remain pending.
