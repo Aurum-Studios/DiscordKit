@@ -53,6 +53,10 @@ public struct TransportContext<C: Clock>: Sendable where C.Duration == Duration 
     /// cancelled native timer retention on affected runtimes while preserving
     /// continuous time across suspension. Long waits incur up to ten wakeups per
     /// second. Injected clocks retain their own sleep/cancellation semantics.
+    /// An operation yielding a transferable resource must keep it under its
+    /// original cleanup owner until this outer race returns and the caller
+    /// completes its final cancellation/deadline check and synchronous handoff.
+    /// The outer race can still throw after the operation child produces a value.
     /// - Parameter operation: Work owned by this call; must clean up before exiting.
     /// - Returns: The operation result when it completes before expiration.
     /// - Throws: Cancellation, expiration, or the operation's original error.

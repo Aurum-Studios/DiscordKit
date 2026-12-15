@@ -57,7 +57,9 @@ func openLocalIngress() async throws -> NIOHTTPIngress {
 }
 ```
 
-Accepting transfers an exchange with an exactly-once responder. Application work runs outside the listener's event loop. The application must either send one response or close the responder, including when signature verification or routing fails. Closing the listener closes unaccepted connections and ends acceptance; exchanges already handed to the application remain separately owned and must be drained or closed by their handlers.
+Accepting transfers an exchange with an exactly-once responder. The transfer occurs only after the outer deadline race and a final inclusive deadline and cancellation check. A queued or dequeued request remains listener-owned until that synchronous handoff. If cancellation, expiration or listener Close wins, the listener closes the unreturned request body and responder and joins the socket close. Concurrent `accept` calls are rejected through the complete dequeue-to-handoff operation.
+
+Application work runs outside the listener's event loop. The application must either send one response or close the responder, including when signature verification or routing fails. Closing the listener closes unaccepted connections and ends acceptance; exchanges already handed to the application remain separately owned and must be drained or closed by their handlers. The original accept deadline no longer governs a caller-owned responder; its response has its own context.
 
 The listener buffers within explicit body limits. It does not terminate TLS, support keep-alive reuse, handle upgrades/trailers or accept `Expect`. A deployment may place a configured TLS reverse proxy in front of it, preserving the exact signed request bytes required by an interaction ingress verifier. Avoid an unbounded task per accepted request: reserve application handler capacity before transferring more exchanges.
 

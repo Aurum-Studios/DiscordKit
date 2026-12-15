@@ -11,6 +11,16 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 
+/// Internal, per-listener checkpoints for deterministic acceptance transfer tests.
+enum NIOIngressAcceptStage: Sendable {
+    /// Complete request left the bounded mailbox but remains listener-owned.
+    case afterDequeue
+    /// The deadline child has joined; the final caller check has not run yet.
+    case beforeHandoff
+    /// The operation child is about to return to the outer deadline race.
+    case beforeRaceReturn
+}
+
 /// A bounded HTTP/1.1 listener with caller-owned, exactly-once response slots.
 ///
 /// This initial adapter accepts one request per connection and closes after its
@@ -25,6 +35,26 @@ public final class NIOHTTPIngress: HTTPIngress, Sendable {
     private let registry: NIOIngressRegistry
     private let input: NIOServiceQueue<NIOIngressAccepted>
     private let cleanup: NIOIngressCleanup
+    /// Covers the complete accept operation, including dequeue-to-handoff suspension.
+    private let acceptReserved = NIOLockedValueBox(false)
+    /// Nil outside an explicitly instrumented, per-listener test.
+    private let acceptanceProbe = NIOLockedValueBox<(
+        @Sendable (NIOIngressAcceptStage, HTTPExchange, any Channel) async throws -> Void
+    )?>(nil)
+
+    /// Installs a listener-local test checkpoint before beginning acceptance.
+    /// - Parameter probe: Cancellable observation and hold at an exact transfer stage.
+    func installAcceptanceProbe(
+        _ probe: @escaping @Sendable (NIOIngressAcceptStage, HTTPExchange, any Channel) async throws -> Void
+    ) {
+        acceptanceProbe.withLockedValue { $0 = probe }
+    }
+
+    /// Reports the listener's live socket ownership for package-local qualification.
+    /// Transferred sockets remain counted until their caller closes the responder.
+    var ownershipCounts: (registered: Int, pending: Int, transferred: Int) {
+        registry.ownershipCounts()
+    }
 
     /// Stores a successfully bound listener and its bounded acceptance state.
     /// - Parameters:
@@ -135,33 +165,68 @@ public final class NIOHTTPIngress: HTTPIngress, Sendable {
 
     /// Transfers the next complete request and its response socket to the caller.
     ///
-    /// Single-reader reservation rejects concurrent accepts. Cancellation or deadline
-    /// expiry of an admitted accept closes this listener and unaccepted connections.
-    /// A handoff completed before listener close preserves caller socket ownership.
+    /// One reservation spans dequeue through the final synchronous handoff. The
+    /// request remains listener-owned while the deadline race and caller check
+    /// can still fail. Cancellation or expiration of an admitted accept closes
+    /// the unreturned socket and joins native closure. A preflight rejection
+    /// leaves the listener untouched. Once returned, the exchange survives close.
     /// - Parameter context: Clock/deadline and cancellation for this acceptance.
-    /// - Returns: Next exchange, or `nil` after listener shutdown.
-    /// - Throws: Concurrent accept, cancellation, expiration, or redacted listener failure.
+    /// - Returns: A caller-owned exchange, or `nil` after listener shutdown.
+    /// - Throws: Concurrent accept, cancellation, inclusive deadline expiration,
+    ///   or redacted listener failure.
     public func accept<C: Clock>(context: TransportContext<C>) async throws -> HTTPExchange?
         where C.Duration == Duration {
         try context.check()
+        let reserved = acceptReserved.withLockedValue { value in
+            guard !value else { return false }
+            value = true
+            return true
+        }
+        guard reserved else { throw TransportFailure.concurrentRead }
+        defer { acceptReserved.withLockedValue { $0 = false } }
+        let pending = NIOLockedValueBox<NIOIngressAccepted?>(nil)
+        let probe = acceptanceProbe.withLockedValue { $0 }
         do {
-            return try await context.run { [self] in
+            let accepted = try await context.run { [self] in
                 try await withTaskCancellationHandler {
-                    guard let accepted = try await input.next() else { return nil }
-                    guard registry.handoff(accepted.channel) else {
-                        await accepted.exchange.responder.close()
-                        return nil
-                    }
-                    return accepted.exchange
+                    guard let accepted = try await input.next() else { return nil as NIOIngressAccepted? }
+                    pending.withLockedValue { $0 = accepted }
+                    try await probe?(.afterDequeue, accepted.exchange, accepted.channel)
+                    try await probe?(.beforeRaceReturn, accepted.exchange, accepted.channel)
+                    return accepted
                 } onCancel: {
                     input.finish()
                     listener.close(promise: nil)
                     for channel in registry.terminateUnaccepted() { channel.close(promise: nil) }
                 }
             }
+            guard let accepted else { return nil }
+            try await probe?(.beforeHandoff, accepted.exchange, accepted.channel)
+            try context.check()
+            guard registry.handoff(accepted.channel) else {
+                let abandoned = pending.withLockedValue { value -> NIOIngressAccepted? in
+                    defer { value = nil }
+                    return value
+                }
+                await abandoned?.closeUntransferred()
+                return nil
+            }
+            // No throwing or suspension between the final check, registry transfer and return.
+            pending.withLockedValue { $0 = nil }
+            return accepted.exchange
         } catch TransportFailure.concurrentRead {
+            let abandoned = pending.withLockedValue { value -> NIOIngressAccepted? in
+                defer { value = nil }
+                return value
+            }
+            await abandoned?.closeUntransferred()
             throw TransportFailure.concurrentRead
         } catch {
+            let abandoned = pending.withLockedValue { value -> NIOIngressAccepted? in
+                defer { value = nil }
+                return value
+            }
+            await abandoned?.closeUntransferred()
             await close()
             throw nioServiceRedacted(error)
         }
@@ -180,6 +245,14 @@ public final class NIOHTTPIngress: HTTPIngress, Sendable {
 private struct NIOIngressAccepted: Sendable {
     let exchange: HTTPExchange
     let channel: any Channel
+
+    /// Abandons an unreturned exchange, its buffered request body and native socket.
+    /// The listener registry retains the socket until its close callback removes it.
+    func closeUntransferred() async {
+        await exchange.request.body?.close()
+        await exchange.responder.close()
+        try? await channel.closeFuture.get()
+    }
 }
 
 /// Ends pending acceptance when the native listener fails or closes externally.
@@ -248,6 +321,15 @@ private final class NIOIngressRegistry: Sendable {
             guard !value.closed, value.channels[ObjectIdentifier(channel)] != nil else { return false }
             value.channels[ObjectIdentifier(channel)] = (channel, true)
             return true
+        }
+    }
+
+    /// Counts live registry entries and which side owns their response sockets.
+    /// - Returns: Registered, listener-owned and caller-owned socket counts.
+    func ownershipCounts() -> (registered: Int, pending: Int, transferred: Int) {
+        state.withLockedValue { value in
+            let transferred = value.channels.values.filter(\.1).count
+            return (value.channels.count, value.channels.count - transferred, transferred)
         }
     }
 

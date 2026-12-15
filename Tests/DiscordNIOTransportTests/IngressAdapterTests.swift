@@ -6,6 +6,7 @@
 import DiscordTransport
 import DiscordTestSupport
 import Foundation
+import NIOConcurrencyHelpers
 import NIOCore
 import NIOPosix
 import Testing
@@ -328,6 +329,218 @@ private final class IngressRawCollector: ChannelInboundHandler {
         catch { #expect(error as? TransportFailure == .deadlineExceeded) }
         #expect(clock.pendingSleepCount == 0)
         await listener.close()
+    }
+
+    /// Holds each side of the dequeue/return boundary while caller cancellation or
+    /// exact virtual deadline wins; no unseen responder or request body may survive.
+    /// - Parameters:
+    ///   - stage: The listener-local gate around dequeuing, the inner race or final handoff.
+    ///   - deadline: Whether to advance the injected clock at equality instead of cancelling.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [NIOIngressAcceptStage.afterDequeue, .beforeRaceReturn, .beforeHandoff],
+           [false, true])
+    func cancelBetweenAcceptAndReturn(_ stage: NIOIngressAcceptStage, deadline: Bool) async throws {
+        let listener = try await NIOHTTPIngress.bind(context: context())
+        let entered = TestBarrier()
+        let held = TestBarrier(onWaitScheduled: { entered.open() })
+        let captured = NIOLockedValueBox<(HTTPExchange, any Channel)?>(nil)
+        listener.installAcceptanceProbe { current, exchange, channel in
+            if current == stage {
+                captured.withLockedValue { $0 = (exchange, channel) }
+                try await held.wait()
+            }
+        }
+        let clock = ManualClock()
+        let operation = Task {
+            try await listener.accept(context: .init(clock: clock,
+                deadline: clock.now.advanced(by: .seconds(1))))
+        }
+        let peer = try await IngressRawPeer.open(address: listener.localAddress,
+            request: "POST /handoff HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ndata")
+        do {
+            try await entered.wait()
+            if deadline {
+                try clock.advance(by: .seconds(1))
+                if stage == .beforeHandoff { held.open() }
+                await #expect(throws: TransportFailure.deadlineExceeded) { try await operation.value }
+            } else {
+                operation.cancel()
+                await #expect(throws: CancellationError.self) { try await operation.value }
+            }
+            // The failed accept itself must have joined cleanup; an extra Close
+            // must not be allowed to repair an orphan before these assertions.
+            let unseen = try #require(captured.withLockedValue { $0 })
+            let deliveredResponder = false
+            let orphanFreePeerClosure = !unseen.1.isActive
+            var iterator = unseen.0.request.body?.makeAsyncIterator()
+            let retainedBody = try await iterator?.next()
+            #expect(deliveredResponder != orphanFreePeerClosure)
+            #expect(retainedBody == nil)
+            let counts = listener.ownershipCounts
+            #expect(counts.registered == 0 && counts.pending == 0 && counts.transferred == 0)
+            #expect(try await peer.response.get().isEmpty)
+            await unseen.0.request.body?.close()
+            await unseen.0.responder.close()
+            #expect(clock.pendingSleepCount == 0)
+            #expect(held.waitingCount == 0)
+            await listener.close()
+            await listener.close()
+        } catch {
+            operation.cancel()
+            held.open()
+            if let exchange = captured.withLockedValue({ $0?.0 }) {
+                await exchange.request.body?.close()
+                await exchange.responder.close()
+            }
+            await listener.close()
+            await peer.close()
+            throw error
+        }
+        await peer.close()
+    }
+
+    /// Listener Close wins before the final transfer without handing a closed
+    /// responder to a caller or leaving a body, handler or registry entry.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func listenerCloseBeforeAcceptHandoff() async throws {
+        let listener = try await NIOHTTPIngress.bind(context: context())
+        let entered = TestBarrier()
+        let held = TestBarrier(onWaitScheduled: { entered.open() })
+        let captured = NIOLockedValueBox<(HTTPExchange, any Channel)?>(nil)
+        listener.installAcceptanceProbe { stage, exchange, channel in
+            if stage == .beforeHandoff {
+                captured.withLockedValue { $0 = (exchange, channel) }
+                try await held.wait()
+            }
+        }
+        let operation = Task { try await listener.accept(context: self.context()) }
+        let peer = try await IngressRawPeer.open(address: listener.localAddress,
+            request: "POST /close HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ndata")
+        do {
+            try await entered.wait()
+            async let first: Void = listener.close()
+            async let second: Void = listener.close()
+            _ = await (first, second)
+            held.open()
+            #expect(try await operation.value == nil)
+            let unseen = try #require(captured.withLockedValue { $0 })
+            let deliveredResponder = false
+            let orphanFreePeerClosure = !unseen.1.isActive
+            var iterator = unseen.0.request.body?.makeAsyncIterator()
+            #expect(try await iterator?.next() == nil)
+            #expect(deliveredResponder != orphanFreePeerClosure)
+            let counts = listener.ownershipCounts
+            #expect(counts.registered == 0 && counts.pending == 0 && counts.transferred == 0)
+            await unseen.0.responder.close()
+        } catch {
+            operation.cancel()
+            held.open()
+            if let exchange = captured.withLockedValue({ $0?.0 }) {
+                await exchange.request.body?.close()
+                await exchange.responder.close()
+            }
+            await listener.close()
+            await peer.close()
+            throw error
+        }
+        await peer.close()
+    }
+
+    /// A completed handoff stays caller-owned through listener Close and even
+    /// when the original accept deadline later reaches equality.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func deliveredResponderSurvivesListenerClose() async throws {
+        let listener = try await NIOHTTPIngress.bind(context: context())
+        let entered = TestBarrier()
+        let held = TestBarrier(onWaitScheduled: { entered.open() })
+        let captured = NIOLockedValueBox<(HTTPExchange, any Channel)?>(nil)
+        listener.installAcceptanceProbe { stage, exchange, channel in
+            if stage == .beforeHandoff {
+                captured.withLockedValue { $0 = (exchange, channel) }
+                try await held.wait()
+            }
+        }
+        let clock = ManualClock()
+        let operation = Task {
+            try await listener.accept(context: .init(clock: clock,
+                deadline: clock.now.advanced(by: .seconds(1))))
+        }
+        let peer = try await IngressRawPeer.open(address: listener.localAddress,
+            request: "POST /delivered HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ndata")
+        do {
+            try await entered.wait()
+            held.open()
+            let exchange = try #require(try await operation.value)
+            let observed = try #require(captured.withLockedValue { $0 })
+            let deliveredResponder = observed.1.isActive
+            async let first: Void = listener.close()
+            async let second: Void = listener.close()
+            _ = await (first, second)
+            let orphanFreePeerClosure = !observed.1.isActive
+            #expect(deliveredResponder != orphanFreePeerClosure)
+            let during = listener.ownershipCounts
+            #expect(during.registered == 1 && during.pending == 0 && during.transferred == 1)
+            try clock.advance(by: .seconds(1))
+            var iterator = exchange.request.body?.makeAsyncIterator()
+            #expect(try await iterator?.next() == Data("data".utf8))
+            #expect(try await iterator?.next() == nil)
+            try await exchange.responder.respond(.init(status: 204), context: context())
+            let wire = try await peer.response.get()
+            #expect(wire.starts(with: Data("HTTP/1.1 204 No Content".utf8)))
+            await exchange.responder.close()
+            let after = listener.ownershipCounts
+            #expect(after.registered == 0 && after.pending == 0 && after.transferred == 0)
+            #expect(clock.pendingSleepCount == 0)
+        } catch {
+            operation.cancel()
+            held.open()
+            if let exchange = captured.withLockedValue({ $0?.0 }) {
+                await exchange.request.body?.close()
+                await exchange.responder.close()
+            }
+            await listener.close()
+            await peer.close()
+            throw error
+        }
+        await peer.close()
+    }
+
+    /// A second accept cannot consume another request while the first has
+    /// dequeued but still owns its unfinished transfer.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func concurrentAcceptAfterDequeueIsRejected() async throws {
+        let listener = try await NIOHTTPIngress.bind(context: context())
+        let entered = TestBarrier()
+        let held = TestBarrier(onWaitScheduled: { entered.open() })
+        listener.installAcceptanceProbe { stage, _, _ in
+            if stage == .afterDequeue { try await held.wait() }
+        }
+        let first = Task { try await listener.accept(context: self.context()) }
+        let peer = try await IngressRawPeer.open(address: listener.localAddress,
+            request: "GET /first HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        do {
+            try await entered.wait()
+            let secondPeer = try await IngressRawPeer.open(address: listener.localAddress,
+                request: "GET /second HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            await #expect(throws: TransportFailure.concurrentRead) {
+                try await listener.accept(context: self.context())
+            }
+            held.open()
+            let exchange = try #require(try await first.value)
+            await listener.close()
+            await exchange.responder.close()
+            await secondPeer.close()
+            let counts = listener.ownershipCounts
+            #expect(counts.registered == 0 && counts.pending == 0 && counts.transferred == 0)
+            #expect(held.waitingCount == 0)
+        } catch {
+            first.cancel()
+            held.open()
+            await listener.close()
+            await peer.close()
+            throw error
+        }
+        await peer.close()
     }
 
     /// Explicit responder closure releases an in-flight body and never reopens its slot.

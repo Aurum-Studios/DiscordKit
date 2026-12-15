@@ -15,6 +15,12 @@ copyright:end -->
   initializer and socket cleanup. Inactive peers report connection failure
   separately from explicit adapter closure. [Transport ownership](Transport.md#implemented-behavior-and-budgets)
 
+- Transfer local NIO HTTP ingress responders only after the outer accept
+  deadline race and final caller check. Cancellation, exact expiration or
+  listener Close closes an unreturned body/socket; concurrent accepts cannot
+  consume a second request before the first handoff finishes.
+  [Ingress ownership](Transport.md#implemented-behavior-and-budgets)
+
 - Preserve the source of Gateway continuity failures. Private hub
   resynchronization no longer becomes malformed input; raw, ordered transfer,
   projection and invalid-input stages have separate closed diagnostics. Wire
