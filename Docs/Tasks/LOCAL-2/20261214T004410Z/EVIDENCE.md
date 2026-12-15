@@ -3693,3 +3693,118 @@ SHA/tree in a separate Git-common handoff and obtain a fresh independent
 read-only documentation follow-up of that descendant before declaring the
 Phase 6 entry gate ready. Preserve the implementation ref/worktree and
 named caches for the next authorized phase, subject to ownership recheck.
+
+## Phase 6 T23–T25 — complete local qualification
+
+**Entry and scope.** The clean implementation predecessor was the accepted
+Phase 5 documentation follow-up
+`b6d3d9d1290f7ac9ee21ab30bca841859c57375e` (tree
+`caf7e1626ac179ef7757715a586b00d8de27f614`) against approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Its independent
+Git-common `20261214T004410Z-phase5-review-doc-followup.md` receipt
+accepted that exact entry. The user authorized only T23–T25 and local
+implementation, testing, documentation, validation and coherent commits.
+The standard `main` checkout remained clean at the approved base. No
+tracker, provider, push, merge, integration, publication, deployment,
+consumer, release or Phase 7 action was performed. These optional clients
+have no established causal link to the reported bot incident.
+
+| Plan slice | Characterization and implementation | Local regression outcome |
+| --- | --- | --- |
+| T23 / AC-R20 | The validated 137-byte READY fit at 137 event bytes, while a 136-byte retained budget originally reported startup success before closing. `0ea0c58d2bf360b8f69fb1bd04ce4c210f07aedf` now validates and charges READY before resuming startup. Later audit found a string-nonce READY could be ignored as a late reply; `98a43899bc0c66f7b0764c376ec667880a87a090` rejects it before correlation. | The first red `readyFitsRetainedBudget` failed at 136 bytes; the initial focused selector passed 24 tests/three suites. After the audit repair, the three named Activity suites passed 29 tests, including forged startup/duplicate nonces and cancellation after accepted READY. The 80-test final combined selector includes them. |
+| T24 / AC-R21 | At one upstream SUBSCRIBE held without ACK, 1/8/64/512 abort cycles left 5/19/131/1,027 unresolved fixture promises above baseline. `8d53de471ac3e99a4ab5b28b89f20e0e0198313e` replaced per-abort release work with at most one group completion. A separate audit showed explicit unsubscribe after abort could resolve before upstream removal; `970da76498365042bb0fbda4aad2535cfee743ae` joins the pending group release. | The initial focused browser red failed 1/29; the audit red failed 1/32 at `releaseObligations == 0`. The repaired focused suite passed 32/32 and the complete scripted Node suite passed 42/42, including ACK, timeout, host ERROR, close, late frame, repeated promise identity and one wire UNSUBSCRIBE. Counts are fixture-relative, not heap measurements. Real Discord browser-host embedding was not exercised. |
+| T25 / AC-Q05 | A close-only peer showed that caller timeout removes pending bytes while a physical RPC or Activity write remains held and a second call queues without replay. A 4,096-byte RPC payload needed 4,104 raw Unix write bytes; the default 1,048,576-byte payload needed 1,048,584, eight above the default raw cap. Both conditional plan branches were therefore triggered. `838029801aa7b8b40b74a876b8ca9ef6a967e872` adds a default 30-second `maximumWriteDuration` overload (validated positive through one day), a generation/write-token watchdog that closes before external joins, and checked `RPCFrame.requiredWriteBytes`. Existing initializer shapes and explicit smaller raw IPC caps remain. | Pre-fix close-only and framing probes passed as characterization (9 tests/two suites and 10 tests/one suite). At the T25 commit the six named selector groups passed 61 tests/seven selected suites, including blocked handshake/pre-READY PONG, steady-state control write, caller deadline/cancellation, cooperative late progress, close, reconnect, frame boundaries and real local Unix sockets. |
+
+The audit repairs and test-only
+`ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe` are direct descendants
+of T25. The latter fixes a scripted-peer observation race by recording
+held bytes before waking the observer; it changes no product source. A
+pre-fix combined selector at clean `98a43899` failed one pre-expiry test
+assertion because that observation preceded the peer's held-byte update;
+timeout and cleanup assertions still passed. The corrected combined selector
+passed **80 tests/nine selected suites** at clean `ffda7e35` (tree
+`4280f7530bd4f07b8f60604d6acab57d39b3b95b`). The command was:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'ActivityClientTests|ActivityClientReviewTests|ActivityClientExtraTests|RPCClientTests|RPCQueuedCorrelationTests|RPCFramingTests|UnixRPCIntegrationTests|UnixIPCAdapterTests'
+```
+
+**Complete local exit gate at clean `ffda7e35`.** Apple Swift 6.4.2/Xcode
+27.2 on macOS arm64 and Node 24.24.0 were the local tools. Native and
+default `swift build --force-resolved-versions --jobs 2 --build-tests`
+variants used separate compatible scratch roots; the native variant also
+used `--build-system native --disable-experimental-prebuilts`. Both graph
+builds passed, with fresh exact source/tree, dependency-pin and test-binary
+receipts SHA-256 `0704fa164dceb08bbad9a8ec013589825be66289e63bc4391646f4b78fdb5dd2`
+and `978cb4615fd4c81e64ddbd0cf3445eabf89ec758ec53975aaef5a873d83885c1`.
+The complete Swift suites used the local sealed-binary partition runner
+with 45 disjoint partitions per variant. This is **not** a claim that one
+unfiltered `swift test --force-resolved-versions` process passed. Each
+variant discovered 3,108 leaves in 34 test modules, passed 3,106 leaves
+and 10,339 parameterized cases, with only the two predeclared opt-in
+MLS++/libdave interoperability oracles excluded. Structured Swift Testing
+events and aggregate receipts found no missing or duplicate passed leaves.
+
+| Check at `ffda7e35` | Outcome and exact receipt |
+| --- | --- |
+| Native complete Swift inventory | **Passed** after append-only attempt 02: 45 passing partitions, 3,106 leaves/10,339 cases; aggregate SHA-256 `dabdb5062260c9ae08a4c6f2e91322e5b09768dfc920d2f37d5efb134cfb221a`. The first failed row is retained separately below. |
+| Default complete Swift inventory | **Passed on attempt 01:** 45 passing partitions, the same leaf/case inventory and two exclusions; aggregate SHA-256 `1e68c34d0194d4a8ece147ade3a55974c6ca29cea4f586929c3aa480dfee0bfb`. |
+| Complete browser suite | `node --test Browser/DiscordActivityBridge/*.test.mjs` passed **42/42** scripted Node/fake-DOM tests; log SHA-256 `3816060cf92d38b403263429b3e99e1ec91017c7ed87ecf9b694ce9ba813dd6b`. |
+| Configured local build and helpers | `swift build --force-resolved-versions` passed (log SHA-256 `45456c6920344df5faa2369cabefc82c2ce9288ed07bf9e15f2f2108020f87bf`). `python3 -m unittest discover -s Tools/ci` passed **749** with **eight skips** (log `dd3454d04dea70890e860178297144b81678509ed40b695defa1e4493414984f`). Provider/release-looking Python stdout came from mock fixtures; no external write occurred. |
+| Documentation and source checks | `python3 Tools/ci/documentation_examples.py` verified **32** listings. Fresh `build_documentation_site.py --archive-only --jobs 2` passed strict DocC and merged **36** public modules (log SHA-256 `842a0064d3c7c226f5f824a35f9992cb44c36a39920d494fdf4816961a6c6d5e`); rendered navigation covered both `maximumWriteDuration` initializers, `RPCFrame.requiredWriteBytes`, HostAuthentication, BrowserBridge and DesktopSessions (navigation receipt SHA-256 `c733bc21c6cd2fc5dfe29761ed56a85150a0d9e0834c0c6efe206b5ad1462a14`). Source preflight passed 12 components/34 root targets; copyright passed 202 inline/4,468 central or independent notices. Offline Knowledge Base verification passed 30 sources/40 pages with zero link warnings at the full tested SHA (log SHA-256 `1f64f16b315e29bc8181bbd8fd799761f0043c8cd76e774241c2281c77e83e32`). |
+| Git and pin hygiene | `git diff --check b6d3d9d..ffda7e35` passed; `Package.swift`, `Package.resolved` and `.air/project.json` did not change in Phase 6. `main` and `impl/LOCAL2` remained clean at their recorded tips. |
+
+The documentation and hygiene commands in that table were:
+
+```bash
+python3 Tools/ci/documentation_examples.py
+python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2 --output /private/tmp/local2-p6-gate-docs-ffda7e35.doccarchive
+python3 Tools/ci/preflight.py source
+python3 Scripts/sync_copyright.py --root .
+python3 Scripts/youtrack_knowledge_base.py verify --root .
+git diff --check b6d3d9d1290f7ac9ee21ab30bca841859c57375e..ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe
+```
+
+**Native first-attempt limit.** Native `voice-29` attempt 01 stopped with a
+Swift Testing 60-second time limit in
+`pcmPlaybackSurvivesMediaReauthorization(socketLoss: true)`; its first
+aggregate was failed after 32 passed partitions. Voice product source and
+`VoiceSessionTests.swift` are byte unchanged from the independently
+accepted Phase 5 tested `981e2abc690d6916e04eef76597b071a942abae6`,
+where this exact two-case test passed. A separate focused rerun from the
+same sealed Phase 6 native binary passed both cases in 0.242 seconds. A
+read-only diagnosis found that the fixture's `second.waitForRead(3)` can
+precede the separate Resume authorization worker, allowing its sole next
+PCM frame to be consumed before reauthorization; the precise stalled
+await cannot be proven from the log alone. No Voice file was changed under
+the T23–T25-only authorization. The runner's `resume` reverified the same
+SHA/tree, pins, binaries and 32 prior passing receipts, preserved the
+failed log/events, then passed `voice-29` on attempt 02 and the remaining
+cohorts. Report this native result as a complete **reconciled** inventory
+with one first-attempt timeout, not an uninterrupted green run. The
+first failed aggregate SHA-256 is
+`cf1935de97d610dbd98df07e7c08dbb5ea349cbd9d0aa80b7657898c7fe88b81`;
+the failed `voice-29` log/events SHA-256 values are
+`aec6527696766ff64160ad306def6e14b6b8c0abb6a2a1ef5442cbcad558f5eb`
+and `1cb388483df317472f02cbbfff88377c4127b387539dd4de1aa053023cdf9259`.
+
+**Ownership, preservation and next gate.** The Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase6-receipts/`
+contains a compressed archive with 444 evidence files plus its manifest
+(71,369,191 evidence bytes; 8,329,901 archive bytes). Every evidence file was hashed and
+verified after decompression, and the copied archive/manifest were hashed
+against their source files. Archive SHA-256 is
+`f367cc7d4f77228ed15c8b5df624db071792ce01893a693f7ce5826d4f3ac04c`;
+manifest SHA-256 is
+`62d117f50c0ebe517b3e373614a00f294f901bd13222653c74db450a7aa12358`.
+The task-owned DocC archive was removed after rendered-navigation verification.
+The LOCAL-2 coordinator retains compatible `.build`, native/default scratch,
+Phase 5 receipts and this Phase 6 archive for independent review or rework;
+cleanup follows accepted review or the next authorized stage after checking
+owner and evidence. Host free space was 266 GiB after cleanup. Device, real
+audio, real Discord browser host, Linux/Windows, external interoperability,
+hosted CI, live provider, sustained, consumer and release qualification
+remain open. The tested product/test SHA is `ffda7e35`; the exact sealed
+records descendant and its full-SHA offline link check are in the post-commit
+Git-common handoff. Request a fresh independent **read-only** Phase 6 review
+of that sealed SHA/base; do not self-accept or begin Phase 7.

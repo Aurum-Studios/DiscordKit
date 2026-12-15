@@ -1021,3 +1021,67 @@ before cleanup at that phase's handoff or an explicit retention decision.
 The standard `main` checkout remains at the approved base. Phase 6 and
 Phase 7 have not begun; tracker, provider, push, merge, publication,
 deployment, consumer and release work remain outside this handoff.
+
+## Phase 6 local implementation and review request
+
+The user separately authorized **T23–T25 only** for run `20261214T004410Z`.
+Entry was clean `impl/LOCAL2` at the independently accepted Phase 5
+documentation follow-up `b6d3d9d1290f7ac9ee21ab30bca841859c57375e`
+(tree `caf7e1626ac179ef7757715a586b00d8de27f614`), against approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The Git-common
+`20261214T004410Z-phase5-review-doc-followup.md` receipt was read before
+editing. Standard `main` remained clean at that base. One checkout writer
+was transferred serially for the bounded T24 and T25 paths and returned
+before each later change. No active Git operation or competing checkout
+write was observed; host process enumeration was sandbox denied.
+
+T23 first reproduced the 137/136-byte READY event-budget error, then
+committed `0ea0c58d2bf360b8f69fb1bd04ce4c210f07aedf` to retain READY
+before startup success. T24 reproduced increasing unresolved release work
+under abort churn and committed
+`8d53de471ac3e99a4ab5b28b89f20e0e0198313e` with one bounded group
+completion. T25 characterized physically held RPC and Activity writes and
+the eight-byte IPC header deficit before committing
+`838029801aa7b8b40b74a876b8ca9ef6a967e872`. Both conditional plan
+branches were triggered. T25 adds a default 30-second, configurable one-day
+maximum physical-write duration, close-before-join cleanup, and the checked
+`RPCFrame.requiredWriteBytes` helper. The browser and READY internal audits
+then led to separate scoped repair commits
+`970da76498365042bb0fbda4aad2535cfee743ae` and
+`98a43899bc0c66f7b0764c376ec667880a87a090`. A combined selector
+exposed a test-peer observation race; test-only
+`ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe` sets held bytes before
+waking observers. All commits remain on one `impl/LOCAL2` lineage. These
+optional-client repairs have no established causal link to the reported bot
+incident.
+
+The [Phase 6 local gate](EVIDENCE.md#phase-6-t23t25--complete-local-qualification)
+tested clean `ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe` (tree
+`4280f7530bd4f07b8f60604d6acab57d39b3b95b`) on macOS arm64 with
+Apple Swift 6.4.2/Xcode 27.2 and Node 24.24.0. The combined native
+Activity/RPC/Unix selector passed 80 tests/nine selected suites, and the
+complete scripted browser suite passed 42/42. Fresh native and default
+Swift graphs each discovered 3,108 leaves and reconciled 3,106 passed
+leaves/10,339 cases in 45 disjoint partitions; two predeclared MLS/libdave
+oracles remain opt-in exclusions. Default passed on its first attempt.
+Native passed through an append-only second attempt after one unchanged
+Voice fixture hit its 60-second limit in the first `voice-29` attempt. Both
+rows and the separate focused passing rerun are preserved; this is a
+partitioned complete suite, not a single unfiltered `swift test` pass.
+Configured build, Python helpers, examples, fresh 36-module strict DocC,
+rendered navigation, source preflight, copyright, offline Knowledge Base
+links and whitespace checks passed with exact receipts and limits in
+EVIDENCE. The Git-common Phase 6 archive preserves 444 evidence files and
+their manifest.
+
+The implementation coordinator retains clean `impl/LOCAL2` and its phase
+ref, compatible `.build`, native/default scratch and private Phase 5/6
+receipts for independent review or authorized rework. Their cleanup trigger
+is accepted review or the next separately authorized stage after owner and
+evidence checks. Standard `main` remains the user's clean approved base.
+The exact sealed record descendant SHA/tree, full-SHA offline link check,
+and prepared review ref/worktree belong in the post-commit Git-common Phase 6
+handoff. **Next: fresh independent read-only `discordkit-review` of that
+exact candidate against `ba8fbca7`; do not self-accept.** Phase 7 has not
+begun. Tracker, provider, push, merge, integration, publication, deployment,
+consumer and release operations were not performed.

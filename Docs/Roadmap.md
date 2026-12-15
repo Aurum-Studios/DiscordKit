@@ -7,17 +7,15 @@ copyright:end -->
 
 # Roadmap
 
-- The [2.0.0 plan](Plans/LOCAL-2.md) has an independently accepted Phase 4
-  candidate at `dbaf225b69c097a782389501034c8ab083990e55` against the
-  approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Phase 5
-  has complete local offline T18–T22 and manager-to-media qualification on
-  `impl/LOCAL2` at tested `981e2abc`. An
-  [independent Phase 5 review](Reviews/LOCAL-2.md#phase-5-accepted-independent-review)
-  accepted sealed `e55f09a53c41c54d6d1b7ba33c33a0c3fd01b49a`; the
-  documentation-only review-record descendant needs its own exact-SHA
-  independent follow-up before Phase 6 entry. Phase 6 and later work,
-  hosted and sustained qualification, consumer adoption and release remain
-  open. [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-5-independent-review-acceptance)
+- The [2.0.0 plan](Plans/LOCAL-2.md) retains the approved
+  `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Independent Phase 5
+  implementation review accepted `e55f09a53c41c54d6d1b7ba33c33a0c3fd01b49a`,
+  and its documentation follow-up accepted the exact `b6d3d9d1290f7ac9ee21ab30bca841859c57375e`
+  Phase 6 entry. Phase 6 T23–T25 now have a complete local offline gate on
+  `impl/LOCAL2` at tested `ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe`;
+  the exact sealed record descendant awaits fresh independent read-only review.
+  Phase 7, hosted and sustained qualification, consumer adoption and release
+  remain open. [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-6-t23t25--complete-local-qualification)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

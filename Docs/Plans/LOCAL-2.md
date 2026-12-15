@@ -145,8 +145,17 @@ required three documentation repairs to sealed `bcb8832`. Repair commit
 `0c0229600a095fcddabbfbe421e10c91077c8037` corrects the selector
 provenance, supersession lifecycle wording and public diagnostic abstracts.
 Its complete intervening diff from `60201b3` changes no executable behavior;
-fresh strict DocC and offline documentation checks passed. A new exact-SHA
-independent review is next. Phase 5 remains unopened.
+fresh strict DocC and offline documentation checks passed. At that checkpoint,
+a new exact-SHA independent review was next and Phase 5 had not opened.
+
+**Phase 5 accepted; Phase 6 local candidate.** Independent Phase 5 review
+accepted `e55f09a53c41c54d6d1b7ba33c33a0c3fd01b49a`, and a separate
+documentation follow-up accepted `b6d3d9d1290f7ac9ee21ab30bca841859c57375e`
+for Phase 6 entry. T23–T25 have local implementation, tests and documentation
+on the same `impl/LOCAL2` lineage. The [Phase 6 gate](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-6-t23t25--complete-local-qualification)
+tested `ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe` with both complete
+partitioned Swift variants and the full browser suite. Its sealed record
+descendant awaits independent read-only review; Phase 7 has not begun.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All
