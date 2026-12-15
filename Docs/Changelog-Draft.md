@@ -169,6 +169,10 @@ copyright:end -->
   and reconnect. Omitted versions use the requested v8 protocol. Malformed or
   incompatible versions close the session before the affected socket sends
   Identify, Resume or a heartbeat. [Failure diagnostics and recovery](VoiceSessions.md#diagnose-a-rejected-hello)
+- Publish Voice media readiness only after the current socket's Speaking write
+  and media gates complete. Explicit Speaking off survives membership renewal
+  and Resume; premature playback returns `unavailable` without closing a
+  healthy session. [Supervised media](VoiceSessions.md#sending-receiving-and-recording)
 - Expose the optional message actor in REST messages, Gateway message creation
   and sparse Gateway message updates. For bot joins, it identifies the user who
   added the bot. [Message actor coverage](Parity/changes/2026-12-05-message-actor.md)

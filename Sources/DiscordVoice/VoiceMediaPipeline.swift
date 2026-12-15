@@ -164,9 +164,13 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
     private var nextTimestamp: UInt32
     private var authorized = false
     private var sendingAllowed = true
+    /// A supervised session exclusively owns these gates after claiming this pipeline.
+    private var sessionManaged = false
     private var closed = false
     private var authorizationGeneration: UInt64 = 0
     private var sendingGeneration: UInt64 = 0
+    /// Session gate updates use this monotonic revision so delayed old calls cannot reopen media.
+    private var sessionGateRevision: UInt64 = 0
     private var nextStreamGeneration: UInt64 = 0
     private var sending = false
     private var receiving = false
@@ -236,7 +240,16 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
     ///   False discards queued receive media, retaining decoder and cryptographic histories.
     ///   Revocation also discards the old outbound pacing origin without changing RTP counters.
     ///   Repeated calls preserve the current generation; a closed owner cannot be reopened.
+    ///   A pipeline returned by `VoiceSession.mediaPipeline()` ignores this public setter;
+    ///   its session alone owns authorization. Standalone pipelines retain this API.
     public func setAuthorized(_ authorized: Bool) {
+        guard !sessionManaged else { return }
+        updateAuthorized(authorized)
+    }
+
+    /// Applies a secure-admission change after its owning caller is established.
+    /// - Parameter authorized: New receive/send authorization; false clears queued receive media.
+    private func updateAuthorized(_ authorized: Bool) {
         guard !closed, self.authorized != authorized else { return }
         self.authorized = authorized
         authorizationGeneration &+= 1
@@ -258,7 +271,16 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
     ///   Changing this flag invalidates suspended sends without discarding receive audio.
     ///   Disabling outbound media drops its pacing origin so a new talkspurt starts immediately.
     ///   A closed owner cannot be reopened. No signaling command or I/O is performed here.
+    ///   A session-managed pipeline ignores this public setter; use the session's
+    ///   `setSpeaking(_:)` to change its outbound intent. Standalone pipelines retain this API.
     public func setSendingAllowed(_ allowed: Bool) {
+        guard !sessionManaged else { return }
+        updateSendingAllowed(allowed)
+    }
+
+    /// Applies the current owner's outbound permission and invalidates suspended sends.
+    /// - Parameter allowed: True only after current Speaking intent is confirmed.
+    private func updateSendingAllowed(_ allowed: Bool) {
         guard !closed, sendingAllowed != allowed else { return }
         sendingAllowed = allowed
         sendingGeneration &+= 1
@@ -266,6 +288,27 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
             nextSendDeadline = nil
             previousSendInstant = nil
         }
+    }
+
+    /// Transfers both public media gates to the constructing VoiceSession before exposure.
+    /// Claiming starts with outbound closed and does not authorize receive media.
+    func claimSessionGateAuthority() {
+        guard !closed, !sessionManaged else { return }
+        sessionManaged = true
+        updateSendingAllowed(false)
+    }
+
+    /// Applies a session's receive and outbound gates in one actor turn, rejecting older updates.
+    /// - Parameters:
+    ///   - authorized: Whether the current authenticated epoch admits receive media.
+    ///   - sendingAllowed: Whether the current explicit Speaking intent admits outbound media.
+    ///   - revision: Monotonic session-owned gate revision captured before suspension.
+    /// A retained pipeline reference cannot be reopened by an older suspended session callback.
+    func setSessionGates(authorized: Bool, sendingAllowed: Bool, revision: UInt64) {
+        guard !closed, sessionManaged, revision >= sessionGateRevision else { return }
+        sessionGateRevision = revision
+        updateAuthorized(authorized)
+        updateSendingAllowed(sendingAllowed)
     }
 
     /// Registers a trusted receive stream without inferring identity from untrusted RTP.

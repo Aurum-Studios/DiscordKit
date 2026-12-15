@@ -447,6 +447,8 @@ struct VoiceStateMachineTests {
     @Test func authorizationMergePreservesAdvancedControlState() throws {
         var current = try negotiated(), authorized = current
         try authorized.authorizeMedia(using: SyntheticVoiceReadiness(expectedVersion: 1, expectedIdentity: credentials().identity))
+        try current.validateAuthorization(from: authorized)
+        #expect(current.phase == .awaitingE2EE)
         _ = try current.heartbeat(nonce: 123)
         _ = try current.receive(frame(240, .null, sequence: 321))
         try current.acceptAuthorization(from: authorized)
@@ -464,6 +466,7 @@ struct VoiceStateMachineTests {
     /// Authorization copies require the same exact session/version and may never reopen closed state.
     @Test func authorizationMergeRejectsWrongIdentityAndUnreadyCopy() throws {
         var current = try negotiated()
+        #expect(throws: VoiceControlFailure.e2eeUnavailable) { try current.validateAuthorization(from: current) }
         #expect(throws: VoiceControlFailure.e2eeUnavailable) { try current.acceptAuthorization(from: current) }
         var foreign = try VoiceGatewaySessionState(credentials: credentials(sessionID: "foreign-session"), maximumDAVEProtocolVersion: 1)
         _ = try foreign.receive(hello()); _ = try foreign.receive(ready())
@@ -471,6 +474,7 @@ struct VoiceStateMachineTests {
         _ = try foreign.receive(description())
         try foreign.authorizeMedia(using: SyntheticVoiceReadiness(expectedVersion: 1,
             expectedIdentity: credentials(sessionID: "foreign-session").identity))
+        #expect(throws: VoiceControlFailure.e2eeUnavailable) { try current.validateAuthorization(from: foreign) }
         #expect(throws: VoiceControlFailure.e2eeUnavailable) { try current.acceptAuthorization(from: foreign) }
         current.close()
         #expect(throws: VoiceControlFailure.closed) { try current.suspendMedia() }

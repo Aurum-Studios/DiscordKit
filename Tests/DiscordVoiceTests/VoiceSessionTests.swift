@@ -51,6 +51,10 @@ private actor SessionTestSocket: WebSocketSessionConnection {
     private var receiveFailure: TransportFailure?
     /// Optional one-shot completion of the next admitted Media Sink Wants write.
     private var selectionWriteCompletion: (@Sendable () async throws -> Void)?
+    /// Optional one-shot completion of the next admitted local Speaking write.
+    private var speakingWriteCompletion: (@Sendable () async throws -> Void)?
+    private var activeSpeakingWrites = 0
+    private var maximumSpeakingWrites = 0
     private let acknowledge: Bool
     private let cancellationCloseCode: Int?
     /// Optional barrier that holds reconnect teardown while sends can still reach this socket.
@@ -79,6 +83,15 @@ private actor SessionTestSocket: WebSocketSessionConnection {
         guard !closed else { throw TransportFailure.closed }
         let frame = try VoiceGatewayFrame(message, direction: .clientToServer)
         outgoing.append(frame); sendGates.removeValue(forKey: frame.opcode)?.open()
+        if frame.opcode == 5 {
+            activeSpeakingWrites += 1
+            maximumSpeakingWrites = max(maximumSpeakingWrites, activeSpeakingWrites)
+            defer { activeSpeakingWrites -= 1 }
+            if let speakingWriteCompletion {
+                self.speakingWriteCompletion = nil
+                try await speakingWriteCompletion()
+            }
+        }
         if frame.opcode == 15, let selectionWriteCompletion {
             self.selectionWriteCompletion = nil
             try await selectionWriteCompletion()
@@ -165,6 +178,12 @@ private actor SessionTestSocket: WebSocketSessionConnection {
         selectionWriteCompletion = completion
     }
 
+    /// Stalls or fails one local Speaking write after the frame reaches the scripted socket.
+    /// - Parameter completion: Fixture action invoked once for the next opcode-5 write.
+    func completeNextSpeakingWrite(using completion: @escaping @Sendable () async throws -> Void) {
+        speakingWriteCompletion = completion
+    }
+
     /// Waits until a particular receive call begins, proving previous controls completed.
     /// - Parameter count: Positive exact read count in this finite script.
     /// - Throws: Test cancellation.
@@ -186,6 +205,10 @@ private actor SessionTestSocket: WebSocketSessionConnection {
     /// Returns immutable command/cleanup evidence without affecting transport state.
     /// - Returns: Sent frames, physical terminal closes, and resumable-close calls.
     func recorded() -> ([VoiceGatewayFrame], Int, Int) { (outgoing, closes, reconnectCloses) }
+
+    /// Reports the peak number of concurrently admitted local Speaking writes.
+    /// - Returns: Zero before signaling, one when the single-writer contract holds.
+    func speakingWritePeak() -> Int { maximumSpeakingWrites }
 }
 
 /// Finite socket factory recording exact secure upgrade requests.
@@ -313,9 +336,10 @@ private struct SessionTestReadiness: VoiceE2EEReadiness {
 }
 
 /// Fake authenticated backend used only to isolate network ownership/control behavior.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
 private actor SessionTestE2EE: VoiceSessionE2EE {
     private let identity: VoiceConnectionIdentity
-    private let authorizesMedia: Bool
+    private var authorizesMedia: Bool
     private var closed = false
     private var controls: [UInt8] = []
     private var bindings: [UInt32: UserID] = [:]
@@ -323,8 +347,11 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
     private var pendingBinding: Task<Void, Never>?
     private let beforeRemoval: (@Sendable (UserID) async -> Void)?
     private var pendingRemoval: Task<Void, Never>?
+    private let beforeReceive: (@Sendable (VoiceGatewayFrame) async -> Void)?
+    private var pendingReceive: Task<Void, Never>?
     private var startedVersions: [UInt16] = []
     private var authorizations = 0
+    private var authorizationGates: [Int: TestBarrier] = [:]
     private var closes = 0
 
     /// Creates an inert exact-identity fixture without key material or network access.
@@ -335,10 +362,13 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
     ///     no keys; cleanup waits for its cancellation-independent task before returning.
     ///   - beforeRemoval: Optional admitted-removal suspension hook with the same cleanup
     ///     ownership, default nil; used to test pre-negotiation stop ordering.
+    ///   - beforeReceive: Optional authenticated-control suspension before authorization.
+    ///     Cleanup joins this hook without retaining payloads or starting a real backend.
     init(_ identity: VoiceConnectionIdentity, authorizesMedia: Bool = true, beforeBind: (@Sendable (UserID) async -> Void)? = nil,
-         beforeRemoval: (@Sendable (UserID) async -> Void)? = nil) {
+         beforeRemoval: (@Sendable (UserID) async -> Void)? = nil,
+         beforeReceive: (@Sendable (VoiceGatewayFrame) async -> Void)? = nil) {
         self.identity = identity; self.authorizesMedia = authorizesMedia
-        self.beforeBind = beforeBind; self.beforeRemoval = beforeRemoval
+        self.beforeBind = beforeBind; self.beforeRemoval = beforeRemoval; self.beforeReceive = beforeReceive
     }
 
     /// Records negotiation of the nonzero fixture version without pretending to establish real MLS.
@@ -358,6 +388,12 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
     /// - Returns: No outbound fixture messages.
     /// - Throws: Closure after explicit cleanup.
     func receive(_ frame: VoiceGatewayFrame, now: TimeInterval) async throws -> [VoiceGatewayFrame] {
+        if let beforeReceive {
+            let task = Task { await beforeReceive(frame) }
+            pendingReceive = task
+            await task.value
+            pendingReceive = nil
+        }
         guard !closed else { throw VoiceControlFailure.closed }; controls.append(frame.opcode); return []
     }
 
@@ -371,7 +407,22 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
         var result = state
         try result.authorizeMedia(using: SessionTestReadiness(identity: identity))
         authorizations += 1
+        authorizationGates.removeValue(forKey: authorizations)?.open()
         return result
+    }
+
+    /// Changes whether the next authorization check succeeds, without replacing this backend.
+    /// - Parameter available: False simulates a pending membership epoch after initial readiness.
+    func setMediaAvailable(_ available: Bool) { authorizesMedia = available }
+
+    /// Waits for a precise backend authorization count without racing a subsequent socket read.
+    /// - Parameter count: One-based successful authorization count for this fake owner.
+    /// - Throws: Cancellation of the test before the authorization completes.
+    func waitForAuthorization(_ count: Int) async throws {
+        if authorizations >= count { return }
+        let gate = authorizationGates[count] ?? TestBarrier()
+        authorizationGates[count] = gate
+        try await gate.wait()
     }
 
     /// Records trusted SSRC association from synthetic signaling after its optional gate.
@@ -425,11 +476,11 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
         return Data(frame.dropFirst())
     }
 
-    /// Records closure, clears metadata and joins admitted binding/removal hooks.
+    /// Records closure, clears metadata and joins admitted binding/removal/control hooks.
     func close() async {
         closes += 1
         closed = true; bindings.removeAll()
-        await pendingBinding?.value; await pendingRemoval?.value
+        await pendingBinding?.value; await pendingRemoval?.value; await pendingReceive?.value
     }
 
     /// Reports bounded cleanup and membership-delivery evidence.
@@ -443,22 +494,58 @@ private actor SessionTestE2EE: VoiceSessionE2EE {
     }
 }
 
-/// Manual-clock wrapper observing exact heartbeat/retry sleep admission without polling.
+/// Shared reference state for one scripted clock's registered-sleep observations.
 @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-private final class SessionTestClock: Clock, Sendable {
-    typealias Instant = ManualClock.Instant
-    let base = ManualClock()
+private final class SessionClockObservations: Sendable {
     let firstHeartbeat = TestBarrier()
     let secondHeartbeat = TestBarrier()
     let retry = TestBarrier()
     let shortHandshake = TestBarrier()
-    private let heartbeatSleeps = Mutex(0)
-    /// Counts all short media/readiness waits under synchronous concurrent access.
-    private let mediaSleeps = Mutex(0)
-    /// Observes the first five short media/readiness waits without wall-clock polling.
-    private let mediaSleepGates = (0..<5).map { _ in TestBarrier() }
-    /// Signals that the observed initial 100ms negotiation deadline has returned.
     let shortHandshakeCompleted = TestBarrier()
+    let heartbeatSleeps = Mutex(0)
+    let mediaSleeps = Mutex(0)
+    let mediaSleepGates = (0..<5).map { _ in TestBarrier() }
+}
+
+/// Manual-clock wrapper observing registered heartbeat/retry sleeps without polling.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private final class SessionTestClock: Clock, Sendable {
+    typealias Instant = ManualClock.Instant
+    @TaskLocal private static var registeringDuration: Duration? = nil
+    let base: ManualClock
+    private let observations: SessionClockObservations
+    /// First actually registered one-second heartbeat sleeper.
+    var firstHeartbeat: TestBarrier { observations.firstHeartbeat }
+    /// Second actually registered one-second heartbeat sleeper.
+    var secondHeartbeat: TestBarrier { observations.secondHeartbeat }
+    /// Actually registered 50ms retry sleeper.
+    var retry: TestBarrier { observations.retry }
+    /// Actually registered 100ms handshake sleeper.
+    var shortHandshake: TestBarrier { observations.shortHandshake }
+    /// Completed 100ms handshake sleep after a manual-clock advance.
+    var shortHandshakeCompleted: TestBarrier { observations.shortHandshakeCompleted }
+
+    /// Opens observation gates only after the underlying manual sleep is registered.
+    /// This prevents a test advance from moving the clock between a provisional
+    /// duration check and the actual sleeper registration.
+    init() {
+        let observations = SessionClockObservations()
+        self.observations = observations
+        base = ManualClock(onSleepScheduled: {
+            guard let duration = Self.registeringDuration else { return }
+            if duration == .seconds(1) {
+                let count = observations.heartbeatSleeps.withLock { count in count += 1; return count }
+                if count == 1 { observations.firstHeartbeat.open() }
+                if count == 2 { observations.secondHeartbeat.open() }
+            }
+            if duration == .milliseconds(50) { observations.retry.open() }
+            if duration == .milliseconds(100) { observations.shortHandshake.open() }
+            if duration > .zero, duration <= .milliseconds(20) {
+                let count = observations.mediaSleeps.withLock { count in count += 1; return count }
+                if count <= observations.mediaSleepGates.count { observations.mediaSleepGates[count - 1].open() }
+            }
+        })
+    }
 
     /// Returns the underlying explicitly advanced monotonic instant.
     var now: Instant { base.now }
@@ -472,26 +559,18 @@ private final class SessionTestClock: Clock, Sendable {
     /// - Throws: Cooperative cancellation or underlying test capacity failures.
     func sleep(until deadline: Instant, tolerance: Duration?) async throws {
         let duration = now.duration(to: deadline)
-        if duration == .seconds(1) {
-            let count = heartbeatSleeps.withLock { count in count += 1; return count }
-            if count == 1 { firstHeartbeat.open() }; if count == 2 { secondHeartbeat.open() }
+        try await Self.$registeringDuration.withValue(duration) {
+            try await base.sleep(until: deadline, tolerance: tolerance)
         }
-        if duration == .milliseconds(50) { retry.open() }
-        if duration == .milliseconds(100) { shortHandshake.open() }
-        if duration > .zero, duration <= .milliseconds(20) {
-            let count = mediaSleeps.withLock { count in count += 1; return count }
-            if count <= mediaSleepGates.count { mediaSleepGates[count - 1].open() }
-        }
-        try await base.sleep(until: deadline, tolerance: tolerance)
-        if duration == .milliseconds(100) { shortHandshakeCompleted.open() }
+        if duration == .milliseconds(100) { observations.shortHandshakeCompleted.open() }
     }
 
     /// Waits for one exact media pacing or readiness sleep to start before advancing virtual time.
     /// - Parameter count: One-based short media or readiness wait in `1...5`.
     /// - Throws: Invalid test configuration or cooperative cancellation.
     func waitForMediaSleep(_ count: Int) async throws {
-        guard (1...mediaSleepGates.count).contains(count) else { throw VoiceControlFailure.invalidConfiguration }
-        try await mediaSleepGates[count - 1].wait()
+        guard (1...observations.mediaSleepGates.count).contains(count) else { throw VoiceControlFailure.invalidConfiguration }
+        try await observations.mediaSleepGates[count - 1].wait()
     }
 }
 
@@ -543,6 +622,31 @@ private struct SessionWaitingPCMSource: AsyncSequence, Sendable {
 /// Exercises actual session supervision over deterministic complete-message/socket peers.
 @Suite("Supervised Voice v8 session")
 struct VoiceSessionTests {
+    /// First observable outcome while an independently paced playback resumes.
+    private enum PlaybackProgress: Sendable {
+        case sent, registeredSleep
+    }
+
+    /// Advances only after a playback sleeper is registered, or returns if UDP already sent.
+    /// - Parameters:
+    ///   - udp: Scripted peer whose third datagram is the second protected media packet.
+    ///   - clock: Virtual clock whose short waits open after registration.
+    /// - Throws: A test barrier or virtual-clock failure; every race child is canceled and joined.
+    /// The first two short waits are known from the frame invalidation before Resume.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func advanceResumedPlayback(_ udp: SessionTestDatagram, clock: SessionTestClock) async throws {
+        for sleepCount in 3...5 {
+            let progress = try await withThrowingTaskGroup(of: PlaybackProgress.self) { group in
+                group.addTask { try await udp.waitForSendCount(3); return .sent }
+                group.addTask { try await clock.waitForMediaSleep(sleepCount); return .registeredSleep }
+                defer { group.cancelAll() }
+                return try await group.next()!
+            }
+            if case .sent = progress { return }
+            try clock.base.advance(by: .milliseconds(20))
+        }
+    }
+
     /// Custom factories defer allocation until authenticated media composition and create one codec per pipeline.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func customEncoderFactoryDefersAllocationAndKeepsSessionOwnership() async throws {
@@ -695,6 +799,251 @@ struct VoiceSessionTests {
         #expect(snapshot.phase == .closed && snapshot.isRunning == false)
         #expect(await backend.recorded().0)
         #expect(clock.base.pendingSleepCount == 0)
+    }
+
+    /// A held initial Speaking write cannot publish ready media or admit premature playback.
+    /// The pending caller is released before shutdown so every injected owner is joined.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func readyAfterSpeakingAndAuthorization() async throws {
+        let tuple = credentials(), writeEntered = TestBarrier()
+        let releaseWrite = TestBarrier(onWaitScheduled: { writeEntered.open() })
+        let socket = SessionTestSocket(try initialFrames()), udp = SessionTestDatagram(discovery())
+        await socket.completeNextSpeakingWrite { try await releaseWrite.wait() }
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: SessionTestE2EE(tuple.identity), clock: ManualClock())
+        let run = Task { try await owner.run() }
+        defer { releaseWrite.open(); run.cancel() }
+        try await writeEntered.wait()
+        let ready = await owner.snapshot().phase == .ready
+        let pipeline = await owner.mediaPipeline()
+        let speakingWrites = await socket.recorded().0.filter { $0.opcode == 5 }.compactMap { frame -> JSONValue? in
+            guard case .json(.object(let body)) = frame.payload else { return nil }
+            return body["speaking"]
+        }
+        #expect(!ready && pipeline == nil && speakingWrites == [voiceControlNumber(1)])
+        let premature = try PCMFrameStream()
+        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.play(premature) }
+        #expect(await owner.snapshot().isRunning)
+        releaseWrite.open()
+        let stillOpen = await owner.snapshot().phase != .closed
+        if stillOpen {
+            try await socket.waitForRead(4)
+            #expect(await owner.snapshot().phase == .ready)
+            #expect(await owner.mediaPipeline() != nil)
+        }
+        await owner.stop()
+        if stillOpen { try await run.value } else { _ = await run.result }
+    }
+
+    /// An explicit Speaking off remains the user's intent through membership change and Resume.
+    /// Receive may reauthorize, but neither transition silently starts a new outbound talkspurt.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func offSurvivesMembershipAndResume() async throws {
+        let tuple = credentials(), first = SessionTestSocket(try initialFrames())
+        let second = SessionTestSocket([try hello(), try sessionServerFrame(9, .null)])
+        let clock = SessionTestClock(), udp = SessionTestDatagram(discovery())
+        let backend = SessionTestE2EE(tuple.identity)
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([first, second]),
+            makeDatagram: { _ in udp }, e2ee: backend, clock: clock,
+            configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50)))
+        let run = Task { try await owner.run() }
+        defer { run.cancel() }
+        try await first.waitForRead(4)
+        try await owner.setSpeaking(false)
+        await first.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("3")])])) )
+        try await backend.waitForAuthorization(2)
+        try await first.waitForRead(5)
+        let media = try #require(await owner.mediaPipeline())
+        let firstWrites = await first.recorded().0.filter { $0.opcode == 5 }.compactMap { frame -> JSONValue? in
+            guard case .json(.object(let body)) = frame.payload else { return nil }
+            return body["speaking"]
+        }
+        #expect(firstWrites == [voiceControlNumber(1), voiceControlNumber(0)])
+        let afterMembership = await media.snapshot()
+        #expect(afterMembership.authorized && !afterMembership.sendingAllowed)
+        await first.disconnect(code: 4015)
+        try await clock.retry.wait()
+        #expect(await owner.mediaPipeline() == nil)
+        await #expect(throws: VoiceSessionFailure.unavailable) { try await owner.setSpeaking(true) }
+        try clock.base.advance(by: .milliseconds(50))
+        try await backend.waitForAuthorization(3)
+        try await second.waitForRead(3)
+        #expect(await owner.snapshot().phase == .ready)
+        #expect(await owner.mediaPipeline() === media)
+        let afterResume = await media.snapshot()
+        #expect(afterResume.authorized && !afterResume.sendingAllowed)
+        let resumedWrites = await second.recorded().0.filter { $0.opcode == 5 }.compactMap { frame -> JSONValue? in
+            guard case .json(.object(let body)) = frame.payload else { return nil }
+            return body["speaking"]
+        }
+        #expect(resumedWrites.allSatisfy { $0 != voiceControlNumber(1) })
+        try await owner.setSpeaking(true)
+        #expect(await media.snapshot().sendingAllowed)
+        await owner.stop(); try await run.value
+    }
+
+    /// A rejected initial Speaking write leaves no published media or live owner after cleanup.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func speakingWriteFailureNeverPublishesMedia() async throws {
+        let tuple = credentials(), backend = SessionTestE2EE(tuple.identity)
+        let socket = SessionTestSocket(try initialFrames()), udp = SessionTestDatagram(discovery())
+        await socket.completeNextSpeakingWrite { throw TransportFailure.scriptExhausted }
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: backend, clock: ManualClock())
+        let run = Task { try await owner.run() }
+        await #expect(throws: TransportFailure.scriptExhausted) { try await run.value }
+        #expect(await owner.snapshot().phase == .closed)
+        #expect(await owner.mediaPipeline() == nil)
+        #expect(await socket.speakingWritePeak() == 1)
+        #expect(await udp.lifecycle().closed)
+        #expect(await backend.lifecycle().closes == 1)
+    }
+
+    /// An admitted play startup write failure closes the session before consuming source PCM.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func admittedPlaybackSpeakingWriteFailureClosesSession() async throws {
+        let tuple = credentials(), backend = SessionTestE2EE(tuple.identity)
+        let socket = SessionTestSocket(try initialFrames()), udp = SessionTestDatagram(discovery())
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: backend, clock: ManualClock())
+        let run = Task { try await owner.run() }
+        try await socket.waitForRead(4)
+        let pipeline = try #require(await owner.mediaPipeline())
+        await socket.completeNextSpeakingWrite { throw TransportFailure.scriptExhausted }
+        let source = try PCMFrameStream()
+        await #expect(throws: TransportFailure.scriptExhausted) { try await owner.play(source) }
+        _ = await run.result
+        #expect(await owner.snapshot().phase == .closed)
+        #expect(await pipeline.snapshot().closed)
+        #expect(await udp.sentDatagrams().count == 1)
+        #expect(await udp.lifecycle().closed)
+        #expect(await backend.lifecycle().closes == 1)
+    }
+
+    /// Stop invalidates a held first Speaking completion before it can publish gates or ready state.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func stopFencesHeldSpeakingCompletion() async throws {
+        let tuple = credentials(), entered = TestBarrier()
+        let release = TestBarrier(onWaitScheduled: { entered.open() })
+        let socket = SessionTestSocket(try initialFrames()), udp = SessionTestDatagram(discovery())
+        await socket.completeNextSpeakingWrite { await Task { try? await release.wait() }.value }
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: SessionTestE2EE(tuple.identity), clock: ManualClock())
+        let run = Task { try await owner.run() }
+        defer { release.open(); run.cancel() }
+        try await entered.wait()
+        await owner.stop()
+        #expect(await owner.snapshot().phase == .closed)
+        #expect(await owner.mediaPipeline() == nil)
+        release.open()
+        _ = await run.result
+        #expect(await owner.snapshot().phase == .closed)
+        #expect(await socket.speakingWritePeak() == 1)
+        #expect(await udp.lifecycle().closed)
+    }
+
+    /// A held old on write cannot override off intent or race the renewed authorization writer.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func offDuringRenewalFencesObsoleteSpeakingCompletion() async throws {
+        let tuple = credentials(), entered = TestBarrier()
+        let release = TestBarrier(onWaitScheduled: { entered.open() })
+        let socket = SessionTestSocket(try initialFrames()), backend = SessionTestE2EE(tuple.identity)
+        let udp = SessionTestDatagram(discovery())
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: backend, clock: ManualClock())
+        let run = Task { try await owner.run() }
+        defer { release.open(); run.cancel() }
+        try await socket.waitForRead(4)
+        let pipeline = try #require(await owner.mediaPipeline())
+        await socket.completeNextSpeakingWrite { await Task { try? await release.wait() }.value }
+        let oldWrite = Task { try await owner.setSpeaking(true) }
+        try await entered.wait()
+        await socket.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("3")])])) )
+        try await backend.waitForAuthorization(2)
+        try await owner.setSpeaking(false)
+        let suspended = await pipeline.snapshot()
+        #expect(!suspended.authorized && !suspended.sendingAllowed)
+        release.open()
+        await #expect(throws: VoiceControlFailure.staleGeneration) { try await oldWrite.value }
+        try await socket.waitForRead(5)
+        let renewed = await pipeline.snapshot()
+        #expect(renewed.authorized && !renewed.sendingAllowed)
+        let writes = await socket.recorded().0.filter { $0.opcode == 5 }.compactMap { frame -> JSONValue? in
+            guard case .json(.object(let body)) = frame.payload else { return nil }
+            return body["speaking"]
+        }
+        #expect(writes == [voiceControlNumber(1), voiceControlNumber(1), voiceControlNumber(0)])
+        #expect(await socket.speakingWritePeak() == 1)
+        try await owner.setSpeaking(true)
+        #expect(await pipeline.snapshot().sendingAllowed)
+        await owner.stop(); try await run.value
+    }
+
+    /// Off intent during an in-flight ready-phase on write keeps the gate closed and serializes off.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func offDuringHeldSpeakingOnDoesNotReopenOutbound() async throws {
+        let tuple = credentials(), entered = TestBarrier()
+        let release = TestBarrier(onWaitScheduled: { entered.open() })
+        let socket = SessionTestSocket(try initialFrames()), udp = SessionTestDatagram(discovery())
+        let clock = ManualClock()
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: SessionTestE2EE(tuple.identity), clock: clock)
+        let run = Task { try await owner.run() }
+        defer { release.open(); run.cancel() }
+        try await socket.waitForRead(4)
+        let pipeline = try #require(await owner.mediaPipeline())
+        await socket.completeNextSpeakingWrite { await Task { try? await release.wait() }.value }
+        let on = Task { try await owner.setSpeaking(true) }
+        try await entered.wait()
+        try await owner.setSpeaking(false)
+        #expect(await pipeline.snapshot().sendingAllowed == false)
+        release.open()
+        try await on.value
+        let writes = await socket.recorded().0.filter { $0.opcode == 5 }.compactMap { frame -> JSONValue? in
+            guard case .json(.object(let body)) = frame.payload else { return nil }
+            return body["speaking"]
+        }
+        #expect(writes == [voiceControlNumber(1), voiceControlNumber(1), voiceControlNumber(0)])
+        #expect(await socket.speakingWritePeak() == 1)
+        await #expect(throws: VoiceMediaPipelineError.unauthorized) {
+            try await pipeline.sendOpus(Data([0xf8, 0xff, 0xfe]), context: .init(clock: clock))
+        }
+        await owner.stop(); try await run.value
+    }
+
+    /// A retained encoded pipeline is revoked before a membership backend can park on control work.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func retainedPipelineCannotSendDuringMembershipRenewal() async throws {
+        let tuple = credentials(), entered = TestBarrier(), release = TestBarrier()
+        let backend = SessionTestE2EE(tuple.identity, beforeReceive: { frame in
+            if frame.opcode == 11 {
+                entered.open()
+                try? await release.wait()
+            }
+        })
+        let socket = SessionTestSocket(try initialFrames()), udp = SessionTestDatagram(discovery())
+        let clock = ManualClock()
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: backend, clock: clock)
+        let run = Task { try await owner.run() }
+        defer { release.open(); run.cancel() }
+        try await socket.waitForRead(4)
+        let pipeline = try #require(await owner.mediaPipeline())
+        await socket.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("3")])])) )
+        try await entered.wait()
+        // A retained session-managed reference cannot self-authorize through standalone gates.
+        await pipeline.setAuthorized(true)
+        await pipeline.setSendingAllowed(true)
+        let suspended = await pipeline.snapshot()
+        #expect(!suspended.authorized && !suspended.sendingAllowed)
+        await #expect(throws: VoiceMediaPipelineError.unauthorized) {
+            try await pipeline.sendOpus(Data([0xf8, 0xff, 0xfe]), context: .init(clock: clock))
+        }
+        #expect(await udp.sentDatagrams().count == 1)
+        release.open()
+        try await socket.waitForRead(5)
+        #expect(await owner.snapshot().phase == .ready)
+        await owner.stop(); try await run.value
     }
 
     /// Sends entire replacement maps on one socket as soon as Gateway Ready is accepted.
@@ -1144,7 +1493,7 @@ struct VoiceSessionTests {
         let stream = try PCMFrameStream()
         let buffer = try PCMBuffer(format: PCMFormat(sampleRate: 48_000, channelCount: 2),
                                    samples: Array(repeating: 0.1, count: 1_920))
-        for _ in 0..<3 { try await stream.write(buffer) }
+        for _ in 0..<2 { try await stream.write(buffer) }
         let playback = Task { try await owner.play(stream) }
         // One frame was sent; the second owns the pending 20ms pacing wait.
         try await clock.waitForMediaSleep(1)
@@ -1157,10 +1506,12 @@ struct VoiceSessionTests {
             try await clock.waitForMediaSleep(2)
             try clock.base.advance(by: .milliseconds(30))
             try await second.waitForRead(3)
-            try clock.base.advance(by: .milliseconds(20))
+            try await stream.write(buffer)
+            try await advanceResumedPlayback(udp, clock: clock)
         } else {
             await first.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("3")])])) )
             try await first.waitForRead(5)
+            try await stream.write(buffer)
             try clock.base.advance(by: .milliseconds(20))
         }
         try await udp.waitForSendCount(3)
@@ -1185,9 +1536,9 @@ struct VoiceSessionTests {
         #expect(clock.base.pendingSleepCount == 0)
     }
 
-    /// A stalled authorization wait honors its finite budget and caller cancellation, joining all owners.
-    /// The original negotiation timer is joined before revoking media so only the new playback wait
-    /// can report the deadline; no source frame is consumed or dispatched during the suspension.
+    /// A stalled active playback renewal honors its finite budget and caller cancellation.
+    /// The original negotiation timer is joined first. A frame supplied only after the
+    /// authenticated membership revoke cannot dispatch during the pending epoch.
     /// - Parameter deadlineExpires: True advances the full readiness budget; false cancels its caller.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: [false, true])
@@ -1203,14 +1554,19 @@ struct VoiceSessionTests {
         try clock.base.advance(by: .milliseconds(100))
         try await clock.shortHandshakeCompleted.wait()
         let media = try #require(await owner.mediaPipeline())
-        await media.setAuthorized(false)
         let stream = try PCMFrameStream()
         let buffer = try PCMBuffer(format: PCMFormat(sampleRate: 48_000, channelCount: 2),
                                    samples: Array(repeating: 0.1, count: 1_920))
+        let readStarted = TestBarrier()
+        let playback = Task { try await owner.play(SessionWaitingPCMSource(stream: stream, readStarted: readStarted)) }
+        try await readStarted.wait()
+        await backend.setMediaAvailable(false)
+        await socket.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("3")])])) )
+        try await socket.waitForRead(5)
         try await stream.write(buffer)
-        let playback = Task { try await owner.play(stream) }
         try await clock.waitForMediaSleep(1)
-        #expect(await media.snapshot().sentPackets == 0)
+        let suspended = await media.snapshot()
+        #expect(!suspended.authorized && !suspended.sendingAllowed && suspended.sentPackets == 0)
         if deadlineExpires {
             try clock.base.advance(by: .milliseconds(100))
             await #expect(throws: TransportFailure.deadlineExceeded) { try await playback.value }

@@ -109,6 +109,16 @@ revoke media until actual epoch/membership state reauthorizes it. Readiness merg
 only the authorized phase, preserving heartbeat/sequence state changed during
 cross-actor suspension. Old media references remain revocation-gated; late async
 results cannot recreate removed sources or restore closed state.
+The supervisor validates a backend-authorized reducer without publishing it,
+confirms the required Speaking command on the exact socket, applies the current
+receive and outbound gates, then publishes `.ready`. The authorization epoch
+changes on revocation; delayed writes and gate updates from an older epoch cannot
+reopen a retained pipeline. A pipeline returned by `VoiceSession` is session-managed:
+its public standalone `setAuthorized` and `setSendingAllowed` calls have no effect,
+including on retained references. Change Speaking through the owning session.
+A held or failed initial Speaking write therefore
+leaves `mediaPipeline()` unavailable. Heartbeats and server sequence continue
+to advance while the Speaking write is pending.
 
 ### Diagnose a rejected Hello
 
@@ -192,8 +202,16 @@ receive-all default until its caller sets a selection.
 
 `mediaPipeline()` returns the owned pipeline only while the session is ready.
 Before enabling outgoing media the supervisor publishes Speaking with the local
-SSRC. `setSpeaking(false)` gates sending independently of receive/playout; publish
-Speaking true before a later talkspurt. `play` consumes a cancellation-aware PCM
+SSRC. Encoded-pipeline clients begin with explicit on intent. A successful
+`setSpeaking(false)` immediately gates sending independently of receive/playout;
+the off intent survives membership changes and Resume. During a pending renewal,
+off records the intent and the supervisor confirms any necessary off command
+before republishing readiness. If an on write is already in flight, off returns
+after closing the gate; the sole writer sends the off command after that on
+write completes. Only a later explicit on or a new intentional
+`play` starts another talkspurt. A premature `play` returns `unavailable` without
+closing a healthy session; a second admitted playback returns `concurrentPlayback`.
+`play` consumes a cancellation-aware PCM
 AsyncSequence with a Sendable iterator, matching the owned encoder's frame size
 and 48-kHz format. `PCMFrameStream` provides bounded source/sink composition.
 Completion sends five securely transformed 20ms Opus silence frames before

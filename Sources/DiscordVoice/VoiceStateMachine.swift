@@ -241,11 +241,19 @@ public struct VoiceGatewaySessionState: Sendable, CustomStringConvertible, Custo
     ///   `invalidTransition` unless this current reducer is still awaiting E2EE. Success changes
     ///   only phase, preserving current heartbeat debt, interval and last-arrival sequence.
     mutating func acceptAuthorization(from authorized: Self) throws {
+        try validateAuthorization(from: authorized)
+        phase = .ready
+    }
+
+    /// Checks an authorized copy before socket signaling without publishing readiness.
+    /// - Parameter authorized: Backend-validated copy for this exact session and negotiated version.
+    /// - Throws: `e2eeUnavailable` for a wrong or unready copy, or `invalidTransition`
+    ///   when the live reducer no longer awaits E2EE. No live control field is changed.
+    func validateAuthorization(from authorized: Self) throws {
         guard phase == .awaitingE2EE else { throw VoiceControlFailure.invalidTransition }
         guard authorized.phase == .ready, authorized.credentials.identity == credentials.identity,
               authorized.negotiatedDAVEVersion == negotiatedDAVEVersion,
               authorized.selectedMode == selectedMode else { throw VoiceControlFailure.e2eeUnavailable }
-        phase = .ready
     }
 
     /// Authorizes media only after an injected backend verifies real DAVE epoch/membership state.

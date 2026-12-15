@@ -7,15 +7,14 @@ copyright:end -->
 
 # Roadmap
 
-- The [2.0.0 plan](Plans/LOCAL-2.md) has accepted local Phase 0–1 and Phase 2
-  checkpoints. The user supplied read-only acceptance of the Phase 3 repair
-  candidate `a17b644`; no separate stored acceptance receipt was found in this
-  checkout. Phase 4 T15–T17 is locally qualified on `impl/LOCAL2`. Independent
-  review required documentation repair of sealed `bcb8832`; repair commit
-  `0c0229600a095fcddabbfbe421e10c91077c8037` passed local documentation
-  checks and awaits fresh exact-SHA review. Later phases, hosted and
-  sustained qualification, consumer adoption and release remain open.
-  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-review-repair--documentation-and-provenance)
+- The [2.0.0 plan](Plans/LOCAL-2.md) has an independently accepted Phase 4
+  candidate at `dbaf225b69c097a782389501034c8ab083990e55` against the
+  approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Phase 5
+  has local T18 and T19 implementation evidence on `impl/LOCAL2`; T19b–T22,
+  the complete Phase 5 gate and fresh independent review remain open. Phase 6
+  and later work, hosted and sustained qualification, consumer adoption and
+  release remain open.
+  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-5-t18--failed-voice-guild-retirement)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

@@ -164,16 +164,29 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     private var playing = false
     private var playback: Task<Void, any Error>?
     private var writingSpeaking = false
+    /// At most the serial control reader waits for a caller's in-flight Speaking write.
+    private var speakingWriterWaiter: CheckedContinuation<Void, Never>?
+    /// Caller intent survives membership renewal and socket Resume; encoded clients start on.
+    private var desiredSpeaking = true
+    /// Last successful Speaking value on the current socket, reset for each new socket.
+    private var confirmedSpeaking = false
+    /// Fences writes to the exact acquired socket even though the transport protocol is value-typed.
+    private var socketGeneration: UInt64 = 0
+    /// Changes only when media authority is revoked, so later authorization work has one epoch.
+    private var authorizationEpoch: UInt64 = 0
+    /// Orders every asynchronous pipeline gate update, including explicit Speaking off.
+    private var mediaGateRevision: UInt64 = 0
     /// Selection admission for the owned control socket.
     private var mediaSinkWantsAdmission: MediaSinkWantsAdmission = .betweenAttempts
     /// The sole caller-owned selection write remains reserved until its transport call returns.
     private var writingMediaSinkWants = false
-    private var speaking = false
     private var attempts = 0
     private var rejected: UInt64 = 0
     private var heartbeatNonce: UInt64 = 0
     private var e2eeStarted = false
     private var discoveryComplete = false
+    /// Prevents new session-level admission while an authenticated media revoke is applied.
+    private var suspendingMedia = false
     private var pendingMembership: [VoiceGatewayFrame] = []
     private var pendingControlBytes = 0
     private var cleanup: Task<Void, Never>?
@@ -286,7 +299,8 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             catch {
                 endMediaSinkWantsAttempt()
                 if stopped { break }
-                await media?.setAuthorized(false)
+                suspendingMedia = true
+                await revokeMediaAuthorization()
                 try Task.checkCancellation()
                 // Only actual socket loss or heartbeat failure permits a resume. Malformed
                 // signaling, crypto, discovery, timeout and capacity failures preserve their
@@ -308,6 +322,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                 }
                 // A selected handshake without Session Description needs a fresh join, not a retry.
                 state.connectionLost()
+                suspendingMedia = false
                 guard state.phase != .closed else { throw VoiceSessionFailure.rejoinRequired }
                 guard attempts < configuration.maximumReconnectAttempts else {
                     throw VoiceSessionFailure.retryExhausted
@@ -338,20 +353,74 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// Obtains the bounded encoded/PCM send, playout and recording surface after E2EE readiness.
     /// - Returns: The owned pipeline, or nil while connecting/suspended/closed. Retained references
     ///   remain authorization-gated on later control transitions and close.
-    public func mediaPipeline() -> VoiceMediaPipeline<C>? { state.phase == .ready ? media : nil }
+    public func mediaPipeline() -> VoiceMediaPipeline<C>? { state.phase == .ready && !suspendingMedia ? media : nil }
 
-    /// Publishes Speaking before audio, or clears it after explicit silence termination.
+    /// Publishes Speaking before audio, or records off intent during media renewal.
     /// - Parameter speaking: True for microphone audio bit one; false clears all bits.
-    /// - Throws: Unavailable/closed state, overlapping speaking write, cancellation or transport error.
-    /// One caller owns talkspurt ordering; this API never queues unbounded writes or retries them.
+    /// - Throws: Unavailable/closed state, overlapping speaking write, stale socket/epoch,
+    ///   cancellation or transport error. A failed on write cannot open outbound media.
+    /// Off intent revokes outbound admission before its write and survives renewal/Resume.
+    /// One caller owns a write at a time; no ambiguous command is retried automatically.
     public func setSpeaking(_ speaking: Bool) async throws {
-        guard state.phase == .ready, let localSSRC, !writingSpeaking else { throw VoiceSessionFailure.unavailable }
-        writingSpeaking = true; defer { writingSpeaking = false }
-        try await send(VoiceGatewayFrame(opcode: 5, data: .object([
-            "speaking": voiceControlNumber(speaking ? 1 : 0), "delay": voiceControlNumber(0),
-            "ssrc": voiceControlNumber(localSSRC)])))
-        self.speaking = speaking
-        await media?.setSendingAllowed(speaking)
+        try Task.checkCancellation()
+        guard !stopped, state.phase != .closed else { throw VoiceControlFailure.closed }
+        guard let pipeline = media else { throw VoiceSessionFailure.unavailable }
+        if !speaking, writingSpeaking, state.phase == .ready, !suspendingMedia {
+            desiredSpeaking = false
+            let revision = reserveMediaGateRevision()
+            await pipeline.setSessionGates(authorized: true, sendingAllowed: false, revision: revision)
+            return
+        }
+        if !speaking, state.phase != .ready || suspendingMedia {
+            guard running, state.phase == .awaitingE2EE || state.phase == .reconnecting ||
+                    state.phase == .resuming || (state.phase == .ready && suspendingMedia) else {
+                throw VoiceSessionFailure.unavailable
+            }
+            desiredSpeaking = false
+            let revision = reserveMediaGateRevision()
+            await pipeline.setSessionGates(authorized: false, sendingAllowed: false, revision: revision)
+            return
+        }
+        guard state.phase == .ready, !suspendingMedia,
+              let localSSRC, let socket = connection, !writingSpeaking else {
+            throw VoiceSessionFailure.unavailable
+        }
+        let epoch = authorizationEpoch, generation = socketGeneration
+        desiredSpeaking = speaking
+        writingSpeaking = true; defer { releaseSpeakingWriter() }
+        if !speaking {
+            let revision = reserveMediaGateRevision()
+            await pipeline.setSessionGates(authorized: true, sendingAllowed: false, revision: revision)
+            guard isCurrentReady(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else {
+                throw VoiceControlFailure.staleGeneration
+            }
+        }
+        try await sendSpeaking(speaking, ssrc: localSSRC, on: socket)
+        guard isCurrentReady(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else {
+            throw VoiceControlFailure.staleGeneration
+        }
+        confirmedSpeaking = speaking
+        if speaking {
+            if desiredSpeaking {
+                let revision = reserveMediaGateRevision()
+                await pipeline.setSessionGates(authorized: true, sendingAllowed: true, revision: revision)
+                guard isCurrentReady(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else {
+                    throw VoiceControlFailure.staleGeneration
+                }
+            }
+            if !desiredSpeaking {
+                let revision = reserveMediaGateRevision()
+                await pipeline.setSessionGates(authorized: true, sendingAllowed: false, revision: revision)
+                guard isCurrentReady(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else {
+                    throw VoiceControlFailure.staleGeneration
+                }
+                try await sendSpeaking(false, ssrc: localSSRC, on: socket)
+                guard isCurrentReady(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else {
+                    throw VoiceControlFailure.staleGeneration
+                }
+                confirmedSpeaking = false
+            }
+        }
     }
 
     /// Replaces the complete incoming stream selection on the current Voice Gateway socket.
@@ -396,11 +465,17 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// is discarded rather than replayed; format, crypto and transport failures remain terminal.
     public func play<S: AsyncSequence & Sendable>(_ source: S) async throws
     where S.Element == PCMBuffer, S.AsyncIterator: Sendable {
-        guard !playing, let media = mediaPipeline() else { throw VoiceSessionFailure.concurrentPlayback }
+        guard !playing else { throw VoiceSessionFailure.concurrentPlayback }
+        guard let media = mediaPipeline(), !writingSpeaking else { throw VoiceSessionFailure.unavailable }
         playing = true; defer { playing = false }
+        // Reserve playback before signaling. A rejected admission has consumed no source
+        // frame and must not close an otherwise healthy session.
+        do { try await setSpeaking(true) }
+        catch let failure as VoiceSessionFailure where failure == .unavailable { throw failure }
+        catch let failure as VoiceControlFailure where failure == .staleGeneration { throw failure }
+        catch { await dispose(); throw error }
         let operation = Task { [self] in
             try Task.checkCancellation()
-            try await setSpeaking(true)
             var iterator = source.makeAsyncIterator()
             while true {
                 try await waitForPlaybackReadiness(media)
@@ -479,6 +554,8 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         let socket = try await webSocket.connectWebSocket(HTTPRequest(method: "GET", url: url), context: context())
         guard !stopped else { await socket.close(); throw VoiceControlFailure.closed }
         connection = socket
+        socketGeneration &+= 1
+        confirmedSpeaking = false
         if mediaSinkWantsAdmission != .closed { mediaSinkWantsAdmission = .awaitingHandshake }
         logger.debug("Voice WebSocket acquired", metadata: ["dk.event": "voice.connection.opened"])
         logger.trace("Voice HELLO awaiting", metadata: ["dk.event": "voice.hello.waiting"])
@@ -529,7 +606,11 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         while !stopped {
             try await clock.sleep(until: next, tolerance: nil)
             guard !stopped else { return }
-            try state.heartbeatDeadlineElapsed()
+            do { try state.heartbeatDeadlineElapsed() }
+            catch {
+                await revokeMediaAuthorization()
+                throw error
+            }
             guard heartbeatNonce < UInt64.max else { throw VoiceControlFailure.invalidConfiguration }
             heartbeatNonce += 1
             try await send(state.heartbeat(nonce: heartbeatNonce))
@@ -540,7 +621,9 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// Waits for UDP creation, then admits datagrams independently of control work.
     /// - Throws: Socket loss/cancellation; unauthenticated malformed media is counted and discarded.
     private func receiveMedia() async throws {
-        defer { mediaSinkWantsAdmission = .closed }
+        defer {
+            mediaSinkWantsAdmission = .closed
+        }
         if !discoveryComplete {
             for await _ in udpSignal.stream { if discoveryComplete || stopped { break } }
         }
@@ -574,6 +657,13 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// - Throws: Protocol, discovery, crypto, bounds or send failures; no command is retried.
     private func consume(_ frame: VoiceGatewayFrame) async throws {
         let logger = DiscordLog.makeLogger("voice.session")
+        let suspendsAuthorizedMedia = state.phase == .ready && (21...31).contains(frame.opcode)
+        if suspendsAuthorizedMedia {
+            suspendingMedia = true
+            await revokeMediaAuthorization()
+            guard !stopped else { throw VoiceControlFailure.closed }
+        }
+        defer { if suspendsAuthorizedMedia { suspendingMedia = false } }
         logger.trace("Voice control admitted", metadata: ["dk.event": "voice.control.admitted",
             "dk.opcode": .stringConvertible(frame.opcode), "dk.phase": .string(Self.phaseCategory(state.phase))])
         let effect: VoiceGatewayEffect
@@ -593,7 +683,6 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         }
         logger.trace("Voice control reduced", metadata: ["dk.event": "voice.control.reduced",
             "dk.opcode": .stringConvertible(frame.opcode), "dk.phase": .string(Self.phaseCategory(state.phase))])
-        if state.phase != .ready { await media?.setAuthorized(false) }
         guard !stopped else { throw VoiceControlFailure.closed }
         switch effect {
         case .send(let frame): try await send(frame)
@@ -628,7 +717,11 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             let pipeline = try VoiceMediaPipeline(clock: clock, transport: datagram, peer: peer, cipher: keyOwner,
                 transformer: e2ee, ssrc: localSSRC, encoder: makeEncoder(),
                 maximumReceiveStreams: configuration.maximumReceiveStreams, maximumBufferedBytes: configuration.maximumMediaBytes)
-            media = pipeline; await pipeline.setSendingAllowed(false)
+            await pipeline.claimSessionGateAuthority()
+            guard !stopped else { await pipeline.close(); throw VoiceControlFailure.closed }
+            media = pipeline
+            await pipeline.setSessionGates(authorized: false, sendingAllowed: false,
+                revision: mediaGateRevision)
             for (user, source) in sources {
                 try await e2ee.bindSSRC(source, userID: user)
                 try await pipeline.registerReceiveStream(ssrc: source,
@@ -677,11 +770,13 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         try await authorizeIfAvailable()
     }
 
-    /// Attempts readiness after every authenticated transition; unavailable state stays suspended.
-    /// Backend receive failures already propagate; readiness failure never authorizes passthrough.
-    /// - Throws: Cancellation or an admitted Speaking write failure after readiness succeeds.
+    /// Attempts readiness after every authenticated transition, publishing only after signaling.
+    /// Backend receive failures already propagate; a pending readiness result stays suspended.
+    /// - Throws: Cancellation or an admitted Speaking write/gate validation failure.
     private func authorizeIfAvailable() async throws {
-        guard !stopped, state.phase == .awaitingE2EE else { return }
+        guard !stopped, state.phase == .awaitingE2EE,
+              let pipeline = media, let socket = connection, let localSSRC else { return }
+        let epoch = authorizationEpoch, generation = socketGeneration
         let logger = DiscordLog.makeLogger("voice.session")
         logger.trace("Voice media authorization checking", metadata: ["dk.event": "voice.media.authorization.checking"])
         let authorized: VoiceGatewaySessionState
@@ -689,17 +784,106 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             authorized = try await e2ee.authorizeGateway(state)
         } catch is CancellationError { throw CancellationError() }
         catch {
-            await media?.setAuthorized(false)
             logger.trace("Voice media authorization pending", metadata: ["dk.event": "voice.media.authorization.pending"])
             return
         }
-        guard !stopped, state.phase == .awaitingE2EE else { return }
-        try state.acceptAuthorization(from: authorized)
-        // Speaking must precede every newly enabled outbound media path, including clients
-        // that use the exposed encoded pipeline without the PCM playback convenience.
-        try await setSpeaking(true)
-        await media?.setAuthorized(true)
-        DiscordLog.makeLogger("voice.session").info("Voice media authorized", metadata: ["dk.event": "voice.media.authorized"])
+        guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+        try state.validateAuthorization(from: authorized)
+        await waitForSpeakingWriter()
+        guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+        writingSpeaking = true; defer { releaseSpeakingWriter() }
+        // Encoded-pipeline clients start with explicit on intent. Each newly authorized
+        // outbound phase repeats that signal on the captured socket before any send gate opens.
+        if desiredSpeaking {
+            try await sendSpeaking(true, ssrc: localSSRC, on: socket)
+            guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+            confirmedSpeaking = true
+        }
+        while true {
+            // An off arriving during the held on write must be confirmed before readiness.
+            if !desiredSpeaking && confirmedSpeaking {
+                try await sendSpeaking(false, ssrc: localSSRC, on: socket)
+                guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+                confirmedSpeaking = false
+            }
+            let intent = desiredSpeaking
+            let revision = reserveMediaGateRevision()
+            await pipeline.setSessionGates(authorized: true, sendingAllowed: intent && confirmedSpeaking,
+                revision: revision)
+            guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+            guard revision == mediaGateRevision, intent == desiredSpeaking else { continue }
+            try state.acceptAuthorization(from: authorized)
+            logger.info("Voice media authorized", metadata: ["dk.event": "voice.media.authorized"])
+            return
+        }
+    }
+
+    /// Sends one local Speaking command on a previously captured socket without selecting a successor.
+    /// - Parameters:
+    ///   - speaking: Confirmed outbound intent to publish, one for on or zero for off.
+    ///   - ssrc: Local source from authenticated Ready.
+    ///   - socket: Exact socket whose generation the caller checks again after suspension.
+    /// - Throws: Serialization, cancellation or the bounded adapter write error.
+    private func sendSpeaking(_ speaking: Bool, ssrc: UInt32, on socket: any WebSocketConnection) async throws {
+        try await send(VoiceGatewayFrame(opcode: 5, data: .object([
+            "speaking": voiceControlNumber(speaking ? 1 : 0), "delay": voiceControlNumber(0),
+            "ssrc": voiceControlNumber(ssrc)])), on: socket)
+    }
+
+    /// Advances the session's monotonic gate revision before an asynchronous pipeline update.
+    /// - Returns: Revision captured by this one update; older callbacks cannot reopen media.
+    private func reserveMediaGateRevision() -> UInt64 {
+        mediaGateRevision &+= 1
+        return mediaGateRevision
+    }
+
+    /// Revokes old receive/send authority before later socket or membership work can publish it.
+    /// A new authorization epoch begins only here, not for ACKs or repeated pending checks.
+    private func revokeMediaAuthorization() async {
+        authorizationEpoch &+= 1
+        let revision = reserveMediaGateRevision()
+        await media?.setSessionGates(authorized: false, sendingAllowed: false, revision: revision)
+    }
+
+    /// Checks the exact suspended authorization owner before any post-await gate or phase change.
+    /// - Parameters:
+    ///   - epoch: Authority generation captured before backend validation.
+    ///   - socketGeneration: Logical acquired socket generation captured with the socket value.
+    ///   - pipeline: Exact owned media pipeline, also held by external encoded clients.
+    /// - Returns: True only while the same session is still awaiting this authorization.
+    private func isCurrentAuthorization(epoch: UInt64, socketGeneration: UInt64,
+                                        pipeline: VoiceMediaPipeline<C>) -> Bool {
+        !stopped && state.phase == .awaitingE2EE && authorizationEpoch == epoch &&
+            self.socketGeneration == socketGeneration && media === pipeline
+    }
+
+    /// Checks a public Speaking write against the live ready phase after suspension.
+    /// - Parameters:
+    ///   - epoch: Authority generation captured when the caller was admitted.
+    ///   - socketGeneration: Exact logical socket generation for the command.
+    ///   - pipeline: Exact media owner whose outbound gate may change.
+    /// - Returns: False after any revocation, replacement or terminal closure.
+    private func isCurrentReady(epoch: UInt64, socketGeneration: UInt64,
+                                pipeline: VoiceMediaPipeline<C>) -> Bool {
+        !stopped && !suspendingMedia && state.phase == .ready && authorizationEpoch == epoch &&
+            self.socketGeneration == socketGeneration && media === pipeline
+    }
+
+    /// Waits for the one public writer before reserving an authorization Speaking command.
+    /// The serial control reader is the only waiter; stop resumes it during terminal cleanup.
+    private func waitForSpeakingWriter() async {
+        guard writingSpeaking else { return }
+        await withCheckedContinuation { continuation in
+            if writingSpeaking { speakingWriterWaiter = continuation }
+            else { continuation.resume() }
+        }
+    }
+
+    /// Releases a Speaking write and wakes its bounded authorization waiter once.
+    private func releaseSpeakingWriter() {
+        writingSpeaking = false
+        let waiter = speakingWriterWaiter; speakingWriterWaiter = nil
+        waiter?.resume()
     }
 
     /// Routes authenticated speaking/member events into bounded source and DAVE state.
@@ -729,8 +913,14 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             DiscordLog.makeLogger("voice.session").trace("Voice authenticated source mapping installed", metadata: ["dk.event": "voice.membership.source.installed",
                 "dk.sources": .stringConvertible(sources.count)])
         } else if frame.opcode == 11 || frame.opcode == 13 {
+            let wasReady = state.phase == .ready
+            if wasReady {
+                suspendingMedia = true
+                await revokeMediaAuthorization()
+                guard !stopped else { throw VoiceControlFailure.closed }
+            }
+            defer { if wasReady { suspendingMedia = false } }
             try state.suspendMedia()
-            await media?.setAuthorized(false)
             DiscordLog.makeLogger("voice.session").debug("Voice media suspended for membership transition", metadata: ["dk.event": "voice.membership.media.suspended",
                 "dk.sources": .stringConvertible(sources.count)])
             if frame.opcode == 13, case .json(.object(let data)) = frame.payload,
@@ -839,7 +1029,11 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         DiscordLog.makeLogger("voice.session").debug("Voice session closing", metadata: ["dk.event": "voice.session.closing",
             "dk.rejected_packets": .stringConvertible(rejected), "dk.sources": .stringConvertible(sources.count)])
         mediaSinkWantsAdmission = .closed
-        stopped = true; state.close(); udpSignal.continuation.finish(); sources.removeAll(); pendingMembership.removeAll(); pendingControlBytes = 0
+        stopped = true; authorizationEpoch &+= 1; _ = reserveMediaGateRevision()
+        desiredSpeaking = false; confirmedSpeaking = false
+        let speakingWaiter = speakingWriterWaiter; speakingWriterWaiter = nil
+        speakingWaiter?.resume()
+        state.close(); udpSignal.continuation.finish(); sources.removeAll(); pendingMembership.removeAll(); pendingControlBytes = 0
         let media = media, cipher = cipher, e2ee = e2ee, connection = connection, datagram = datagram
         let playback = playback
         playback?.cancel()

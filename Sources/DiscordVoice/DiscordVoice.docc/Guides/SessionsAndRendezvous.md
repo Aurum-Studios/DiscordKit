@@ -65,7 +65,14 @@ A malformed or incompatible version ends the session before that socket sends
 Identify, Resume or a heartbeat. A standalone ``VoiceSession/run()`` throws
 ``VoiceControlFailure/invalidPayload`` after cleanup. For managed sessions,
 the manager observes a later failure in its owned run task. DAVE readiness
-separately gates media, including after Resume.
+separately gates media, including after Resume. The supervisor checks a
+backend-authorized reducer without publishing it, confirms the current
+Speaking intent on the exact socket, applies receive and send gates, and only
+then reports `.ready` or exposes ``VoiceSession/mediaPipeline()``. A held or
+failed first Speaking write cannot admit playback. Media revocation advances
+an authorization epoch so delayed old writes cannot reopen retained pipelines.
+For a pipeline returned by the session, the public standalone gate setters have
+no effect; use the owning session's Speaking API for outbound intent.
 
 After accepting Hello, the supervisor schedules heartbeats using its interval,
 discovers UDP only from the negotiated peer and installs the accepted RTP-size
@@ -75,6 +82,16 @@ bounds. Heartbeat and control tasks run independently of application PCM handlin
 Resumable socket replacement preserves the exact transport nonce authority and reauthorizes E2EE before media resumes. Authentication/session-invalidating/terminal closures require fresh main-Gateway credentials. A retry budget does not become an unbounded reconnect storm, and ambiguous main-Gateway mutations are not replayed.
 
 ``VoiceSession/play(_:)`` pauses PCM source consumption while a resumable socket loss or authenticated key transition revokes media. The wait uses the finite session handshake budget and remains cancellation-aware. If revocation invalidates a frame already waiting for its send slot, playback discards that consumed frame and resumes with the next source frame after actual authorization. The retained pipeline resets pacing while preserving nonce and RTP authorities; no frame is replayed. Source, format, cryptographic and transport failures, and any partial termination-silence failure, still close the session.
+
+The encoded pipeline starts with explicit Speaking on intent. ``VoiceSession/setSpeaking(_:)``
+off closes outbound admission while leaving receive available. Off intent persists
+through membership renewal and Resume; only a new explicit on or intentional
+play starts a later talkspurt. A play call before readiness returns `unavailable`
+without closing a healthy session. A second admitted play call returns
+`concurrentPlayback`. Off accepted during an in-flight on write closes the gate
+immediately; the same writer confirms the off command after on completes.
+Normal finite playback sends five protected termination
+silence frames before signaling off.
 
 DiscordDAVE's adapter implements ``VoiceSessionE2EE`` from a separate product. Share its monotonic-seconds closure with the supervisor and supply the trusted external sender, authenticated group ID and shared signing identity. See the [secure session composition guide](https://github.com/Aurum-Studios/DiscordKit/blob/main/Docs/VoiceSessions.md) for the complete boundary.
 
