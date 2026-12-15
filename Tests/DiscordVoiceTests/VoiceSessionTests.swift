@@ -1065,11 +1065,14 @@ struct VoiceSessionTests {
     /// - Parameters:
     ///   - udp: Scripted peer whose third datagram is the second protected media packet.
     ///   - clock: Virtual clock whose short waits open after registration.
+    ///   - startingSleepCount: First possible post-revocation readiness or pacing wait,
+    ///     two for membership or three for socket Resume, within the five fixture gates.
     /// - Throws: A test barrier or virtual-clock failure; every race child is canceled and joined.
-    /// The first two short waits are known from the frame invalidation before Resume.
+    /// The caller observes the initial paced wait before entering this helper.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    private func advanceResumedPlayback(_ udp: SessionTestDatagram, clock: SessionTestClock) async throws {
-        for sleepCount in 3...5 {
+    private func advanceReauthorizedPlayback(_ udp: SessionTestDatagram, clock: SessionTestClock,
+                                             startingSleepCount: Int) async throws {
+        for sleepCount in startingSleepCount...5 {
             let progress = try await withThrowingTaskGroup(of: PlaybackProgress.self) { group in
                 group.addTask { try await udp.waitForSendCount(3); return .sent }
                 group.addTask { try await clock.waitForMediaSleep(sleepCount); return .registeredSleep }
@@ -2540,12 +2543,15 @@ struct VoiceSessionTests {
             try clock.base.advance(by: .milliseconds(30))
             try await second.waitForRead(3)
             try await stream.write(buffer)
-            try await advanceResumedPlayback(udp, clock: clock)
+            try await advanceReauthorizedPlayback(udp, clock: clock, startingSleepCount: 3)
         } else {
             await first.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("3")])])) )
             try await first.waitForRead(5)
+            try await backend.waitForAuthorization(2)
+            try await waitForPhase(owner, .ready)
             try await stream.write(buffer)
             try clock.base.advance(by: .milliseconds(20))
+            try await advanceReauthorizedPlayback(udp, clock: clock, startingSleepCount: 2)
         }
         try await udp.waitForSendCount(3)
         let currentMedia = try #require(await owner.mediaPipeline())
@@ -2657,6 +2663,10 @@ struct VoiceSessionTests {
             makeDatagram: { _ in udp }, e2ee: backend, clock: clock)
         let run = Task { try await owner.run() }
         try await socket.waitForRead(frames.count + 1)
+        // The socket reader can advance before the FIFO worker applies opcode 27.
+        // Its second backend authorization proves that zero-command effect finished.
+        try await backend.waitForAuthorization(2)
+        try await waitForPhase(owner, .ready)
         #expect(await backend.recorded().1 == [27])
         #expect(await owner.snapshot().phase == .ready)
         await owner.stop()
@@ -3084,9 +3094,14 @@ struct VoiceSessionTests {
         #expect(await owner.snapshot().mappedSources == 1)
         await socket.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("2"), .string("99")])]), sequence: 1))
         try await socket.waitForRead(6)
+        try await backend.waitForAuthorization(2)
+        try await waitForPhase(owner, .ready)
         #expect(await owner.snapshot().phase == .ready)
         await socket.enqueue(try sessionServerFrame(13, .object(["user_id": .string("99")]), sequence: 2))
         try await socket.waitForRead(7)
+        try await waitForMappedSources(owner, count: 0)
+        try await backend.waitForAuthorization(3)
+        try await waitForPhase(owner, .ready)
         #expect(await owner.snapshot().mappedSources == 0)
         #expect(await backend.recorded().1 == [11, 13])
         await owner.stop(); try await run.value
@@ -3317,6 +3332,12 @@ extension VoiceSessionTests {
             let run = Task { try await owner.run() }
             try await socket.waitForRead(4)
             try await waitForPhase(owner, .ready)
+            // Readiness is published before the post-timer diagnostic; wait for
+            // that observable log before Stop can suppress the final message.
+            while !recorder.entries.contains(where: { $0.metadata["dk.event"] == .string("voice.media.authorized") }) {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
             #expect(await owner.snapshot().phase == .ready)
             await owner.stop()
             try await run.value
