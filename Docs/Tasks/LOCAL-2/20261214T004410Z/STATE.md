@@ -686,3 +686,30 @@ independent acceptance or the next authorized phase transition. Phase 4 is
 open pending independent acceptance of the new exact candidate. No Phase 5,
 tracker, provider, push, integration, publication, deployment, consumer or
 release work is included.
+
+## Phase 5 T18 local implementation
+
+The post-commit Git-common
+`20261214T004410Z-phase4-review-accepted.md` receipt independently accepted
+clean `dbaf225b69c097a782389501034c8ab083990e55` against approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Its acceptance supersedes
+the preceding committed pending-review wording. The user authorized **Phase 5
+T18, T19, T19b, T20, T21 and T22 only**, with no Phase 6 or service work.
+The implementation coordinator verified the exact branch and clean worktree,
+both worktree refs, no ongoing Git operation, the prior acceptance and released
+writer ownership before edits. No distributed lock was available. `ps` was
+denied, so no cross-process absence claim is made. Three bounded research
+workers were read-only. The existing native `.build` occupied 2.0 GiB with
+270 GiB free on the shared filesystem; no heavy output was duplicated.
+
+T18 / AC-R15 is the coherent source/test/guide commit
+`d825d4948201110a875ca0fe690615f7053df936`, tree
+`9b3cb7a8e0f56bbb3ba1bdc79c206a1a599783dc`, directly after the
+accepted Phase 4 entry. Its [red/green receipt](EVIDENCE.md#phase-5-t18--failed-voice-guild-retirement)
+records the 27-test two-suite selector, one expected red assertion, clean
+green run, exact commands, logs, correction to the immediate-failure fixture,
+documentation and local limits. The task writer retained the clean
+`impl/LOCAL2` worktree. **Next: T19 / AC-R16** begins with the named red
+fixtures. No T19b–T22 implementation, Phase 6, tracker, provider, push,
+integration, publication, deployment, consumer or release work occurred in
+this T18 checkpoint.

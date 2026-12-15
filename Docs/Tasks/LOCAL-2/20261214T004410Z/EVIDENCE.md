@@ -2884,3 +2884,50 @@ once ownership is rechecked. No new product, hosted, Linux/device, live
 provider, consumer or release qualification is claimed. Fresh independent
 read-only review of the new exact sealed candidate is the remaining Phase 4
 gate; Phase 5 stays unopened.
+
+## Phase 5 T18 — failed voice guild retirement
+
+The user authorized Phase 5 T18–T22 only from the independently accepted
+`dbaf225b69c097a782389501034c8ab083990e55` entry, with the later
+Git-common Phase 4 acceptance receipt checked before editing. Standard `main`
+remained clean at `ba8fbca7a5ce75215bca20a478b6f4aba99275de`;
+`impl/LOCAL2` was clean at entry with no observed Git operation or competing
+writer. Process listing was denied by the sandbox, so cross-process ownership
+was not asserted. Three research workers were read-only; the implementation
+coordinator was the sole checkout writer. The host had 270 GiB free and the
+reused `.build` was 2.0 GiB before the T18 selector. No cache was removed.
+
+**AC-R15 red.** Added `failedSessionFreesGuildBeforeStop`, with a run-failure
+gate separate from factory installation and `maximumGuilds: 1`. On the
+`dbaf225` product source, the plan's exact command
+`swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceManagerTests|VoiceRendezvousTests'`
+exited 1: 27 tests/two suites, one issue. The named assertion failed at
+`VoiceManagerTests.swift:520`: guild A still had a retained slot before Stop.
+Log `/private/tmp/local2-p5-t18-red.log` SHA-256
+`e597392172b797e3da05f739dc4f14b43f3faeb817f4f537f3854d05e44b2b01`.
+The first sandboxed invocation could not write SwiftPM's existing build DB
+or the compiler cache; the same command with the authorized filesystem access
+produced the red result.
+
+**AC-R15 green.** `sessionFinished` now reserves the existing once-only close
+for the exact routing and credential generation, then returns without joining
+its own run task. That close joins cleanup, sends at most one applicable leave,
+logs a failed sender without revealing its error, and removes the slot even on
+leave failure. The final fixture gates only A's run failure so B can stay
+running. The same exact selector command exited 0 with 27 tests/two suites and
+zero issues. It covers post-install failure, immediate-failure join race,
+slot reuse, existing explicit leave, replacement, move, server departure,
+sender failure, overlapping leaves and Stop controls. Log
+`/private/tmp/local2-p5-t18-green2.log` SHA-256
+`31f4f7834c277aed20155aed745d46f5c32016b06910c522412d08f279eeb835`.
+An intermediate green run exited 1 because the old immediate-failure test
+assumed a successful join even if the run ended during installation and B was
+configured to fail as well; those fixture expectations were corrected before
+the passing run. `python3 Scripts/sync_copyright.py`, `git diff --check` and
+`git diff --cached --check` passed before the explicit four-path commit.
+
+The exact source/test/guide commit is
+`d825d4948201110a875ca0fe690615f7053df936`, tree
+`9b3cb7a8e0f56bbb3ba1bdc79c206a1a599783dc`. The checked worktree was
+clean afterward; its tree matches the just-tested working tree. This is local
+SwiftPM qualification, not device, real audio, hosted or live-provider proof.
