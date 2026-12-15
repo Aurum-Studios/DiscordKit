@@ -128,12 +128,34 @@ live. No request was sent for that refusal. A different eligible scope can still
 External authorities must make the same guarantee across clients. Fence changes to overlapping scopes
 between admission checks and grant publication. Match the full reservation, observe a response once and
 retain ownership through finalization. Keep all debits on cancellation. Lost observations require
-reconciliation and block further grants. If an accepted 429 body exceeds the supported
-rate-parser bound, the client completes that response as a credential-wide restriction
-through the maximum supported 30-day delay. Every backend must make that shared
-observation atomic and binding across its clients. The in-process authority also
-permanently closes admission after this parse failure; external backends must provide
-equivalent fail-closed authority handling for their own process and shared store.
+reconciliation and block further grants. A known 429 head whose body transfer fails
+may hide body-only global fields. Premature FIN, a missing chunk end, pre-EOF
+cancellation, failed response-head handoff and receive limits require trustworthy
+head restrictions plus a conservative 30-day global hold. The submitted unsafe
+request remains uncertain and cannot retry. A body that reaches trustworthy EOF but
+exceeds bounded JSON parser limits also gets the hold; its complete 429 proves
+rejection and reports an API error without retry. With NIO and one shared
+`InProcessRateLimitStore`, the event-loop parser marks a final 429 before delivering
+the response head. Foundation marks only after
+[`URLSession.bytes(for:delegate:)`](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29)
+returns its asynchronous `(AsyncBytes, URLResponse)` tuple. The API specifies no
+synchronous head callback before that return, so strict pre-return native-head
+exclusion is unqualified for Foundation. Its shared fence protects admission from
+the first observable tuple return through rate completion. Once either adapter
+marks the head, the store refuses new reservations, grant publication and first-write
+claims while the body is unresolved. A complete, parseable 429 commits its actual
+restrictions and revokes only overlapping pregranted
+reservation IDs whose first write has not begun, before releasing the head hold.
+Owners on unrelated identity and major scopes remain usable when the restriction
+does not affect them. A revoked grant is proven unsent and reports local
+`reservationExpired`; caller cancellation wins if it races that refusal. A write
+already in flight cannot be recalled. Unreadable evidence latches shared authority
+permanently unavailable before releasing the head hold; clearing that pending marker
+does not restore admission.
+An injected external `RateLimitStore` has no pre-completion head hook in the current
+protocol and is not qualified for this guarantee. It needs an explicit shared head fence
+or out-of-band integration, plus racing-sibling qualification. Cancellation after
+complete-body EOF commits the actual rate fields before returning the caller's outcome.
 
 On pressure the store retires complete identity and major groups only after their debits, pins,
 restrictions and any known token lifetime end. Missing lifetime information allows safe idle retirement.
@@ -234,16 +256,21 @@ hash, that zero also covers an older request that re-creates the hash. An explic
 on a late 401, 403 or 429 can tighten a measured bucket. A late reply cannot raise the limit
 or supply a cold route with positive refill capacity. A stale 200 cannot teach new allowance.
 The authority retains known restrictive headers even if the response body fails.
+For any known 429 whose body transfer or bounded JSON parse cannot supply complete rate
+fields, it also records the maximum supported global hold and closes shared built-in
+admission before another grant.
 
-An eligible retry goes back through admission. A complete rejection after grant expiry ends the
-unsafe attempt. Forced close, inconsistent framing or an oversized reply keeps a submitted mutation
-uncertain, even if its 429 headers already restrict the store. A coding name alone cannot explain
-a length mismatch. See [HTTP submission and completion](Transport.md#http-submission-and-completion)
-for decoded responses and the Foundation evidence boundary. Only explicitly safe operations may
-replay transport failures and 5xx responses. Reconcile uncertain mutations before retrying.
+An eligible retry goes back through admission only after a complete, trustworthy rejection
+and available authority. A complete rejection after grant expiry ends the unsafe attempt.
+Forced close, inconsistent framing or incomplete transfer keeps a submitted mutation
+uncertain, even when its 429 head restricts the store. A complete body rejected by the
+bounded JSON parser proves the 429 and reports an API error, with no retry while shared
+admission remains closed. A coding name alone cannot explain a length mismatch. See
+[HTTP submission and completion](Transport.md#http-submission-and-completion) for decoded
+responses and the Foundation evidence boundary. Only explicitly safe operations may replay
+transport failures and 5xx responses. Reconcile uncertain mutations before retrying.
 Local validation and known HTTP failures remain distinct. Operation deadlines bound admission,
-retries, transport and body EOF. A known native receive cap on a 429 also closes
-shared built-in rate admission and records the maximum supported global hold.
+retries, transport and body EOF.
 
 ## Coalescing, freshness and bounded ownership
 

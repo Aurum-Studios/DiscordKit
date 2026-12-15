@@ -300,6 +300,43 @@ a mocked response head cannot establish either outcome. Re-run T01–T04 and eve
 corrective control after the last source edit, then request fresh independent review of the
 complete `ba8fbca` to corrected-tip diff.
 
+### Corrective acceptance after the checkpoint re-review
+
+**CR6 belongs to T03 and D1/D6.** A final 429 can carry `global` and
+`retry_after` only in its body. If the original response body cannot be proven
+complete, a head-only route restriction cannot rule out a wider block. Close
+shared built-in admission before another coordinator grants, record the
+maximum supported 30-day global restriction with any trustworthy head fields,
+keep the submitted unsafe operation uncertain and allow no automatic retry.
+Apply this to premature peer FIN, missing chunk terminator, interruption before
+EOF, a failed head handoff and receive bounds. A complete body that exceeds
+bounded JSON parsing still proves a 429 rejection while quarantining unknown
+rate fields; it does not make the original send uncertain. A complete body whose
+cleanup is cancelled after natural EOF still commits its actual fields first.
+Use real NIO and Foundation loopback peers with body-only fields and a sibling
+coordinator, plus deterministic cancellation and the prior complete/head
+controls. Re-run affected Phase 1 selectors and both full Swift runners before
+the next exact-SHA independent review. This clarifies the conservative
+unknown-body case without changing valid response parsing or token lifetimes.
+
+The built-in store must fence the interval **from the first adapter-visible final 429
+head through completed body observation**, including every coordinator sharing
+it. Register the head synchronously at NIO's event-loop final head or at
+Foundation's return from the asynchronous `URLSession.bytes(for:delegate:)`
+call. Foundation cannot claim exclusion before that return without a separately
+qualified native response callback. Block new reservations and grant publication
+while the head is pending. Recheck already granted but unspent first-write gates
+against the same fence. Multiple pending
+heads retain independent owners. A complete 429 releases its marker only after
+actual rate effects commit and revokes overlapping pregranted, unspent owners
+without revoking unrelated scopes. An unreadable body latches shared
+unavailability, including at the first-write gate, before releasing its marker.
+The gate rechecks cancellation and the inclusive send cutoff inside the shared
+claim. Exercise a held body, an acquisition paused after debit, a pregranted
+first write, claim-time expiry and overlapping 429 heads. The existing external-store
+protocol does not provide this early shared hook; an external adapter needs its
+own atomic shared fence and racing-sibling qualification before claiming parity.
+
 ### T01 Reserve the completion before the send
 
 **AC-R01a.** Edit `S/DiscordHTTP/{RateLimitStore,RateLimitCoordinator,SchedulingPolicy}.swift`, create

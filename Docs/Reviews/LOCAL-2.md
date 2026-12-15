@@ -495,3 +495,41 @@ named passing terminal test events and the same two MLS skips in both. This expl
 the count difference without claiming hosted or consumer qualification. The repair
 evidence and the next exact-SHA verdict belong in the
 [run ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md).
+
+### Independent re-review of the sealed checkpoint
+
+The fresh read-only review of `796ff83b325c704f1892c86b8088b69e1ec33ae5`
+(tree `1ea39af9fa21363599ee87be6311aa3321e41fbb`) against approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de` returned **changes required**
+for one additional P1 finding, **CR6**. The rate and T00/T04/documentation
+reviewers found no additional defect in their scopes and independently checked
+the candidate and local receipt digests. The transport reviewer found that
+`RESTClient.sendObserved` treats an unreadable 429 body as head-only whenever
+the failure is not an explicit size bound. A premature FIN, missing chunk
+terminator, failed head transfer or pre-EOF cancellation can therefore conceal
+body-only global fields. At two seconds an unrelated route can be granted by
+another coordinator sharing the store, despite a 30-second global delay in
+the unread body. Earlier incomplete-response fixtures supplied restrictive
+headers, which masked this case. The reviewers made no source edits or hosted
+calls. The corresponding correction and fresh exact-SHA verdict remain pending.
+
+A read-only patch check then found the same missing-evidence interval **before**
+the body fails: after a known 429 head, the store still publishes sibling grants
+while the body read is suspended. Later fail-closed handling cannot retract
+those grants. CR6 acceptance therefore also requires a synchronous shared
+head-to-completion fence at built-in admission, grant publication and first
+wire write. External stores have no pre-completion notification in the current
+public protocol and remain unqualified for that race without their own shared
+fence and a consuming-adapter test.
+
+Further read-only patch checks exposed three edges of that fence. A pregranted
+write could start after an unreadable 429 permanently closed the store, because
+the temporary marker cleared. A completed restrictive 429 could also release
+its marker while an overlapping pregranted write remained unspent. Finally,
+the physical gate checked its deadline before entering the shared lock but
+did not recheck at the eventual claim. Each edge received a deterministic
+failing control before correction. A separate platform review established
+that NIO can mark its decoder's final head on the event loop, while the
+Foundation `bytes(for:delegate:)` adapter can only mark the first response
+tuple it receives after its async call resumes. Exclusion before that
+Foundation return is not claimed for this checkpoint.

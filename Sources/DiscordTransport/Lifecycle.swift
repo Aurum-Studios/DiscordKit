@@ -89,6 +89,27 @@ public protocol TransportResource: Sendable {
     func close() async
 }
 
+/// Package-local synchronous authority check at the physical first-write claim.
+/// The implementation invokes the claim once while holding the same lock used by
+/// response-head registration; it must not suspend or call application code.
+package protocol HTTPSubmissionAuthority: Sendable {
+    /// Runs a single-use first-write transition only while shared authority permits it.
+    /// - Parameter claim: Synchronous state transition invoked under the authority lock.
+    /// - Throws: A safe local refusal before any write or the claim's own failure.
+    func withPermission(_ claim: () throws -> Void) throws
+}
+
+/// A shared response observation invalidated an unspent first-write permission.
+/// Native adapters preserve this marker so REST can report a proven local refusal.
+package struct HTTPSubmissionAuthorityChanged: Error, Sendable {
+    /// True when shared authority closed permanently; false for a pending response.
+    package let unavailable: Bool
+
+    /// Creates a content-free local refusal at the shared first-write fence.
+    /// - Parameter unavailable: Whether the authority is permanently unavailable.
+    package init(unavailable: Bool = false) { self.unavailable = unavailable }
+}
+
 /// Single-use permission to begin an HTTP exchange. The original context still governs the response.
 /// Cancellation and submission race under one lock. Once begun, cancellation cannot prove zero writes.
 public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Duration == Duration {
@@ -99,6 +120,10 @@ public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Dur
     private var capturesHead = false
     /// One final status and header collection, without body ownership or public error payloads.
     private var responseHead: HTTPResponse?
+    /// Fixed internal hook installed before adapter entry; invoked once for a final 429 head.
+    private var onFinal429: (@Sendable () -> Void)?
+    /// Shared first-write check, absent for ordinary callers without rate ownership.
+    private var submissionAuthority: (any HTTPSubmissionAuthority)?
     private let lock = NSLock()
     private let clock: C
     /// Inclusive cutoff for a new send. Nil permits an unbounded caller-owned exchange.
@@ -116,9 +141,19 @@ public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Dur
     /// Records whether submission ever won. Read after joining the adapter for definitive evidence.
     public var didBegin: Bool { lock.withLock { state == .begun } }
 
-    /// Enables metadata capture for this attempt before the adapter can begin submission.
-    package func captureResponseHead() {
-        lock.withLock { if state == .pending { capturesHead = true } }
+    /// Enables metadata capture and an optional shared rate fence before adapter entry.
+    /// - Parameters:
+    ///   - onFinal429: Fixed synchronous marker for the first final 429 head.
+    ///   - authority: Optional shared check for the first-write claim.
+    package func captureResponseHead(onFinal429: (@Sendable () -> Void)? = nil,
+                                     authority: (any HTTPSubmissionAuthority)? = nil) {
+        lock.withLock {
+            if state == .pending {
+                capturesHead = true
+                self.onFinal429 = onFinal429
+                submissionAuthority = authority
+            }
+        }
     }
 
     /// Records the final head before checking advertised size or transferring body ownership.
@@ -129,6 +164,7 @@ public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Dur
         lock.withLock {
             guard capturesHead, state == .begun, responseHead == nil else { return }
             responseHead = HTTPResponse(status: status, headers: headers)
+            if status == 429 { onFinal429?() }
         }
     }
 
@@ -136,7 +172,7 @@ public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Dur
     /// - Returns: Status and headers for restriction accounting only. This never proves full delivery.
     package func takeResponseHead() -> HTTPResponse? {
         lock.withLock {
-            defer { responseHead = nil; capturesHead = false }
+            defer { responseHead = nil; capturesHead = false; onFinal429 = nil }
             return responseHead
         }
     }
@@ -147,7 +183,8 @@ public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Dur
     }
 
     /// Claims the first write synchronously. Call once at transfer, without suspending before the write.
-    /// - Throws: Cancellation, inclusive deadline expiry, or closed for an already consumed permission.
+    /// - Throws: Cancellation, inclusive deadline expiry, a package-local shared
+    ///   authority change before first write, or closed for a consumed permission.
     public func begin() throws {
         try lock.withLock {
             switch state {
@@ -161,7 +198,24 @@ public final class HTTPSubmissionGate<C: Clock>: @unchecked Sendable where C.Dur
                 state = .expired
                 throw TransportFailure.deadlineExceeded
             }
-            state = .begun
+            if let submissionAuthority {
+                do {
+                    try submissionAuthority.withPermission {
+                        try Task.checkCancellation()
+                        if let deadline, clock.now >= deadline {
+                            state = .expired
+                            throw TransportFailure.deadlineExceeded
+                        }
+                        state = .begun
+                    }
+                }
+                catch {
+                    if case .pending = state { state = .cancelled }
+                    throw error
+                }
+            } else {
+                state = .begun
+            }
         }
     }
 }

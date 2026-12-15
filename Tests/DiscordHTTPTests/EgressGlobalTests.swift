@@ -374,6 +374,42 @@ import Synchronization
         #expect(snapshot.activeCount == 0 && snapshot.reservedMetadataCount == 0)
     }
 
+    /// A 429 head arriving after debit but before publication invalidates that unpublished grant.
+    /// - Throws: Unexpected setup, retry, observation or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func pendingResponseInvalidatesUnpublishedGrant() async throws {
+        let ready = TestBarrier(), resume = TestBarrier(), armed = Mutex(false)
+        let now = ManualClock.Instant(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>(policy: .init()) { stage in
+            if stage == .routeDebited && armed.withLock({ $0 }) {
+                ready.open()
+                try await resume.wait()
+            }
+        }
+        let firstRequest = RateLimitRequest(identity: identity, route: "POST /first")
+        let secondRequest = RateLimitRequest(identity: identity, route: "POST /second")
+        let first = try await Self.admit(store, request: firstRequest, now: now)
+        armed.withLock { $0 = true }
+        let second = Task { try await store.reserve(secondRequest, now: now) }
+        defer { resume.open(); second.cancel(); store.responseFence.finish(first.id) }
+        try await ready.wait()
+        store.responseFence.begin(first.id)
+        resume.open()
+        switch try await second.value {
+        case .retry(let until): #expect(until > now)
+        case .admitted(let grant):
+            try await store.release(grant, outcome: .notSent, now: now)
+            Issue.record("Grant published after the 429 head")
+        }
+        try await store.complete(first, status: 429, headers: [], retryAfter: .seconds(5),
+                                 global: true, now: now)
+        store.responseFence.finish(first.id)
+        try await Self.expectBlocked(store, request: secondRequest,
+                                     now: now.advanced(by: .seconds(2)), until: now.advanced(by: .seconds(5)))
+        let snapshot = await store.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.reservedMetadataCount == 0)
+    }
+
     /// A success without cross-credential restrictions cannot park an unrelated acquisition
     /// on an otherwise quiet manual clock. Shared 429 coverage uses the same interleaving above.
     /// - Throws: Unexpected admission or cleanup failure.

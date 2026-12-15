@@ -120,7 +120,7 @@ struct ResponseCompletionRegressionTests {
         #expect(await store.snapshot().activeCount == 0 && clock.pendingSleepCount == 0)
     }
 
-    /// Runs one rejection and independently checks the reservation, global block and effect count.
+    /// Runs one rejection and checks complete-response delay or incomplete-response authority closure.
     /// - Parameters:
     ///   - mode: Framing or producer termination under test. Only the complete control can retry.
     ///   - retries: Use the public retry loop or inspect the single-attempt receipt.
@@ -173,11 +173,22 @@ struct ResponseCompletionRegressionTests {
                 return await rates.snapshot().parkedAttemptCount == 1
             }
             let probe = RateLimitRequest(identity: id, route: "GET /different")
-            switch try await store.reserve(probe, now: clock.now) {
-            case .admitted(let grant):
-                try await store.release(grant, outcome: .notSent, now: clock.now)
-                Issue.record("Lost global restriction")
-            case .retry(let until): #expect(until == clock.now.advanced(by: .seconds(5)))
+            if mode == "complete" {
+                switch try await store.reserve(probe, now: clock.now) {
+                case .admitted(let grant):
+                    try await store.release(grant, outcome: .notSent, now: clock.now)
+                    Issue.record("Lost global restriction")
+                case .retry(let until): #expect(until == clock.now.advanced(by: .seconds(5)))
+                }
+            } else {
+                do {
+                    let decision = try await store.reserve(probe, now: clock.now)
+                    if case .admitted(let grant) = decision {
+                        try await store.release(grant, outcome: .notSent, now: clock.now)
+                    }
+                    Issue.record("Incomplete 429 left shared admission available")
+                } catch RateLimitFailure.coordinatorUnavailable {
+                }
             }
             if !finished.withLock({ $0 }) { try clock.advance(by: .seconds(5)) }
             try await waitForRESTEvent("joined retry") { finished.withLock { $0 } }
@@ -319,6 +330,131 @@ struct ResponseCompletionRegressionTests {
         #expect(await peer.executionCount == 1)
         await rates.close()
         #expect(await store.snapshot().activeCount == 0 && clock.pendingSleepCount == 0)
+    }
+
+    /// Cancellation before a 429 body's EOF leaves its body-only global scope unknown.
+    /// - Throws: Unexpected body, cancellation, authority or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func cancelledIncomplete429ClosesAuthority() async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let finish = TestBarrier(), pulls = Mutex(0)
+        let payload = Data(#"{"global":true,"retry_after":30}"#.utf8)
+        let stream = try BodyStream(maximumChunkBytes: payload.count, next: {
+            let index = pulls.withLock { value in defer { value += 1 }; return value }
+            if index == 0 { return payload }
+            try await finish.wait()
+            return nil
+        }, close: { finish.open() })
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in HTTPResponse(status: 429, body: stream) }])
+        let client = RESTClient(credential: .none, identity: identity, transport: peer,
+                                coordinator: rates, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let endpoint = try Endpoint(method: "POST", path: ["cancelled"], authentication: .none,
+                                    retrySafety: .unsafe, decode: { $0 })
+        let operation = Task { try await client.execute(endpoint) }
+        do {
+            try await waitForRESTEvent("incomplete 429 body pull") { finish.waitingCount == 1 }
+            operation.cancel()
+            finish.open()
+            switch await operation.result {
+            case .failure(DiscordError.unknownMutationOutcome(.cancelledAfterSubmission)): break
+            case .failure(let error): throw error
+            case .success: Issue.record("Incomplete response became a definite rejection")
+            }
+            #expect(await peer.executionCount == 1)
+            let probe = RateLimitRequest(identity: identity, route: "GET /other")
+            let later = clock.now.advanced(by: .seconds(2))
+            do {
+                let decision = try await store.reserve(probe, now: later)
+                if case .admitted(let grant) = decision {
+                    try await store.release(grant, outcome: .notSent, now: later)
+                }
+                Issue.record("Cancelled 429 left shared admission available")
+            } catch RateLimitFailure.coordinatorUnavailable {
+            }
+        } catch {
+            operation.cancel()
+            finish.open()
+            _ = await operation.result
+            await rates.close()
+            throw error
+        }
+        await rates.close()
+        #expect(await store.snapshot().activeCount == 0 && clock.pendingSleepCount == 0)
+    }
+
+    /// A known 429 head fences sibling grants while its body is still unresolved.
+    /// - Parameter complete: Whether the held body ends naturally with actual global fields.
+    /// - Throws: Unexpected fixture, response, shared admission or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [true, false])
+    func pending429HeadBlocksSiblingBeforeBodyEOF(complete: Bool) async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let finish = TestBarrier(), pulls = Mutex(0)
+        let payload = Data(#"{"global":true,"retry_after":30}"#.utf8)
+        let body = try BodyStream(maximumChunkBytes: payload.count, next: {
+            let index = pulls.withLock { value in defer { value += 1 }; return value }
+            if index == 0 { return payload }
+            try await finish.wait()
+            if complete { return nil }
+            throw TransportFailure.closed
+        }, close: { finish.open() })
+        let peer = try ScriptedHTTPTransport(steps: [{ _ in HTTPResponse(status: 429, body: body) }])
+        let client = RESTClient(credential: .none, identity: identity, transport: peer,
+                                coordinator: rates, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let endpoint = try Endpoint(method: "POST", path: ["pending"], authentication: .none,
+                                    retrySafety: .unsafe, decode: { $0 })
+        let probe = RateLimitRequest(identity: identity, route: "GET /other")
+        let operation = Task { try await client.execute(endpoint) }
+        do {
+            try await waitForRESTEvent("pending 429 body pull") { finish.waitingCount == 1 }
+            switch try await store.reserve(probe, now: clock.now) {
+            case .retry(let until): #expect(until > clock.now)
+            case .admitted(let grant):
+                try await store.release(grant, outcome: .notSent, now: clock.now)
+                Issue.record("Sibling grant escaped while 429 body was pending")
+            }
+            finish.open()
+            switch await operation.result {
+            case .failure(let error as APIResponseError): #expect(complete && error.status == 429)
+            case .failure(DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)):
+                #expect(!complete)
+            case .failure(let error): throw error
+            case .success: Issue.record("429 was accepted as a successful mutation")
+            }
+            let later = clock.now.advanced(by: .seconds(2))
+            if complete {
+                switch try await store.reserve(probe, now: later) {
+                case .retry(let until): #expect(until == clock.now.advanced(by: .seconds(30)))
+                case .admitted(let grant):
+                    try await store.release(grant, outcome: .notSent, now: later)
+                    Issue.record("Completed body-only global block was lost")
+                }
+                guard case .admitted(let recovered) = try await store.reserve(probe,
+                    now: clock.now.advanced(by: .seconds(30))) else {
+                    throw TestSupportFailure.scripted("Global block did not recover at its horizon")
+                }
+                try await store.release(recovered, outcome: .notSent,
+                                        now: clock.now.advanced(by: .seconds(30)))
+            } else {
+                await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                    _ = try await store.reserve(probe, now: later)
+                }
+            }
+        } catch {
+            finish.open()
+            operation.cancel()
+            _ = await operation.result
+            await rates.close()
+            throw error
+        }
+        #expect(await peer.executionCount == 1)
+        #expect(await store.snapshot().activeCount == 0)
+        await rates.close()
+        #expect(clock.pendingSleepCount == 0)
     }
 }
 

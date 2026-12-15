@@ -426,7 +426,12 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         }
         let gate = HTTPSubmissionGate(context: context,
             expiresAt: min(reservation.expiresAt, interactionExpiresAt ?? reservation.expiresAt))
-        gate.captureResponseHead()
+        let responseFence = coordinator.responseFence
+        gate.captureResponseHead(onFinal429: { responseFence?.begin(reservation.id) },
+                                 authority: responseFence?.authority(for: reservation.id))
+        // A final head can arrive before the adapter returns. Retain the shared
+        // hold through body reading and rate completion, including every error.
+        defer { responseFence?.finish(reservation.id) }
         let request: HTTPRequest
         let construction = phaseTiming?.begin(.construction)
         do {
@@ -463,6 +468,9 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             response = try await withTaskCancellationHandler {
                 try await transport.execute(request, context: context, submission: gate)
             } onCancel: { gate.cancel() }
+            // Custom adapters may return a final head without using the native
+            // head hook. Record it before awaiting body collection.
+            gate.recordResponseHead(status: response.status, headers: response.headers)
             // The returned response now owns the head. Only a failed handoff needs the copy.
             _ = gate.takeResponseHead()
             evidence.markSubmitted()
@@ -477,13 +485,13 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             do {
                 if let head = gate.takeResponseHead() {
                     // Even an unreadable body can carry a binding restriction in its final head.
-                    // A native receive cap may also conceal a body-only global delay.
+                    // Any unreadable 429 body may conceal a body-only global delay.
                     // Close shared admission before another coordinator can use that missing evidence.
-                    let bounded429 = head.status == 429 && isResponseLimitFailure(error)
-                    if bounded429 { await coordinator.invalidateRateEvidence() }
+                    let unreadable429 = head.status == 429
+                    if unreadable429 { await coordinator.invalidateRateEvidence() }
                     try await coordinator.complete(reservation, status: head.status, headers: head.headers,
-                                                   retryAfter: bounded429 ? .seconds(2_592_000) : nil,
-                                                   global: bounded429)
+                                                   retryAfter: unreadable429 ? .seconds(2_592_000) : nil,
+                                                   global: unreadable429)
                 } else {
                     try await coordinator.release(reservation, outcome: submitted ? .uncertain : .notSent)
                 }
@@ -493,6 +501,9 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
             if !submitted, (error as? TransportFailure) == .deadlineExceeded,
                context.deadline.map({ reservation.expiresAt < $0 }) ?? true, clock.now >= reservation.expiresAt {
                 failure = RateLimitFailure.reservationExpired
+            } else if !submitted, let change = error as? HTTPSubmissionAuthorityChanged {
+                failure = Task.isCancelled ? CancellationError() :
+                    (change.unavailable ? RateLimitFailure.coordinatorUnavailable : RateLimitFailure.reservationExpired)
             } else if !submitted, !Task.isCancelled,
                       (error as? any HTTPTransportAdmissionFailure)?.isPreflightRefusal == true {
                 failure = error
@@ -519,21 +530,20 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         }
         catch {
             let failure = submissionFailure(error, safety: endpoint.retrySafety)
-            // A 429 body that exceeds the agreed receive bound may conceal a
-            // longer or global restriction. Apply its head, then stop new
-            // admissions rather than silently learning a shorter allowance.
-            let bodyExceededLimit = response.status == 429 && isResponseLimitFailure(error)
+            // An incomplete 429 body may conceal a longer or global restriction
+            // whether it stopped at a receive bound, cancellation or peer failure.
+            let unreadable429 = response.status == 429
             if let timing, let bodyStarted {
                 timing.record(.httpBody, since: bodyStarted, outcome: OperationTiming.outcome(for: failure))
             }
             body?.end(Self.intervalOutcome(for: failure))
             // Invalidate shared admission before the next actor hop can grant
             // another request against a body-derived restriction we cannot read.
-            if bodyExceededLimit { await coordinator.invalidateRateEvidence() }
+            if unreadable429 { await coordinator.invalidateRateEvidence() }
             do {
                 try await coordinator.complete(reservation, status: response.status, headers: response.headers,
-                                               retryAfter: bodyExceededLimit ? .seconds(2_592_000) : nil,
-                                               global: bodyExceededLimit)
+                                               retryAfter: unreadable429 ? .seconds(2_592_000) : nil,
+                                               global: unreadable429)
             }
             catch { await recordOwnerFailure(error) }
             await recordOwnerFailure(error)
@@ -566,6 +576,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                                            retryAfter: bodyParseBoundExceeded ? .seconds(2_592_000) : retryAfter,
                                            global: bodyParseBoundExceeded || global)
         } catch {
+            if response.status == 429 { await coordinator.invalidateRateEvidence() }
             await recordOwnerFailure(error)
             if endpoint.retrySafety == .unsafe { throw submissionFailure(error, safety: .unsafe) }
             throw error
@@ -650,15 +661,6 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
         if expired { return TransportFailure.deadlineExceeded }
         if let error = error as? DiscordError { return error }
         return DiscordError.transport(.connectionFailed)
-    }
-
-    /// Identifies a bounded response read whose unread bytes may conceal rate fields.
-    /// - Parameter error: REST collection or a built-in adapter's redacted receive failure.
-    /// - Returns: True only for an explicit response-size limit, not a connection loss or upload refusal.
-    private func isResponseLimitFailure(_ error: any Error) -> Bool {
-        if let error = error as? DiscordError, case .transport(.limitExceeded) = error { return true }
-        if let failure = error as? TransportFailure, case .chunkTooLarge = failure { return true }
-        return (error as? any HTTPTransportResponseLimitFailure)?.isResponseLimitExceeded == true
     }
 
     /// Builds the common rate/order partition, including declared global exemptions and egress.

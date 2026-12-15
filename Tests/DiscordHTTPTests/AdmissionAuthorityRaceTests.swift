@@ -11,6 +11,177 @@ import Testing
 
 /// Reentrant authority boundaries preserve local ownership and clean up late grants.
 @Suite(.timeLimit(.minutes(1))) struct AdmissionAuthorityRaceTests {
+    /// A permission granted before a 429 head cannot begin its first write after that head.
+    /// - Throws: Unexpected reservation, fence, restriction or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func pendingResponseInvalidatesPregrantedWrite() async throws {
+        let clock = ManualClock(), now = clock.now, identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let a = RateLimitRequest(identity: identity, route: "POST /first")
+        let b = RateLimitRequest(identity: identity, route: "POST /second")
+        guard case .admitted(let first) = try await store.reserve(a, now: now),
+              case .admitted(let second) = try await store.reserve(b, now: now) else {
+            throw TestSupportFailure.scripted("Pre-head grants were refused")
+        }
+        let fence = store.responseFence
+        let context = TransportContext(clock: clock, deadline: now.advanced(by: .seconds(60)))
+        let received = HTTPSubmissionGate(context: context, expiresAt: first.expiresAt)
+        received.captureResponseHead(onFinal429: { fence.begin(first.id) }, authority: fence.authority(for: first.id))
+        try received.begin()
+        received.recordResponseHead(status: 429, headers: [])
+        let delayed = HTTPSubmissionGate(context: context, expiresAt: second.expiresAt)
+        delayed.captureResponseHead(onFinal429: { fence.begin(second.id) }, authority: fence.authority(for: second.id))
+        #expect(received.didBegin)
+        #expect((received.takeResponseHead()?.status) == 429)
+        #expect(throws: HTTPSubmissionAuthorityChanged.self) { try delayed.begin() }
+        #expect(!delayed.didBegin)
+        try await store.release(second, outcome: .notSent, now: now)
+        try await store.complete(first, status: 429, headers: [], retryAfter: .seconds(5),
+                                 global: true, now: now)
+        fence.finish(first.id)
+        let probe = RateLimitRequest(identity: identity, route: "GET /other")
+        switch try await store.reserve(probe, now: now.advanced(by: .seconds(2))) {
+        case .retry(let until): #expect(until == now.advanced(by: .seconds(5)))
+        case .admitted(let grant):
+            try await store.release(grant, outcome: .notSent, now: now.advanced(by: .seconds(2)))
+            Issue.record("Global hold disappeared after fenced write")
+        }
+        #expect(await store.snapshot().activeCount == 0)
+    }
+
+    /// Finishing one of two overlapping 429 heads cannot reopen admission for the other.
+    /// - Throws: Unexpected grant, response or recovery failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func overlappingResponseHeadsRetainBothFences() async throws {
+        let clock = ManualClock(), now = clock.now, identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let fence = store.responseFence
+        let a = RateLimitRequest(identity: identity, route: "POST /a")
+        let b = RateLimitRequest(identity: identity, route: "POST /b")
+        guard case .admitted(let first) = try await store.reserve(a, now: now),
+              case .admitted(let second) = try await store.reserve(b, now: now) else {
+            throw TestSupportFailure.scripted("Overlapping grants were refused")
+        }
+        let context = TransportContext(clock: clock, deadline: now.advanced(by: .seconds(60)))
+        let firstGate = HTTPSubmissionGate(context: context, expiresAt: first.expiresAt)
+        let secondGate = HTTPSubmissionGate(context: context, expiresAt: second.expiresAt)
+        firstGate.captureResponseHead(onFinal429: { fence.begin(first.id) }, authority: fence.authority(for: first.id))
+        secondGate.captureResponseHead(onFinal429: { fence.begin(second.id) }, authority: fence.authority(for: second.id))
+        try firstGate.begin()
+        try secondGate.begin()
+        firstGate.recordResponseHead(status: 429, headers: [])
+        secondGate.recordResponseHead(status: 429, headers: [])
+        try await store.complete(first, status: 429, headers: [], retryAfter: .seconds(5),
+                                 global: true, now: now)
+        fence.finish(first.id)
+        let probe = RateLimitRequest(identity: identity, route: "GET /other")
+        switch try await store.reserve(probe, now: now.advanced(by: .seconds(10))) {
+        case .retry(let until): #expect(until > now.advanced(by: .seconds(10)))
+        case .admitted(let grant):
+            try await store.release(grant, outcome: .notSent, now: now.advanced(by: .seconds(10)))
+            Issue.record("Finishing one head cleared another pending 429")
+        }
+        try await store.complete(second, status: 429, headers: [], retryAfter: .seconds(5),
+                                 global: true, now: now)
+        fence.finish(second.id)
+        guard case .admitted(let recovered) = try await store.reserve(probe,
+            now: now.advanced(by: .seconds(10))) else {
+            throw TestSupportFailure.scripted("Settled response fences did not release admission")
+        }
+        try await store.release(recovered, outcome: .notSent, now: now.advanced(by: .seconds(10)))
+        #expect(await store.snapshot().activeCount == 0)
+    }
+
+    /// A pregranted wire cannot begin after an unreadable 429 permanently closes shared authority.
+    /// - Throws: Unexpected grant, failure latch or token cleanup error.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func unavailableAuthorityKeepsPregrantedWireClosed() async throws {
+        let clock = ManualClock(), now = clock.now, identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let fence = store.responseFence
+        let a = RateLimitRequest(identity: identity, route: "POST /a")
+        let b = RateLimitRequest(identity: identity, route: "POST /b")
+        guard case .admitted(let first) = try await store.reserve(a, now: now),
+              case .admitted(let second) = try await store.reserve(b, now: now) else {
+            throw TestSupportFailure.scripted("Pre-closure grants were refused")
+        }
+        let context = TransportContext(clock: clock, deadline: now.advanced(by: .seconds(60)))
+        let received = HTTPSubmissionGate(context: context, expiresAt: first.expiresAt)
+        received.captureResponseHead(onFinal429: { fence.begin(first.id) }, authority: fence.authority(for: first.id))
+        try received.begin()
+        received.recordResponseHead(status: 429, headers: [])
+        let delayed = HTTPSubmissionGate(context: context, expiresAt: second.expiresAt)
+        delayed.captureResponseHead(onFinal429: { fence.begin(second.id) }, authority: fence.authority(for: second.id))
+        await store.invalidateAuthority()
+        try await store.complete(first, status: 429, headers: [], retryAfter: .seconds(30),
+                                 global: true, now: now)
+        fence.finish(first.id)
+        #expect(throws: HTTPSubmissionAuthorityChanged.self) { try delayed.begin() }
+        #expect(!delayed.didBegin)
+        try await store.release(second, outcome: .notSent, now: now)
+        await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+            _ = try await store.reserve(.init(identity: identity, route: "GET /other"), now: now)
+        }
+        #expect(await store.snapshot().activeCount == 0)
+    }
+
+    /// A complete restrictive 429 invalidates an older grant whose first write has not begun.
+    /// - Throws: Unexpected grant, response, first-write or recovery failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func completedResponseInvalidatesPregrantedWrite() async throws {
+        let clock = ManualClock(), now = clock.now, identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let fence = store.responseFence
+        let a = RateLimitRequest(identity: identity, route: "POST /a")
+        let b = RateLimitRequest(identity: identity, route: "POST /b")
+        let c = RateLimitRequest(identity: .init(), route: "POST /unrelated")
+        guard case .admitted(let first) = try await store.reserve(a, now: now),
+              case .admitted(let second) = try await store.reserve(b, now: now),
+              case .admitted(let independent) = try await store.reserve(c, now: now) else {
+            throw TestSupportFailure.scripted("Pre-response grants were refused")
+        }
+        let context = TransportContext(clock: clock, deadline: now.advanced(by: .seconds(60)))
+        let received = HTTPSubmissionGate(context: context, expiresAt: first.expiresAt)
+        received.captureResponseHead(onFinal429: { fence.begin(first.id) }, authority: fence.authority(for: first.id))
+        try received.begin()
+        received.recordResponseHead(status: 429, headers: [])
+        let delayed = HTTPSubmissionGate(context: context, expiresAt: second.expiresAt)
+        delayed.captureResponseHead(onFinal429: { fence.begin(second.id) }, authority: fence.authority(for: second.id))
+        let unrelated = HTTPSubmissionGate(context: context, expiresAt: independent.expiresAt)
+        unrelated.captureResponseHead(onFinal429: { fence.begin(independent.id) },
+                                       authority: fence.authority(for: independent.id))
+        try await store.complete(first, status: 429, headers: [], retryAfter: .seconds(5),
+                                 global: true, now: now)
+        fence.finish(first.id)
+        #expect(throws: HTTPSubmissionAuthorityChanged.self) { try delayed.begin() }
+        #expect(!delayed.didBegin)
+        try unrelated.begin()
+        #expect(unrelated.didBegin)
+        try await store.release(second, outcome: .notSent, now: now)
+        try await store.release(independent, outcome: .notSent, now: now)
+        let probe = RateLimitRequest(identity: identity, route: "GET /other")
+        switch try await store.reserve(probe, now: now.advanced(by: .seconds(2))) {
+        case .retry(let until): #expect(until == now.advanced(by: .seconds(5)))
+        case .admitted(let grant):
+            try await store.release(grant, outcome: .notSent, now: now.advanced(by: .seconds(2)))
+            Issue.record("Global restriction disappeared after the completed 429")
+        }
+        #expect(await store.snapshot().activeCount == 0)
+    }
+
+    /// A shared first-write check cannot revive a grant at its inclusive deadline.
+    /// - Throws: Clock or gate failure outside the expected local expiry.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func submissionAuthorityRechecksDeadlineAtClaim() throws {
+        let clock = ManualClock()
+        let cutoff = clock.now.advanced(by: .seconds(1))
+        let context = TransportContext(clock: clock, deadline: cutoff)
+        let gate = HTTPSubmissionGate(context: context, expiresAt: cutoff)
+        gate.captureResponseHead(authority: AdvancingSubmissionAuthority(clock: clock, by: .seconds(1)))
+        #expect(throws: TransportFailure.deadlineExceeded) { try gate.begin() }
+        #expect(!gate.didBegin)
+    }
+
     /// A delayed authority return must recheck the grant itself even with a later queue deadline.
     /// - Parameter milliseconds: Delay around the exact one-second grant cutoff.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -201,6 +372,29 @@ import Testing
         #expect(await coordinator.snapshot().orderedOperationsCount == 0)
         #expect(clock.pendingSleepCount == 0)
         await coordinator.close()
+    }
+}
+
+/// Advances virtual time between an initial gate check and its shared authority claim.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private struct AdvancingSubmissionAuthority: HTTPSubmissionAuthority {
+    /// Clock whose inclusive send cutoff changes during the claim.
+    let clock: ManualClock
+    /// Deterministic time advance before the gate can mark submission.
+    let by: Duration
+
+    /// Stores a bounded synchronous advance without starting background work.
+    /// - Parameters:
+    ///   - clock: Injected operation clock.
+    ///   - by: Positive advance performed before first-write claim.
+    init(clock: ManualClock, by: Duration) { self.clock = clock; self.by = by }
+
+    /// Invokes the claim after virtual time advances to or beyond its cutoff.
+    /// - Parameter claim: Single-use gate transition under test.
+    /// - Throws: Invalid clock advance or the gate's expected deadline failure.
+    func withPermission(_ claim: () throws -> Void) throws {
+        try clock.advance(by: by)
+        try claim()
     }
 }
 

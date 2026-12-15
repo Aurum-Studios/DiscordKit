@@ -150,14 +150,6 @@ package protocol HTTPTransportAdmissionFailure: Error {
     }
 }
 
-/// Marks a native receive bound that can conceal a 429 body's global restriction.
-/// REST uses this only after observing a final 429 head; upload and pool limits
-/// cannot make an unreadable response body authoritative.
-package protocol HTTPTransportResponseLimitFailure: Error {
-    /// Whether a response byte bound, rather than an unrelated adapter failure, ended the read.
-    var isResponseLimitExceeded: Bool { get }
-}
-
 /// A cancellable HTTP exchange with no Discord routes, authentication, or retry policy.
 public protocol HTTPTransport: Sendable {
     /// Sends once and transfers successful response-body ownership to the caller.

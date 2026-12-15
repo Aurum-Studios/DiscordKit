@@ -46,6 +46,8 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     }
     private let clock: C
     private let store: any RateLimitStore<C.Instant>
+    /// Shared built-in head-to-completion exclusion available at the synchronous wire boundary.
+    nonisolated let responseFence: RateLimitResponseFence?
     private let policy: SchedulingPolicy
     private var queue: [UUID] = []
     private var waiters: [UUID: Waiter] = [:]
@@ -74,7 +76,9 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     public init(clock: C, store: (any RateLimitStore<C.Instant>)? = nil, policy: SchedulingPolicy = .init()) {
         self.clock = clock
         self.policy = policy
-        self.store = store ?? InProcessRateLimitStore<C.Instant>(policy: policy)
+        let authority = store ?? InProcessRateLimitStore<C.Instant>(policy: policy)
+        self.store = authority
+        responseFence = (authority as? InProcessRateLimitStore<C.Instant>)?.responseFence
     }
 
     /// Waits for ordered admission while respecting every applicable finite budget.
@@ -338,7 +342,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         await timerDriver?.value
     }
 
-    /// Quarantines admission when a completed rate response exceeds the bounded body parser.
+    /// Quarantines admission when a final 429 body cannot be read or parsed completely.
     /// The built-in shared store closes to every coordinator before completion can
     /// suspend. An injected store must honor the following conservative completion
     /// across its clients; this coordinator refuses new local work until replacement.

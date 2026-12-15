@@ -12,8 +12,12 @@ copyright:end -->
 - Reject interrupted uploads before sending any bytes. A short or unverified 429 leaves
   an unsafe write uncertain. Foundation checks the original stream before an upload can
   reuse it. URLSession responses without a provable body boundary also stay uncertain.
-  Complete 429 bodies retain their rate restriction if cancellation arrives during
-  cleanup. HTTP requests use identity encoding by default on Foundation and honor explicit
+  A known 429 with an unreadable body now closes built-in shared rate admission and
+  records a conservative 30-day global hold before another grant; the submitted unsafe
+  write remains uncertain. A complete 429 that exceeds JSON parser limits also closes
+  admission, but proves rejection and returns an API error without retry. A complete body
+  cancelled after natural EOF commits its actual rate fields. HTTP requests use identity
+  encoding by default on Foundation and honor explicit
   preferences. See the [migration notes](Migration.md#200-work-in-progress).
 
 - Preserve rate restrictions across duplicate fields, overlapping bucket changes and
@@ -30,9 +34,14 @@ copyright:end -->
 - HTTP adapters can enforce a single-use submission cutoff independently of response reads.
   A response to a timely interaction send keeps its separate deadline and rate
   observation lifetime after token expiry. Delayed rate rejections still restrict
-  later callers. Native response caps close shared rate admission when an unreadable
-  429 may hide body-only global fields. Bodyless replies reject payload bytes from
-  custom adapters. [Transport contract](Transport.md#http-submission-and-completion)
+  later callers. Built-in native adapters synchronously fence the shared in-process rate
+  store at a final 429 head until body observation settles; new grants and first-write
+  claims cannot proceed. A complete restrictive reply revokes overlapping pregranted,
+  unspent writes by reservation ID while unrelated scopes remain usable; cancellation
+  wins a racing local refusal. Already in-flight writes cannot be recalled. Unreadable
+  bodies permanently latch shared admission unavailable, even after the head clears. Injected external rate stores
+  need separate head-fence integration and race qualification. Bodyless replies reject
+  payload bytes from custom adapters. [Transport contract](Transport.md#http-submission-and-completion)
 
 - HTTP reserves metadata for the response before granting a send. Small partitions can report
   `metadataFull` earlier, preserving live quota and avoiding an uncertain mutation after a successful

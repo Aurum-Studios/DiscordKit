@@ -25,14 +25,32 @@ when a built-in pool is full. Typed REST now returns those local errors before a
 
 Give each upload attempt its own fresh producer. Closing that producer or an active multipart
 file early now ends the attempt with the built-in adapter's `invalidRequest`. Typed REST preserves
-that preflight error. Return natural EOF for an intentional empty body. An interrupted response
-after submission still requires reconciliation, even if the server sent a 429 head.
-For a complete 429 within the configured response-byte limit, REST applies body-derived
-rate delays before returning a cancellation that arrived during post-EOF cleanup.
-If a 429 exceeds the receive or JSON parser resource bounds, replace the affected
-coordinator and built-in shared authority only after reconciling its rate state.
-The built-in authority closes before another grant and records a conservative
-shared restriction for the attempted response.
+that preflight error. Return natural EOF for an intentional empty body. A submitted
+unsafe request with a known 429 but incomplete body transfer remains uncertain and
+cannot retry. Premature FIN, a missing chunk end, pre-EOF cancellation, response-head
+handoff failure and receive bounds can hide body-only global fields. A body that reaches
+trustworthy EOF but exceeds JSON parser limits proves the 429 and reports an API error;
+it still cannot retry while shared admission is closed. Both paths retain trustworthy
+head fields, add a conservative 30-day global hold and close built-in shared admission
+before another grant. With NIO and one shared in-process store, the event-loop parser
+marks a final 429 before delivering its head. Foundation marks only when
+[`URLSession.bytes(for:delegate:)`](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29)
+returns its asynchronous response tuple; the API specifies no synchronous head
+callback before that return. Strict pre-return native-head exclusion is unqualified
+for Foundation. From its first observable tuple return through rate completion,
+the shared fence excludes new reserve, publication and first-write claims until
+a parseable body commits actual fields or unreadable evidence latches shared
+authority unavailable. The NIO fence starts at the parser callback. A complete
+restrictive 429 revokes only affected, pregranted reservation IDs with an unspent
+first write before releasing its head hold. Unrelated
+identity and major owners remain eligible when the restriction does not cover them.
+A revoked owner reports a proven local `reservationExpired` unless caller cancellation
+wins the race. Already in-flight writes cannot be recalled. An unreadable-body latch
+remains unavailable even after the pending-head marker clears. Reconcile rate state
+before replacing the coordinator and authority. The current injectable `RateLimitStore` protocol has no
+pre-completion head hook; external stores need an explicit shared head fence or out-of-band
+integration and racing-sibling qualification before claiming this protection.
+Cancellation during cleanup after complete-body EOF commits the actual fields before returning.
 An interaction token expiry prevents a new send; it does not shorten response
 collection for a send that began in time. Keep the caller's response deadline
 separate when passing the original token expiry.

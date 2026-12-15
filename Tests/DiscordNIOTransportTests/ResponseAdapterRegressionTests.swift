@@ -244,7 +244,8 @@ struct ResponseAdapterRegressionTests {
     }
     #endif
 
-    /// Observes the actual request count and verifies the retained global block before advancing to a retry.
+    /// Observes the actual request count and distinguishes a complete global block from
+    /// shared quarantine after an unreadable rejection body.
     /// Each public or one-shot call uses an isolated peer and closes its task, adapter, scheduler and listener.
     /// - Throws: A missing registration, unexpected completion, transport or teardown failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -276,13 +277,19 @@ struct ResponseAdapterRegressionTests {
                 await Task.yield()
             }
             let probe = RateLimitRequest(identity: identity, route: "GET /other")
-            switch try await store.reserve(probe, now: .init(offset: .seconds(2))) {
-            case .retry(let until): #expect(until.offset == .seconds(5))
-            case .admitted(let token):
-                try await store.release(token, outcome: .notSent, now: .init(offset: .seconds(2)))
-                Issue.record("Lost a known global restriction")
+            if complete {
+                switch try await store.reserve(probe, now: .init(offset: .seconds(2))) {
+                case .retry(let until): #expect(until.offset == .seconds(5))
+                case .admitted(let token):
+                    try await store.release(token, outcome: .notSent, now: .init(offset: .seconds(2)))
+                    Issue.record("Lost a known global restriction")
+                }
+                try clock.advance(by: .seconds(5))
+            } else {
+                await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                    _ = try await store.reserve(probe, now: .init(offset: .seconds(2)))
+                }
             }
-            try clock.advance(by: .seconds(5))
             switch await operation.result {
             case .failure(let api as APIResponseError):
                 #expect(complete && api.status == 429)
@@ -387,6 +394,133 @@ struct ResponseAdapterRegressionTests {
         #expect(clock.pendingSleepCount == 0)
     }
 
+    /// An incomplete 429 can hide body-only global fields without hitting any byte limit.
+    /// - Parameters:
+    ///   - platform: Built-in adapter receiving the actual loopback response.
+    ///   - mode: Missing chunk terminator or a forwarding failure after the final head.
+    /// - Throws: Unexpected peer, owner, authority or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ResponseAdapterRegressionTests.platforms, ["missingEnd", "handoff"])
+    func incompleteBodyOnlyGlobalClosesAuthority(_ platform: String, _ mode: String) async throws {
+        let payload = Data(#"{"global":true,"retry_after":30}"#.utf8)
+        let fields = HTTPHeaders([("Transfer-Encoding", "chunked"), ("Connection", "close")])
+        let peer = try await HTTPTestPeer.open(rejection: .init(headers: fields, body: payload,
+            finishConnection: true, terminateWithoutEnd: mode == "missingEnd"))
+        let adapter: any HTTPTransport & TransportResource
+        do { adapter = try owner(platform, limit: 128) }
+        catch { await peer.close(); throw error }
+        let hop = ResponseLoopbackAdapter(adapter: adapter, local: peer.url(), onReturn: { returned in
+            if mode == "handoff" {
+                #expect(returned)
+                throw TransportFailure.closed
+            }
+        })
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let other = RateLimitCoordinator(clock: clock, store: store)
+        let client = RESTClient(credential: .none, identity: identity, transport: hop,
+                                coordinator: rates, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let input = try Endpoint(method: "POST", path: ["incomplete"], authentication: .none,
+                                 retrySafety: .unsafe, decode: { $0 })
+        let evidence = HTTPSubmissionEvidence()
+        do {
+            await #expect(throws: DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)) {
+                try await client.executeSingleAttempt(input, deadline: clock.now.advanced(by: .seconds(60)),
+                                                      evidence: evidence)
+            }
+            #expect(evidence.snapshot() == .possiblySubmitted)
+            #expect(peer.requests.withLockedValue { $0 } == 1)
+            let probe = RateLimitRequest(identity: identity, route: "GET /unrelated")
+            var unavailable = false
+            do {
+                let decision = try await store.reserve(probe, now: clock.now.advanced(by: .seconds(2)))
+                if case .admitted(let grant) = decision {
+                    try await store.release(grant, outcome: .notSent, now: clock.now.advanced(by: .seconds(2)))
+                }
+                Issue.record("Incomplete 429 left shared admission available")
+            } catch RateLimitFailure.coordinatorUnavailable {
+                unavailable = true
+            }
+            #expect(unavailable)
+            if unavailable {
+                await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                    _ = try await other.acquire(probe)
+                }
+            }
+        } catch {
+            await other.close(); await rates.close(); await adapter.close(); await peer.close()
+            throw error
+        }
+        await other.close(); await rates.close(); await adapter.close(); await peer.close()
+        let snapshot = await rates.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.queuedCount == 0 && snapshot.reservedMetadataCount == 0)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// The native final-head hook blocks a sibling before REST can finish reading its held body.
+    /// - Parameter platform: Built-in adapter that receives the loopback 429 head and open body.
+    /// - Throws: Unexpected peer, admission, body ownership or shutdown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ResponseAdapterRegressionTests.platforms)
+    func nativeHeadParksSiblingBeforeBodyReturn(_ platform: String) async throws {
+        let prefix = Data(#"{"global":true,"retry_after":30}"#.utf8)
+        let payload = prefix + Data(repeating: 32, count: 65_536 - prefix.count)
+        let fields = HTTPHeaders([("Transfer-Encoding", "chunked"), ("Connection", "close")])
+        let peer = try await HTTPTestPeer.open(rejection: .init(headers: fields, body: payload, partial: true))
+        let adapter: any HTTPTransport & TransportResource
+        do { adapter = try owner(platform, limit: 131_072) }
+        catch { await peer.close(); throw error }
+        let returned = NIOLockedValueBox(false)
+        let hop = ResponseLoopbackAdapter(adapter: adapter, local: peer.url(), onReturn: { receivedHead in
+            returned.withLockedValue { $0 = receivedHead }
+        })
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let store = InProcessRateLimitStore<ManualClock.Instant>()
+        let rates = RateLimitCoordinator(clock: clock, store: store)
+        let other = RateLimitCoordinator(clock: clock, store: store)
+        let client = RESTClient(credential: .none, identity: identity, transport: hop,
+                                coordinator: rates, clock: clock, retryPolicy: .init(maximumAttempts: 1))
+        let input = try Endpoint(method: "POST", path: ["held"], authentication: .none,
+                                 retrySafety: .unsafe, decode: { $0 })
+        let operation = Task { try await client.execute(input) }
+        do {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while !returned.withLockedValue({ $0 }) {
+                try Task.checkCancellation()
+                guard ContinuousClock.now < deadline else { throw TestSupportFailure.scripted("Native head did not return") }
+                await Task.yield()
+            }
+            let probe = RateLimitRequest(identity: identity, route: "GET /other")
+            switch try await store.reserve(probe, now: clock.now) {
+            case .retry(let until): #expect(until > clock.now)
+            case .admitted(let grant):
+                try await store.release(grant, outcome: .notSent, now: clock.now)
+                Issue.record("Native 429 head allowed an early sibling grant")
+            }
+            await adapter.close()
+            switch await operation.result {
+            case .failure(DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)): break
+            case .failure(let error): throw error
+            case .success: Issue.record("Held 429 body became a successful mutation")
+            }
+            await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
+                _ = try await other.acquire(probe)
+            }
+            #expect(peer.requests.withLockedValue { $0 } == 1)
+        } catch {
+            operation.cancel()
+            await adapter.close()
+            _ = await operation.result
+            await other.close(); await rates.close(); await peer.close()
+            throw error
+        }
+        await other.close(); await rates.close(); await peer.close()
+        let snapshot = await rates.snapshot()
+        #expect(snapshot.activeCount == 0 && snapshot.queuedCount == 0 && snapshot.reservedMetadataCount == 0)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// A forwarding adapter can lose ownership after receiving the final head but before
     /// transferring the stream to REST. The joined failure must retain the known restriction.
     /// - Parameter platform: Native transport which observes the response before interruption.
@@ -479,9 +613,9 @@ struct ResponseAdapterRegressionTests {
             let probe = RateLimitRequest(identity: scope == "bot" ? identity : .init(), route: "GET /second",
                                          majorResource: major, egress: ip, usesEgressGlobalLimit: ip != nil)
             let instant = clock.now.advanced(by: .seconds(2))
-            if ["caller", "declared", "chunked"].contains(mode) {
-                // Either REST's own cap or the native receive cap may hide
-                // body-only fields after the known 429 head.
+            if mode != "complete" {
+                // Any unreadable final 429 body, including a receive cap, failed
+                // handoff or forced close, may hide body-only global fields.
                 await #expect(throws: RateLimitFailure.coordinatorUnavailable) {
                     _ = try await store.reserve(probe, now: instant)
                 }

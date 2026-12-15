@@ -160,8 +160,8 @@ struct RateResponseHorizonRegressionTests {
         #expect(clock.pendingSleepCount == 0)
     }
 
-    /// A late rejection with an incomplete body keeps the original POST uncertain. Header-derived
-    /// restrictions still protect other clients after its body and reservation finish.
+    /// A late rejection with an incomplete body keeps the original POST uncertain.
+    /// Its unknown body-derived scope closes shared admission after the known head is recorded.
     /// - Throws: Fixture setup or unexpected rate observation failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func incompleteLateRejectionDoesNotReplay() async throws {
@@ -195,7 +195,14 @@ struct RateResponseHorizonRegressionTests {
             if case .unknownMutationOutcome = error {} else { Issue.record("Unexpected mutation outcome: \(error)") }
         }
         let other = RateLimitRequest(identity: identity, route: "GET /other")
-        try await expectBlocked(store, other, at: clock.now, until: clock.now.advanced(by: .seconds(5)))
+        do {
+            let decision = try await store.reserve(other, now: clock.now)
+            if case .admitted(let grant) = decision {
+                try await store.release(grant, outcome: .notSent, now: clock.now)
+            }
+            Issue.record("Incomplete 429 left shared admission available")
+        } catch RateLimitFailure.coordinatorUnavailable {
+        }
         #expect(await transport.executionCount == 1)
         #expect(await owned.snapshot().live == 0)
         await rates.close()

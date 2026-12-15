@@ -117,20 +117,47 @@ with the bytes transferred to REST.
 When `URLSession.bytes(for:delegate:)` throws before returning a head, REST retains the debit
 and uncertainty. A separate metrics observer may see response metadata on some systems.
 The metrics callback alone cannot authorize replay or create a second rate observation.
-A timeout alone supplies no global delay. A head already received by the adapter still
-goes to the authority even if the handoff fails.
+A timeout without a known 429 head supplies no global delay. A 429 head already exposed
+to the adapter goes to the authority even if the handoff fails; its unreadable body
+requires the conservative global hold and shared-admission closure described below.
+
+With NIO and a shared in-process rate store, the event-loop parser marks a final
+429 before delivering the response head. Foundation can mark it only after
+[`URLSession.bytes(for:delegate:)`](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29)
+returns its asynchronous `(AsyncBytes, URLResponse)` tuple. That API specifies no
+synchronous response-head callback before the return. Strict exclusion of sibling
+grants between native head receipt and tuple return is therefore unqualified for
+Foundation. From its first observable tuple return, Foundation marks the head
+before body processing; the shared fence then holds through rate completion.
+For either built-in adapter, once the head is marked, the store refuses new reserve
+and grant-publication decisions and unspent first-write claims while that body's
+restrictions are unresolved. A complete, parseable 429 applies its actual
+restrictions and revokes affected pregranted,
+unspent first-write owners by reservation ID before releasing the head hold. Owners
+on unrelated identity or major scopes remain usable when the restriction does not
+affect them. The revoked owner has a proven local refusal (`reservationExpired`),
+with caller cancellation taking precedence in a race. A write already in flight
+cannot be recalled. Unreadable evidence latches shared authority permanently
+unavailable before releasing the marker; admission remains closed afterward.
 
 For a fully received 429, REST parses body-derived `retry_after` and `global` fields
 within the configured response-byte limit, eight MiB by default. The separate one MiB
 error-diagnostic retention limit does not truncate this rate observation. If cancellation
 arrives after natural EOF while producer cleanup joins, REST commits the complete
-restriction before returning the caller's cancellation outcome. Incomplete bodies remain
-uncertain and can contribute only trustworthy restrictions from the response head. If a
-429 body exceeds REST's, a built-in adapter's, or the source stream's receive cap, or complete JSON
-exceeds the bounded parser's depth or node limits, REST closes shared built-in
-admission before another grant and commits the trustworthy head with the maximum
-supported 30-day global hold. It permits no automatic retry. A complete rejection remains
-inspectable as an API error; an interrupted oversized body keeps mutation uncertainty.
+restriction before returning the caller's cancellation outcome.
+
+A known 429 with incomplete or unverified body transfer may hide body-only global
+fields. Premature FIN, a missing chunk terminator, cancellation before natural EOF,
+failed response-head handoff and receive-size limits leave a submitted unsafe request
+uncertain. A visible 429 head alone does not prove complete rejection. A body that reaches
+trustworthy EOF but exceeds bounded JSON parser limits proves rejection, so REST reports
+an API error if the caller was not cancelled; it still cannot retry against the closed
+authority. In both cases REST retains trustworthy head restrictions, adds the maximum
+supported 30-day global hold and closes the built-in shared authority before another
+grant. The current `RateLimitStore` protocol has no pre-completion head hook for an
+injected external store. Such a store is not qualified for the head-to-body race without
+an explicit shared head fence or out-of-band integration and racing-sibling tests. A
+response without a known 429 head cannot supply this global evidence.
 For HEAD, 204, 205 and 304, a returned body stream must reach natural EOF with zero
 bytes. A representation `Content-Length` on HEAD or 304 does not authorize
 payload delivery from a custom adapter.

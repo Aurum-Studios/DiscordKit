@@ -50,13 +50,21 @@ on a late 401 or 403 can still exhaust the window. The store evaluates repeated 
 individually, including fields combined by URLSession.
 Body-derived delay and global fields are parsed within the client's configured response-byte
 limit. If cancellation arrives after a proven body end during cleanup, the complete restriction
-is committed before the caller receives its cancellation outcome. A partial body supplies only
-trustworthy restrictions from its response head.
-If a 429 exceeds the receive or JSON parser resource bounds, the client records a
-conservative 30-day credential-global restriction before stopping its coordinator.
-The built-in shared store refuses new grants from sibling coordinators until it is
-replaced. External authorities must honor the same shared restriction and fail
-closed if they cannot retain it.
+is committed before the caller receives its cancellation outcome. A known 429 with incomplete
+body transfer contributes trustworthy head fields plus a conservative 30-day global hold.
+The same hold applies when the complete body exceeds bounded JSON parser limits; that body
+still proves rejection and reports an API error without retry. With a built-in native
+adapter and one shared in-process store, the final 429 head synchronously holds new reserve, grant-publication and first-write claims until body
+observation applies actual restrictions from a parseable body or unreadable evidence
+latches shared authority unavailable. A complete restrictive 429 revokes affected
+pregranted reservation IDs whose first write has not begun before releasing the head
+hold. Unrelated identity and major scopes remain usable when unaffected. Revocation
+reports a proven local `reservationExpired`, unless caller cancellation wins the race.
+Already in-flight writes cannot be recalled. An unreadable-body failure permanently
+latches shared admission unavailable even after its pending-head marker is removed. The current
+injectable `RateLimitStore` protocol has no pre-completion head hook; external stores
+need an explicit shared head fence or out-of-band integration and racing-sibling
+qualification before claiming the same protection.
 
 Identical repeated bucket, count, scope and global fields keep their meaning when a native
 adapter combines them. Conflicting scopes retain each indicated restriction. A zero remaining
@@ -68,9 +76,15 @@ reopen a former hash that still carries a zero. A count-only window can expire w
 owner is open; its possible debit remains charged once across a measured merge.
 
 A forced close, unverified encoded length or oversized response leaves an unsafe submission
-uncertain. The adapter still passes known restrictions to the shared authority. Reconcile
-the operation before trying again. An interrupted upload fails before either native adapter
-claims submission, even if its first chunk was valid.
+uncertain. For any known 429 with incomplete body transfer, REST retains trustworthy head
+restrictions, adds a conservative 30-day global hold and closes built-in shared admission
+before another grant. Missing chunk end, pre-EOF cancellation, failed head handoff and receive
+bounds leave the unsafe request uncertain and unable to retry. A complete body that exceeds
+bounded JSON parser limits also gets the hold and shared closure, but proves rejection and
+reports an API error without retry. Cancellation after complete-body EOF commits actual
+rate fields before returning. External stores must bind the hold across clients and fail
+closed until reconciled. An interrupted upload fails before either native adapter claims
+submission, even if its first chunk was valid.
 
 A deadline bounds admission, backoff, transport and body EOF. An expiry or cancellation after possible submission cannot recall network bytes. Preserve that uncertainty in application state and reconcile against a fresh authoritative read.
 

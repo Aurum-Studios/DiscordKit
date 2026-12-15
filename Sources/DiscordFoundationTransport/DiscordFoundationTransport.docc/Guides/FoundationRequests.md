@@ -15,9 +15,28 @@ entered. It is emitted when that call returns or throws, before processing its r
 If all operation slots are in use, typed REST preserves `FoundationTransportFailure.admissionRejected`.
 If an advertised body exceeds the cap after submission, the adapter retains the normalized response
 head for rate accounting. REST considers each numeric delay when URLSession combines repeated fields.
-For a 429 at the native receive cap, REST applies the maximum supported global hold and
-closes shared built-in admission because unread body fields may be more restrictive.
-Closing the session while a response is incomplete leaves a submitted mutation uncertain.
+[`URLSession.bytes(for:delegate:)`](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29)
+returns an asynchronous `(AsyncBytes, URLResponse)` tuple; its API specifies no synchronous
+response-head callback before that return. Foundation marks a final 429 after extracting
+the returned HTTP response fields, before processing the body. Strict exclusion of sibling
+grants between native head receipt and this first observable tuple return is unqualified;
+a sibling may receive a grant in that interval.
+With a shared in-process store, the head marker then holds new reserve, grant-publication
+and first-write claims through rate completion. A complete, parseable 429 commits
+actual restrictions and revokes affected pregranted,
+unspent first-write reservations before releasing the hold. Unrelated identity and
+major scopes remain usable when unaffected. Revocation is a proven local refusal;
+caller cancellation wins its race. Already in-flight writes cannot be recalled.
+Unreadable evidence permanently latches shared authority unavailable before the
+pending-head marker clears.
+The injectable external store protocol has no pre-completion head hook and needs separate
+shared fencing and racing-sibling qualification. For a known 429 whose body is unreadable
+or incomplete, REST applies a conservative 30-day global hold because
+body-only fields may be more restrictive. A failed head handoff, early close, pre-EOF
+cancellation or receive bound leaves a submitted unsafe mutation uncertain and unable to
+retry. If trustworthy EOF arrives but bounded JSON parsing fails, the complete 429 proves
+rejection and reports an API error without retry against the closed authority. Cancellation
+after complete-body EOF commits the actual rate fields before returning.
 Closing the upload source before natural EOF fails locally with `FoundationTransportFailure.invalidRequest`.
 
 The adapter requests `identity` by default. An explicit `Accept-Encoding` takes precedence.

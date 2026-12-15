@@ -131,6 +131,11 @@ public enum RateLimitReleaseOutcome: Sendable {
 /// refund possible sends. External stores must use a common monotonic time domain
 /// or translate instants at their boundary; raw process-local instants are not a
 /// cross-host clock protocol. Durable adapters require the same contract tests.
+/// A final 429 head can precede a suspended body read. The in-process store
+/// synchronously fences admission until observation joins. This protocol does
+/// not deliver that early head to an injected backend; external adapters need
+/// an independently shared head fence and racing-sibling qualification before
+/// claiming the same guarantee across coordinators or processes.
 public protocol RateLimitStore<Instant>: Sendable {
     associatedtype Instant: InstantProtocol where Instant.Duration == Duration
 
@@ -205,6 +210,8 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     private let policy: SchedulingPolicy
     private let partitions: [RateLimitPartition<Instant>]
     private let ownership: RateLimitOwnership<Instant>
+    /// Shared synchronous gate for final 429 heads whose body is not yet observed.
+    let responseFence: RateLimitResponseFence
     /// Optional stage boundary for controlled suspension or authority faults. Default admission has none.
     private let checkpoint: (@Sendable (RateLimitStage) async throws -> Void)?
 
@@ -221,12 +228,14 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     init(policy: SchedulingPolicy, checkpoint: (@Sendable (RateLimitStage) async throws -> Void)?) {
         self.checkpoint = checkpoint
         self.policy = policy
+        let responseFence = RateLimitResponseFence()
+        self.responseFence = responseFence
         let count = min(8, max(1, policy.maximumMetadata / 8))
         self.partitions = (0..<count).map { index in
             RateLimitPartition(policy: policy,
                                capacity: policy.maximumMetadata / count + (index < policy.maximumMetadata % count ? 1 : 0))
         }
-        self.ownership = RateLimitOwnership(policy: policy)
+        self.ownership = RateLimitOwnership(policy: policy, responseFence: responseFence)
     }
 
     /// Atomically reserves bounded ownership and all applicable rate scopes.
@@ -368,7 +377,8 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
         let impact = RateLimitImpact(request: reservation.request, shared: status == 429 && observation.shared,
                                      global: status == 429 && observation.global, invalid: observation.countsInvalid,
                                      mayChangeHints: !ignored && (observation.bucket != nil || observation.ambiguousBucket))
-        let owned = try await ownership.beginFinalization(reservation, impact: impact)
+        let owned = try await ownership.beginFinalization(reservation, impact: impact,
+                                                           revokePregranted: status == 429)
         if ignored {
             await releaseConcurrency(owned.request, carryThrough: now)
             await finish(owned, committed: false)
@@ -395,6 +405,7 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
                 try await partition(for: egress).recordInvalid(egress, now: now)
             }
         } catch {
+            responseFence.failClosed()
             await ownership.failClosed()
             await releaseConcurrency(request)
             await finish(owned, committed: false)
@@ -434,7 +445,10 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
 
     /// Permanently refuses new grants after an accepted response cannot be reconciled.
     /// Existing reservations retain completion and release ownership for joined cleanup.
-    func invalidateAuthority() async { await ownership.failClosed() }
+    func invalidateAuthority() async {
+        responseFence.failClosed()
+        await ownership.failClosed()
+    }
 
     /// Maps a scope to one fixed partition for both preparation and observation.
     private func index<Key: Hashable>(for key: Key) -> Int {
@@ -461,9 +475,89 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     }
 }
 
+/// Synchronous in-process admission fence for final 429 heads awaiting body observation.
+/// Only reservation IDs are retained, bounded by active ownership. Native head hooks
+/// install the marker before returning; completion clears it after rate effects settle.
+final class RateLimitResponseFence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: Set<UUID> = []
+    /// Unspent grants superseded by a completed restrictive response.
+    private var revoked: Set<UUID> = []
+    /// Permanent shared failure remains after the last pending response settles.
+    private var unavailable = false
+
+    /// Begins one final-head hold without storing response text or a body.
+    /// - Parameter id: Original single-use rate reservation.
+    func begin(_ id: UUID) { lock.withLock { _ = pending.insert(id) } }
+
+    /// Releases a settled or failed owner after its observation or shared failure latch.
+    /// - Parameter id: Original reservation, harmless if no 429 head was seen.
+    func finish(_ id: UUID) { lock.withLock { _ = pending.remove(id) } }
+
+    /// Removes an ended reservation from the bounded revoked-owner set.
+    /// - Parameter id: Original reservation that can no longer start a write.
+    func forget(_ id: UUID) { lock.withLock { _ = revoked.remove(id) } }
+
+    /// Revokes affected pregranted owners before a completed 429 releases its head hold.
+    /// - Parameter ids: Active admitted reservation IDs with overlapping rate scopes.
+    func revoke(_ ids: [UUID]) { lock.withLock { revoked.formUnion(ids) } }
+
+    /// Binds one physical first-write check to its original reservation identity.
+    /// - Parameter id: Exact grant that may be superseded by a later response.
+    /// - Returns: Package-local authority used by this grant's submission gate.
+    func authority(for id: UUID) -> RateLimitSubmissionAuthority {
+        RateLimitSubmissionAuthority(fence: self, id: id)
+    }
+
+    /// Latches shared authority loss before a pending response marker can be removed.
+    func failClosed() { lock.withLock { unavailable = true } }
+
+    /// Runs bounded actor-local admission mutation under the same lock as head publication.
+    /// - Parameter operation: Synchronous ownership transition with no suspension.
+    /// - Returns: The operation's result, or nil while any 429 body remains pending.
+    /// - Throws: Shared authority loss or the operation's error.
+    func withNoPending<Value>(_ operation: () throws -> Value) throws -> Value? {
+        try lock.withLock {
+            guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
+            guard pending.isEmpty else { return nil }
+            return try operation()
+        }
+    }
+
+    /// Atomically permits one grant's first-write claim only while shared authority allows it.
+    /// - Parameters:
+    ///   - id: Original grant, possibly revoked by a completed restrictive response.
+    ///   - claim: Synchronous single-use gate transition; invoked once under this lock.
+    /// - Throws: A safe local authority-change marker before any write, or the claim's failure.
+    func withPermission(_ id: UUID, _ claim: () throws -> Void) throws {
+        try lock.withLock {
+            guard !unavailable else { throw HTTPSubmissionAuthorityChanged(unavailable: true) }
+            guard pending.isEmpty else { throw HTTPSubmissionAuthorityChanged() }
+            guard !revoked.contains(id) else { throw HTTPSubmissionAuthorityChanged() }
+            try claim()
+        }
+    }
+}
+
+/// A single grant's physical submission check, without a public store API change.
+struct RateLimitSubmissionAuthority: HTTPSubmissionAuthority, Sendable {
+    /// Shared marker and revocation state for every coordinator using this store.
+    let fence: RateLimitResponseFence
+    /// Exact owner whose unspent first write may be revoked.
+    let id: UUID
+
+    /// Performs this reservation's first-write claim under the shared rate fence.
+    /// - Parameter claim: Synchronous gate transition that must not suspend.
+    /// - Throws: A pending, revoked or permanently unavailable local authority marker.
+    package func withPermission(_ claim: () throws -> Void) throws {
+        try fence.withPermission(id, claim)
+    }
+}
+
 /// Minimal aggregate in-flight gate; substantive rate state lives in partition actors.
 private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duration == Duration {
     let policy: SchedulingPolicy
+    let responseFence: RateLimitResponseFence
     /// A conflicting observation invalidates an unpublished version permanently.
     private enum Phase { case acquiring(UUID?), admitted, finalizing(RateLimitImpact?) }
     private var active: [UUID: (token: RateLimitReservation<Instant>, phase: Phase)] = [:]
@@ -471,8 +565,13 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     var unavailable = false
 
     /// Stores finite limits without creating per-identity state before admission.
-    /// - Parameter policy: Aggregate and per-identity active limits.
-    init(policy: SchedulingPolicy) { self.policy = policy }
+    /// - Parameters:
+    ///   - policy: Aggregate and per-identity active limits.
+    ///   - responseFence: Synchronous head-to-observation exclusion shared by all clients.
+    init(policy: SchedulingPolicy, responseFence: RateLimitResponseFence) {
+        self.policy = policy
+        self.responseFence = responseFence
+    }
 
     /// Allocates a token only when both active limits permit it.
     /// - Parameters:
@@ -481,22 +580,24 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     /// - Returns: Token, or nil for transient saturation.
     /// - Throws: coordinatorUnavailable when response metadata could not be retained.
     func reserve(_ request: RateLimitRequest, now: Instant) throws -> RateLimitReservation<Instant>? {
-        guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
-        guard !active.values.contains(where: {
-            if case .finalizing(let impact) = $0.phase { return impact?.affects(request) == true }
-            return false
-        }), active.count < policy.maximumConcurrentRequests,
-              perIdentity[request.identity, default: 0] < policy.maximumConcurrentRequestsPerIdentity else { return nil }
-        let reserved = policy.reservedInitialRequests
-        if reserved > 0 {
-            let share = request.isInitialCallback ? reserved : policy.maximumConcurrentRequests - reserved
-            let occupied = active.values.count { $0.token.request.isInitialCallback == request.isInitialCallback }
-            guard occupied < share else { return nil }
-        }
-        let token = RateLimitReservation(id: UUID(), request: request, expiresAt: now.advanced(by: policy.reservationLifetime))
-        active[token.id] = (token, .acquiring(token.id))
-        perIdentity[request.identity, default: 0] += 1
-        return token
+        try responseFence.withNoPending {
+            guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
+            guard !active.values.contains(where: {
+                if case .finalizing(let impact) = $0.phase { return impact?.affects(request) == true }
+                return false
+            }), active.count < policy.maximumConcurrentRequests,
+                  perIdentity[request.identity, default: 0] < policy.maximumConcurrentRequestsPerIdentity else { return nil }
+            let reserved = policy.reservedInitialRequests
+            if reserved > 0 {
+                let share = request.isInitialCallback ? reserved : policy.maximumConcurrentRequests - reserved
+                let occupied = active.values.count { $0.token.request.isInitialCallback == request.isInitialCallback }
+                guard occupied < share else { return nil }
+            }
+            let token = RateLimitReservation(id: UUID(), request: request, expiresAt: now.advanced(by: policy.reservationLifetime))
+            active[token.id] = (token, .acquiring(token.id))
+            perIdentity[request.identity, default: 0] += 1
+            return token
+        } ?? nil
     }
 
     /// Linearizes admission only if no overlapping finalization started during preparation or debit.
@@ -506,30 +607,41 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     /// - Returns: False for a superseded attempt. Lost authority throws and never publishes.
     func publish(_ token: RateLimitReservation<Instant>, relyingOn hint: RateLimitHintValidity?) throws -> Bool {
         try Task.checkCancellation()
-        guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
-        guard case .acquiring(let version) = active[token.id]?.phase, version == token.id else { return false }
-        if let hint {
-            // A different major may be between registration and partition mutation. After
-            // that observation joins, the shared bit covers any actual withdrawal of trust.
-            guard hint.isValid, !active.values.contains(where: { owner in
-                guard case .finalizing(let impact?) = owner.phase else { return false }
-                return impact.mayChangeHints && impact.request.identity == token.request.identity
-            }) else { return false }
-        }
-        active[token.id] = (token, .admitted)
-        return true
+        return try responseFence.withNoPending {
+            guard !unavailable else { throw RateLimitFailure.coordinatorUnavailable }
+            guard case .acquiring(let version) = active[token.id]?.phase, version == token.id else { return false }
+            if let hint {
+                // A different major may be between registration and partition mutation. After
+                // that observation joins, the shared bit covers any actual withdrawal of trust.
+                guard hint.isValid, !active.values.contains(where: { owner in
+                    guard case .finalizing(let impact?) = owner.phase else { return false }
+                    return impact.mayChangeHints && impact.request.identity == token.request.identity
+                }) else { return false }
+            }
+            active[token.id] = (token, .admitted)
+            return true
+        } ?? false
     }
 
     /// Validates all fields and fences competing acquisitions before suspending for an observation.
     /// - Parameters:
     ///   - reservation: Unmodified issued permission, possibly past its send horizon.
     ///   - impact: Scopes this response may restrict, or nil for release without observation.
+    ///   - revokePregranted: True for a completed 429 that can invalidate unspent sibling writes.
     /// - Returns: The unique original owner. A forged or repeated attempt throws without mutation.
-    func beginFinalization(_ reservation: RateLimitReservation<Instant>, impact: RateLimitImpact?) throws -> RateLimitReservation<Instant> {
+    func beginFinalization(_ reservation: RateLimitReservation<Instant>, impact: RateLimitImpact?,
+                           revokePregranted: Bool = false) throws -> RateLimitReservation<Instant> {
         guard let (token, phase) = active[reservation.id], case .admitted = phase,
               token.request == reservation.request, token.expiresAt == reservation.expiresAt,
               token.observationExpiresAt == reservation.observationExpiresAt else {
             throw RateLimitFailure.unknownReservation
+        }
+        if revokePregranted, let impact {
+            var affected: [UUID] = []
+            for (id, other) in active where id != token.id && impact.affects(other.token.request) {
+                if case .admitted = other.phase { affected.append(id) }
+            }
+            responseFence.revoke(affected)
         }
         active[token.id]?.phase = .finalizing(impact)
         if let impact {
@@ -543,6 +655,7 @@ private actor RateLimitOwnership<Instant: InstantProtocol> where Instant.Duratio
     /// Releases the active slot only after all partition claims are finished.
     func remove(_ token: RateLimitReservation<Instant>) {
         active.removeValue(forKey: token.id)
+        responseFence.forget(token.id)
         let remaining = perIdentity[token.request.identity, default: 1] - 1
         if remaining == 0 { perIdentity.removeValue(forKey: token.request.identity) }
         else { perIdentity[token.request.identity] = remaining }

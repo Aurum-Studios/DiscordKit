@@ -401,7 +401,8 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
     /// - Returns: Safe typed error with no request/response/credential payload.
     private nonisolated static func safe(_ error: any Error) -> any Error {
         if Task.isCancelled { return CancellationError() }
-        if error is CancellationError || error is TransportFailure || error is NIOAdapterFailure { return error }
+        if error is CancellationError || error is TransportFailure || error is NIOAdapterFailure ||
+           error is HTTPSubmissionAuthorityChanged { return error }
         return NIOAdapterFailure.connectionFailed
     }
 }

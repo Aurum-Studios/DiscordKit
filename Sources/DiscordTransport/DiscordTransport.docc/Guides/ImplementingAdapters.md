@@ -18,8 +18,29 @@ For chunked or transformed responses, preserve proof of the original message end
 decoded bytes, a returned stream and native EOF alone do not establish it. A
 forwarding wrapper must retain the producer's incomplete-body failure rather than
 turning that prefix into a new request.
-When a known response head precedes a body failure, preserve the status and fields for rate
-accounting. A consumer must still treat a submitted mutation as uncertain.
+When a known response head precedes a body or handoff failure, preserve its status and fields
+for rate accounting. With a shared in-process store, NIO marks a final 429 in its
+event-loop parser before delivering the head. Foundation marks only after
+[`URLSession.bytes(for:delegate:)`](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29)
+returns the asynchronous response tuple. That API specifies no synchronous head callback
+before return, so strict pre-return native-head exclusion is unqualified for Foundation.
+From its first observable tuple return, Foundation's pending marker excludes new reserve,
+grant-publication and first-write claims through rate completion. NIO's marker starts at
+its parser callback. A parseable complete body settles the restriction; unreadable evidence
+latches shared authority unavailable. A complete restrictive response revokes only
+pregranted, unspent reservation IDs with overlapping scopes before clearing the head
+marker; unrelated scopes remain usable. Revocation is a proven local refusal unless
+caller cancellation races and wins. Already in-flight writes cannot be recalled.
+The unavailable latch survives removal of the pending-head marker. This is not a guarantee
+of the current injected external `RateLimitStore` protocol: an external authority needs an
+explicit shared head fence or out-of-band integration and racing-sibling qualification.
+Any unreadable known 429 may hide body-only global fields: the REST owner must close
+built-in shared admission before another grant and retain a conservative 30-day
+global hold. An incomplete transfer leaves a submitted unsafe mutation uncertain and
+unable to retry. A body that reaches trustworthy EOF but exceeds REST's bounded JSON
+parser proves rejection and reports an API error; the same hold and closure apply without
+retry. A complete body cancelled only after natural EOF commits its actual fields before
+cancellation returns.
 
 Preserve this distinction inside upload wrappers as well. If a source closes independently,
 fail collection before the submission gate, including after a partial file. A naturally empty
@@ -27,8 +48,10 @@ producer is valid. If your adapter decodes content, verify the original length b
 reporting completion and normalize the delivered length. A coding header by itself cannot
 prove that a byte count changed. Bodyless replies can still describe a selected representation.
 For HEAD, 204, 205 and 304, transfer no payload bytes even when metadata describes a representation.
-If a built-in adapter's receive cap ends a 429, report that bounded failure distinctly so
-REST can quarantine shared rate admission before another caller is granted.
+Report every known 429 with an incomplete body transfer, including early FIN, missing
+chunk end, pre-EOF cancellation, head handoff failure and receive bounds, so REST can
+quarantine shared rate admission before another caller is granted. REST handles its own
+bounded JSON parser failure after a complete transfer.
 Forward the original stream when rebuilding response metadata. An adapter that replaces
 the stream must propagate any producer failure, even after delivering a prefix.
 

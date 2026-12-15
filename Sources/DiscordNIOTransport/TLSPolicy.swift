@@ -29,11 +29,6 @@ extension NIOAdapterFailure: HTTPTransportAdmissionFailure {
     package var isPreflightRefusal: Bool { self == .capacityExceeded || self == .invalidRequest }
 }
 
-extension NIOAdapterFailure: HTTPTransportResponseLimitFailure {
-    /// Only a response cap can hide body-derived rate fields after the final head.
-    package var isResponseLimitExceeded: Bool { self == .responseTooLarge }
-}
-
 /// Full certificate-chain and hostname verification, with optional explicit roots.
 /// There is deliberately no insecure verification mode or client-certificate API.
 public struct TLSPolicy: Sendable {

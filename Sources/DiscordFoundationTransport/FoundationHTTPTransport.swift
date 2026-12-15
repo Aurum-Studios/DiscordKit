@@ -113,6 +113,8 @@ public struct FoundationHTTPTransport: HTTPTransport, TransportResource {
                 }
                 let headers = response.allHeaderFields.map { HTTPHeader(name: String(describing: $0.key),
                                                                         value: String(describing: $0.value)) }
+                // URLSession exposes this head only when bytes(for:) resumes. The
+                // fence begins here, not at an unobservable earlier socket receipt.
                 submission.recordResponseHead(status: response.statusCode, headers: headers)
                 if request.method != "HEAD", response.statusCode != 304,
                    response.expectedContentLength > Int64(configuration.maximumResponseBodyBytes) {

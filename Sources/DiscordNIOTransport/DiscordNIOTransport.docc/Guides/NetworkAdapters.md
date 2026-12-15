@@ -17,12 +17,29 @@ retains the bounded response head for rate accounting. Closing a partial body ca
 a retry of an unsafe operation. The adapter delivers raw bytes, so a content coding cannot
 excuse a short response. If an upload producer closes before natural EOF, the adapter returns
 `NIOAdapterFailure.invalidRequest` without entering the submission gate or writing a prefix.
-When a 429 exceeds the native receive cap, typed REST applies the maximum supported
-global hold and closes the shared built-in rate authority before another grant.
-For a chunked reply, the decoder must observe the message end. A peer close
-after a data chunk without the terminator leaves the response incomplete,
-even if the JSON payload looks valid. A forwarded body retains that failure and
-cannot become a new upload.
+With a shared in-process store, the NIO event-loop parser records a final 429
+through its head callback before delivering the response head. Its marker holds
+new reserve, grant-publication and first-write claims through rate completion.
+Foundation has a different observation boundary: it can mark only after
+[`URLSession.bytes(for:delegate:)`](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29)
+returns its asynchronous response tuple. Strict pre-return native-head exclusion
+is unqualified for that adapter.
+A complete, parseable 429 commits actual restrictions and revokes affected pregranted,
+unspent first-write reservations before releasing the hold. Unrelated identity and
+major scopes remain usable when unaffected. Revocation is a proven local refusal;
+caller cancellation wins its race. Already in-flight writes cannot be recalled.
+Unreadable evidence permanently latches shared authority unavailable before the
+pending-head marker clears.
+The injectable external store protocol has no pre-completion head hook and needs separate
+shared fencing and racing-sibling qualification. For a known 429 whose body is unreadable
+or incomplete, typed REST applies a conservative 30-day global hold. Head handoff
+failure, pre-EOF cancellation, receive limits and a chunked reply whose decoder never observes the message end leave an unsafe submitted request
+uncertain and unable to retry. A peer close after a data chunk without the terminator
+leaves that reply incomplete even if its JSON looks valid. If the body reaches trustworthy
+EOF but bounded JSON parsing fails, the complete 429 proves rejection and reports an API
+error without retry against the closed authority. Post-EOF cancellation still commits
+actual rate fields. A forwarded incomplete body retains its failure and cannot become
+a new upload.
 
 ### Select one shared transport authority
 
