@@ -109,6 +109,10 @@ private struct BotExampleFixture {
     let hub: GatewayEventHub
     let budget: ClientResourceBudget
     let handlerAuthority: GatewayHandlerAuthority
+    /// One bounded process-local rate authority shared by bot, callback and continuation clients.
+    let rateStore: InProcessRateLimitStore<ContinuousClock.Instant>
+    /// Reserves an initial callback lane under ordinary REST pressure.
+    let ratePolicy: SchedulingPolicy
     let leases: InProcessShardLeaseStore<ContinuousClock>
     let client: DiscordClient<ContinuousClock, InProcessShardLeaseStore<ContinuousClock>>
 
@@ -119,9 +123,11 @@ private struct BotExampleFixture {
         hub = GatewayEventHub(configuration: try .init())
         budget = try ClientResourceBudget()
         handlerAuthority = try GatewayHandlerAuthority(maximumActiveHandlers: 4, maximumWaitingHandlers: 4)
+        ratePolicy = try SchedulingPolicy(maximumConcurrentRequests: 4, reservedInitialRequests: 1)
+        rateStore = InProcessRateLimitStore(policy: ratePolicy)
         leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 2)
         let rest = RESTClient(credential: .bot(try BotToken("offline-dslbot-sentinel")), identity: RateLimitIdentity(),
-            transport: http, coordinator: RateLimitCoordinator(clock: clock), clock: clock)
+            transport: http, coordinator: RateLimitCoordinator(clock: clock, store: rateStore, policy: ratePolicy), clock: clock)
         let authority = try ClientAuthority(botID: .init(rawValue: 42), clock: clock, budget: budget)
         client = DiscordClient(token: try BotToken("offline-dslbot-sentinel"),
             configuration: try .init(intents: [.guilds]), services: ServiceContext(rest: rest),
@@ -151,20 +157,24 @@ private struct BotExampleFixture {
         })
         let eventModule = ExtensionEvents(id: "events", dependencies: eventDependencies)
         let events = try EventCompilation.compile(ModuleNamespace(id: "external") { eventModule }, intents: [.guilds])
-        let clock = clock, http = http
-        let initialCoordinator = RateLimitCoordinator(clock: clock)
-        let continuationCoordinator = RateLimitCoordinator(clock: clock)
-        let identity = RateLimitIdentity()
+        let clock = clock, http = http, rateStore = rateStore, ratePolicy = ratePolicy
+        let initialCoordinator = RateLimitCoordinator(clock: clock, store: rateStore, policy: ratePolicy)
+        let continuationCoordinator = RateLimitCoordinator(clock: clock, store: rateStore, policy: ratePolicy)
+        // This offline peer emits exactly one interaction token. Both factories reuse its one
+        // opaque identity; a multi-token host must allocate a distinct stable identity per token.
+        let interactionTokenIdentity = RateLimitIdentity()
         let services = BotServiceAdapter(services: client.services, clock: clock, initialClient: { interaction in
-            RESTClient(credential: .interaction(interaction.token), identity: identity, transport: http,
+            RESTClient(credential: .interaction(interaction.token), identity: interactionTokenIdentity, transport: http,
                 coordinator: initialCoordinator, clock: clock)
         }, continuationServices: { interaction in
-            ServiceContext(rest: RESTClient(credential: .interaction(interaction.token), identity: identity,
+            ServiceContext(rest: RESTClient(credential: .interaction(interaction.token), identity: interactionTokenIdentity,
                 transport: http, coordinator: continuationCoordinator, clock: clock))
         })
         let interactions = try GatewayInteractionAdapter(applicationID: .init(rawValue: 2), commands: commands,
-            services: services, clock: clock, admission: InteractionAcknowledgementAdmission(),
-            authority: handlerAuthority, failurePolicy: .continueInvocations)
+            services: services, clock: clock,
+            admission: InteractionAcknowledgementAdmission(maximumConcurrent: 1, maximumBytes: 4_096),
+            authority: handlerAuthority, serializesPerShard: true,
+            deadlinePolicy: .init(maximumInitialHandlers: 2), failurePolicy: .continueInvocations)
         let runtime = try BotRuntime(client: client, events: events, handlerConfiguration: .init(),
             handlerAuthority: handlerAuthority, interactions: interactions)
         await reference.install(runtime)

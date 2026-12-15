@@ -7,6 +7,18 @@ import DiscordLogging
 import DiscordCore
 import DiscordInteractions
 import DiscordModels
+import Foundation
+
+/// Package-only single-use claim for one exact route and its bounded handler credit.
+/// A failed handoff must release the claim; consuming it transfers release to the router.
+package struct CommandRouterReservation: Sendable {
+    /// Exact router instance that issued this claim.
+    fileprivate let owner: UUID
+    /// Single-use key in the router's bounded pending map.
+    fileprivate let id: UUID
+    /// Immutable route identity validated again at consumption.
+    fileprivate let key: CommandRouteKey
+}
 
 /// An exact, validated route identity. Command types and subcommand paths never collide,
 /// and autocomplete, component and modal namespaces are independent.
@@ -168,7 +180,13 @@ public struct CommandRoute: Sendable {
     public init(key: CommandRouteKey,
         prepare: @escaping @Sendable (InteractionContext) throws -> @Sendable () async throws -> Void) {
         self.key = key
-        self.prepare = prepare
+        self.prepare = { context in
+            let execute = try prepare(context)
+            return {
+                try await context.checkExecutionAdmission()
+                try await execute()
+            }
+        }
     }
 
     /// Intercepts admitted execution while preserving the original route's complete preparation.
@@ -195,6 +213,8 @@ public struct CommandRoute: Sendable {
 public actor CommandRouter {
     private let routes: [CommandRouteKey: CommandRoute]
     private let maximumConcurrentHandlers: Int
+    private let reservationOwner = UUID()
+    private var pendingReservations: [UUID: CommandRouteKey] = [:]
     private var activeHandlers = 0
     private nonisolated let intervals: DiscordIntervalTiming?
 
@@ -225,6 +245,44 @@ public actor CommandRouter {
 
     /// Number of currently admitted handlers, including suspended handlers; inspection performs no work.
     public var activeHandlerCount: Int { activeHandlers }
+
+    /// Checks immutable exact registration without taking handler capacity or running a route.
+    /// - Parameter key: Validated incoming route identity.
+    /// - Returns: Whether this router owns the exact route.
+    package func contains(_ key: CommandRouteKey) -> Bool { routes[key] != nil }
+
+    /// Claims an exact existing route and one handler credit before the caller starts application work.
+    /// - Parameter key: Previously validated bounded route key.
+    /// - Returns: One-use claim, or nil for a route absent from this catalog.
+    /// - Throws: Cancellation or `limitExceeded` without changing ownership.
+    package func reserve(_ key: CommandRouteKey) throws -> CommandRouterReservation? {
+        try Task.checkCancellation()
+        guard routes[key] != nil else { return nil }
+        guard activeHandlers < maximumConcurrentHandlers else { throw DiscordError.validation(.limitExceeded) }
+        let id = UUID()
+        activeHandlers += 1
+        pendingReservations[id] = key
+        return CommandRouterReservation(owner: reservationOwner, id: id, key: key)
+    }
+
+    /// Returns an unused reserved credit after a failed earlier admission stage.
+    /// - Parameter reservation: Exact claim from this router; repeated or foreign release is inert.
+    package func release(_ reservation: CommandRouterReservation) {
+        guard reservation.owner == reservationOwner,
+              pendingReservations.removeValue(forKey: reservation.id) == reservation.key else { return }
+        activeHandlers -= 1
+    }
+
+    /// Consumes one prior claim before preparation, retaining the handler credit through cleanup.
+    /// - Parameters:
+    ///   - context: Original authenticated interaction and response owner.
+    ///   - reservation: Exact single-use route claim made before dispatcher execution.
+    /// - Returns: True after its matched handler completes.
+    /// - Throws: Invalid or reused claim, cancellation, preparation or handler failure.
+    package nonisolated func route(_ context: InteractionContext,
+                                   reserved reservation: CommandRouterReservation) async throws -> Bool {
+        try await routeOwned(context, reserved: reservation)
+    }
 
     /// Invokes one matching handler in the caller's task after bounded actor-isolated admission.
     /// - Parameter context: Shared normalized interaction context, authenticated before routing. HTTP and Gateway
@@ -259,7 +317,8 @@ public actor CommandRouter {
     }
 
     /// Owns admission, complete preparation and execution after the measured caller-to-actor hop.
-    private func routeOwned(_ context: InteractionContext) async throws -> Bool {
+    private func routeOwned(_ context: InteractionContext,
+                            reserved reservation: CommandRouterReservation? = nil) async throws -> Bool {
         DiscordLog.makeLogger("commands.router").debug("Command routing started", metadata: ["dk.event": "commands.route.started"])
         let admissionInterval = intervals?.begin(.commandRouting, stage: .admission)
         defer { admissionInterval?.end(Task.isCancelled ? .cancelled : .failed) }
@@ -270,11 +329,18 @@ public actor CommandRouter {
             return false
         }
         DiscordLog.makeLogger("commands.router").trace("Exact command route matched", metadata: ["dk.event": "commands.route.matched"])
-        guard activeHandlers < maximumConcurrentHandlers else {
-            DiscordLog.makeLogger("commands.router").debug("Command handler capacity exhausted", metadata: ["dk.event": "commands.route.overloaded", "dk.active": .stringConvertible(activeHandlers)])
-            throw DiscordError.validation(.limitExceeded)
+        if let reservation {
+            guard reservation.owner == reservationOwner, reservation.key == key,
+                  pendingReservations.removeValue(forKey: reservation.id) == key else {
+                throw DiscordError.validation(.invalidValue)
+            }
+        } else {
+            guard activeHandlers < maximumConcurrentHandlers else {
+                DiscordLog.makeLogger("commands.router").debug("Command handler capacity exhausted", metadata: ["dk.event": "commands.route.overloaded", "dk.active": .stringConvertible(activeHandlers)])
+                throw DiscordError.validation(.limitExceeded)
+            }
+            activeHandlers += 1
         }
-        activeHandlers += 1
         admissionInterval?.end()
         DiscordLog.makeLogger("commands.router").trace("Command route admitted", metadata: ["dk.event": "commands.route.admitted", "dk.active": .stringConvertible(activeHandlers)])
         defer {
@@ -293,6 +359,7 @@ public actor CommandRouter {
             }
             DiscordLog.makeLogger("commands.router").trace("Complete command input prepared", metadata: ["dk.event": "commands.route.prepared"])
             try Task.checkCancellation()
+            try await context.checkExecutionAdmission()
             DiscordLog.makeLogger("commands.router").trace("Executing prepared command", metadata: ["dk.event": "commands.route.executing"])
             let handler = intervals?.begin(.commandRouting, stage: .handler)
             do {

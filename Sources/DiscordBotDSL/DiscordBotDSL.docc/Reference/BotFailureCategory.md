@@ -41,6 +41,8 @@
 - ``DiscordBotDSL/BotFailureCategory/gatewayFatalClose``
 - ``DiscordBotDSL/BotFailureCategory/gatewayInteractionAlreadyPrepared``
 - ``DiscordBotDSL/BotFailureCategory/gatewayInteractionAlreadyRun``
+- ``DiscordBotDSL/BotFailureCategory/gatewayInteractionExpiredBeforeExecution``
+- ``DiscordBotDSL/BotFailureCategory/gatewayInteractionInvalidGeneration``
 - ``DiscordBotDSL/BotFailureCategory/gatewayInteractionNotPrepared``
 - ``DiscordBotDSL/BotFailureCategory/gatewayInteractionUnmatchedCommand``
 - ``DiscordBotDSL/BotFailureCategory/gatewayInteractionUntrustedEvent``

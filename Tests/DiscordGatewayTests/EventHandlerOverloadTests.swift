@@ -10,6 +10,37 @@ import Testing
 /// Trusted overload admission keeps its refusal owner separate from ordinary aggregate scheduling.
 @Suite("Gateway handler overload", .timeLimit(.minutes(1)))
 struct EventHandlerOverloadTests {
+    /// Deadline intake consumes a fifth full-retention input as counted unserved without parking the read loop.
+    /// - Throws: Fixture admission or joined dispatcher failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func deadlineFullRetentionReportsWithoutNormalWaiter() async throws {
+        let hub = GatewayEventHub(configuration: try .init())
+        let subscription = try await hub.subscribe()
+        let entered = TestBarrier(), release = TestBarrier(), unserved = TestBarrier()
+        let dispatcher = GatewayEventHandlerDispatcher(configuration: try .init(
+            maximumConcurrentHandlers: 1, maximumRetainedEvents: 1))
+        let deadline = GatewayEventHandlerDeadline(preflight: { _ in .normal }, handle: { event in
+            #expect(event.sequence == 1)
+            entered.open()
+            try await release.wait()
+            return nil
+        }, refuse: { _, _ in Issue.record("Full retained input must not start a refusal child") },
+            unserved: { reason in
+                #expect(reason == .retainedCapacity)
+                unserved.open()
+            })
+        let running = Task { try await dispatcher.run(subscription: subscription, deadline: deadline) }
+        _ = await hub.publish(try makeDeliveryEvent(1))
+        try await entered.wait()
+        _ = await hub.publish(try makeDeliveryEvent(2))
+        try await unserved.wait()
+        release.open()
+        await hub.finish()
+        try await running.value
+        #expect(await hub.snapshot().bufferedBytes == 0)
+        #expect(release.waitingCount == 0)
+    }
+
     /// Holds a shared permit and its oldest waiter in other runs while one retained refusal progresses.
     /// - Throws: Fixture admission or synchronization failure after all dispatchers are cancelled and joined.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

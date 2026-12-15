@@ -111,6 +111,18 @@ deadlines and bounded authorities still apply. Review the
 [API comparison](Release/publication-api-comparison.json) and retain earlier
 baselines when assessing upgrades. The candidate has no publication tag.
 
+`GatewayInteractionDeadlinePolicy` is a separate opt-in constructor choice. It
+selects split trusted intake, doubles the selected shard's raw event/byte
+ceiling charge in `ClientResourceBudget` for ordered projection, and requires a
+positive initial-handler cap no higher than local dispatcher concurrency.
+Hosts adopting it should budget the additional queue, reserve an independent
+callback lane in the shared REST rate authority and assign one stable opaque
+rate identity per interaction token across initial and continuation clients.
+The default queue and earlier busy initializer retain their behavior. The
+closed deadline observer exposes the first blocking reason and joined refusal
+result without token, route or submitted input. This is local source behavior;
+release and consumer adoption still require their separate gates.
+
 ## Semantic logging migration
 
 Logging now uses dotted component labels, for example `discordkit.http.execution`

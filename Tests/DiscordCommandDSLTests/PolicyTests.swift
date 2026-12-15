@@ -17,6 +17,44 @@ import Testing
 /// Policy execution evidence uses trusted synthetic contexts, virtual clocks and bounded local barriers.
 /// No test registers commands, authenticates, connects to Discord or claims deployment capacity.
 @Suite(.timeLimit(.minutes(1))) struct CommandPolicyTests {
+    /// A held predicate or middleware terminal cannot run the prepared handler at the receipt cutoff.
+    /// - Parameter middleware: True holds middleware, false holds current authorization.
+    /// - Throws: Fixture input, policy or unexpected admitted handler failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true]) func deadlineFenceAfterPolicyWait(middleware: Bool) async throws {
+        let trace = PolicyTrace(), clock = ManualClock(), entered = TestBarrier(), release = TestBarrier()
+        let base = try Self.context(trace: trace)
+        let responder = InteractionResponder(interaction: base.interaction, deliveryMode: .gateway,
+            clock: InteractionClock(clock), sink: InteractionResponseSink(initial: { _, _ in
+                Issue.record("Expired policy must not submit a callback")
+            }), admission: try InteractionAcknowledgementAdmission())
+        let origin = clock.now
+        let context = try InteractionContext(interaction: base.interaction, deliveryMode: .gateway,
+            responder: responder, executionAdmission: {
+                guard origin.duration(to: clock.now) < .seconds(3) else {
+                    throw InteractionLifecycleError.deadlineExceeded
+                }
+            })
+        let predicate = CommandPolicy.authorized { _ in
+            if !middleware { entered.open(); try await release.wait() }
+            return true
+        }
+        let layer = InvocationMiddleware<CommandContext, Void> { input, next in
+            if middleware { entered.open(); try await release.wait() }
+            try await next(input)
+        }
+        let policies = try CommandPolicies(limits: PolicyLimits(), requiring: predicate, middleware: layer)
+        let router = try Self.catalog(trace: trace).applying(policies).makeRouter()
+        let running = Task { try await router.route(context) }
+        try await entered.wait()
+        try clock.advance(by: .seconds(3))
+        release.open()
+        await #expect(throws: InteractionLifecycleError.deadlineExceeded) { _ = try await running.value }
+        #expect(!trace.events.contains("handler"))
+        #expect(await responder.snapshot() == .expired)
+        #expect(await router.activeHandlerCount == 0)
+    }
+
     /// Guild observations accept only a concrete ID; absent/null observations never infer authorization.
     /// - Parameter variant: Missing, explicit null or a full-width concrete guild snowflake.
     /// - Throws: Unexpected controlled fixture or policy-validation errors fail the test.

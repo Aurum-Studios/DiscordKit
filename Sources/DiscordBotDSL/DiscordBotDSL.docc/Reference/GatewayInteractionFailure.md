@@ -8,6 +8,8 @@
 
 - ``DiscordBotDSL/GatewayInteractionFailure/alreadyPrepared``
 - ``DiscordBotDSL/GatewayInteractionFailure/alreadyRun``
+- ``DiscordBotDSL/GatewayInteractionFailure/expiredBeforeExecution``
+- ``DiscordBotDSL/GatewayInteractionFailure/invalidGeneration``
 - ``DiscordBotDSL/GatewayInteractionFailure/notPrepared``
 - ``DiscordBotDSL/GatewayInteractionFailure/unmatchedCommand``
 - ``DiscordBotDSL/GatewayInteractionFailure/untrustedEvent``

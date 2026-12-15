@@ -162,6 +162,69 @@ package struct GatewayEventHandlerOverload: Sendable {
     }
 }
 
+/// Fixed admission reasons used only by the package's trusted deadline dispatcher.
+package enum GatewayEventHandlerDeadlineReason: Sendable, Equatable {
+    /// Earlier projection has not published its public copy.
+    case predecessorIncomplete
+    /// A normal callback still owns this complete shard identity.
+    case serialShardOccupied
+    /// Local normal callback tasks are fully occupied.
+    case localHandlersFull
+    /// FIFO-aware shared permits are unavailable without waiting.
+    case sharedHandlersFull
+    /// Exact command router admission is full.
+    case routerFull
+    /// Initial-only normal response credits are full.
+    case initialHandlersFull
+    /// Dispatcher-retained input count or bytes cannot hold another event.
+    case retainedCapacity
+    /// Original pending response window has elapsed.
+    case expiredBeforeExecution
+    /// Socket or client-run capability has been invalidated.
+    case invalidGeneration
+    /// Interaction family cannot receive a generic command refusal.
+    case unsupportedRefusal
+}
+
+/// One preflight choice made before reserving normal dispatcher capacity.
+package enum GatewayEventHandlerPreflight: Sendable {
+    /// Trusted input can attempt normal local/shared admission.
+    case normal
+    /// Supported command should use one private refusal child.
+    case refuse(GatewayEventHandlerDeadlineReason)
+    /// No callback is safe or bounded for this input.
+    case unserved(GatewayEventHandlerDeadlineReason)
+}
+
+/// Package-only hooks for trusted, nonqueuing interaction admission.
+/// Handler admission can decline before any application effect; a refusal owns one separate child.
+package struct GatewayEventHandlerDeadline: Sendable {
+    /// Asynchronous, finite trust and receipt check before local scheduling.
+    package let preflight: @Sendable (GatewayEvent) async throws -> GatewayEventHandlerPreflight
+    /// Normal callback after local/shared ownership; a reason declines before effects.
+    package let handle: @Sendable (GatewayEvent) async throws -> GatewayEventHandlerDeadlineReason?
+    /// One joined private callback outside normal handler capacity.
+    package let refuse: @Sendable (GatewayEvent, GatewayEventHandlerDeadlineReason) async throws -> Void
+    /// Prompt outcome when no refusal task or retained input can be held.
+    package let unserved: @Sendable (GatewayEventHandlerDeadlineReason) -> Void
+
+    /// Stores bounded callbacks without starting tasks or receiving public events.
+    /// - Parameters:
+    ///   - preflight: Validates provenance, shape and original receipt deadline before normal admission.
+    ///   - handle: Executes only after local and FIFO-aware shared admission; a returned reason declines before effects.
+    ///   - refuse: Joins one busy callback outside normal handler capacity.
+    ///   - unserved: Observes an interaction for which no callback can be attempted.
+    package init(preflight: @escaping @Sendable (GatewayEvent) async throws -> GatewayEventHandlerPreflight,
+                 handle: @escaping @Sendable (GatewayEvent) async throws -> GatewayEventHandlerDeadlineReason?,
+                 refuse: @escaping @Sendable (GatewayEvent, GatewayEventHandlerDeadlineReason) async throws -> Void,
+                 unserved: @escaping @Sendable (GatewayEventHandlerDeadlineReason) -> Void) {
+        self.preflight = preflight
+        self.handle = handle
+        self.refuse = refuse
+        self.unserved = unserved
+    }
+}
+
 /// Structured bounded scheduling with optional serialization per complete shard identity.
 ///
 /// By default, different shards may execute concurrently while callbacks for one complete shard
@@ -182,6 +245,8 @@ public struct GatewayEventHandlerDispatcher: Sendable {
         case handled(ShardIdentity, Int)
         /// A joined refusal and its retained payload size.
         case refused(Int)
+        /// A normal child released its permits before requesting a private refusal.
+        case declined(GatewayEvent, GatewayEventHandlerDeadlineReason)
     }
 
     private let configuration: GatewayEventHandlerConfiguration
@@ -241,7 +306,7 @@ public struct GatewayEventHandlerDispatcher: Sendable {
     ///   or the original callback error. After an error, concurrently completed side effects are not undone.
     public func run(subscription: GatewayEventSubscription,
                     handler: @escaping @Sendable (GatewayEvent) async throws -> Void) async throws {
-        try await run(subscription: subscription, overload: nil, handler: handler)
+        try await run(subscription: subscription, overload: nil, deadline: nil, handler: handler)
     }
 
     /// Runs a trusted subscription with an optional refusal path that never waits for normal admission.
@@ -253,14 +318,37 @@ public struct GatewayEventHandlerDispatcher: Sendable {
     /// - Throws: Original scheduling, input, callback, or cancellation failure after joined cleanup.
     package func run(subscription: GatewayEventSubscription, overload: GatewayEventHandlerOverload?,
                      handler: @escaping @Sendable (GatewayEvent) async throws -> Void) async throws {
+        try await run(subscription: subscription, overload: overload, deadline: nil, handler: handler)
+    }
+
+    /// Runs the dedicated trusted deadline path without enqueuing blocked interactions.
+    /// - Parameters:
+    ///   - subscription: Sole private event consumer.
+    ///   - deadline: Closed preflight, normal execution and one-slot refusal hooks.
+    /// - Throws: Terminal input, owner, callback or cancellation failure after joined children.
+    package func run(subscription: GatewayEventSubscription,
+                     deadline: GatewayEventHandlerDeadline) async throws {
+        try await run(subscription: subscription, overload: nil, deadline: deadline, handler: { _ in })
+    }
+
+    /// Shares one bounded owner loop across legacy and deadline-aware admission.
+    /// - Parameters:
+    ///   - subscription: Sole owned private sequence.
+    ///   - overload: Existing optional busy response behavior.
+    ///   - deadline: Optional dedicated nonqueuing policy.
+    ///   - handler: Legacy normal callback, unused by the deadline policy.
+    /// - Throws: Joined scheduling, input or callback failure.
+    private func run(subscription: GatewayEventSubscription, overload: GatewayEventHandlerOverload?,
+                     deadline: GatewayEventHandlerDeadline?,
+                     handler: @escaping @Sendable (GatewayEvent) async throws -> Void) async throws {
         let interval = intervals?.begin(.gatewayDispatch, stage: .operation)
         do {
             if let interval {
                 try await DiscordIntervalScope.$context.withValue(interval.context) {
-                    try await runOwned(subscription: subscription, overload: overload, handler: handler)
+                    try await runOwned(subscription: subscription, overload: overload, deadline: deadline, handler: handler)
                 }
             } else {
-                try await runOwned(subscription: subscription, overload: overload, handler: handler)
+                try await runOwned(subscription: subscription, overload: overload, deadline: deadline, handler: handler)
             }
             interval?.end()
         } catch {
@@ -276,6 +364,7 @@ public struct GatewayEventHandlerDispatcher: Sendable {
     ///   - handler: Callback executed under explicit admission and detailed context.
     /// - Throws: The original callback, admission, input or cancellation failure after joined cleanup.
     private func runOwned(subscription: GatewayEventSubscription, overload: GatewayEventHandlerOverload?,
+                          deadline: GatewayEventHandlerDeadline?,
                           handler: @escaping @Sendable (GatewayEvent) async throws -> Void) async throws {
         let runStarted = timing?.instant()
         let runContext = DiscordIntervalScope.context
@@ -312,8 +401,9 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                             return .handled(event.shard, event.retainedByteCount)
                         }
                     }
-                    if !inputFinished, !inputScheduled, retainedEvents < configuration.maximumRetainedEvents,
-                       retainedBytes < configuration.maximumRetainedBytes {
+                    if !inputFinished, !inputScheduled,
+                       deadline != nil || (retainedEvents < configuration.maximumRetainedEvents &&
+                                           retainedBytes < configuration.maximumRetainedBytes) {
                         inputScheduled = true
                         group.addTask {
                             var iterator = subscription.makeAsyncIterator()
@@ -325,12 +415,58 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                     case .input(let event):
                         inputScheduled = false
                         guard let event else { inputFinished = true; continue }
+                        if let deadline,
+                           (retainedEvents >= configuration.maximumRetainedEvents ||
+                            event.retainedByteCount > configuration.maximumRetainedBytes - retainedBytes) {
+                            let reason: GatewayEventHandlerDeadlineReason
+                            switch try await deadline.preflight(event) {
+                            case .normal: reason = .retainedCapacity
+                            case .refuse(let blocked), .unserved(let blocked): reason = blocked
+                            }
+                            deadline.unserved(reason)
+                            continue
+                        }
                         guard event.retainedByteCount <= configuration.maximumRetainedBytes - retainedBytes else {
                             DiscordLog.makeLogger("gateway.handlers").error("Gateway handler retained capacity exhausted", metadata: ["dk.event": "gateway.handlers.overflow", "dk.retained": .stringConvertible(retainedEvents)])
                             throw GatewayEventDeliveryFailure.handlerCapacityExceeded
                         }
                         retainedEvents += 1
                         retainedBytes += event.retainedByteCount
+                        if let deadline {
+                            switch try await deadline.preflight(event) {
+                            case .unserved(let reason):
+                                deadline.unserved(reason)
+                                retainedEvents -= 1
+                                retainedBytes -= event.retainedByteCount
+                                continue
+                            case .refuse(let reason):
+                                scheduleDeadlineRefusal(event, reason: reason, policy: deadline, group: &group,
+                                    active: &refusalActive, retainedEvents: &retainedEvents, retainedBytes: &retainedBytes)
+                                continue
+                            case .normal: break
+                            }
+                            let blocked: GatewayEventHandlerDeadlineReason?
+                            if serializesPerShard && active[event.shard] != nil {
+                                blocked = .serialShardOccupied
+                            } else if activeCount >= configuration.maximumConcurrentHandlers {
+                                blocked = .localHandlersFull
+                            } else if !(await tryImmediateSharedAdmission(parent: runContext)) {
+                                blocked = .sharedHandlersFull
+                            } else { blocked = nil }
+                            if let blocked {
+                                scheduleDeadlineRefusal(event, reason: blocked, policy: deadline, group: &group,
+                                    active: &refusalActive, retainedEvents: &retainedEvents, retainedBytes: &retainedBytes)
+                                continue
+                            }
+                            active[event.shard, default: 0] += 1
+                            activeCount += 1
+                            group.addTask {
+                                let refusal = try await invokeDeadline(event, parent: runContext, policy: deadline)
+                                if let refusal { return .declined(event, refusal) }
+                                return .handled(event.shard, event.retainedByteCount)
+                            }
+                            continue
+                        }
                         if let overload {
                             try Task.checkCancellation()
                             // The scheduling loop above already promoted older eligible entries.
@@ -378,6 +514,15 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                         refusalActive = false
                         retainedEvents -= 1
                         retainedBytes -= bytes
+                    case .declined(let event, let reason):
+                        let remaining = active[event.shard, default: 1] - 1
+                        if remaining == 0 { active.removeValue(forKey: event.shard) }
+                        else { active[event.shard] = remaining }
+                        activeCount -= 1
+                        if let deadline {
+                            scheduleDeadlineRefusal(event, reason: reason, policy: deadline, group: &group,
+                                active: &refusalActive, retainedEvents: &retainedEvents, retainedBytes: &retainedBytes)
+                        }
                     }
                 }
             }
@@ -399,6 +544,66 @@ public struct GatewayEventHandlerDispatcher: Sendable {
         await subscription.cancel()
         if let timing, let runStarted { timing.record(.gatewayRunJoined, since: runStarted) }
         DiscordLog.makeLogger("gateway.handlers").info("Gateway handler dispatcher stopped", metadata: ["dk.event": "gateway.handlers.stopped"])
+    }
+
+    /// Schedules the one refusal child or records an unserved capacity result without normal waiters.
+    /// - Parameters:
+    ///   - event: Already retained private input; the child or drop path releases its count and bytes.
+    ///   - reason: First normal-admission obstruction.
+    ///   - policy: Package-owned prompt refusal and terminal observer hooks.
+    ///   - group: Owning structured dispatcher children.
+    ///   - active: Whether a refusal child is already retained.
+    ///   - retainedEvents: Shared finite count to release on immediate drop.
+    ///   - retainedBytes: Shared finite bytes to release on immediate drop.
+    private func scheduleDeadlineRefusal(_ event: GatewayEvent, reason: GatewayEventHandlerDeadlineReason,
+        policy: GatewayEventHandlerDeadline, group: inout ThrowingTaskGroup<Completion, any Error>,
+        active: inout Bool, retainedEvents: inout Int, retainedBytes: inout Int) {
+        if active {
+            policy.unserved(reason)
+            retainedEvents -= 1
+            retainedBytes -= event.retainedByteCount
+        } else {
+            active = true
+            group.addTask {
+                try await policy.refuse(event, reason)
+                return .refused(event.retainedByteCount)
+            }
+        }
+    }
+
+    /// Invokes only work with already claimed local/shared permits and releases shared ownership after cleanup.
+    /// - Parameters:
+    ///   - event: Private input admitted by the dispatcher.
+    ///   - parent: Dispatcher interval parent for the complete callback.
+    ///   - policy: Deadline policy whose normal callback may decline before application effects.
+    /// - Returns: Nil after normal completion, or the first early refusal reason.
+    /// - Throws: Original callback or cancellation failure after releasing the shared permit.
+    private func invokeDeadline(_ event: GatewayEvent, parent: DiscordIntervalContext?,
+                                policy: GatewayEventHandlerDeadline) async throws
+        -> GatewayEventHandlerDeadlineReason? {
+        let interval = intervals?.begin(.gatewayDispatch, stage: .handler, parent: parent)
+        do {
+            try Task.checkCancellation()
+            let invoke: @Sendable () async throws -> GatewayEventHandlerDeadlineReason? = {
+                if let timing {
+                    return try await OperationTimingScope.$gatewayAdmission.withValue(timing.instant()) {
+                        try await policy.handle(event)
+                    }
+                }
+                return try await policy.handle(event)
+            }
+            let refusal: GatewayEventHandlerDeadlineReason?
+            if let interval {
+                refusal = try await DiscordIntervalScope.$context.withValue(interval.context, operation: invoke)
+            } else { refusal = try await invoke() }
+            if let authority { await authority.release() }
+            interval?.end(refusal == nil ? .succeeded : .failed)
+            return refusal
+        } catch {
+            if let authority { await authority.release() }
+            interval?.end(Self.intervalOutcome(for: error))
+            throw error
+        }
     }
 
     /// Tries immediate aggregate admission and records the result before scheduling a callback.

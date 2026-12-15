@@ -98,6 +98,13 @@ A `ManualSlashCommandHandler` supplies metadata and executes with the existing
 defer or otherwise complete explicitly with `context.responder`. This library
 does not choose a response policy or automatically acknowledge a failed decoder.
 
+When a Gateway host explicitly selects deadline-aware admission, complete typed
+preparation still precedes policy and response work. The router and every slash,
+menu, component, modal and autocomplete family recheck original receipt and
+generation authority immediately before entering the user handler. A confirmed
+typed defer can continue its existing work through the original token lifetime;
+the option does not insert a generic defer or change response visibility.
+
 ```swift
 import DiscordCommandDSL
 import DiscordDSL

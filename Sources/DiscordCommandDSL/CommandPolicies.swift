@@ -176,11 +176,13 @@ public struct CommandPolicies: Sendable {
         do {
             try Task.checkCancellation()
             if let predicate, try await !predicate.evaluate(snapshot, limits: limits) {
+                try await context.checkExecutionAdmission()
                 DiscordLog.makeLogger("command_dsl.policy").debug("Command invocation denied by policy", metadata: ["dk.event": "command_dsl.policy.denied"])
                 try Task.checkCancellation()
                 guard let rejection else { throw CommandPolicyError.denied }
                 let response = try rejection(snapshot)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 switch response {
                 case .message(let message): try await context.responder.reply(message.message)
                 case .emptyAutocomplete: try await context.responder.respond(.autocomplete([]))
@@ -189,14 +191,17 @@ public struct CommandPolicies: Sendable {
                 return
             }
             try Task.checkCancellation()
+            try await context.checkExecutionAdmission()
             DiscordLog.makeLogger("command_dsl.policy").trace("Command authorization stage passed", metadata: ["dk.event": "command_dsl.policy.authorized"])
             let operation: @Sendable () async throws -> Void = {
+                try await context.checkExecutionAdmission()
                 let continuation = CommandPolicyContinuation()
                 let terminal: @Sendable (CommandContext) async throws -> Void = { _ in
                     try await continuation.claim()
                     DiscordLog.makeLogger("command_dsl.policy").trace("Command middleware terminal claimed", metadata: ["dk.event": "command_dsl.policy.terminal_claimed"])
                     do {
                         try Task.checkCancellation()
+                        try await context.checkExecutionAdmission()
                         try await next()
                         await continuation.complete()
                         DiscordLog.makeLogger("command_dsl.policy").trace("Command middleware terminal completed", metadata: ["dk.event": "command_dsl.policy.terminal_completed"])

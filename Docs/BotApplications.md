@@ -181,6 +181,42 @@ HTTP rate admission. Use the optional closed-outcome observer to distinguish
 expiry, cancellation, rate limits, and possible delivery.
 [Configuration and offline fixture](../Sources/DiscordBotDSL/DiscordBotDSL.docc/HostingModules.md#send-a-busy-reply-under-dispatcher-pressure)
 
+## Admit only live ordered interactions
+
+`GatewayInteractionDeadlinePolicy(maximumInitialHandlers:observer:)` is an explicit
+alternative to the legacy queue and busy initializer. The adapter selects the
+client's separately budgeted split intake only for this policy. A trusted private
+event needs receipt-time READY, a package-only projection capability, the expected
+application, a complete route shape and a live original receipt window. Public
+broadcast copies retain observable receipt age but carry no private execution
+capability. A prior projection can delay public publication while a later command
+gets one private refusal. Pre-READY and pre-RESUMED commands remain projection only.
+
+Set `maximumInitialHandlers` no higher than the adapter's configured local task
+limit. The initial ticket ends on confirmed acknowledgement or handler exit;
+the same application task retains its shard, local, shared, router and policy
+ownership through post-response cleanup. Pending work cannot enter business
+logic at or after three seconds. Confirmed deferral can continue until the
+original 900-second token cutoff. Authorization, concurrency waits, middleware
+and each typed or manual handler recheck those limits after suspension.
+
+The fixed synchronous observer reports the first closed blocking reason and a
+separate joined refusal delivery result. Local, shared, router, initial and
+projection pressure can get the same one-slot ephemeral busy message when the
+interaction is a valid slash, user-menu or message-menu command. An occupied
+refusal slot, unsupported family, expired receipt or full retained input is
+counted without an invented callback. A refused callback still uses the shared
+acknowledgement, rate and transport authorities; uncertain delivery never starts
+a fallback or handler. The dispatcher retains one separately bounded preflight
+input while deciding, then charges every normal or refusal child to its
+configured retained limits. See the [host example](../Sources/DiscordBotDSL/DiscordBotDSL.docc/HostingModules.md#admit-only-live-ordered-interactions).
+
+The local tests recheck generation at each application effect boundary. An old
+generation can still change after that read and before a queued callback's
+physical first write; the shared socket-to-wire fence is a later T11
+qualification requirement. Do not infer exact production exclusion from these
+local checks.
+
 ## Observe safe failure diagnostics
 
 Pass a `failureObserver` to the interaction adapter for failed invocation diagnostics,

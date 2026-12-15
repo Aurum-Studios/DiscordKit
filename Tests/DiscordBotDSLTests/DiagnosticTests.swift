@@ -108,6 +108,8 @@ struct DiagnosticTests {
             (GatewayInteractionFailure.untrustedEvent, .gatewayInteractionUntrustedEvent),
             (GatewayInteractionFailure.wrongApplication, .gatewayInteractionWrongApplication),
             (GatewayInteractionFailure.unmatchedCommand, .gatewayInteractionUnmatchedCommand),
+            (GatewayInteractionFailure.expiredBeforeExecution, .gatewayInteractionExpiredBeforeExecution),
+            (GatewayInteractionFailure.invalidGeneration, .gatewayInteractionInvalidGeneration),
             (GatewayFailure.invalidConfiguration, .gatewayInvalidConfiguration),
             (GatewayFailure.invalidPayload, .gatewayInvalidPayload),
             (GatewayFailure.unsupportedEncoding, .gatewayUnsupportedEncoding),

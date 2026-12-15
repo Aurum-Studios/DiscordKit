@@ -71,7 +71,8 @@ public actor BotRuntime {
     ///   - handlerConfiguration: Finite per-group dispatch/task/event/byte bounds.
     ///   - handlerAuthority: Optional shared aggregate callback admission across all host pipelines.
     ///   - interactions: Optional bounded trusted Gateway command bridge, using HTTP responses and
-    ///     the same host's explicit services/clock. No command synchronization is implicit.
+    ///     the same host's explicit services/clock. Its explicit deadline policy selects split client intake;
+    ///     legacy bridge choices preserve serial intake. No command synchronization is implicit.
     ///   - failureObserver: Optional synchronous nonthrowing safe diagnostic observer. Receives no original
     ///     error or interaction; the observer must be finite, fast and concurrency-safe.
     /// - Throws: `EventCompilationDiagnostic.missingIntents` when a catalog was compiled for a

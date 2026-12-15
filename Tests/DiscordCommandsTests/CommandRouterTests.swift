@@ -13,6 +13,73 @@ import Testing
 
 /// Fixed exact routing tests use inert normalized contexts and deterministic gates, never Discord requests.
 @Suite(.timeLimit(.minutes(1))) struct CommandRouterTests {
+    /// A package reservation is single-use and every unused credit can be returned exactly once.
+    /// - Throws: Unexpected route construction or reservation failure.
+    @Test func reservedRouteCannotBeReusedOrLeaked() async throws {
+        let first = try CommandRouteKey.command(name: "first")
+        let second = try CommandRouteKey.command(name: "second")
+        let recorder = RouterRecorder()
+        let router = try CommandRouter(routes: [
+            CommandRoute(key: first) { _ in await recorder.record(1) },
+            CommandRoute(key: second) { _ in await recorder.record(2) }
+        ], maximumConcurrentHandlers: 1)
+        let firstContext = try CommandsTestFixtures.context(type: 2,
+            data: CommandsTestFixtures.commandData(name: "first"))
+        let secondContext = try CommandsTestFixtures.context(type: 2,
+            data: CommandsTestFixtures.commandData(name: "second"))
+        let wrong = try #require(try await router.reserve(first))
+        await #expect(throws: DiscordError.validation(.invalidValue)) {
+            _ = try await router.route(secondContext, reserved: wrong)
+        }
+        #expect(await router.activeHandlerCount == 1)
+        await router.release(wrong)
+        await router.release(wrong)
+        #expect(await router.activeHandlerCount == 0)
+        let claimed = try #require(try await router.reserve(first))
+        #expect(try await router.route(firstContext, reserved: claimed))
+        await #expect(throws: DiscordError.validation(.invalidValue)) {
+            _ = try await router.route(firstContext, reserved: claimed)
+        }
+        await router.release(claimed)
+        #expect(await router.activeHandlerCount == 0)
+    }
+
+    /// An arbitrary asynchronous wrapper cannot start its inner raw handler at the expired cutoff.
+    /// - Parameter offset: Nanoseconds before, at or after the original exclusive deadline.
+    /// - Throws: Fixture clock, route or unexpected handler failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [-1, 0, 1]) func wrappedRawHandlerRechecksAdmission(offset: Int) async throws {
+        let clock = ManualClock(), entered = TestBarrier(), release = TestBarrier(), recorder = RouterRecorder()
+        let origin = clock.now
+        let base = try CommandsTestFixtures.context(type: 2,
+            data: CommandsTestFixtures.commandData(name: "probe"), mode: .gateway)
+        let context = try InteractionContext(interaction: base.interaction, deliveryMode: .gateway,
+            responder: base.responder, executionAdmission: {
+                guard origin.duration(to: clock.now) < .seconds(3) else {
+                    throw InteractionLifecycleError.deadlineExceeded
+                }
+            })
+        let key = try CommandRouteKey.command(name: "probe")
+        let route = CommandRoute(key: key) { _ in await recorder.record(1) }
+            .wrappingExecution { _, next in
+                entered.open()
+                try await release.wait()
+                try await next()
+            }
+        let router = try CommandRouter(routes: [route])
+        let running = Task { try await router.route(context) }
+        try await entered.wait()
+        try clock.advance(by: .seconds(3) + .nanoseconds(Int64(offset)))
+        release.open()
+        if offset < 0 { #expect(try await running.value) }
+        else {
+            await #expect(throws: InteractionLifecycleError.deadlineExceeded) { _ = try await running.value }
+        }
+        #expect(await recorder.values == (offset < 0 ? [1] : []))
+        #expect(await router.activeHandlerCount == 0)
+        #expect(release.waitingCount == 0)
+    }
+
     /// All command types, nested paths, focused autocomplete, components and modals retain independent namespaces.
     /// HTTP and Gateway modes deliver the exact same typed context and never acknowledge implicitly.
     /// - Parameter gateway: True selects Gateway receipt; false selects HTTP receipt.

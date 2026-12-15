@@ -120,6 +120,27 @@ private final class RecoveryEvidence: @unchecked Sendable {
 /// Uses a real client's private receipt boundary and one open synthetic socket, without live Discord.
 @Suite("Recoverable Gateway invocations", .timeLimit(.minutes(1)))
 struct RecoveryTests {
+    /// Deadline-aware recovery keeps an uncertain first callback single-use while the next command proceeds.
+    /// - Throws: Scripted initial transport or joined runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func deadlineUncertainResponseHasNoReplay() async throws {
+        let fixture = try RecoveryFixture(mode: .initialIndeterminate, deadlinePolicy: true)
+        let runtime = try fixture.runtime()
+        let owner = Task { try await runtime.run() }
+        fixture.socket.release(0)
+        try await fixture.evidence.observed.wait()
+        #expect(fixture.evidence.snapshot().state == .indeterminate)
+        #expect(await fixture.initialHTTP.executionCount == 1)
+        fixture.socket.release(1)
+        try await fixture.evidence.succeeded.wait()
+        #expect(await fixture.initialHTTP.executionCount == 2)
+        #expect(fixture.evidence.snapshot().successes == 1)
+        try await runtime.shutdown()
+        try await owner.value
+        await fixture.expectEmpty()
+        #expect(await fixture.initialHTTP.executionCount == 2)
+    }
+
     /// Every selected failure is observed once, then the same runtime serves another command and event.
     /// HTTP submission counts prove uncertain mutations, rejected callbacks and failed response decoding
     /// are not replayed. Pending, deferred, indeterminate and expired ownership remain with the responder.
@@ -407,7 +428,7 @@ private struct RecoveryFixture {
     ///   - secondaryContinuation: Whether the failing authority belongs to continuations, default initial.
     /// - Throws: Invalid fixture or production finite configuration.
     init(mode: RecoveryMode, terminalMode: String? = nil, secondaryStore: RecoverySecondaryFailureStore? = nil,
-         secondaryContinuation: Bool = false) throws {
+         secondaryContinuation: Bool = false, deadlinePolicy: Bool = false) throws {
         let clock = self.clock, evidence = self.evidence, responseBodies = self.responseBodies
         socket = RecoverySocket(firstName: mode == .staleCommand ? "stale" : "failure")
         transport = RecoveryTransport(socket: socket)
@@ -529,10 +550,18 @@ private struct RecoveryFixture {
             .slash(name: "failure", description: "Finite failing command"),
             .slash(name: "success", description: "Finite succeeding command")
         ], routes: [failed, success]))
-        adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
-            services: services, clock: clock, admission: admission, authority: handlerAuthority,
-            maximumPendingInteractions: 4, maximumConcurrentHandlers: 1,
-            failurePolicy: .continueInvocations, failureObserver: { evidence.observe($0) })
+        if deadlinePolicy {
+            adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
+                services: services, clock: clock, admission: admission, authority: handlerAuthority,
+                maximumPendingInteractions: 4, maximumConcurrentHandlers: 1, serializesPerShard: false,
+                deadlinePolicy: .init(maximumInitialHandlers: 1),
+                failurePolicy: .continueInvocations, failureObserver: { evidence.observe($0) })
+        } else {
+            adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
+                services: services, clock: clock, admission: admission, authority: handlerAuthority,
+                maximumPendingInteractions: 4, maximumConcurrentHandlers: 1,
+                failurePolicy: .continueInvocations, failureObserver: { evidence.observe($0) })
+        }
     }
 
     /// Compiles one independent event pipeline and installs the explicitly configured interaction owner.

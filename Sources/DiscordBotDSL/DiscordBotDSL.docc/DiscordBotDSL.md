@@ -33,6 +33,9 @@ initial-response admission remains independent and synchronization stays explici
 The optional ``GatewayInteractionOverloadPolicy`` sends a bounded private busy
 reply for eligible commands under admission pressure. See <doc:HostingModules>
 for configuration and offline verification.
+The separate ``GatewayInteractionDeadlinePolicy`` selects ordered split intake,
+rechecks original response horizons before business effects and reports the
+first blocking reason with joined refusal delivery.
 Fail-fast invocation handling remains the default. Explicit
 `GatewayInvocationFailurePolicy.continueInvocations` isolates ordinary handler,
 response and stale-command failures without replay or replacement responses.

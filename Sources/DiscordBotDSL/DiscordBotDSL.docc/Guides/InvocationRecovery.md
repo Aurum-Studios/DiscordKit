@@ -7,6 +7,9 @@ Select `failurePolicy: .continueInvocations` when constructing
 The default ``GatewayInvocationFailurePolicy/failFast`` preserves supervised shutdown.
 To opt into a busy reply at admission, configure
 ``GatewayInteractionOverloadPolicy`` separately. See <doc:HostingModules>.
+The separate ``GatewayInteractionDeadlinePolicy`` selects trusted split intake
+and reports the first admission reason with the joined refusal result. It does
+not change the selected invocation failure policy.
 
 ## Preserve response and lifetime ownership
 
@@ -16,6 +19,11 @@ token windows end only that invocation. Recovery sends no response, retries no
 operation, refreshes no token and never repeats a handler. An indeterminate callback
 remains indeterminate; confirmed deferral retains the existing responder state.
 Applications reconcile possible side effects explicitly.
+Deadline-aware admission counts an expired, stale or unsupported private input
+without invoking a handler. Its one refusal slot still uses the original
+callback deadline and cannot reply twice after an uncertain send. An initial
+handler ticket is released on confirmed acknowledgement, while all normal
+handler and policy permits remain owned through cleanup.
 
 Malformed input or routing shape, failed typed preparation, untrusted provenance,
 wrong application, input overflow/continuity loss, cancellation and owner/setup

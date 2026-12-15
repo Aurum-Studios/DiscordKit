@@ -9,6 +9,14 @@ copyright:end -->
 
 ## Unreleased
 
+- Add explicit deadline-aware trusted Gateway interaction admission. Split intake
+  can refuse a later valid command while an earlier projection is held; initial
+  response tickets release on confirmed acknowledgement while handler cleanup
+  remains bounded. Effect fences prevent pending business work at the original
+  three-second cutoff and preserve confirmed defer work under the 900-second
+  token horizon. Closed outcomes retain the first refusal reason and joined
+  delivery result. [Bot applications](BotApplications.md#admit-only-live-ordered-interactions)
+
 - Prepare package-owned split interaction intake: trusted offers can advance while
   earlier same-shard projection is held, with a separately budgeted ordered queue,
   receipt-time READY filtering and joined cleanup. Public selection follows in

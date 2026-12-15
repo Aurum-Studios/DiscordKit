@@ -121,6 +121,19 @@ private struct MC29GatewayFixture {
             envelope: envelope, receiptAge: { receivedAt.duration(to: clock.now) })
     }
 
+    /// Supplies the package-private split copy with an already completed predecessor.
+    /// - Returns: The original 500 ms receipt age and current run-local admission proof.
+    /// - Throws: Invalid synthetic envelope or shard configuration.
+    func trustedSplitEvent() throws -> GatewayEvent {
+        let envelope = try GatewayEnvelope(.text("{\"op\":0,\"s\":1,\"t\":\"INTERACTION_CREATE\",\"d\":\(Self.interactionJSON)}"),
+            maximumBytes: 1_048_576)
+        let clock = self.clock, receivedAt = clock.now.advanced(by: .milliseconds(-500))
+        let event = GatewayEvent(shard: try .init(botID: .init(rawValue: 42), topologyGeneration: 0, index: 0, count: 1),
+            envelope: envelope, receiptAge: { receivedAt.duration(to: clock.now) }, readyAtReceipt: true)
+        return event.forPrivateAdmission(GatewayProjectionAdmission(requiredPredecessor: 0,
+            observe: { (0, true) }))
+    }
+
     /// Closes only this fixture's idle or completed rate owners; no shared production authority is affected.
     func close() async { for coordinator in coordinators { await coordinator.close() } }
 
@@ -133,6 +146,35 @@ private struct MC29GatewayFixture {
 /// Trusted admission and acknowledgement timings retain protocol receipt and single-send ownership.
 @Suite("MC-29 Gateway timing", .timeLimit(.minutes(1)))
 struct MC29GatewayTimingTests {
+    /// Explicit deadline intake measures the original socket age and one confirmed callback.
+    /// - Throws: Synthetic private event, response or joined dispatcher failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func deadlinePolicyKeepsOriginalReceiptTiming() async throws {
+        let fixture = try MC29GatewayFixture(), observations = MC29GatewayObservations(), completed = TestBarrier()
+        let clock = fixture.clock, origin = clock.now
+        let timing = OperationTiming(sink: observations.record, now: { origin.duration(to: clock.now) })
+        let commands = try fixture.commands { context in
+            try await context.responder.deferResponse(ephemeral: true)
+            completed.open()
+        }
+        let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
+            services: fixture.services, clock: clock, admission: fixture.admission,
+            serializesPerShard: false, deadlinePolicy: .init(maximumInitialHandlers: 1), timing: timing)
+        try await adapter.prepare(client: fixture.client)
+        let running = Task { try await adapter.run() }
+        try await adapter.receive(fixture.trustedSplitEvent())
+        try await completed.wait()
+        let samples = observations.snapshot()
+        #expect(samples.first { $0.phase == .gatewayReceiveToAdmission }?.elapsed == .milliseconds(500))
+        #expect(samples.first { $0.phase == .gatewayReceiveToAcknowledgement }?.elapsed == .milliseconds(520))
+        #expect(await fixture.initial.executionCount == 1)
+        await adapter.cancel()
+        await #expect(throws: CancellationError.self) { try await running.value }
+        #expect(await adapter.snapshot().initialHandlers == 0)
+        #expect(clock.pendingSleepCount == 0)
+        await fixture.close()
+    }
+
     /// Existing trusted receipt age includes ingress residence while admission-to-ack excludes that queue age.
     /// - Throws: Unexpected fixture construction, routing or response failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

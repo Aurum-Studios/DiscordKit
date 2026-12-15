@@ -105,6 +105,15 @@ errors, overload, coordinator failures and handler failures never trigger this c
 Rejection also obeys the original acknowledgement deadline; no extra timer or implicit
 deferral is introduced.
 
+Under explicit Gateway deadline admission, the same original receipt and
+generation are checked after predicate evaluation, after concurrency admission,
+at the middleware terminal claim and immediately before a typed or manual
+handler. A policy that resumes at or after the three-second cutoff cannot start
+a pending business handler or denial callback. Confirmed typed deferral retains
+its intended post-response work under the original 900-second token horizon.
+The compatibility Gateway queue and HTTP application keep their established
+policy behavior; this option adds no automatic defer or replay.
+
 `CommandConcurrencyLimit` is a shared fixed-count actor. It fails immediately with
 `capacityExceeded`, owns no waiters or keyed history, and releases on success, error
 and cancellation after admitted work exits. Cancellation does not release a slot while

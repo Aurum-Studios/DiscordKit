@@ -166,6 +166,7 @@ public struct SlashCommand<Handler: Sendable>: CommandContribution {
         where Handler: ManualSlashCommandHandler {
         try self.init(id: id, metadata: handler.command, source: source, schema: { try Handler.Arguments.schema },
             responsePolicy: .string("manual")) { context, arguments in
+                try await context.checkExecutionAdmission()
                 try await handler.execute(context, arguments: arguments)
             }
     }
@@ -181,6 +182,7 @@ public struct SlashCommand<Handler: Sendable>: CommandContribution {
         where Handler: SlashCommandHandler {
         try self.init(id: id, metadata: handler.command, source: source, schema: { try Handler.Arguments.schema },
             responsePolicy: .string("immediate")) { context, arguments in
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), arguments: arguments)
                 try Task.checkCancellation()
                 try await context.responder.reply(response.message)
@@ -197,6 +199,7 @@ public struct SlashCommand<Handler: Sendable>: CommandContribution {
         where Handler: ModalSlashCommandHandler {
         try self.init(id: id, metadata: handler.command, source: source, schema: { try Handler.Arguments.schema },
             responsePolicy: .string("modal")) { context, arguments in
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), arguments: arguments)
                 try Task.checkCancellation()
                 try await context.responder.respond(.modal(response.modal))
@@ -231,6 +234,7 @@ public struct SlashCommand<Handler: Sendable>: CommandContribution {
                 context, arguments in
                 try await context.responder.deferResponse(ephemeral: visibility == .ephemeral)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(DeferredCommandContext(context), arguments: arguments)
                 try Task.checkCancellation()
                 _ = try await context.responder.editOriginal(response.edit)
@@ -322,7 +326,10 @@ public struct SlashCommand<Handler: Sendable>: CommandContribution {
             }
             let arguments = try schema.decode(options: options, resolved: data.resolved, commandName: name)
             try Task.checkCancellation()
-            return { try await execute(context, arguments) }
+            return {
+                try await context.checkExecutionAdmission()
+                try await execute(context, arguments)
+            }
         })
         declaration = RawDefinitionContribution(id: id, kind: CommandCompilation.contributionKind,
             payload: .object(["registration": definition.request.jsonValue(), "arguments": schema.metadata,

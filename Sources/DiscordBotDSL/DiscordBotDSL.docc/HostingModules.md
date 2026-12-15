@@ -126,6 +126,51 @@ swift test --filter GatewayBusyResponseTests
 The fixture holds normal work and checks that an eligible command can receive
 a busy reply over the injected transport while the held work is still running.
 
+### Admit only live ordered interactions
+
+Use ``GatewayInteractionDeadlinePolicy`` as a separate explicit initializer
+choice when initial responses must keep progressing while an earlier cache
+projection or acknowledged handler cleanup is held. This selects the client's
+package-owned split intake and its separately budgeted ordered projection
+queue. Public broadcast copies cannot become private interaction offers.
+
+```swift
+let interactions = try GatewayInteractionAdapter(
+    applicationID: .init(rawValue: 2), commands: commands,
+    services: services, clock: clock,
+    admission: InteractionAcknowledgementAdmission(maximumConcurrent: 1, maximumBytes: 4_096),
+    configuration: .init(maximumConcurrentHandlers: 4),
+    authority: handlerAuthority, serializesPerShard: true,
+    deadlinePolicy: .init(maximumInitialHandlers: 2, observer: { result in
+        // Keep only the closed reason and joined delivery category in host metrics.
+        _ = result
+    }),
+    failurePolicy: .continueInvocations
+)
+```
+
+The policy's initial-handler maximum must fit the configured local task cap.
+The normal application task keeps local, shard, shared, router and policy
+ownership until its work joins; only the initial ticket is released after a
+confirmed callback. A blocked valid slash, user-menu or message-menu command
+can use the single private ephemeral busy response. A full refusal slot,
+unsupported interaction or expired receipt is counted without a new callback.
+``GatewayInteractionDeadlineOutcome`` retains the first closed blocking reason
+and the later confirmed, expired, rate-limited or uncertain delivery result.
+Normal response and refusal paths still share the original callback/token
+deadlines and injected HTTP rate authority. The [offline DSLBot example](../../../Examples/DSLBot/README.md)
+uses one stable opaque identity for its one synthetic interaction token across
+initial and continuation clients, a shared rate store and a protected initial
+REST lane. A production host with several tokens must assign each token its
+own stable opaque identity and keep that mapping outside the library.
+
+The client reads one original socket receipt age, validates READY at frame
+receipt and requires a package-private ordered-projection capability. Pending
+business work is fenced at three seconds; confirmed defer work may continue
+until the original 900-second token cutoff. Generation is rechecked at every
+available effect boundary. A generation change between the last async check
+and a physical callback write remains a later socket-to-wire fence qualification.
+
 ### Retain shared authority and actual evidence
 
 Share credential, startup, lease, event, handler, REST and resource authorities

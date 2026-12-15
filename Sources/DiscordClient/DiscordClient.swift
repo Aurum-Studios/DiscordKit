@@ -409,31 +409,35 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     ///   - queue: Additional same-sized ordered projection allocation.
     /// - Throws: Raw, ordered-transfer, trusted private receiver or cancellation failure.
     private func offerSplitEvents(from shard: GatewayShard<C, Leases>, into queue: OrderedProjectionQueue) async throws {
-        while let batch = try await shard.nextEvents(maximum: 1) {
-            guard let event = batch.first else { continue }
-            try Task.checkCancellation()
-            let ordinal = try await queue.reserve(event)
-            try Task.checkCancellation()
-            if event.opcode == 0, event.name == "INTERACTION_CREATE" {
-                if event.readyAtReceipt == true, let interactionHandler {
-                    let generation = event.socketGeneration
-                    let admission = GatewayProjectionAdmission(requiredPredecessor: ordinal - 1) {
-                        let progress = await queue.progress()
-                        let ready = await shard.isReadyGeneration(generation)
-                        let stillLive = await queue.progress()
-                        return (stillLive.completed, progress.valid && stillLive.valid && ready)
+        do {
+            while let batch = try await shard.nextEvents(maximum: 1) {
+                guard let event = batch.first else { continue }
+                try Task.checkCancellation()
+                let ordinal = try await queue.reserve(event)
+                try Task.checkCancellation()
+                if event.opcode == 0, event.name == "INTERACTION_CREATE" {
+                    if event.readyAtReceipt == true, let interactionHandler {
+                        let generation = event.socketGeneration
+                        let admission = GatewayProjectionAdmission(requiredPredecessor: ordinal - 1) {
+                            let progress = await queue.progress()
+                            let ready = await shard.isReadyGeneration(generation)
+                            let stillLive = await queue.progress()
+                            return (stillLive.completed, progress.valid && stillLive.valid && ready)
+                        }
+                        try await interactionHandler(event.forPrivateAdmission(admission))
+                    } else if event.readyAtReceipt == false {
+                        DiscordLog.makeLogger("client.ingestion").notice("Recovery interaction is projection-only", metadata: [
+                            "dk.event": "client.ingestion.recovery_projection_only",
+                            "dk.reason": "recoveryAgeUnknown"])
                     }
-                    try await interactionHandler(event.forPrivateAdmission(admission))
-                } else if event.readyAtReceipt == false {
-                    DiscordLog.makeLogger("client.ingestion").notice("Recovery interaction is projection-only", metadata: [
-                        "dk.event": "client.ingestion.recovery_projection_only",
-                        "dk.reason": "recoveryAgeUnknown"])
                 }
+                try Task.checkCancellation()
+                try await queue.commit(ordinal)
             }
-            try Task.checkCancellation()
-            try await queue.commit(ordinal)
+            await queue.finishInput()
+        } catch OrderedProjectionFailure.closed where Task.isCancelled {
+            throw CancellationError()
         }
-        await queue.finishInput()
     }
 
     /// Drains committed events in arrival order and publishes copies with no private authority.
@@ -458,6 +462,9 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
                         localReadyInterval?.end(); localReadyInterval = nil
                     }
                 }
+            } catch OrderedProjectionFailure.closed where Task.isCancelled {
+                interval?.end(.cancelled)
+                throw CancellationError()
             } catch is CancellationError {
                 interval?.end(.cancelled)
                 throw CancellationError()

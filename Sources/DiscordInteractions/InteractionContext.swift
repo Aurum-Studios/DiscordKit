@@ -86,6 +86,8 @@ public struct InteractionContext: Sendable, CustomStringConvertible, CustomDebug
     public let interaction: Interaction
     public let deliveryMode: InteractionDeliveryMode
     public let responder: InteractionResponder
+    /// Package-owned effect fence; absent for HTTP and compatible legacy Gateway contexts.
+    private let executionAdmission: (@Sendable () async throws -> Void)?
 
     /// Binds a snapshot to its unique response owner without starting tasks or network I/O.
     /// - Parameters:
@@ -99,6 +101,35 @@ public struct InteractionContext: Sendable, CustomStringConvertible, CustomDebug
             throw InteractionLifecycleError.contextMismatch
         }
         self.interaction = interaction; self.deliveryMode = deliveryMode; self.responder = responder
+        executionAdmission = nil
+    }
+
+    /// Binds a package-owned live-generation and deadline check to one trusted invocation.
+    /// - Parameters:
+    ///   - interaction: Validated application-owned socket interaction.
+    ///   - deliveryMode: Must be Gateway delivery for this private admission path.
+    ///   - responder: Exact interaction response owner.
+    ///   - executionAdmission: Revalidated effect fence after each asynchronous admission stage.
+    /// - Throws: Context mismatch or invalid delivery mode before retaining the checker.
+    package init(interaction: Interaction, deliveryMode: InteractionDeliveryMode,
+                 responder: InteractionResponder,
+                 executionAdmission: @escaping @Sendable () async throws -> Void) throws {
+        guard deliveryMode == .gateway, responder.matches(interaction, deliveryMode: deliveryMode) else {
+            throw InteractionLifecycleError.contextMismatch
+        }
+        self.interaction = interaction
+        self.deliveryMode = deliveryMode
+        self.responder = responder
+        self.executionAdmission = executionAdmission
+    }
+
+    /// Rechecks the opted-in invocation's live receipt, generation and response horizon.
+    /// Public HTTP and legacy Gateway contexts have no additional check.
+    /// - Throws: Cancellation, expired response ownership or package-owned generation failure.
+    package func checkExecutionAdmission() async throws {
+        try Task.checkCancellation()
+        try await executionAdmission?()
+        try Task.checkCancellation()
     }
 
     /// Conceals continuation tokens, user content and injected response closures.

@@ -67,6 +67,8 @@ public enum BotFailureCategory: String, Sendable, CaseIterable {
     case gatewayInteractionUntrustedEvent = "gateway_interaction.untrusted_event"
     case gatewayInteractionWrongApplication = "gateway_interaction.wrong_application"
     case gatewayInteractionUnmatchedCommand = "gateway_interaction.unmatched_command"
+    case gatewayInteractionExpiredBeforeExecution = "gateway_interaction.expired_before_execution"
+    case gatewayInteractionInvalidGeneration = "gateway_interaction.invalid_generation"
     case gatewayInvalidConfiguration = "gateway.invalid_configuration"
     case gatewayInvalidPayload = "gateway.invalid_payload"
     case gatewayUnsupportedEncoding = "gateway.unsupported_encoding"
@@ -215,6 +217,8 @@ public struct BotFailureDiagnostic: Sendable, Equatable {
             case .untrustedEvent: category = .gatewayInteractionUntrustedEvent
             case .wrongApplication: category = .gatewayInteractionWrongApplication
             case .unmatchedCommand: category = .gatewayInteractionUnmatchedCommand
+            case .expiredBeforeExecution: category = .gatewayInteractionExpiredBeforeExecution
+            case .invalidGeneration: category = .gatewayInteractionInvalidGeneration
             }
         case let failure as GatewayFailure:
             switch failure {

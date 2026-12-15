@@ -207,6 +207,7 @@ public struct AutocompleteCommand<Handler: AutocompleteCommandHandler>: CommandF
             }
             try Task.checkCancellation()
             return {
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), input: input, value: value)
                 try Task.checkCancellation()
                 try await context.responder.respond(.autocomplete(response.choices.map(\.choice)))

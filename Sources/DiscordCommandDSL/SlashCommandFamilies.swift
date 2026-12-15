@@ -30,6 +30,7 @@ public struct SlashSubcommand: Sendable {
         line: UInt = #line, column: UInt = #column) throws {
         try self.init(command: handler.command, schema: Handler.Arguments.schema, policy: .string("manual"),
             source: source ?? .init(fileID: fileID, line: line, column: column)) { context, arguments in
+                try await context.checkExecutionAdmission()
                 try await handler.execute(context, arguments: arguments)
             }
     }
@@ -47,6 +48,7 @@ public struct SlashSubcommand: Sendable {
         line: UInt = #line, column: UInt = #column) throws {
         try self.init(command: handler.command, schema: Handler.Arguments.schema, policy: .string("immediate"),
             source: source ?? .init(fileID: fileID, line: line, column: column)) { context, arguments in
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), arguments: arguments)
                 try Task.checkCancellation()
                 try await context.responder.reply(response.message)
@@ -66,6 +68,7 @@ public struct SlashSubcommand: Sendable {
         line: UInt = #line, column: UInt = #column) throws {
         try self.init(command: handler.command, schema: Handler.Arguments.schema, policy: .string("modal"),
             source: source ?? .init(fileID: fileID, line: line, column: column)) { context, arguments in
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), arguments: arguments)
                 try Task.checkCancellation()
                 try await context.responder.respond(.modal(response.modal))
@@ -90,6 +93,7 @@ public struct SlashSubcommand: Sendable {
             source: source ?? .init(fileID: fileID, line: line, column: column)) { context, arguments in
                 try await context.responder.deferResponse(ephemeral: visibility == .ephemeral)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(DeferredCommandContext(context), arguments: arguments)
                 try Task.checkCancellation()
                 _ = try await context.responder.editOriginal(response.edit)
@@ -124,7 +128,10 @@ public struct SlashSubcommand: Sendable {
             try Task.checkCancellation()
             let arguments = try schema.decode(options: options, resolved: resolved, commandName: rootName)
             try Task.checkCancellation()
-            return { try await execute(context, arguments) }
+            return {
+                try await context.checkExecutionAdmission()
+                try await execute(context, arguments)
+            }
         }
     }
 

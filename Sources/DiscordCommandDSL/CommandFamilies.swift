@@ -122,6 +122,7 @@ public struct UserCommand<Handler: Sendable>: CommandFamilyContribution {
             policy: .string("immediate"), execute: { context, data in
                 let target = try contextMenuUserTarget(data)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), target: target)
                 try await sendFamilyResponse(response.interactionResponse, context: context,
                     allowed: [.channelMessageWithSource, .modal])
@@ -157,6 +158,7 @@ public struct UserCommand<Handler: Sendable>: CommandFamilyContribution {
                 let target = try contextMenuUserTarget(data)
                 try await context.responder.deferResponse(ephemeral: visibility == .ephemeral)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(DeferredCommandContext(context), target: target)
                 try Task.checkCancellation()
                 _ = try await context.responder.editOriginal(response.edit)
@@ -190,6 +192,7 @@ public struct UserCommand<Handler: Sendable>: CommandFamilyContribution {
             policy: .string("manual"), execute: { context, data in
                 let target = try contextMenuUserTarget(data)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 try await handler.execute(context, target: target)
             })
         family = built
@@ -281,6 +284,7 @@ public struct MessageCommand<Handler: Sendable>: CommandFamilyContribution {
             policy: .string("immediate"), execute: { context, data in
                 let target = try contextMenuMessageTarget(data)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), target: target)
                 try await sendFamilyResponse(response.interactionResponse, context: context,
                     allowed: [.channelMessageWithSource, .modal])
@@ -316,6 +320,7 @@ public struct MessageCommand<Handler: Sendable>: CommandFamilyContribution {
                 let target = try contextMenuMessageTarget(data)
                 try await context.responder.deferResponse(ephemeral: visibility == .ephemeral)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(DeferredCommandContext(context), target: target)
                 try Task.checkCancellation()
                 _ = try await context.responder.editOriginal(response.edit)
@@ -349,6 +354,7 @@ public struct MessageCommand<Handler: Sendable>: CommandFamilyContribution {
             policy: .string("manual"), execute: { context, data in
                 let target = try contextMenuMessageTarget(data)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 try await handler.execute(context, target: target)
             })
         family = built
@@ -403,7 +409,10 @@ private func contextMenuFamily(metadata: ContextMenuCommandMetadata, type: Appli
         try validateContextMenuInvocation(data,
             malformed: CommandCompilationDiagnostic(code: .invalidInvocation, commandName: name, source: source))
         try Task.checkCancellation()
-        return { try await execute(context, data) }
+        return {
+            try await context.checkExecutionAdmission()
+            try await execute(context, data)
+        }
     })
     return CommandFamily(definitions: [definition], routes: [route], metadata: .object(["response": policy]))
 }
@@ -661,6 +670,7 @@ public struct ComponentCommand<Handler: Sendable>: CommandFamilyContribution {
         family = try componentFamily(customID: handler.customID, componentType: handler.componentType,
             source: source, policy: .string("immediate")) { context, input in
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), input: input)
                 try await sendFamilyResponse(response.interactionResponse, context: context,
                     allowed: [.channelMessageWithSource, .updateMessage, .modal])
@@ -694,6 +704,7 @@ public struct ComponentCommand<Handler: Sendable>: CommandFamilyContribution {
             source: source, policy: deferredFamilyMetadata(mode)) { context, input in
                 try await acknowledgeFamilyDefer(mode, context: context)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(DeferredCommandContext(context), input: input)
                 try Task.checkCancellation()
                 _ = try await context.responder.editOriginal(response.edit)
@@ -725,6 +736,7 @@ public struct ComponentCommand<Handler: Sendable>: CommandFamilyContribution {
         family = try componentFamily(customID: handler.customID, componentType: handler.componentType,
             source: source, policy: .string("manual")) { context, input in
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 try await handler.execute(context, input: input)
             }
         declaration = family.declaration(id: id, source: source)
@@ -761,6 +773,7 @@ public struct ModalCommand<Handler: Sendable>: CommandFamilyContribution {
         family = try modalFamily(customID: handler.customID, schema: schema,
             source: source, requiresMessage: Handler.Response.requiresSourceMessage, policy: .string("immediate")) { context, values in
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(CommandContext(context), values: values)
                 try await sendFamilyResponse(response.interactionResponse, context: context,
                     allowed: [.channelMessageWithSource, .updateMessage])
@@ -795,6 +808,7 @@ public struct ModalCommand<Handler: Sendable>: CommandFamilyContribution {
             source: source, requiresMessage: mode == .update, policy: deferredFamilyMetadata(mode)) { context, values in
                 try await acknowledgeFamilyDefer(mode, context: context)
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 let response = try await handler.execute(DeferredCommandContext(context), values: values)
                 try Task.checkCancellation()
                 _ = try await context.responder.editOriginal(response.edit)
@@ -827,6 +841,7 @@ public struct ModalCommand<Handler: Sendable>: CommandFamilyContribution {
         family = try modalFamily(customID: handler.customID, schema: schema,
             source: source, requiresMessage: false, policy: .string("manual")) { context, values in
                 try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
                 try await handler.execute(context, values: values)
             }
         declaration = family.declaration(id: id, source: source)
@@ -868,7 +883,10 @@ private func componentFamily(customID: String, componentType: ComponentType, sou
         }
         let input = try ComponentInput(data, componentType: componentType)
         try Task.checkCancellation()
-        return { try await execute(context, input) }
+        return {
+            try await context.checkExecutionAdmission()
+            try await execute(context, input)
+        }
     })
     return CommandFamily(routes: [route], metadata: .object(["custom_id": .string(customID),
         "component_type": .number(try JSONNumber(rawValue: String(componentType.rawValue))), "response": policy]))
@@ -899,7 +917,10 @@ private func modalFamily<Values: Sendable>(customID: String, schema: ModalSchema
         }
         let values = try schema.decode(data)
         try Task.checkCancellation()
-        return { try await execute(context, values) }
+        return {
+            try await context.checkExecutionAdmission()
+            try await execute(context, values)
+        }
     })
     return CommandFamily(routes: [route], metadata: .object(["custom_id": .string(customID),
         "fields": schema.metadata, "requires_message": .bool(requiresMessage), "response": policy]))

@@ -37,7 +37,8 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     ///   - clock: Same monotonic clock domain as response clients; remaining lifetimes become deadlines.
     ///   - initialClient: Factory for the exact interaction-token credential and dedicated callback
     ///     admission/coordinator. Its queue must be independent of ordinary REST; token/resource/server
-    ///     rate authorities still require coordination across workers. No factory is called at construction.
+    ///     rate authorities still require coordination across workers. Reuse one stable opaque rate identity
+    ///     per token with `continuationServices`, and share the rate store. No factory is called at construction.
     ///   - continuationServices: Factory for that exact token's ordinary continuation REST executor and
     ///     shared entity invalidation callback. Share authority for matching tokens; never use a bot
     ///     credential for interaction path-token endpoints. The adapter retains no token-indexed state.

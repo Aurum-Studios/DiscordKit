@@ -7,6 +7,7 @@
 ### Creating a value
 
 - ``DiscordBotDSL/GatewayInteractionAdapter/init(applicationID:commands:services:clock:admission:guildID:configuration:authority:maximumPendingInteractions:maximumPendingBytes:maximumConcurrentHandlers:maximumDefinitionBytes:limits:failurePolicy:failureObserver:timing:intervals:)``
+- ``DiscordBotDSL/GatewayInteractionAdapter/init(applicationID:commands:services:clock:admission:guildID:configuration:authority:maximumPendingInteractions:maximumPendingBytes:maximumConcurrentHandlers:maximumDefinitionBytes:limits:serializesPerShard:deadlinePolicy:failurePolicy:failureObserver:timing:intervals:)``
 - ``DiscordBotDSL/GatewayInteractionAdapter/init(applicationID:commands:services:clock:admission:guildID:configuration:authority:maximumPendingInteractions:maximumPendingBytes:maximumConcurrentHandlers:maximumDefinitionBytes:limits:serializesPerShard:failurePolicy:failureObserver:timing:intervals:)``
 - ``DiscordBotDSL/GatewayInteractionAdapter/init(applicationID:commands:services:clock:admission:guildID:configuration:authority:maximumPendingInteractions:maximumPendingBytes:maximumConcurrentHandlers:maximumDefinitionBytes:limits:serializesPerShard:overloadPolicy:failurePolicy:failureObserver:timing:intervals:)``
 

@@ -79,6 +79,8 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
     private var originalDeleted = false
     private var deferredCompleted = false
     private var handlerRunning = false
+    /// Exact package-owned initial-handler credit released only after confirmed delivery.
+    private var initialConfirmation: (@Sendable () async -> Void)?
 
     /// Conceals raw interaction fields, continuation tokens and injected response mechanics from diagnostics.
     public nonisolated var description: String { "InteractionResponder(redacted)" }
@@ -118,6 +120,14 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
     package func installGatewayTiming(receiptAge: @escaping @Sendable () -> Duration?, admittedAt: Duration) {
         guard timing != nil, deliveryMode == .gateway, state == .pending else { return }
         gatewayReceiptAge = receiptAge; gatewayAdmittedAt = admittedAt
+    }
+
+    /// Installs one package-owned notification before trusted handler execution starts.
+    /// - Parameter observer: Idempotent credit release invoked once after a confirmed initial callback.
+    /// A failed, pending or uncertain callback retains its credit until the owning handler exits.
+    package func installInitialConfirmation(_ observer: @escaping @Sendable () async -> Void) {
+        guard deliveryMode == .gateway, state == .pending, initialConfirmation == nil else { return }
+        initialConfirmation = observer
     }
 
     /// Checks that a normalized context cannot accidentally use another interaction's continuation authority.
@@ -196,6 +206,10 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
                     }
                 }
                 state = .acknowledged(response.type)
+                if let initialConfirmation {
+                    self.initialConfirmation = nil
+                    await initialConfirmation()
+                }
                 if let timing {
                     let confirmedAt = timing.instant()
                     acknowledgedAt = confirmedAt

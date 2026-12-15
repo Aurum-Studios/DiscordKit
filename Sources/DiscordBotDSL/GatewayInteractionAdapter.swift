@@ -22,6 +22,8 @@ public enum GatewayInteractionFailure: Error, Sendable, Equatable {
     case untrustedEvent
     case wrongApplication
     case unmatchedCommand
+    case expiredBeforeExecution
+    case invalidGeneration
 }
 
 /// Finite invocation handling choices. Recovery never retries work or sends a replacement response.
@@ -67,9 +69,15 @@ public enum GatewayInteractionOverloadOutcome: Sendable, Equatable {
 
 /// Internal aggregate ownership evidence without event, credential or per-interaction labels.
 internal struct GatewayInteractionSnapshot: Sendable {
+    /// Normal router tasks still executing or cleaning up.
     let activeHandlers: Int
+    /// Normal tasks whose original initial response has not confirmed.
+    let initialHandlers: Int
+    /// Private input copies retained by the bounded subscription.
     let bufferedEvents: Int
+    /// Exact retained private envelope bytes.
     let bufferedBytes: Int
+    /// Open private subscribers awaiting the run owner.
     let subscriptions: Int
 }
 
@@ -91,6 +99,10 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     private let dispatcher: GatewayEventHandlerDispatcher
     /// Stored opt-in policy used only by the private trusted interaction subscription.
     private let overloadPolicy: GatewayInteractionOverloadPolicy
+    /// Optional explicit policy selecting T07's trusted split intake.
+    private var deadlinePolicy: GatewayInteractionDeadlinePolicy?
+    /// Run-local initial-only credits; normal handler tasks retain all other permits through cleanup.
+    private var initialTickets: GatewayInitialHandlerTickets?
     private let failurePolicy: GatewayInvocationFailurePolicy
     private let failureObserver: BotFailureObserver?
     /// Explicit observer shared with dispatcher and responders; nil bypasses timing work.
@@ -250,6 +262,63 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             serializesPerShard: serializesPerShard, timing: timing, intervals: intervals)
     }
 
+    /// Selects bounded deadline-aware trusted intake while preserving the separate legacy policies.
+    /// - Parameters:
+    ///   - applicationID: Exact expected application and explicit registration owner.
+    ///   - commands: Validated fixed command and interaction routes.
+    ///   - services: Shared ordinary and exact-token callback REST authorities.
+    ///   - clock: One monotonic receipt, responder and transport clock domain.
+    ///   - admission: Shared bounded callback count and byte authority.
+    ///   - guildID: Optional registration scope, independent of incoming application checks.
+    ///   - configuration: Local normal task and retained event/byte bounds.
+    ///   - authority: Optional FIFO-aware aggregate normal handler permits.
+    ///   - maximumPendingInteractions: Private input event cap.
+    ///   - maximumPendingBytes: Private input byte cap.
+    ///   - maximumConcurrentHandlers: Router-wide normal invocation cap.
+    ///   - maximumDefinitionBytes: Registration JSON bound.
+    ///   - limits: Existing interaction decoder limits.
+    ///   - serializesPerShard: Preserves normal shard order when true; private refusals remain independent.
+    ///   - deadlinePolicy: Explicit initial-handler ceiling and closed prompt observer.
+    ///   - failurePolicy: Existing fail-fast or isolated invocation failure choice.
+    ///   - failureObserver: Existing safe failure diagnostic observer.
+    ///   - timing: Optional scalar timing sink.
+    ///   - intervals: Optional detailed owner timing sink.
+    /// - Throws: Invalid deadline/local limit pairing or existing catalog/configuration failure.
+    public init(applicationID: ApplicationID, commands: CompiledCommands, services: BotServiceAdapter<C>,
+        clock: C, admission: InteractionAcknowledgementAdmission, guildID: GuildID? = nil,
+        configuration: GatewayEventHandlerConfiguration = try! .init(), authority: GatewayHandlerAuthority? = nil,
+        maximumPendingInteractions: Int = 256, maximumPendingBytes: Int = 8 * 1_024 * 1_024,
+        maximumConcurrentHandlers: Int = 64, maximumDefinitionBytes: Int = 1_048_576,
+        limits: JSONLimits = .default, serializesPerShard: Bool,
+        deadlinePolicy: GatewayInteractionDeadlinePolicy,
+        failurePolicy: GatewayInvocationFailurePolicy = .failFast, failureObserver: BotFailureObserver? = nil,
+        timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil) throws {
+        guard deadlinePolicy.maximumInitialHandlers <= configuration.maximumConcurrentHandlers else {
+            throw DiscordError.validation(.invalidValue)
+        }
+        self.applicationID = applicationID
+        self.services = services
+        self.clock = InteractionClock(clock)
+        transportClock = clock
+        self.admission = admission
+        self.limits = limits
+        overloadPolicy = .queue
+        self.deadlinePolicy = deadlinePolicy
+        initialTickets = GatewayInitialHandlerTickets(maximum: deadlinePolicy.maximumInitialHandlers)
+        self.failurePolicy = failurePolicy
+        self.failureObserver = failureObserver
+        self.timing = timing
+        self.intervals = intervals
+        router = try commands.makeRouter(maximumConcurrentHandlers: maximumConcurrentHandlers)
+        reconciler = try CommandReconciler(applicationID: applicationID, guildID: guildID,
+            definitions: commands.definitions, maximumDefinitionBytes: maximumDefinitionBytes)
+        hub = GatewayEventHub(configuration: try .init(maximumSubscriptions: 1,
+            maximumBufferedEvents: maximumPendingInteractions, maximumBufferedBytes: maximumPendingBytes,
+            maximumEventsPerSubscription: maximumPendingInteractions, maximumBytesPerSubscription: maximumPendingBytes))
+        dispatcher = GatewayEventHandlerDispatcher(configuration: configuration, authority: authority,
+            serializesPerShard: serializesPerShard, timing: timing, intervals: intervals)
+    }
+
     /// Explicitly reconciles this catalog through the existing bot REST service and managed-name owner.
     /// - Parameter deadline: Optional overall deadline in the shared REST clock domain, default nil.
     /// - Returns: Existing unchanged/upsert report; unmanaged commands are preserved.
@@ -273,7 +342,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             let subscription = try await hub.subscribe()
             self.subscription = subscription
             DiscordLog.makeLogger("bot.interactions").trace("Private Gateway interaction subscription acquired", metadata: ["dk.event": "bot_dsl.interactions.subscription_acquired"])
-            try await client.setInteractionHandler { event in try await self.receive(event) }
+            try await client.setInteractionHandler({ event in try await self.receive(event) },
+                mode: deadlinePolicy == nil ? .serial : .split)
             DiscordLog.makeLogger("bot.interactions").trace("Private trusted client interaction receiver installed", metadata: ["dk.event": "bot_dsl.interactions.receiver_installed"])
             try Task.checkCancellation()
             guard !stopped else { throw CancellationError() }
@@ -293,6 +363,11 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         try Task.checkCancellation()
         guard !stopped else { throw CancellationError() }
         guard event.elapsedSinceReceipt != nil else { throw GatewayInteractionFailure.untrustedEvent }
+        if deadlinePolicy != nil {
+            guard event.readyAtReceipt == true, event.projectionAdmission != nil else {
+                throw GatewayInteractionFailure.untrustedEvent
+            }
+        }
         guard event.opcode == 0, event.name == "INTERACTION_CREATE" else { return }
         let publication = await hub.publish(event)
         guard publication.delivered == 1, publication.terminated == 0 else {
@@ -323,7 +398,14 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             let admission = self.admission, router = self.router, limits = self.limits
             let policy = failurePolicy, observer = failureObserver, timing = self.timing, intervals = self.intervals
             let overload = try makeOverload()
+            let deadline: GatewayEventHandlerDeadline?
+            if deadlinePolicy != nil { deadline = try makeDeadline() }
+            else { deadline = nil }
             let task = Task {
+                if let deadline {
+                    try await dispatcher.run(subscription: subscription, deadline: deadline)
+                    return
+                }
                 try await dispatcher.run(subscription: subscription, overload: overload) { event in
                     do {
                         DiscordLog.makeLogger("bot.interactions").trace("Decoding trusted Gateway interaction envelope", metadata: ["dk.event": "bot_dsl.interactions.decoding"])
@@ -405,6 +487,308 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         }
         await cancel()
         DiscordLog.makeLogger("bot.interactions").info("Trusted Gateway interaction dispatcher stopped", metadata: ["dk.event": "bot_dsl.interactions.stopped"])
+    }
+
+    /// Builds the package's nonqueuing path without changing legacy overload behavior.
+    /// - Returns: Bound private preflight, normal execution and one-slot refusal callbacks.
+    /// - Throws: Invalid configuration if this method is called without an explicit deadline policy.
+    private func makeDeadline() throws -> GatewayEventHandlerDeadline {
+        guard let deadlinePolicy, initialTickets != nil else {
+            throw DiscordError.validation(.invalidValue)
+        }
+        let observer = deadlinePolicy.observer
+        return GatewayEventHandlerDeadline(preflight: { event in
+            try await self.deadlinePreflight(event)
+        }, handle: { event in
+            try await self.deadlineHandle(event)
+        }, refuse: { event, reason in
+            try await self.deadlineRefuse(event, reason: reason)
+        }, unserved: { reason in
+            observer?(GatewayInteractionDeadlineOutcome(reason: Self.deadlineReason(reason), delivery: nil))
+        })
+    }
+
+    /// Validates one private event's immutable route and typed command shape before any normal or busy effect.
+    /// - Parameter event: Client-owned split-intake copy with original socket receipt observation.
+    /// - Returns: Exact application-owned interaction, progress capability and current age.
+    /// - Throws: Untrusted, malformed, foreign or invalid command/menu input without creating a callback.
+    private func deadlineInput(_ event: GatewayEvent) throws
+        -> (Interaction, GatewayProjectionAdmission, Duration) {
+        guard event.opcode == 0, event.name == "INTERACTION_CREATE", event.readyAtReceipt == true,
+              let progress = event.projectionAdmission,
+              let age = event.elapsedSinceReceipt, age >= .zero else {
+            throw GatewayInteractionFailure.untrustedEvent
+        }
+        guard let dispatch = try event.decodeDispatch(limits: limits),
+              case .interactionCreate(let interaction) = dispatch else {
+            throw GatewayInteractionFailure.untrustedEvent
+        }
+        guard interaction.applicationID == applicationID else { throw GatewayInteractionFailure.wrongApplication }
+        if interaction.type.knownValue != nil, interaction.type.knownValue != .ping,
+           CommandRouteKey.incoming(interaction) == nil {
+            throw DiscordError.validation(.invalidValue)
+        }
+        if interaction.type.knownValue == .applicationCommand,
+           case .value(.command(let data)) = interaction.data,
+           data.type.knownValue == .user || data.type.knownValue == .message {
+            try validateContextMenuInvocation(data)
+        }
+        return (interaction, progress, age)
+    }
+
+    /// Checks whether a validated command has the exact fixed-message refusal shape.
+    /// - Parameter interaction: Application-owned typed invocation already checked for menu target shape.
+    /// - Returns: True only for slash, user-menu and message-menu commands.
+    private nonisolated static func supportsBusyRefusal(_ interaction: Interaction) -> Bool {
+        guard interaction.type.knownValue == .applicationCommand,
+              case .value(.command(let data)) = interaction.data else { return false }
+        switch data.type.knownValue {
+        case .chatInput, .user, .message: return true
+        default: return false
+        }
+    }
+
+    /// Makes one prompt receipt and predecessor decision before dispatcher capacity is claimed.
+    /// - Parameter event: Private split-ingestion event; public copies have no capability and fail closed.
+    /// - Returns: Normal admission, one busy refusal, or a counted unserved result.
+    /// - Throws: Untrusted, foreign, malformed or unmatched input before business logic.
+    private func deadlinePreflight(_ event: GatewayEvent) async throws -> GatewayEventHandlerPreflight {
+        _ = transportClock.now
+        _ = clock.now
+        let (interaction, progress, age) = try deadlineInput(event)
+        guard age < InteractionResponder.initialResponseWindow else { return .unserved(.expiredBeforeExecution) }
+        guard interaction.type.knownValue != nil, interaction.type.knownValue != .ping else {
+            return .unserved(.unsupportedRefusal)
+        }
+        guard let key = CommandRouteKey.incoming(interaction), await router.contains(key) else {
+            if interaction.type.knownValue == .applicationCommandAutocomplete ||
+                interaction.type.knownValue == .modalSubmit {
+                return .unserved(.unsupportedRefusal)
+            }
+            throw GatewayInteractionFailure.unmatchedCommand
+        }
+        let observed = await progress.observe()
+        guard observed.valid else { return .unserved(.invalidGeneration) }
+        guard let currentAge = event.elapsedSinceReceipt, currentAge >= .zero else {
+            throw GatewayInteractionFailure.untrustedEvent
+        }
+        guard currentAge < InteractionResponder.initialResponseWindow else {
+            return .unserved(.expiredBeforeExecution)
+        }
+        if observed.completed < progress.requiredPredecessor {
+            return Self.supportsBusyRefusal(interaction) ? .refuse(.predecessorIncomplete) :
+                .unserved(.unsupportedRefusal)
+        }
+        return .normal
+    }
+
+    /// Executes one already local/shared-admitted task after exact initial and router claims.
+    /// - Parameter event: Validated private event carried by the dispatcher.
+    /// - Returns: Nil after normal completion, or a reason that requires one refusal/unserved decision.
+    /// - Throws: Terminal owner or unrecovered invocation failure after all partial claims unwind.
+    private func deadlineHandle(_ event: GatewayEvent) async throws -> GatewayEventHandlerDeadlineReason? {
+        switch try await deadlinePreflight(event) {
+        case .normal: break
+        case .refuse(let reason), .unserved(let reason): return reason
+        }
+        _ = transportClock.now
+        let responseNow = clock.now
+        let (interaction, progress, age) = try deadlineInput(event)
+        let receivedAt = responseNow - age
+        let key = try requireRoute(interaction)
+        guard let tickets = initialTickets else { throw DiscordError.validation(.invalidValue) }
+        guard let ticket = await tickets.reserve() else { return .initialHandlersFull }
+        let reservation: CommandRouterReservation
+        do {
+            guard let claimed = try await router.reserve(key) else { throw GatewayInteractionFailure.unmatchedCommand }
+            reservation = claimed
+        } catch {
+            await tickets.release(ticket)
+            if (error as? DiscordError) == .validation(.limitExceeded) { return .routerFull }
+            throw error
+        }
+        let lifetime = GatewayInvocationLifetime()
+        do {
+            let transportOrigin = transportClock.now
+            let responseOffset = clock.now
+            guard let currentAge = event.elapsedSinceReceipt, currentAge >= .zero else {
+                throw GatewayInteractionFailure.untrustedEvent
+            }
+            let deadlines = InteractionDeadlines(
+                initial: transportOrigin.advanced(by: InteractionResponder.initialResponseWindow - currentAge),
+                token: transportOrigin.advanced(by: .seconds(900) - currentAge))
+            timing?.record(.gatewayReceiveToAdmission, elapsed: currentAge)
+            let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
+                clock: clock, sink: services.responseSink(for: interaction, deadlines: deadlines),
+                admission: admission, receivedAt: responseOffset - currentAge, timing: timing, intervals: intervals)
+            let responseClock = clock
+            if timing != nil, let admittedAt = OperationTimingScope.gatewayAdmission {
+                await responder.installGatewayTiming(receiptAge: { responseClock.now - receivedAt }, admittedAt: admittedAt)
+            }
+            await responder.installInitialConfirmation { await tickets.release(ticket) }
+            let check = Self.executionAdmission(clock: clock, receivedAt: receivedAt,
+                progress: progress, responder: responder, lifetime: lifetime)
+            let context = try InteractionContext(interaction: interaction, deliveryMode: .gateway,
+                responder: responder, executionAdmission: check)
+            try await context.checkExecutionAdmission()
+            let matched = try await InteractionFailureScope.$captureOperationFailures.withValue(true) {
+                try await router.route(context, reserved: reservation)
+            }
+            guard matched else {
+                throw GatewayInteractionFailure.unmatchedCommand
+            }
+            lifetime.finish()
+            await router.release(reservation)
+            await tickets.release(ticket)
+            return nil
+        } catch {
+            lifetime.finish()
+            await router.release(reservation)
+            await tickets.release(ticket)
+            let original = (error as? InteractionOperationFailure)?.underlying ?? error
+            if (original as? GatewayInteractionFailure) == .expiredBeforeExecution { return .expiredBeforeExecution }
+            if (original as? GatewayInteractionFailure) == .invalidGeneration { return .invalidGeneration }
+            try reportDeadlineFailure(error)
+            return nil
+        }
+    }
+
+    /// Builds the actual repeated effect fence used by policy, router and every typed handler.
+    /// - Parameters:
+    ///   - clock: Stable responder clock origin shared with original receipt age.
+    ///   - receivedAt: Original receipt offset; no queued operation can move it forward.
+    ///   - progress: Private run/shard predecessor and generation capability.
+    ///   - responder: Unique callback state owner, including confirmed deferral and token expiry.
+    ///   - lifetime: Synchronously invalidated bounded handler owner.
+    /// - Returns: Sendable recheck with no new effect, timer or replay authority.
+    internal nonisolated static func executionAdmission(clock: InteractionClock, receivedAt: Duration,
+        progress: GatewayProjectionAdmission, responder: InteractionResponder,
+        lifetime: GatewayInvocationLifetime) -> @Sendable () async throws -> Void {
+        {
+            try Task.checkCancellation()
+            guard lifetime.isLive() else { throw CancellationError() }
+            let position = await progress.observe()
+            guard position.valid, position.completed >= progress.requiredPredecessor else {
+                throw GatewayInteractionFailure.invalidGeneration
+            }
+            let state = await responder.snapshot()
+            let now = clock.now
+            switch state {
+            case .pending:
+                guard now < receivedAt + InteractionResponder.initialResponseWindow else {
+                    throw GatewayInteractionFailure.expiredBeforeExecution
+                }
+            case .acknowledged:
+                guard now < receivedAt + .seconds(900) else { throw InteractionLifecycleError.tokenExpired }
+            case .acknowledging: throw InteractionLifecycleError.initialResponseInFlight
+            case .indeterminate: throw InteractionLifecycleError.indeterminateAcknowledgement
+            case .expired:
+                if now >= receivedAt + .seconds(900) { throw InteractionLifecycleError.tokenExpired }
+                throw GatewayInteractionFailure.expiredBeforeExecution
+            }
+            try Task.checkCancellation()
+            guard (await progress.observe()).valid, lifetime.isLive() else {
+                throw GatewayInteractionFailure.invalidGeneration
+            }
+        }
+    }
+
+    /// Extracts the exact route key from a previously validated typed interaction.
+    /// - Parameter interaction: Application-owned input checked by `deadlineInput`.
+    /// - Returns: Complete bounded route identity.
+    /// - Throws: Invalid-value if the route shape changed unexpectedly.
+    private nonisolated func requireRoute(_ interaction: Interaction) throws -> CommandRouteKey {
+        guard let key = CommandRouteKey.incoming(interaction) else { throw DiscordError.validation(.invalidValue) }
+        return key
+    }
+
+    /// Applies the established isolated-invocation policy only after all normal credits are released.
+    /// - Parameter error: Original route, handler or response failure with optional operation stage.
+    /// - Throws: Terminal original failure with its safe stage observation.
+    private func reportDeadlineFailure(_ error: any Error) throws {
+        let operation = error as? InteractionOperationFailure
+        let original = operation?.underlying ?? error
+        if original is CancellationError { throw original }
+        let stage: BotFailureStage = switch operation?.stage {
+        case .preparation, .none: .interactions
+        case .handler: .handler
+        case .acknowledgement: .acknowledgement
+        case .continuation: .continuation
+        }
+        let diagnosticSource: any Error = switch operation?.ownerFailure {
+        case .rateLimit(let failure): failure
+        case .transport(let failure): failure
+        case .none: original
+        }
+        let diagnostic = BotFailureDiagnostic(classifying: diagnosticSource, stage: stage)
+        failureObserver?(diagnostic)
+        if failurePolicy == .continueInvocations, operation?.ownerFailure == nil,
+           Self.canContinue(original, stage: operation?.stage), !Task.isCancelled {
+            Self.logInvocation(diagnostic)
+            return
+        }
+        throw BotFailureObservationError(original: original, diagnostic: diagnostic)
+    }
+
+    /// Attempts one existing fixed busy callback while retaining the first admission reason.
+    /// - Parameters:
+    ///   - event: Private interaction already counted by the dispatcher refusal child.
+    ///   - reason: First normal admission obstruction, preserved through response delivery.
+    /// - Throws: Terminal owner or transport failure after callback cleanup.
+    private func deadlineRefuse(_ event: GatewayEvent, reason: GatewayEventHandlerDeadlineReason) async throws {
+        guard let policy = deadlinePolicy else { throw DiscordError.validation(.invalidValue) }
+        let outcomeReason = Self.deadlineReason(reason)
+        if reason == .expiredBeforeExecution || reason == .invalidGeneration || reason == .unsupportedRefusal {
+            policy.observer?(GatewayInteractionDeadlineOutcome(reason: outcomeReason, delivery: nil))
+            return
+        }
+        let transportOrigin = transportClock.now
+        let responseNow = clock.now
+        let (interaction, progress, age) = try deadlineInput(event)
+        guard Self.supportsBusyRefusal(interaction) else {
+            policy.observer?(GatewayInteractionDeadlineOutcome(reason: outcomeReason, delivery: nil))
+            return
+        }
+        guard age < InteractionResponder.initialResponseWindow else {
+            policy.observer?(GatewayInteractionDeadlineOutcome(reason: outcomeReason, delivery: .expired))
+            return
+        }
+        guard (await progress.observe()).valid else {
+            policy.observer?(GatewayInteractionDeadlineOutcome(reason: outcomeReason, delivery: nil))
+            return
+        }
+        let deadline = transportOrigin.advanced(by: InteractionResponder.initialResponseWindow - age)
+        let tokenDeadline = transportOrigin.advanced(by: .seconds(900) - age)
+        let evidence = HTTPSubmissionEvidence()
+        let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway, clock: clock,
+            sink: services.refusalSink(for: interaction,
+                deadlines: InteractionDeadlines(initial: deadline, token: tokenDeadline), evidence: evidence), admission: admission,
+            receivedAt: responseNow - age, intervals: intervals)
+        let message = try InteractionMessageCreate(content: .value("The bot is busy. Try again shortly."),
+            allowedMentions: .value(MessageAllowedMentions(parse: [])), flags: .value(.ephemeral))
+        try await Self.sendBusy(message, responder: responder, evidence: evidence, clock: transportClock,
+            deadline: deadline, observe: { delivery in
+                policy.observer?(GatewayInteractionDeadlineOutcome(reason: outcomeReason, delivery: delivery))
+            }, failureObserver: failureObserver)
+    }
+
+    /// Converts a package-only scheduler reason to its public content-free observation.
+    /// - Parameter reason: First scheduling or proof obstruction.
+    /// - Returns: Corresponding stable public category.
+    private nonisolated static func deadlineReason(_ reason: GatewayEventHandlerDeadlineReason)
+        -> GatewayInteractionDeadlineReason {
+        switch reason {
+        case .predecessorIncomplete: .predecessorIncomplete
+        case .serialShardOccupied: .serialShardOccupied
+        case .localHandlersFull: .localHandlersFull
+        case .sharedHandlersFull: .sharedHandlersFull
+        case .routerFull: .routerFull
+        case .initialHandlersFull: .initialHandlersFull
+        case .retainedCapacity: .retainedCapacity
+        case .expiredBeforeExecution: .expiredBeforeExecution
+        case .invalidGeneration: .invalidGeneration
+        case .unsupportedRefusal: .unsupportedRefusal
+        }
     }
 
     /// Creates a refusal policy for this single run, retaining only the existing immutable service authorities.
@@ -607,6 +991,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     internal func snapshot() async -> GatewayInteractionSnapshot {
         let queue = await hub.snapshot()
         return GatewayInteractionSnapshot(activeHandlers: await router.activeHandlerCount,
+            initialHandlers: await initialTickets?.count() ?? 0,
             bufferedEvents: queue.bufferedEvents, bufferedBytes: queue.bufferedBytes, subscriptions: queue.subscriptions)
     }
 

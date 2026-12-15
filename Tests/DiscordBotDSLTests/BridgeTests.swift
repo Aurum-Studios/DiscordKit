@@ -237,6 +237,32 @@ private actor BridgeSocket: WebSocketConnection {
 /// Proves trusted admission, existing HTTP response ownership and bounded cancellation with offline scripts.
 @Suite("Gateway interaction bridge", .timeLimit(.minutes(1)))
 struct BridgeTests {
+    /// Public publication preserves receipt age but cannot borrow the split path's private capability.
+    /// - Throws: Synthetic envelope, policy or unexpected queue admission failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func deadlinePublicCopyCannotEnterPrivateReceiver() async throws {
+        let fixture = try BridgeFixture()
+        let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9),
+            commands: fixture.commands { _ in Issue.record("Public copy entered business routing") },
+            services: fixture.services, clock: fixture.clock, admission: fixture.admission,
+            serializesPerShard: true, deadlinePolicy: .init(maximumInitialHandlers: 1))
+        let envelope = try GatewayEnvelope(.text("{\"op\":0,\"s\":1,\"t\":\"INTERACTION_CREATE\",\"d\":\(BridgeFixture.interactionJSON())}"),
+            maximumBytes: 1_048_576)
+        let privateEvent = GatewayEvent(shard: try .init(botID: .init(rawValue: 42),
+            topologyGeneration: 0, index: 0, count: 1), envelope: envelope,
+            receiptAge: { .zero }, readyAtReceipt: true)
+            .forPrivateAdmission(GatewayProjectionAdmission(requiredPredecessor: 0,
+                observe: { (0, true) }))
+        let publicEvent = privateEvent.forPublicPublication()
+        #expect(publicEvent.elapsedSinceReceipt == .zero)
+        #expect(publicEvent.projectionAdmission == nil)
+        await #expect(throws: GatewayInteractionFailure.untrustedEvent) {
+            try await adapter.receive(publicEvent)
+        }
+        #expect(await adapter.snapshot().bufferedEvents == 0)
+        await adapter.cancel()
+    }
+
     /// Stop cancels and joins either a provisional private offer or the active ordered projection.
     /// - Parameter holdPrivate: True suspends trusted transfer; false suspends READY projection.
     /// - Throws: Unexpected socket, cancellation or retained queue resource.

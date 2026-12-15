@@ -23,7 +23,7 @@
   "inventory": {
     "level": "declared-targets-and-existing-planner-suites; not discovered test leaves",
     "rootManifest": "Package.swift",
-    "rootManifestSHA256": "7519f3a9fc27de213b0a996d67023f9ec627d417b043a2a003f7b3cba7668b14",
+    "rootManifestSHA256": "424a40c15e5ecda8957e794be2da628f18e0a3434b20f0ee97ca5df1df38b54e",
     "rootTargets": [
       "DiscordActivitiesTests",
       "DiscordApplePlatformTests",
