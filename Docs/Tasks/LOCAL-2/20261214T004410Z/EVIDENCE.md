@@ -2110,3 +2110,102 @@ owner under the coordinator's aggregate budget; release after the combined
 local gate. Compact exact logs and the source preflight receipt remain in
 `/private/tmp/local2-t12-*`. No T12-owned compiler, test, server or watcher
 remained active. T13 follows on the same clean `impl/LOCAL2` lineage.
+
+## Phase 3 T13 — retained Resume and readiness age
+
+**AC-R06 and AC-Q01.** The clean T12 records predecessor was
+`212e4dccc69fdaaad778dcce3ad9f63165dd97a0` on the approved-base
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de` lineage. The coherent
+source, tests and same-phase API/guide commit is
+`3db3b08708514c26cdafea6b130a20c41fabd63e` (tree
+`43a79c7cd4c63ab9094822b9b62ce5ecb5feca00`). A docs-only
+correction to an older lease symbol link in the affected GatewayLifecycle
+guide follows at `7d9e73c3c90b750cea23d22d196a68090120db66` (tree
+`5b018e4efb64e4cd67881938dd71e5e05e686523`); no product source,
+tests, manifest or build input changed in that descendant.
+
+The test-only red `failedDialRetainsResume` used one Identify with an exact
+zero-refill startup snapshot, READY, last dispatch sequence two, opcode 7,
+two pre-socket dial failures and a final successful connection. A finite
+script recorded all attempted URLs and settled either the final Resume send
+or the run failure, so the red witness could not wait indefinitely. On the
+clean T12 predecessor plus that test-only diff, the native plan selector
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel --scratch-path
+/private/tmp/local2-t10-native-green-build --filter
+'GatewayRuntimeTests|GatewayStartupTests|GatewayReconnectBudgetTests'`
+ran **54 tests in four suites**, with **two expected issues only in the new
+control**: no opcode-6 Resume and replacement URLs reverted to the initial
+host. Red log `/private/tmp/local2-t13-red.log`, SHA-256
+`ea9ff8e4fabf3085027d572cfe9d4eebce6adcea390e6b7cf7e76573930c6158`.
+
+The repair distinguishes an absent socket from an established generic socket
+in `connectionLoop`: a failed dial cannot invalidate a previously validated
+session ID, last sequence or Resume URL. Generic established cleanup,
+non-resumable opcode 9 and close-code Identify policy remain in force. The
+first successful replacement sends Resume with sequence two, all three
+replacements target the validated Resume host, and the coordinator still
+reports zero Identify starts. No session material or retry payload is logged.
+
+`GatewayShardSnapshot.awaitingReadyFor` begins only after the current
+Identify or Resume adapter write succeeds. It is nil before that write,
+after READY/RESUMED and at retirement. The caller-selected positive
+`isReadinessDelayed(after:)` threshold includes equality; nonpositive
+thresholds return false. Two parameter cases delivered **180 ACKs** while
+holding READY or RESUMED and advancing the shared `ManualClock` by 180
+seconds: phase remained identifying/resuming on the same generation, the
+age reached exactly 180 seconds and no second Identify was reserved. A
+quiet READY shard had nil waiting age after the same advance. Held auth-send
+cases forced READY or RESUMED before adapter confirmation; the later
+adapter return left the sampled waiting age nil. The test gate proves that
+ordering at the adapter, while the exact scheduling of the shard's post-send
+continuation is not independently instrumented. The source guards the
+phase/generation before setting age. An Identify retired without READY also
+cleared its age. No timeout-driven Identify loop was introduced.
+
+| Exact-`3db3b08` offline check | Result | Log SHA-256 |
+| --- | --- | --- |
+| Native T13 plan selector | 58 tests, four suites, zero issues/skips | `/private/tmp/local2-t13-exact-native.log` `c470aeec89f73f38eaf4773a2f15fd34f9f3e38114840a0b15d7aaaf6dc03085` |
+| Default T13 same filter | 58 tests, four suites, zero issues/skips | `/private/tmp/local2-t13-exact-default.log` `7d31636d41e775d3f912b52067f4f3ae72c5cf42738ff7fd321d4ce77ccf6702` |
+| Native T11 retirement/client/admission selector | 92 tests, six suites, zero issues/skips | `/private/tmp/local2-t13-exact-t11.log` `9b28ab4298514b0d6f9a77d875550671a6d29a52f1ca2fd78ab2e1345aea1e09` |
+| Native T12 lease selector | 39 tests, three suites, zero issues/skips | `/private/tmp/local2-t13-exact-t12.log` `1b2349467940a31fa97dd3289cfaf987f4e62e8f7db9494ca081d746249d198b` |
+| Native Gateway protocol/close-code selector | 10 tests, one suite, zero issues/skips; includes 4007/4009 | `/private/tmp/local2-t13-exact-protocol.log` `c2e55d0c2db1580e0edf76528eb9dd09e87ba587f828e522f6187c650d26ce2f` |
+
+The T13 selector includes existing direct Resume, true/false invalidation,
+finite retry and cancellation-during-backoff controls. The T11 selector
+also covers the private interaction admission fence. These selectors keep
+T03 submission uncertainty and T07/T08 admission behavior in their
+existing paths; the combined Phase 3 and full-root gates remain separate.
+Native SwiftPM emitted its known `--build-system native` deprecation warning.
+These are local macOS arm64, Apple Swift 6.4.2, Xcode 27.2,
+scripted/injected-clock results; Linux, devices, hosted CI, external stores,
+live Discord and prolonged wall-clock qualification remain unverified.
+
+On the unchanged `3db3b08` source tree before commit, source preflight
+passed **12 components and 34 declared root targets**, without discovered
+test leaves or SwiftPM graph evaluation; DocC examples verified **32
+listings**, copyright coverage **202 inline and 4,466 central/independent**
+files, and whitespace checks passed. The same checks were repeated on the
+exact docs-only descendant below.
+
+The first merged DocC attempt at `3db3b08` failed on an unqualified
+cross-module `ShardLeaseStore` symbol link in the earlier T12 paragraph of
+GatewayLifecycle; its log `/private/tmp/local2-t13-docc.log` has SHA-256
+`ab5cf764b2e87e47afd29f033597ffc8c9aa45e01e54833913502ebba34ef98e`.
+The one-line docs-only `7d9e73c` correction changed that unresolved symbol
+markup to code formatting. The strict native archive then built **36
+public-module archives** at that exact docs tip; log
+`/private/tmp/local2-t13-docc-fixed.log`, SHA-256
+`cea148c988d290bd004d26fc6cfae6a9420cf496294ad0f8c4fc2696ba5f6459`.
+Rendered GatewayShardSnapshot navigation and HTML contained both
+`awaitingReadyFor` and `isReadinessDelayed(after:)`. Exact-docs-tip offline
+Knowledge Base verification checked **30 source documents and 40 planned
+pages, zero link warnings and zero working-copy drift**. The repeated
+preflight, examples, copyright and Git checks passed on `7d9e73c`.
+
+The DocC archive occupied 254 MiB in owned temporary output and is released
+after recording this compact receipt. Root `.build` was about 2.0 GiB,
+compatible native Swift scratch 1.7 GiB and default scratch 2.6 GiB, with
+269 GiB host space free. The shared cache roots remain assigned to the
+Phase 3 coordinator until the combined gate; they are not T13-disposable
+output. T14 / AC-R12 follows on the same clean implementation lineage.

@@ -468,3 +468,24 @@ as compatible Phase 3 caches under the coordinator's ownership; release them
 after the combined local gate. Standard `main` remains clean at the approved
 base. No tracker, provider, push, integration, publication, deployment,
 consumer, Phase 4 or release action is included.
+
+## Phase 3 T13 local implementation
+
+T13 / AC-R06 and AC-Q01 followed clean T12 records tip
+`212e4dccc69fdaaad778dcce3ad9f63165dd97a0` in the existing
+`impl/LOCAL2` worktree. Its source, tests and affected documentation are
+committed at `3db3b08708514c26cdafea6b130a20c41fabd63e`, tree
+`43a79c7cd4c63ab9094822b9b62ce5ecb5feca00`. The affected Gateway
+DocC guide has a one-line documentation-only correction at
+`7d9e73c3c90b750cea23d22d196a68090120db66`, tree
+`5b018e4efb64e4cd67881938dd71e5e05e686523`.
+The [T13 receipt](EVIDENCE.md#phase-3-t13--retained-resume-and-readiness-age)
+records the red failed-dial witness, exact-source native/default selectors,
+T11/T12/protocol regressions, 180-ACK readiness controls, strict 36-module
+DocC archive at the docs tip, local limits and owned resource disposition.
+
+The next authorized task is T14 / AC-R12. Keep `impl/LOCAL2` and this lineage
+for T14 and the combined Phase 3 local gate. Standard `main` remains clean
+at approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+No tracker, provider, push, integration, publication, deployment, consumer,
+Phase 4 or release work is included.
