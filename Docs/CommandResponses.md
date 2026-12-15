@@ -89,6 +89,17 @@ messages, mutation replay or a second initial acknowledgement. A failure after d
 can therefore leave the loading response outstanding; applications choose their
 explicit recovery policy through the existing low-level APIs.
 
+For low-level HTTP handlers that explicitly select `InteractionAutoDeferPolicy`,
+the responder arbitrates a timer wake against handler completion on its actor.
+It claims a pending initial slot before suspension. Once claimed, the wrapper
+joins callback delivery under the original receipt cutoff even if the handler
+returns first; successful delivery then returns the handler result or its
+original error. A failed callback wins over a simultaneous handler failure,
+with a closed secondary failure category in diagnostics. Owner cancellation
+joins both children before propagating. If the inline response slot was
+consumed, the HTTP application cannot emit a second 500 response. A manual
+response that already claimed the slot suppresses the timer.
+
 The responder enforces the initial three-second deadline and fifteen-minute token
 lifetime using its injected clock. An indeterminate send is not proof of failure;
 do not retry it blindly. Continuation overlap, expiry and resource cleanup retain

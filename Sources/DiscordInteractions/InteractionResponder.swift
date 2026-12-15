@@ -45,6 +45,15 @@ public struct InteractionAutoDeferPolicy: Sendable, Equatable {
 /// Receipt time is captured explicitly, construction performs no I/O, and handler/cache work never runs on
 /// a Gateway control executor. No method extends token life or reconciles an ambiguous submission silently.
 public actor InteractionResponder: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// Immutable callback material and claim-local proof reserved before actor suspension.
+    private struct InitialResponseClaim: Sendable {
+        /// Validated trigger kind used by the sole delivery sink.
+        let kind: InteractionType
+        /// Complete callback serialization already charged to admission.
+        let encodedResponse: Data
+        /// Fresh normal-REST proof, or nil for a conservative custom sink.
+        let evidence: HTTPSubmissionEvidence?
+    }
     /// Original-receipt window shared with exact-token transport admission.
     package static let initialResponseWindow: Duration = .seconds(3)
     private nonisolated let interaction: Interaction
@@ -141,34 +150,19 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
     }
 
     /// Performs existing initial-response ownership while its enclosing interval retains the caller context.
-    /// - Parameter response: Typed callback validated before admission and sink entry.
+    /// - Parameters:
+    ///   - response: Typed callback validated before admission and sink entry.
+    ///   - claimed: Existing synchronous auto-defer claim, or nil for an ordinary manual response.
     /// - Throws: The original lifecycle, admission or sink failure after releasing acknowledgement ownership.
     /// The complete serialization is retained once across admission and built-in inline/REST delivery;
     /// initial ownership is reserved before the first suspension and bytes are charged without estimation.
-    private func performResponse(_ response: InteractionResponse) async throws {
+    private func performResponse(_ response: InteractionResponse, claimed: InitialResponseClaim? = nil) async throws {
         let responseStarted = timing?.instant()
         DiscordLog.makeLogger("interactions.response").debug("Initial response processing started", metadata: ["dk.event": "interactions.response.started", "dk.callback_type": .stringConvertible(response.type.rawValue)])
         do {
-            try Task.checkCancellation()
-            try validateReceipt()
-            updateExpiry()
-            switch state {
-            case .pending: break
-            case .acknowledging: throw InteractionLifecycleError.initialResponseInFlight
-            case .acknowledged: throw InteractionLifecycleError.alreadyAcknowledged
-            case .indeterminate: throw InteractionLifecycleError.indeterminateAcknowledgement
-            case .expired: throw InteractionLifecycleError.deadlineExceeded
-            }
-            guard let kind = interaction.type.knownValue else { throw InteractionLifecycleError.unsupportedInteraction }
-            if response.type == .deferredUpdateMessage || response.type == .updateMessage {
-                guard case .value = interaction.message else { throw InteractionLifecycleError.originalResponseUnavailable }
-            }
-            let encodedResponse = try response.jsonValue(interactionType: kind).serialized()
+            let claim = try claimed ?? claimInitialResponse(response)
+            let kind = claim.kind, encodedResponse = claim.encodedResponse, evidence = claim.evidence
             let bytes = encodedResponse.count
-            DiscordLog.makeLogger("interactions.response").trace("Initial response validated and encoded", metadata: ["dk.event": "interactions.response.validated", "dk.bytes": .stringConvertible(bytes)])
-            let evidence = sink.initialSubmissionEvidence?()
-            state = .acknowledging
-            DiscordLog.makeLogger("interactions.response").trace("Initial interaction response reserved", metadata: ["dk.event": "interactions.response.reserved"])
             let reservation: UUID
             let admissionInterval = intervals?.begin(.interactionResponse, stage: .admission)
             do {
@@ -237,6 +231,33 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
             }
             throw error
         }
+    }
+
+    /// Validates and claims the sole callback slot without an actor suspension.
+    /// - Parameter response: Typed callback checked against this interaction before serialization.
+    /// - Returns: Exact encoded bytes and fresh evidence for the claimed delivery.
+    /// - Throws: Cancellation, receipt/lifecycle or callback validation failure without claiming a slot.
+    private func claimInitialResponse(_ response: InteractionResponse) throws -> InitialResponseClaim {
+        try Task.checkCancellation()
+        try validateReceipt()
+        updateExpiry()
+        switch state {
+        case .pending: break
+        case .acknowledging: throw InteractionLifecycleError.initialResponseInFlight
+        case .acknowledged: throw InteractionLifecycleError.alreadyAcknowledged
+        case .indeterminate: throw InteractionLifecycleError.indeterminateAcknowledgement
+        case .expired: throw InteractionLifecycleError.deadlineExceeded
+        }
+        guard let kind = interaction.type.knownValue else { throw InteractionLifecycleError.unsupportedInteraction }
+        if response.type == .deferredUpdateMessage || response.type == .updateMessage {
+            guard case .value = interaction.message else { throw InteractionLifecycleError.originalResponseUnavailable }
+        }
+        let encodedResponse = try response.jsonValue(interactionType: kind).serialized()
+        DiscordLog.makeLogger("interactions.response").trace("Initial response validated and encoded", metadata: ["dk.event": "interactions.response.validated", "dk.bytes": .stringConvertible(encodedResponse.count)])
+        let evidence = sink.initialSubmissionEvidence?()
+        state = .acknowledging
+        DiscordLog.makeLogger("interactions.response").trace("Initial interaction response reserved", metadata: ["dk.event": "interactions.response.reserved"])
+        return InitialResponseClaim(kind: kind, encodedResponse: encodedResponse, evidence: evidence)
     }
 
     /// Sends an immediate initial message. After manual/automatic defer, complete it with `editOriginal(_:)`.
@@ -370,8 +391,9 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
     /// - Parameters:
     ///   - policy: Validated receipt-relative deferral policy.
     ///   - operation: Cancellation-cooperative handler retaining its explicit response ownership.
-    /// - Returns: Handler result after the owned timer joins.
-    /// - Throws: Original handler, policy, deferral or cancellation failure.
+    /// - Returns: Handler result only after any claimed deferral and both children have joined.
+    /// - Throws: Original handler, policy, claimed-delivery or owner-cancellation failure. A claimed
+    ///   delivery failure wins over a simultaneous handler failure, which remains a closed diagnostic.
     private func performAutoDefer<Value: Sendable>(policy: InteractionAutoDeferPolicy,
         operation: @escaping @Sendable () async throws -> Value) async throws -> Value {
         let response: InteractionResponse = switch policy.mode {
@@ -401,31 +423,88 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
             DiscordLog.makeLogger("interactions.response").trace("Automatic deferral children joined", metadata: ["dk.event": "interactions.response.auto_defer_joined"])
         }
         return try await withThrowingTaskGroup(of: AutoDeferResult<Value>.self) { group in
-            group.addTask { .handled(try await operation()) }
             group.addTask {
-                try await self.clock.sleep(until: self.receivedAt + policy.delay)
-                try Task.checkCancellation()
-                try await self.autoDefer(response)
-                return .deferred
+                do { return .handled(.success(try await operation())) }
+                catch { return .handled(.failure(error)) }
+            }
+            group.addTask {
+                do {
+                    try await self.clock.sleep(until: self.receivedAt + policy.delay)
+                    return .woke
+                } catch { return .timerFailed(error) }
             }
             defer { group.cancelAll() }
-            while let result = try await group.next() {
-                if case .handled(let value) = result { return value }
+            guard let first = try await group.next() else { throw CancellationError() }
+            switch first {
+            case .handled(let result):
+                group.cancelAll()
+                while let _ = try await group.next() {}
+                try Task.checkCancellation()
+                return try result.get()
+            case .timerFailed(let error):
+                group.cancelAll()
+                while let _ = try await group.next() {}
+                try Task.checkCancellation()
+                throw error
+            case .woke:
+                try Task.checkCancellation()
+                let claim: InitialResponseClaim?
+                switch state {
+                case .pending:
+                    do { claim = try claimInitialResponse(response) }
+                    catch {
+                        group.cancelAll()
+                        while let _ = try await group.next() {}
+                        await InteractionFailureScope.record(error, at: .acknowledgement)
+                        try Task.checkCancellation()
+                        throw error
+                    }
+                    DiscordLog.makeLogger("interactions.response").trace("Automatic deferral claimed pending response", metadata: ["dk.event": "interactions.response.auto_defer_triggered"])
+                case .expired:
+                    group.cancelAll()
+                    while let _ = try await group.next() {}
+                    try Task.checkCancellation()
+                    let failure = InteractionLifecycleError.deadlineExceeded
+                    await InteractionFailureScope.record(failure, at: .acknowledgement)
+                    throw failure
+                case .acknowledging, .acknowledged:
+                    claim = nil
+                    DiscordLog.makeLogger("interactions.response").trace("Automatic deferral skipped after manual response reservation", metadata: ["dk.event": "interactions.response.auto_defer_skipped"])
+                case .indeterminate:
+                    claim = nil
+                    DiscordLog.makeLogger("interactions.response").trace("Automatic deferral suppressed after uncertain manual response", metadata: ["dk.event": "interactions.response.auto_defer_uncertain"])
+                }
+                var deliveryFailure: (any Error)?
+                if let claim {
+                    do {
+                        try await observed(.initialResponse) {
+                            try await self.performResponse(response, claimed: claim)
+                        }
+                    } catch {
+                        deliveryFailure = error
+                        group.cancelAll()
+                    }
+                }
+                var handled: Result<Value, any Error>?
+                while let next = try await group.next() {
+                    if case .handled(let result) = next { handled = result }
+                }
+                if let deliveryFailure {
+                    if case .some(.failure(let handlerFailure)) = handled {
+                        DiscordLog.makeLogger("interactions.response").warning("Automatic deferral and handler both failed", metadata: [
+                            "dk.event": "interactions.response.auto_defer_dual_failure",
+                            "dk.handler_outcome": .string(Self.diagnosticOutcomeLabel(for: handlerFailure)),
+                            "dk.handler_category": .string(Self.secondaryHandlerFailureCategory(handlerFailure)),
+                            "dk.delivery_outcome": .string(Self.diagnosticOutcomeLabel(for: deliveryFailure))])
+                    }
+                    try Task.checkCancellation()
+                    throw deliveryFailure
+                }
+                try Task.checkCancellation()
+                guard let handled else { throw CancellationError() }
+                return try handled.get()
             }
-            throw CancellationError()
         }
-    }
-
-    /// Gives the timer a best-effort initial slot without racing an already reserved/manual acknowledgement.
-    /// - Parameter response: Callback already validated against the interaction type.
-    /// - Throws: Only active pending-response delivery/admission failures; a manual winner is left untouched.
-    private func autoDefer(_ response: InteractionResponse) async throws {
-        guard state == .pending else {
-            DiscordLog.makeLogger("interactions.response").trace("Automatic deferral skipped after manual response reservation", metadata: ["dk.event": "interactions.response.auto_defer_skipped"])
-            return
-        }
-        DiscordLog.makeLogger("interactions.response").trace("Automatic deferral timer claimed pending response", metadata: ["dk.event": "interactions.response.auto_defer_triggered"])
-        try await respond(response)
     }
 
     /// Rejects impossible future receipt offsets rather than extending protocol deadlines.
@@ -565,6 +644,32 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
         }
     }
 
+    /// Reduces an arbitrary failure to one of four fixed diagnostic outcome strings.
+    /// - Parameter error: Failure whose content and dynamic description stay private.
+    /// - Returns: Only succeeded, failed, cancelled or uncertain.
+    private nonisolated static func diagnosticOutcomeLabel(for error: any Error) -> String {
+        switch intervalOutcome(for: error) {
+        case .succeeded: "succeeded"
+        case .failed: "failed"
+        case .cancelled: "cancelled"
+        case .uncertain: "uncertain"
+        }
+    }
+
+    /// Classifies the secondary handler error without retaining its type name, text or payload.
+    /// - Parameter error: Handler failure observed alongside the winning delivery failure.
+    /// - Returns: One fixed family that distinguishes application failure from response and owner failures.
+    private nonisolated static func secondaryHandlerFailureCategory(_ error: any Error) -> String {
+        if error is CancellationError { return "cancelled" }
+        if error is InteractionLifecycleError { return "lifecycle" }
+        if error is InteractionDeliveryError { return "delivery" }
+        if error is APIResponseError { return "api" }
+        if error is RateLimitFailure { return "rate_limit" }
+        if error is TransportFailure { return "transport" }
+        if error is DiscordError { return "discord" }
+        return "application"
+    }
+
     /// Preserves interaction-specific uncertainty alongside the shared closed transport classification.
     /// - Parameter error: Existing continuation failure; no formatting or arbitrary details are inspected.
     /// - Returns: Uncertain for explicit delivery ambiguity, otherwise the shared finite outcome.
@@ -599,6 +704,10 @@ public actor InteractionResponder: CustomStringConvertible, CustomDebugStringCon
 
 /// Task-group events keep a completed timer distinct from the handler's generic result.
 private enum AutoDeferResult<Value: Sendable>: Sendable {
-    case handled(Value)
-    case deferred
+    /// Handler completion, including its original error without throwing from the child task.
+    case handled(Result<Value, any Error>)
+    /// The timer reached its configured wake time; the parent decides and claims atomically.
+    case woke
+    /// The timer failed before it could request a claim.
+    case timerFailed(any Error)
 }

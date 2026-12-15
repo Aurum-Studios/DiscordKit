@@ -9,6 +9,7 @@ import DiscordModels
 import DiscordTestSupport
 import DiscordTransport
 import Foundation
+import Synchronization
 import Testing
 @testable import DiscordInteractions
 
@@ -158,6 +159,49 @@ import Testing
         release.open()
         try await task.value
         #expect(await responder.reservationCount == 1)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// A claimed inline defer joins its sink after a fast handler, with no fallback after slot consumption.
+    /// - Parameter fail: True makes the reserved inline sink fail ambiguously after the handler returns.
+    /// - Throws: Unexpected signing, callback or virtual-time fixture failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true]) func claimedInlineDeferJoinsFastHandler(fail: Bool) async throws {
+        let scheduled = TestBarrier(), entered = TestBarrier(), release = TestBarrier()
+        let handlerRelease = TestBarrier(), handlerReturned = TestBarrier()
+        let finished = Mutex(false)
+        let clock = ManualClock(onSleepScheduled: scheduled.open)
+        let responder = ScriptedHTTPResponder { response in
+            #expect(response.status == 200)
+            entered.open()
+            try await release.wait()
+            if fail { throw InteractionDeliveryError.indeterminate }
+        }
+        let application = try Self.application(autoDefer: .init(mode: .message(ephemeral: true)))
+        let exchange = try Self.exchange(Self.fixture(), responder: responder)
+        let wrapper = Task {
+            try await application.handle(exchange, context: TransportContext(clock: clock)) { _ in
+                try await handlerRelease.wait()
+                handlerReturned.open()
+            }
+            finished.withLock { $0 = true }
+        }
+        try await scheduled.wait()
+        try clock.advance(by: .seconds(2))
+        try await entered.wait()
+        handlerRelease.open()
+        try await handlerReturned.wait()
+        for _ in 0..<10_000 {
+            if finished.withLock({ $0 }) { break }
+            await Task.yield()
+        }
+        #expect(!finished.withLock { $0 })
+        #expect(await responder.reservationCount == 1)
+        release.open()
+        if fail { await #expect(throws: InteractionDeliveryError.indeterminate) { try await wrapper.value } }
+        else { try await wrapper.value }
+        #expect(await responder.reservationCount == 1)
+        #expect(await responder.completionCount == (fail ? 0 : 1))
         #expect(clock.pendingSleepCount == 0)
     }
 

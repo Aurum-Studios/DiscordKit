@@ -10,6 +10,7 @@ import DiscordModels
 import DiscordTestSupport
 import DiscordTransport
 import Foundation
+import Synchronization
 import Testing
 @testable import DiscordInteractions
 
@@ -510,6 +511,154 @@ import Testing
         #expect(await fixture.admission.snapshot().activeCount == 0)
     }
 
+    /// A handler result cannot cancel a timer callback after it claimed the sole initial response.
+    /// - Throws: Unexpected timer, sink or handler fixture failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func handlerFinishesAfterDeferralClaim() async throws {
+        let scheduled = TestBarrier(), sinkEntered = TestBarrier(), sinkRelease = TestBarrier()
+        let handlerRelease = TestBarrier(), handlerReturned = TestBarrier()
+        let finished = Mutex(false), recorder = LifecycleRecorder()
+        let clock = ManualClock(onSleepScheduled: scheduled.open)
+        let fixture = try LifecycleFixture(clock: clock, sink: InteractionResponseSink(initial: { response, timeout in
+            await recorder.initial(response, timeout: timeout)
+            sinkEntered.open()
+            try await sinkRelease.wait()
+        }))
+        let policy = try InteractionAutoDeferPolicy(mode: .message(ephemeral: true))
+        let wrapper = Task {
+            let value = try await fixture.responder.runWithAutoDefer(policy: policy) {
+                try await handlerRelease.wait()
+                handlerReturned.open()
+                return 42
+            }
+            finished.withLock { $0 = true }
+            return value
+        }
+        try await scheduled.wait()
+        try clock.advance(by: .seconds(2))
+        try await sinkEntered.wait()
+        handlerRelease.open()
+        try await handlerReturned.wait()
+        for _ in 0..<10_000 {
+            if finished.withLock({ $0 }) { break }
+            await Task.yield()
+        }
+        let sinkCalls = await recorder.callbacks.count
+        #expect(!finished.withLock { $0 } && sinkCalls == 1)
+        sinkRelease.open()
+        #expect(try await wrapper.value == 42)
+        #expect(await fixture.responder.snapshot() == .acknowledged(.deferredChannelMessageWithSource))
+        #expect(await fixture.admission.snapshot().activeCount == 0)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
+    /// Claimed delivery is joined across handler failure, sink ambiguity, owner cancellation and cutoff.
+    /// - Parameter mode: Handler error, sink error, both errors, owner cancellation or exact timeout.
+    /// - Throws: Unexpected virtual-time, callback or child cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: 0..<5) func claimedDeferFailurePrecedence(mode: Int) async throws {
+        let scheduled = TestBarrier(), sinkEntered = TestBarrier(), sinkRelease = TestBarrier()
+        let handlerRelease = TestBarrier(), handlerReturned = TestBarrier()
+        let clock = ManualClock(onSleepScheduled: scheduled.open)
+        let recorder = LifecycleRecorder(), logs = LogRecorder()
+        let fixture = try LifecycleFixture(clock: clock, sink: InteractionResponseSink(initial: { response, timeout in
+            await recorder.initial(response, timeout: timeout)
+            sinkEntered.open()
+            try await sinkRelease.wait()
+            if mode == 1 || mode == 2 { throw InteractionDeliveryError.indeterminate }
+        }))
+        let policy = try InteractionAutoDeferPolicy(mode: .message(ephemeral: false))
+        let owner = Task {
+            try await DiscordLog.$loggerFactory.withValue({ logs.makeLogger($0) }) {
+                try await fixture.responder.runWithAutoDefer(policy: policy) {
+                    try await handlerRelease.wait()
+                    handlerReturned.open()
+                    if mode == 0 || mode == 2 { throw LifecycleTestError.handler }
+                    return 42
+                }
+            }
+        }
+        try await scheduled.wait()
+        try clock.advance(by: .seconds(2))
+        try await sinkEntered.wait()
+        if mode < 3 {
+            handlerRelease.open()
+            try await handlerReturned.wait()
+            sinkRelease.open()
+        } else if mode == 3 {
+            owner.cancel()
+        } else {
+            try clock.advance(by: .seconds(1))
+        }
+        switch mode {
+        case 0: await #expect(throws: LifecycleTestError.handler) { try await owner.value }
+        case 1, 2: await #expect(throws: InteractionDeliveryError.indeterminate) { try await owner.value }
+        case 3: await #expect(throws: CancellationError.self) { try await owner.value }
+        default: await #expect(throws: InteractionLifecycleError.deadlineExceeded) { try await owner.value }
+        }
+        let expected: InteractionResponseState = mode == 0 ? .acknowledged(.deferredChannelMessageWithSource) : .indeterminate
+        #expect(await fixture.responder.snapshot() == expected)
+        #expect(await recorder.callbacks == [.deferredChannelMessageWithSource])
+        #expect(await fixture.admission.snapshot().activeCount == 0)
+        #expect(handlerRelease.waitingCount == 0 && sinkRelease.waitingCount == 0)
+        #expect(clock.pendingSleepCount == 0)
+        if mode == 2 {
+            let dual = logs.entries.filter { $0.metadata["dk.event"] == "interactions.response.auto_defer_dual_failure" }
+            #expect(dual.count == 1)
+            #expect(dual.first?.metadata["dk.handler_outcome"]?.description == "failed")
+            #expect(dual.first?.metadata["dk.handler_category"]?.description == "application")
+            #expect(dual.first?.metadata["dk.delivery_outcome"]?.description == "uncertain")
+        }
+    }
+
+    /// A timer that wakes at or after the original three-second cutoff cannot claim a callback.
+    /// - Throws: Unexpected clock, handler or response cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func lateAutoDeferTimerCannotClaim() async throws {
+        let scheduled = TestBarrier(), blocked = TestBarrier()
+        let clock = ManualClock(onSleepScheduled: scheduled.open)
+        let fixture = try LifecycleFixture(clock: clock)
+        let policy = try InteractionAutoDeferPolicy(mode: .message(ephemeral: false))
+        let owner = Task { try await fixture.responder.runWithAutoDefer(policy: policy) {
+            try await blocked.wait(); return 42
+        } }
+        try await scheduled.wait()
+        try clock.advance(by: .seconds(3))
+        await #expect(throws: InteractionLifecycleError.deadlineExceeded) { try await owner.value }
+        #expect(await fixture.responder.snapshot() == .expired)
+        #expect(await fixture.recorder.callbacks.isEmpty)
+        #expect(await fixture.admission.snapshot().activeCount == 0)
+        #expect(blocked.waitingCount == 0 && clock.pendingSleepCount == 0)
+    }
+
+    /// An intervening snapshot that already marked expiry cannot turn a late timer into manual victory.
+    /// - Throws: Unexpected delayed-clock, handler or responder failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func expiredSnapshotBeforeTimerWakeFails() async throws {
+        let scheduled = TestBarrier(), awakened = TestBarrier(), release = TestBarrier(), blocked = TestBarrier()
+        let base = ManualClock(onSleepScheduled: scheduled.open)
+        let clock = DelayedAutoDeferClock(base: base, awakened: awakened, release: release)
+        let input = try Self.interaction(), recorder = LifecycleRecorder()
+        let admission = try InteractionAcknowledgementAdmission()
+        let responder = InteractionResponder(interaction: input, deliveryMode: .http, clock: InteractionClock(clock),
+            sink: InteractionResponseSink(initial: { response, timeout in
+                await recorder.initial(response, timeout: timeout)
+            }), admission: admission)
+        let policy = try InteractionAutoDeferPolicy(mode: .message(ephemeral: false))
+        let owner = Task { try await responder.runWithAutoDefer(policy: policy) {
+            try await blocked.wait(); return 42
+        } }
+        try await scheduled.wait()
+        try base.advance(by: .seconds(3))
+        try await awakened.wait()
+        #expect(await responder.snapshot() == .expired)
+        release.open()
+        await #expect(throws: InteractionLifecycleError.deadlineExceeded) { try await owner.value }
+        #expect(await recorder.callbacks.isEmpty)
+        #expect(await admission.snapshot().activeCount == 0)
+        #expect(blocked.waitingCount == 0 && base.pendingSleepCount == 0)
+    }
+
     /// Fast completion/error and manual response races all cancel the early-defer timer with no duplicate delivery.
     /// - Parameter outcome: Handler returns, throws, manually acknowledges, or is cancelled while blocked.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -646,6 +795,34 @@ import Testing
 
 /// Closed synthetic handler failure used to check exact propagation through structured auto-defer ownership.
 private enum LifecycleTestError: Error { case handler }
+
+/// Holds a completed virtual timer wake until the test observes responder expiry.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private struct DelayedAutoDeferClock: Clock {
+    typealias Instant = ManualClock.Instant
+    /// Authoritative virtual time and sleeper registration.
+    let base: ManualClock
+    /// Signals that the base deadline fired while the wrapper is still gated.
+    let awakened: TestBarrier
+    /// Lets the test return the delayed wake to the responder parent.
+    let release: TestBarrier
+
+    /// Reads the underlying monotonic virtual instant without changing it.
+    var now: Instant { base.now }
+    /// Preserves the underlying clock's one-nanosecond test resolution.
+    var minimumResolution: Duration { base.minimumResolution }
+
+    /// Suspends after the base deadline wakes, before returning to the auto-defer timer child.
+    /// - Parameters:
+    ///   - deadline: Original virtual deadline.
+    ///   - tolerance: Forwarded optional clock tolerance.
+    /// - Throws: Base-clock, barrier or owner cancellation failure.
+    func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+        try await base.sleep(until: deadline, tolerance: tolerance)
+        awakened.open()
+        try await release.wait()
+    }
+}
 
 /// Per-test sink recorder; actors make counters independent of scheduling or parallel suite execution.
 @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

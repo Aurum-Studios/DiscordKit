@@ -9,6 +9,11 @@ copyright:end -->
 
 ## Unreleased
 
+- Join a claimed automatic interaction defer before returning a fast handler result.
+  Callback failure or owner cancellation retains its response certainty and
+  completes child cleanup; a consumed inline HTTP slot cannot emit a second
+  response. [Command response ownership](CommandResponses.md#admission-cancellation-and-delivery)
+
 - Preserve initial callback certainty across the built-in REST sink and trusted
   Gateway bridge. Proven local refusals leave a live responder pending, while a
   lost second attempt after a complete 429 stays indeterminate. Normal callbacks

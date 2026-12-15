@@ -5,6 +5,7 @@
 
 import DiscordCommandDSL
 import DiscordCore
+import DiscordInteractions
 import DiscordModels
 import DiscordTestSupport
 import DiscordTransport
@@ -14,6 +15,25 @@ import Testing
 /// Deterministic host supervision and accepted-exchange cleanup checks using local signed fixtures.
 /// These tests exercise task/listener ownership without sockets, real credentials, wall-time sleeps or registration.
 @Suite(.timeLimit(.minutes(1))) struct ApplicationLifecycleTests {
+    /// A competing application timer is rejected before a signed command exchange owns any response slot.
+    /// The same catalog still serves one ordinary manual response with no timer retained.
+    /// - Throws: Unexpected synthetic signing, host or response failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func competingAutoDeferCannotEnterCommandHost() async throws {
+        for mode: InteractionAutoDeferPolicy.Mode in [.message(ephemeral: false), .update] {
+            #expect(throws: CommandApplicationError.competingAutoDefer) {
+                try ApplicationTests.application(autoDefer: .init(mode: mode))
+            }
+        }
+        let clock = ManualClock(), response = ScriptedHTTPResponder()
+        let app = try ApplicationTests.application()
+        try await app.handle(ApplicationTests.exchange(ApplicationTests.bytes(), responder: response),
+            context: TransportContext(clock: clock))
+        #expect(await response.reservationCount == 1)
+        #expect(await response.completionCount == 1)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// Acceptance failure cancels and joins an already admitted handler before releasing listener ownership.
     /// The original acceptance error survives cleanup, and every resource lease is released exactly once.
     /// - Throws: Unexpected local signing or barrier setup failures fail the test; the injected error is asserted.

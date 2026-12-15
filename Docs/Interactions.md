@@ -224,14 +224,19 @@ seconds; its default is two seconds. Message mode requires explicit public/ephem
 visibility. Update mode silently acknowledges an existing component/message-associated
 modal message. PING, autocomplete and unknown kinds are never automatically deferred.
 
-`runWithAutoDefer` owns and joins one handler/timer pair. A reserved manual response
-wins the initial slot; the timer sends no second callback. A fast handler still owns
-its response; returning without replying does not invent success. After a confirmed
-defer, handlers complete with `editOriginal`, rather than another `reply`. Races are
-reported as in-flight/already-acknowledged state, so handlers must account for that
-state when choosing an immediate response or completing a defer. Handler errors
-remain observable after acknowledgement. Cancellation joins child cleanup; injected
-operations must cooperate with cancellation. Continuous-clock deadline waits use
+`runWithAutoDefer` owns and joins one handler/timer pair. The timer reports wake;
+the responder parent atomically claims a still-pending callback before any
+suspension. A reserved manual response wins the initial slot and suppresses the
+timer. A handler that finishes before the claim still owns its response; returning
+without replying does not invent success. A handler that finishes after the claim
+cannot cancel that callback. Confirmed delivery returns the handler result or
+propagates its original error; delivery failure wins over simultaneous handler
+failure and records a closed secondary diagnostic. After a confirmed defer,
+handlers complete with `editOriginal`, rather than another `reply`. Races are
+reported as in-flight/already-acknowledged state, so handlers must account for
+that state when choosing an immediate response or completing a defer. Owner
+cancellation joins child cleanup and propagates; injected operations must
+cooperate with cancellation. Continuous-clock deadline waits use
 100 ms checkpoints to bound cancelled native timer retention; custom clocks keep
 their original registration/cancellation behavior.
 

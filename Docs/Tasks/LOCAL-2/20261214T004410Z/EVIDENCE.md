@@ -1360,3 +1360,50 @@ identical selector then passed. This was a setup failure, not an AC-R10 failure.
 The T06 control remains outside the T05 selector and commit. The correction
 adds tests only; it makes no product or guide behavior claim beyond the T05
 receipt. Full checkpoint gates and independent review remain pending.
+
+## Phase 2 T06 — joined automatic deferral
+
+**AC-R11** resumed from T05-aligned `impl/LOCAL2` tip `7ffb309` in the same
+worktree. The pre-fix `handlerFinishesAfterDeferralClaim` control held the sink
+after the timer had started its initial callback, then returned handler value
+42. Before releasing the sink, the old wrapper had finished and its eventual
+responder state was not acknowledged. The exact required selector below ran
+**39 tests in three suites** with **two intended failures**, both in that
+test: the pre-release `!wrapperFinished && sinkCalls == 1` assertion and the
+final acknowledged state. The stale T05 custom-sink expectation discovered by
+an earlier first run was separately aligned and committed at `7ffb309`; it
+passed all six parameter cases before this clean T06 red.
+
+```sh
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'InteractionLifecycleTests|InteractionHTTPApplicationTests|ApplicationLifecycleTests'
+```
+
+The responder now has one synchronous actor-isolated callback claim shared by
+manual and automatic response paths. The timer reports wake only; the parent
+arbitrates that event against a captured handler `Result`. A claimed callback
+is delivered and joined before returning the handler result. A delivery
+failure cancels and joins unfinished handler work and wins over a simultaneous
+handler error; its secondary handler family and outcome are emitted as fixed
+diagnostic fields without error text. True owner cancellation propagates after
+cleanup with T05 response certainty intact. A prior manual claim suppresses
+the timer. An already expired state fails instead of being mistaken for a
+manual winner. Inline HTTP consumes one response slot and sends no fallback
+after a claimed callback entered it.
+
+The identical selector after final source and test edits passed **44 tests in
+three suites, zero issues and zero skips** on the T06 working tree. Controls
+include claimed delivery after handler value 42; handler error after claim;
+ambiguous sink with handler success and with a simultaneous handler error;
+closed `application` secondary category; owner cancellation; exact cutoff;
+a delayed timer wake after an explicit expired snapshot; manual response
+victory; and inline HTTP success/failure with one reserved response and no
+fallback. The command host lifecycle control confirms a competing
+application-level timer is rejected while its ordinary signed path still
+responds once. Every added test checks child timer/admission cleanup.
+`Docs/CommandResponses.md`, `Docs/Interactions.md`, the interaction DocC guide
+and changelog draft reflect the behavior. `python3 Scripts/sync_copyright.py`
+reported zero drift and `git diff --check` passed before staging. This is
+offline macOS arm64 Swift 6.4.2 local evidence; the checkout-local `.build`
+reuse remained 1.7 GiB with 283 GiB free. Full checkpoint gates, independent
+review, Linux, hosted, Apple-device and live consumer qualification remain
+separate.

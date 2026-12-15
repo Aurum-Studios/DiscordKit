@@ -302,3 +302,14 @@ commit. Its [corrective receipt](EVIDENCE.md#t05-normal-gateway-adapter-coverage
 records the passing 44-test selector and the T06 test compilation setup repair.
 T06 remains the next implementation step; this coverage correction does not
 advance the phase gate.
+
+## Phase 2 T06 local implementation
+
+T06 / AC-R11 is locally green on `impl/LOCAL2` after the separate T05
+test-alignment commit `7ffb309`. The [T06 receipt](EVIDENCE.md#phase-2-t06--joined-automatic-deferral)
+records the failing pre-fix callback claim, the passing 44-test selector,
+same-phase documentation and local limits. T07 is the next authorized
+implementation step. Preserve this worktree and its compatible build reuse
+through T09 and the independent checkpoint review. No Phase 3, tracker,
+provider, push, integration, publication, deployment, consumer or release
+work is included in this local step.

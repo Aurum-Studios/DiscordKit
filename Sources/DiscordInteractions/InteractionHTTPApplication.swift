@@ -148,6 +148,8 @@ public struct InteractionHTTPApplication: Sendable {
                 }
                 return HTTPResponse(status: 500)
             }
+            // Auto-defer now joins a claimed callback before its handler result escapes.
+            // A consumed inline slot still rules out a fallback even if joined delivery failed.
             if !(await slot.wasReserved()) { try await slot.send(result, context: context) }
             else { await result.body?.close() }
             if let error = await failure.read() { throw error }

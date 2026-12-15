@@ -65,7 +65,9 @@ sinks keep conservative state unless they supply positive no-send evidence.
 
 ### Handle auto-defer and uncertainty explicitly
 
-``InteractionAutoDeferPolicy`` owns a bounded handler/timer pair through `runWithAutoDefer`. A manual response reservation wins without a second callback. Message mode requires an explicit visibility choice; update mode requires a compatible message-associated trigger. PING, autocomplete and unknown kinds are not automatically deferred.
+``InteractionAutoDeferPolicy`` owns a bounded handler/timer pair through `runWithAutoDefer`. The timer reports its wake to the responder, which atomically claims a pending initial slot before starting delivery. Once claimed, delivery stays joined under the original three-second cutoff even if the handler returns first. Confirmed delivery returns the handler result or propagates its error. A callback failure wins over simultaneous handler failure; diagnostics retain a closed category for the secondary failure without exposing its text. True owner cancellation joins cleanup and propagates. A manual response reservation wins without a second callback. Message mode requires an explicit visibility choice; update mode requires a compatible message-associated trigger. PING, autocomplete and unknown kinds are not automatically deferred.
+
+The inline HTTP application keeps its single response slot consumed once delivery starts. A claimed auto-defer failure after that point cannot send a fallback 500. A timer that wakes at or after the original cutoff fails without a callback, including when a concurrent state snapshot already marked the responder expired. `CommandApplication` still rejects a competing application-level auto-defer policy because its typed handlers own acknowledgement timing.
 
 Unknown initial adapter failures leave an indeterminate owner and block another callback. Only positive not-submitted evidence or a complete rejection can reopen the slot. Continuation cancellation or transport loss after adapter entry can mean the write succeeded. Preserve acknowledged progress and reconcile before repeating a possibly applied operation.
 
