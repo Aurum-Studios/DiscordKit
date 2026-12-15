@@ -745,3 +745,17 @@ making its conditional backend/Voice change. Reuse T19's
 `authorizationEpoch` for one uninterrupted later-authorization deadline;
 ACKs and repeated pending observations must not extend it. T20–T22 follow
 in plan order. Phase 6 remains unopened.
+
+## Phase 5 T18 fixture repair after T19
+
+The sole writer resumed the clean T19 records tip
+`ee97608ce82bb20175d56ee9ede84d049f8b2f08` to close two T18 test
+coverage gaps found by read-only skim. Test-only commit
+`fcb0b17d5c5f26171c72f7b32d07e3ce69d01201` replaces a scheduler-count
+close wait with the observed automatic leave command and adds a held failing
+sender control proving one shared error, removal and guild B slot reuse. The
+[repair receipt](EVIDENCE.md#phase-5-t18-fixture-repair--automatic-leave-failure)
+records the exact native 28-test selector and local limits. No product source,
+dependency, build configuration or T19 test changed. The clean `impl/LOCAL2`
+checkout is released to the next sole writer for **T19b / AC-Q04**; T20–T22
+remain ordered after it. No Phase 6 or service work began.

@@ -3004,3 +3004,32 @@ default graph; at least 268 GiB remained free. The implementation coordinator
 retains that compatible cache for T19b–T22 and the Phase 5 gate within the
 shared budget. Compact local logs remain as bounded review evidence;
 disposable probes may be removed by their owner at the next phase handoff.
+
+## Phase 5 T18 fixture repair — automatic leave failure
+
+An independent read-only skim of T18 found no product defect, but the first
+`failedSessionFreesGuildBeforeStop` fixture used a fixed 10,000-yield loop to
+infer close completion and did not directly exercise automatic-close sender
+failure. After the clean T19 records tip
+`ee97608ce82bb20175d56ee9ede84d049f8b2f08`, the implementation
+coordinator replaced that loop with an observed automatic leave command and a
+join on the same close owner. The new
+`failedSessionLeaveErrorStillFreesGuild` gates the automatic leave sender,
+joins it through an isolated concurrent caller, observes the exact shared
+sender error, one leave command, removal despite failure and successful guild
+B admission before Stop. This repairs T18 acceptance evidence without changing
+product code, package inputs or the T19 behavior under test.
+
+The exact plan selector
+`swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceManagerTests|VoiceRendezvousTests'`
+exited 0 with **28 tests/two suites**, including both T18 failure fixtures and
+zero issues. `/private/tmp/local2-p5-t18-repair-green.log` SHA-256
+`c9e1826752a2bd4cf15848e5dca0d36fe4d15b0964656975d1ce656538f9963e`.
+`python3 Scripts/sync_copyright.py`, `git diff --check`, staged whitespace,
+explicit-path diff inspection and `git show --check` passed. The sole changed
+path is `Tests/DiscordVoiceTests/VoiceManagerTests.swift` in
+`fcb0b17d5c5f26171c72f7b32d07e3ce69d01201`, tree
+`851b7f0b02ab1361d22c40521fcf5fd41860c283`. This test-only descendant
+does not reattribute T19 tests to a later product SHA. No separate red run was
+needed for the fixture repair; the original named T18 red witness remains in
+the [T18 receipt](#phase-5-t18--failed-voice-guild-retirement).
