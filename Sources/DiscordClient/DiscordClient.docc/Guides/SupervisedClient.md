@@ -21,13 +21,15 @@ let budget = try ClientResourceBudget(maximumClients: 4,
     maximumRawBytes: 64 * 1_024 * 1_024)
 ```
 
-These values start no work. Select raw queue ceilings so the complete discovered topology can fit the shared budget. Counts describe actual clients and sessions, not logical users served by a bot.
+These values start no work. Select queue ceilings so the complete discovered topology can fit the shared budget. Counts describe actual clients and sessions, not logical users served by a bot. The package-owned split interaction path reserves one additional ordered queue per shard with the same count and byte ceilings as its raw queue. Budget `rawEvents` and `rawBytes` snapshots include that extra charge for split clients; the unchanged serial path charges only the raw queue. A rejected resize leaves the earlier charge intact.
 
 ### Subscribe, run and join
 
 Subscribe to the injected event hub before starting `run` when initial READY and guild observations matter. Run the client and application consumers as children of one structured task group. When a consumer finishes or fails, request `shutdown`, then await the run task and observe its result. The [complete example](https://github.com/CarsonAurum/DiscordKit/blob/main/Examples/GatewayBot/Sources/GatewayBot/GatewayBot.swift) shows this composition with optional cache projection.
 
-`run` reserves a client slot before discovery, fetches current Gateway discovery, validates selected topology, reserves raw queue ceilings and supervises selected shards and ingestion children. `snapshot` returns bounded phase/queue/request observations; readiness can change immediately afterward, so a snapshot cannot promise a later send will succeed.
+`run` reserves a client slot before discovery, fetches current Gateway discovery, validates selected topology, reserves queue ceilings and supervises selected shards and ingestion children. Under the package-owned split path, one intake child per shard consumes raw events one at a time, reserves the ordered transfer before offering a trusted interaction, then commits it. One projection child publishes committed events in arrival order. A failed transfer terminates continuity, invalidates outstanding admission and joins both children. A normal input end drains committed work. The public hub receives copies without the private predecessor capability. Interactions received before READY or RESUMED are projection-only and never become a late private offer; their receipt age cannot be inferred from the replacement socket. The later deadline policy selects this path and requires state-dependent handlers to wait for prior projection or refuse. The Gateway control reader runs no projection, callback or REST work.
+
+`snapshot` returns bounded phase/queue/request observations; readiness can change immediately afterward, so a snapshot cannot promise a later send will succeed.
 
 The client is single-use. A stopped or failed client cannot run again. Construct a replacement while preserving credential startup/opcode/rate authorities and choosing a fresh cache visibility domain. A re-created client must not reset consumed Identify budget.
 

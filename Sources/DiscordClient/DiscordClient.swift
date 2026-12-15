@@ -20,13 +20,20 @@ public struct ClientSnapshot: Sendable {
     public let ready: Bool
 }
 
+/// Package-only choice between compatible serial ingestion and separately ordered projection.
+package enum InteractionIntakeMode: Sendable {
+    case serial
+    case split
+}
+
 /// Supervised single-use bot composition with explicit service and event access.
 ///
 /// Construction performs no I/O and launches no tasks. `run` owns discovery, shard
 /// lifetimes and ingestion as structured children; handlers are independently adopted
 /// through the event hub. Per-shard order is preserved, with no global order,
 /// completeness or exactly-once guarantee. Share credential-scoped authorities and
-/// aggregate cache/subscriber/handler budgets across clients as documented.
+/// aggregate cache/subscriber/handler budgets across clients as documented. Package-owned
+/// split interaction intake additionally reserves one ordered projection queue per shard.
 public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConvertible,
     CustomReflectable where C.Duration == Duration, Leases.LeaseClock == C {
     public nonisolated let events: GatewayEventHub
@@ -44,6 +51,7 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     private var localReadyInterval: DiscordInterval?
     private var readyShards: Set<Int> = []
     private var interactionHandler: (@Sendable (GatewayEvent) async throws -> Void)?
+    private var interactionIntakeMode: InteractionIntakeMode = .serial
     private var phase: ClientPhase = .idle
     private var shards: [GatewayShard<C, Leases>] = []
     private var reservation: UInt64?
@@ -90,11 +98,15 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     /// Public broadcast publication and replay events never invoke this callback. The callback must
     /// only enqueue bounded input: decoding, HTTP operations and user handlers belong to its separate
     /// supervised dispatcher. Installation neither subscribes nor starts the client.
-    /// - Parameter handler: Sole trusted ingestion receiver, called before optional cache projection.
+    /// - Parameters:
+    ///   - handler: Sole trusted ingestion receiver, called before optional cache projection.
+    ///   - mode: Compatible serial path or package-owned bounded split intake; only the deadline policy selects split.
     /// - Throws: `alreadyRunning` if installation was already performed or the client left idle state.
-    package func setInteractionHandler(_ handler: @escaping @Sendable (GatewayEvent) async throws -> Void) throws {
+    package func setInteractionHandler(_ handler: @escaping @Sendable (GatewayEvent) async throws -> Void,
+                                       mode: InteractionIntakeMode = .serial) throws {
         guard phase == .idle, interactionHandler == nil else { throw ClientFailure.alreadyRunning }
         interactionHandler = handler
+        interactionIntakeMode = mode
     }
 
     /// Discovers v10 topology and supervises all selected sessions until shutdown or failure.
@@ -102,8 +114,9 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     /// Cancellation awaits socket/lease/task/queue cleanup and terminates subscriptions.
     /// Diagnostics inherit one ephemeral operation trace through discovery, ingestion and cleanup.
     /// - Throws: Cancellation; sanitized HTTP/Gateway/ownership errors; invalid topology or
-    ///   aggregate resource exhaustion. Projection failures become `invalidPayload` without
-    ///   exposing dependency text. No automatic client restart resets shared budgets.
+    ///   aggregate resource exhaustion. Serial projection failures become `invalidPayload`;
+    ///   split projection and transfer failures retain closed package categories without exposing
+    ///   dependency text. No automatic client restart resets shared budgets.
     public func run() async throws {
         guard phase == .idle else {
             if phase == .stopped || phase == .failed { throw ClientFailure.stopped }
@@ -290,7 +303,8 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     ///   The outer run retains responsibility for reservation release and dependency cleanup.
     private func prepareShards() async throws -> GatewayBot<C, Leases> {
         DiscordLog.makeLogger("client.discovery").trace("Reserving initial client resource budget", metadata: ["dk.event": "client.discovery.reserving"])
-        reservation = try await authority.budget.reserve(shards: 0, configuration: configuration.shard)
+        reservation = try await authority.budget.reserve(shards: 0, configuration: configuration.shard,
+            splitProjection: interactionIntakeMode == .split)
         DiscordLog.makeLogger("client.discovery").trace("Initial client resource budget reserved", metadata: ["dk.event": "client.discovery.reserved"])
         try Task.checkCancellation()
         DiscordLog.makeLogger("client.discovery").debug("Gateway topology discovery started", metadata: ["dk.event": "client.discovery.started"])
@@ -324,9 +338,10 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     /// belong to a separately supervised dispatcher. Public hub publication never calls this receiver.
     /// - Parameter shard: This run's exclusive raw queue consumer; raw ownership is never transferred.
     /// - Throws: Cancellation, raw ingestion/queue failures, or sanitized `invalidPayload` for private
-    ///   receiver/projection failure. A failed event is not published or replayed. Actor suspension
+    ///   receiver/projection failure in serial mode. A failed event is not published or replayed. Actor suspension
     ///   permits other shards to progress; heartbeat/control receive remains owned by the shard.
     private func ingest(_ shard: GatewayShard<C, Leases>) async throws {
+        if interactionIntakeMode == .split { try await ingestSplit(shard); return }
         DiscordLog.makeLogger("client.ingestion").trace("Shard ingestion started", metadata: ["dk.event": "client.ingestion.started"])
         defer { DiscordLog.makeLogger("client.ingestion").trace("Shard ingestion stopped", metadata: ["dk.event": "client.ingestion.stopped"]) }
         while let batch = try await shard.nextEvents(maximum: configuration.ingestionBatchSize) {
@@ -358,6 +373,97 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
                     }
                 }
                 DiscordLog.makeLogger("client.ingestion").trace("Gateway event broadcast publication completed", metadata: ["dk.event": "client.ingestion.published"])
+            }
+        }
+    }
+
+    /// Supervises exactly one raw intake child and one ordered public projection child for this shard.
+    /// - Parameter shard: Sole socket-owned raw queue source for this opted-in client run.
+    /// - Throws: Original private transfer/queue failure, sanitized projection failure or cancellation
+    ///   after both children and the queue's bounded retention have closed.
+    private func ingestSplit(_ shard: GatewayShard<C, Leases>) async throws {
+        let queue = OrderedProjectionQueue(maximumEvents: configuration.shard.maximumBufferedEvents,
+                                           maximumBytes: configuration.shard.maximumBufferedBytes)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await self.offerSplitEvents(from: shard, into: queue) }
+            group.addTask { try await self.publishSplitEvents(from: queue) }
+            do {
+                while let _ = try await group.next() { }
+                await queue.close()
+            } catch {
+                var failure: any Error = error
+                await queue.close()
+                group.cancelAll()
+                while !group.isEmpty {
+                    do { _ = try await group.next() }
+                    catch { if failure is CancellationError { failure = error } }
+                }
+                throw failure
+            }
+        }
+    }
+
+    /// Transfers one raw event at a time, reserving ordered retention before any private offer.
+    /// - Parameters:
+    ///   - shard: This child owns its only `nextEvents` consumer.
+    ///   - queue: Additional same-sized ordered projection allocation.
+    /// - Throws: Raw, ordered-transfer, trusted private receiver or cancellation failure.
+    private func offerSplitEvents(from shard: GatewayShard<C, Leases>, into queue: OrderedProjectionQueue) async throws {
+        while let batch = try await shard.nextEvents(maximum: 1) {
+            guard let event = batch.first else { continue }
+            try Task.checkCancellation()
+            let ordinal = try await queue.reserve(event)
+            try Task.checkCancellation()
+            if event.opcode == 0, event.name == "INTERACTION_CREATE" {
+                if event.readyAtReceipt == true, let interactionHandler {
+                    let generation = event.socketGeneration
+                    let admission = GatewayProjectionAdmission(requiredPredecessor: ordinal - 1) {
+                        let progress = await queue.progress()
+                        let ready = await shard.isReadyGeneration(generation)
+                        let stillLive = await queue.progress()
+                        return (stillLive.completed, progress.valid && stillLive.valid && ready)
+                    }
+                    try await interactionHandler(event.forPrivateAdmission(admission))
+                } else if event.readyAtReceipt == false {
+                    DiscordLog.makeLogger("client.ingestion").notice("Recovery interaction is projection-only", metadata: [
+                        "dk.event": "client.ingestion.recovery_projection_only",
+                        "dk.reason": "recoveryAgeUnknown"])
+                }
+            }
+            try Task.checkCancellation()
+            try await queue.commit(ordinal)
+        }
+        await queue.finishInput()
+    }
+
+    /// Drains committed events in arrival order and publishes copies with no private authority.
+    /// - Parameter queue: Per-shard ordered transfer owned by the split supervisor.
+    /// - Throws: Sanitized projection, queue ownership or cancellation failure.
+    private func publishSplitEvents(from queue: OrderedProjectionQueue) async throws {
+        while let item = try await queue.nextCommitted() {
+            let interval = intervals?.begin(.clientLifecycle, stage: .ingestion, parent: lifecycleContext)
+            do {
+                try Task.checkCancellation()
+                do { try await project(item.event) }
+                catch is CancellationError { throw CancellationError() }
+                catch { throw OrderedProjectionFailure.projectionFailed }
+                try Task.checkCancellation()
+                guard await queue.progress().valid else { throw OrderedProjectionFailure.closed }
+                _ = await events.publish(item.event.forPublicPublication())
+                try await queue.complete(item.ordinal)
+                interval?.end()
+                if localReadyInterval != nil, item.event.opcode == 0 {
+                    if item.event.name == "READY" { readyShards.insert(item.event.shard.index) }
+                    if readyShards.count == shards.count, await snapshot().ready {
+                        localReadyInterval?.end(); localReadyInterval = nil
+                    }
+                }
+            } catch is CancellationError {
+                interval?.end(.cancelled)
+                throw CancellationError()
+            } catch {
+                interval?.end(.failed)
+                throw error
             }
         }
     }

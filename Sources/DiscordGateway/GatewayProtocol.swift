@@ -99,6 +99,24 @@ public enum GatewayCloseDisposition: Sendable, Equatable {
     }
 }
 
+/// Package-owned proof that earlier events have completed ordered projection in this run.
+package struct GatewayProjectionAdmission: Sendable {
+    /// Ordinal that must be complete before this interaction enters business work.
+    package let requiredPredecessor: UInt64
+    /// Reads completion and generation validity without granting authority to public replay.
+    package let observe: @Sendable () async -> (completed: UInt64, valid: Bool)
+
+    /// Stores one private ordered-admission capability without starting work.
+    /// - Parameters:
+    ///   - requiredPredecessor: Last event that must have been projected and published.
+    ///   - observe: Current run-local progress and socket-generation validity reader.
+    package init(requiredPredecessor: UInt64,
+                 observe: @escaping @Sendable () async -> (completed: UInt64, valid: Bool)) {
+        self.requiredPredecessor = requiredPredecessor
+        self.observe = observe
+    }
+}
+
 /// A bounded raw Gateway event with opt-in typed dispatch decoding.
 /// This ingestion queue is single-consumer polling, not a broadcast subscription.
 public struct GatewayEvent: Sendable, CustomStringConvertible, CustomReflectable {
@@ -110,6 +128,10 @@ public struct GatewayEvent: Sendable, CustomStringConvertible, CustomReflectable
     public let data: JSONValue
     let byteCount: Int
     private let receiptAge: (@Sendable () -> Duration)?
+    /// Whether the same socket was ready before this frame's lease validation suspended.
+    package let readyAtReceipt: Bool?
+    /// Only the client-owned private offer carries ordered execution authority.
+    package var projectionAdmission: GatewayProjectionAdmission?
 
     /// Time since socket receipt for owned interaction dispatches, including raw and handler queues.
     /// Other events and publicly manufactured replay events carry nil; this package-only observation grants no
@@ -141,6 +163,8 @@ public struct GatewayEvent: Sendable, CustomStringConvertible, CustomReflectable
         self.sequence = sequence; self.data = data
         self.socketGeneration = socketGeneration
         receiptAge = nil
+        readyAtReceipt = nil
+        projectionAdmission = nil
         byteCount = try JSONValue.object(["op": gatewayNumber(opcode), "t": name.map(JSONValue.string) ?? .null,
             "s": sequence.map(gatewayNumber) ?? .null, "d": data]).serialized(limits: limits).count
     }
@@ -152,12 +176,33 @@ public struct GatewayEvent: Sendable, CustomStringConvertible, CustomReflectable
     ///   - socketGeneration: Local socket fence for cache/replay provenance, default zero.
     ///   - receiptAge: Optional monotonic elapsed-time reader captured at socket receipt, default nil
     ///     for internal correlation snapshots that cannot reach the trusted client interaction bridge.
+    ///   - readyAtReceipt: Whether the source socket was ready before its receipt-time lease check;
+    ///     nil carries no trusted readiness fact for correlation or public construction.
     init(shard: ShardIdentity, envelope: GatewayEnvelope, socketGeneration: UInt64 = 0,
-         receiptAge: (@Sendable () -> Duration)? = nil) {
+         receiptAge: (@Sendable () -> Duration)? = nil, readyAtReceipt: Bool? = nil) {
         self.shard = shard; opcode = envelope.opcode; name = envelope.name
         sequence = envelope.sequence; data = envelope.data; byteCount = envelope.byteCount
         self.socketGeneration = socketGeneration
         self.receiptAge = receiptAge
+        self.readyAtReceipt = readyAtReceipt
+        projectionAdmission = nil
+    }
+
+    /// Attaches run-local ordered proof only to the client-owned private value copy.
+    /// - Parameter admission: Predecessor and live generation reader for trusted dispatch.
+    /// - Returns: The same bounded event with a private admission capability.
+    package func forPrivateAdmission(_ admission: GatewayProjectionAdmission) -> Self {
+        var copy = self
+        copy.projectionAdmission = admission
+        return copy
+    }
+
+    /// Removes execution authority before independent public hub publication.
+    /// - Returns: The same raw observation without its private admission capability.
+    package func forPublicPublication() -> Self {
+        var copy = self
+        copy.projectionAdmission = nil
+        return copy
     }
 
     /// Decodes a dispatch on demand, preserving raw future names and unknown payload fields.

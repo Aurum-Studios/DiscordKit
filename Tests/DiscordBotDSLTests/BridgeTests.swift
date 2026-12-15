@@ -26,6 +26,28 @@ private actor BridgeInvalidations {
     func record() { count += 1 }
 }
 
+/// Records the trusted offer boundary independently of a held public projection.
+private actor BridgeIntakeProgress {
+    private(set) var privateOffers = 0
+    private(set) var priorComplete = false
+    private var privateEvent: GatewayEvent?
+
+    /// Counts and retains one package-owned private value for bounded proof assertions.
+    /// - Parameter event: Trusted private value retained only for this bounded fixture.
+    func offered(_ event: GatewayEvent) { privateOffers += 1; privateEvent = event }
+
+    /// Marks release of the earlier ordered projection.
+    func completedPrior() { priorComplete = true }
+
+    /// Reads the private predecessor capability for an exact split-order assertion.
+    /// - Returns: The private event's run-local proof, or nil before its offer.
+    func admission() -> GatewayProjectionAdmission? { privateEvent?.projectionAdmission }
+
+    /// Reads elapsed socket age through the original monotonic receipt observation.
+    /// - Returns: Current age or nil if no authenticated event reached intake.
+    func currentAge() -> Duration? { privateEvent?.elapsedSinceReceipt }
+}
+
 /// Distinguishes original callback failures from cancellation introduced during host cleanup.
 private enum BridgeTestFailure: Error, Equatable { case handler }
 
@@ -40,6 +62,7 @@ private struct BridgeFixture {
     let continuationHTTP: ScriptedHTTPTransport
     let initialRates: RateLimitCoordinator<ManualClock>
     let hub: GatewayEventHub
+    let budget: ClientResourceBudget
     let client: DiscordClient<ManualClock, InProcessShardLeaseStore<ManualClock>>
     let services: BotServiceAdapter<ManualClock>
     let invalidations = BridgeInvalidations()
@@ -64,6 +87,7 @@ private struct BridgeFixture {
         continuationHTTP = try ScriptedHTTPTransport(steps: continuationSteps)
         initialRates = RateLimitCoordinator(clock: clock, policy: initialPolicy)
         hub = GatewayEventHub(configuration: try .init())
+        budget = try ClientResourceBudget()
         admission = try InteractionAcknowledgementAdmission()
         let clock = self.clock
         let bot = RESTClient(credential: .bot(try BotToken("synthetic-bridge-bot")), identity: RateLimitIdentity(),
@@ -84,7 +108,7 @@ private struct BridgeFixture {
             configuration: try ClientConfiguration(intents: []), services: ServiceContext(rest: bot),
             transport: ScriptedWebSocketTransport(connection: try connection ?? ScriptedWebSocketConnection(incoming: [])),
             clock: clock, leases: try InProcessShardLeaseStore(clock: clock, maximumLeases: 1),
-            authority: try ClientAuthority(botID: UserID(rawValue: 42), clock: clock, budget: ClientResourceBudget()),
+            authority: try ClientAuthority(botID: UserID(rawValue: 42), clock: clock, budget: budget),
             events: hub, project: project)
     }
 
@@ -213,6 +237,78 @@ private actor BridgeSocket: WebSocketConnection {
 /// Proves trusted admission, existing HTTP response ownership and bounded cancellation with offline scripts.
 @Suite("Gateway interaction bridge", .timeLimit(.minutes(1)))
 struct BridgeTests {
+    /// Stop cancels and joins either a provisional private offer or the active ordered projection.
+    /// - Parameter holdPrivate: True suspends trusted transfer; false suspends READY projection.
+    /// - Throws: Unexpected socket, cancellation or retained queue resource.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [true, false]) func splitShutdownJoinsBothWaits(holdPrivate: Bool) async throws {
+        let socket = BridgeSocket(), entered = TestBarrier(), hold = TestBarrier()
+        let fixture = try BridgeFixture(botSteps: [{ _ in
+            try BridgeFixture.response(#"{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#)
+        }], connection: socket, project: { event in
+            if !holdPrivate, event.name == "READY" { entered.open(); try await hold.wait() }
+        })
+        try await fixture.client.setInteractionHandler({ _ in
+            if holdPrivate { entered.open(); try await hold.wait() }
+        }, mode: .split)
+        let owner = Task { try await fixture.client.run() }
+        try await entered.wait()
+        await fixture.client.shutdown()
+        try await owner.value
+        #expect(hold.waitingCount == 0)
+        #expect(await fixture.budget.snapshot().rawBytes == 0)
+        #expect(await fixture.hub.snapshot().bufferedBytes == 0)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// A trusted later event must reach private intake while an earlier projection is suspended.
+    /// - Throws: Unexpected scripted socket, projection or joined-shutdown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func trustedOfferDuringPriorProjection() async throws {
+        let socket = BridgeSocket(), projection = TestBarrier(), entered = TestBarrier(), offered = TestBarrier()
+        let progress = BridgeIntakeProgress()
+        let fixture = try BridgeFixture(botSteps: [{ _ in
+            try BridgeFixture.response(#"{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#)
+        }], connection: socket, project: { event in
+            if event.name == "READY" {
+                entered.open()
+                try await projection.wait()
+                await progress.completedPrior()
+            }
+        })
+        let subscription = try await fixture.hub.subscribe()
+        try await fixture.client.setInteractionHandler({ event in
+            await progress.offered(event)
+            offered.open()
+        }, mode: .split)
+        let owner = Task { try await fixture.client.run() }
+        try await entered.wait()
+        try await socket.interactionQueued.wait()
+        try await offered.wait()
+        let privateOffers = await progress.privateOffers
+        let priorComplete = await progress.priorComplete
+        let publicOrderIsEmpty = await fixture.hub.snapshot().bufferedEvents == 0
+        #expect(privateOffers == 1 && !priorComplete && publicOrderIsEmpty)
+        let admission = try #require(await progress.admission())
+        #expect(admission.requiredPredecessor == 1)
+        let before = await admission.observe()
+        #expect(before.completed == 0 && before.valid)
+        try fixture.clock.advance(by: .seconds(3) + .nanoseconds(1))
+        #expect(await progress.currentAge() == .seconds(3) + .nanoseconds(1))
+        projection.open()
+        var iterator = subscription.makeAsyncIterator()
+        #expect(try await iterator.next()?.name == "READY")
+        let publicInteraction = try #require(try await iterator.next())
+        #expect(publicInteraction.name == "INTERACTION_CREATE")
+        #expect(publicInteraction.projectionAdmission == nil)
+        #expect(publicInteraction.elapsedSinceReceipt == .seconds(3) + .nanoseconds(1))
+        let after = await admission.observe()
+        #expect(after.completed == 2 && after.valid)
+        await fixture.client.shutdown()
+        try await owner.value
+        #expect(!(await admission.observe()).valid)
+    }
+
     /// Independent dispatch acknowledges a second same-shard interaction while the first already deferred handler waits.
     /// Advancing the clock afterward does not recreate either initial response; cancellation joins both owners.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

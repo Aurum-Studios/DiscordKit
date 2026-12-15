@@ -44,21 +44,21 @@ public struct ClientConfiguration: Sendable {
 }
 
 /// Shared aggregate reservation ledger, injectable across independent bot identities.
-/// Reservations bound clients, actual shards and raw queue ceilings, not served users.
+/// Reservations bound clients, actual shards and all owned raw/ordered queue ceilings, not served users.
 public actor ClientResourceBudget {
     private let maximumClients: Int
     private let maximumShards: Int
     private let maximumRawEvents: Int
     private let maximumRawBytes: Int
-    private var reservations: [UInt64: (shards: Int, events: Int, bytes: Int)] = [:]
+    private var reservations: [UInt64: (shards: Int, events: Int, bytes: Int, split: Bool)] = [:]
     private var nextID: UInt64 = 0
 
     /// Creates a finite ledger without any background work.
     /// - Parameters:
     ///   - maximumClients: Concurrent running clients, default 16.
     ///   - maximumShards: Total active sessions across clients, default 256.
-    ///   - maximumRawEvents: Sum of reserved raw queue count ceilings, default 32768.
-    ///   - maximumRawBytes: Sum of raw wire byte ceilings, default 1 GiB.
+    ///   - maximumRawEvents: Sum of reserved raw and opted-in ordered queue count ceilings, default 32768.
+    ///   - maximumRawBytes: Sum of reserved raw and opted-in ordered envelope bytes, default 1 GiB.
     /// - Throws: `invalidConfiguration` for nonpositive limits.
     public init(maximumClients: Int = 16, maximumShards: Int = 256,
                 maximumRawEvents: Int = 32768, maximumRawBytes: Int = 1_073_741_824) throws {
@@ -72,18 +72,33 @@ public actor ClientResourceBudget {
     /// Atomically reserves the complete known topology; no waiting tasks are retained.
     /// - Parameters:
     ///   - shards: Selected local shard count, including zero.
-    ///   - configuration: Per-shard raw event/byte ceilings.
+    ///   - configuration: Per-shard raw event/byte ceilings; this public entry reserves serial mode.
     /// - Returns: Opaque monotonically allocated reservation, releasable once or repeatedly.
     /// - Throws: `capacityExceeded` for exhausted or overflowing resource arithmetic.
     public func reserve(shards: Int, configuration: GatewayShardConfiguration) throws -> UInt64 {
+        try reserve(shards: shards, configuration: configuration, splitProjection: false)
+    }
+
+    /// Reserves the additional same-sized ordered queue only for a client selecting split intake.
+    /// - Parameters:
+    ///   - shards: Selected local shard count, including zero during discovery.
+    ///   - configuration: Per-shard raw and, when selected, ordered queue ceilings.
+    ///   - splitProjection: Whether this reservation owns a second queue per shard.
+    /// - Returns: Mode-stable opaque reservation for a later topology resize.
+    /// - Throws: `capacityExceeded` on any overflow or exhausted aggregate budget.
+    package func reserve(shards: Int, configuration: GatewayShardConfiguration,
+                         splitProjection: Bool) throws -> UInt64 {
         let (events, eo) = shards.multipliedReportingOverflow(by: configuration.maximumBufferedEvents)
         let (bytes, bo) = shards.multipliedReportingOverflow(by: configuration.maximumBufferedBytes)
+        let (chargedEvents, seo) = events.multipliedReportingOverflow(by: splitProjection ? 2 : 1)
+        let (chargedBytes, sbo) = bytes.multipliedReportingOverflow(by: splitProjection ? 2 : 1)
         let used = snapshot()
-        guard shards >= 0, !eo, !bo, reservations.count < maximumClients, nextID < UInt64.max,
-              shards <= maximumShards - used.shards, events <= maximumRawEvents - used.rawEvents,
-              bytes <= maximumRawBytes - used.rawBytes else { throw ClientFailure.capacityExceeded }
+        guard shards >= 0, !eo, !bo, !seo, !sbo,
+              reservations.count < maximumClients, nextID < UInt64.max,
+              shards <= maximumShards - used.shards, chargedEvents <= maximumRawEvents - used.rawEvents,
+              chargedBytes <= maximumRawBytes - used.rawBytes else { throw ClientFailure.capacityExceeded }
         nextID += 1
-        reservations[nextID] = (shards, events, bytes)
+        reservations[nextID] = (shards, chargedEvents, chargedBytes, splitProjection)
         return nextID
     }
 
@@ -102,16 +117,19 @@ public actor ClientResourceBudget {
         guard let previous = reservations[reservation] else { throw ClientFailure.capacityExceeded }
         let (events, eo) = shards.multipliedReportingOverflow(by: configuration.maximumBufferedEvents)
         let (bytes, bo) = shards.multipliedReportingOverflow(by: configuration.maximumBufferedBytes)
+        let (chargedEvents, seo) = events.multipliedReportingOverflow(by: previous.split ? 2 : 1)
+        let (chargedBytes, sbo) = bytes.multipliedReportingOverflow(by: previous.split ? 2 : 1)
         let used = snapshot()
-        guard shards >= 0, !eo, !bo,
+        guard shards >= 0, !eo, !bo, !seo, !sbo,
               shards <= maximumShards - (used.shards - previous.shards),
-              events <= maximumRawEvents - (used.rawEvents - previous.events),
-              bytes <= maximumRawBytes - (used.rawBytes - previous.bytes) else { throw ClientFailure.capacityExceeded }
-        reservations[reservation] = (shards, events, bytes)
+              chargedEvents <= maximumRawEvents - (used.rawEvents - previous.events),
+              chargedBytes <= maximumRawBytes - (used.rawBytes - previous.bytes) else { throw ClientFailure.capacityExceeded }
+        reservations[reservation] = (shards, chargedEvents, chargedBytes, previous.split)
     }
 
     /// Reports current reserved ceilings without labels containing credentials or resource IDs.
-    /// - Returns: Clients, actual sessions, raw event ceiling and raw wire byte ceiling.
+    /// - Returns: Clients, actual sessions and aggregate reserved event/byte ceilings. Raw counters
+    ///   include the additional ordered allocation when a client selects package-owned split intake.
     public func snapshot() -> (clients: Int, shards: Int, rawEvents: Int, rawBytes: Int) {
         (reservations.count, reservations.values.reduce(0) { $0 + $1.shards },
          reservations.values.reduce(0) { $0 + $1.events }, reservations.values.reduce(0) { $0 + $1.bytes })

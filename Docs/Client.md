@@ -17,8 +17,10 @@ independent of Gateway, cache, client, handlers and concrete transports.
 `DiscordClient` construction stores dependencies and starts no network operation or
 task. `run()` reserves one shared client slot before discovery, fetches current
 `GET /gateway/bot` data, validates the selected topology, reserves its raw queue
-ceilings and supervises all selected shards and ingestion children. The caller
-supplies explicit intents, a token matching the public bot ID, services, transport,
+ceilings and supervises all selected shards and ingestion children. Package-owned
+split interaction intake additionally reserves an equal-sized ordered queue for
+each selected shard. The caller supplies explicit intents, a token matching the
+public bot ID, services, transport,
 clock, leases and authorities. Privileged intents still require Discord approval.
 
 `shutdown()` is idempotent and awaits discovery cancellation, socket close, child
@@ -42,7 +44,10 @@ not reset consumed budgets. Share external startup/opcode coordinators and lease
 stores across processes. Coordinator failure never creates replacement independent
 budgets. Rotate cache identity when credentials change. `ClientResourceBudget` can
 be shared across bot identities; defaults reserve at most 16 clients, 256 actual
-sessions, 32,768 raw events and 1 GiB of raw wire queue ceilings. These are local
+sessions, 32,768 reserved events and 1 GiB of reserved envelope bytes across raw
+and any selected ordered queues. A split client charges twice its configured
+per-shard raw event and byte ceilings before startup; a failed topology resize
+leaves its previous reservation intact. These are local
 admission limits, not measured deployment capacity or Discord quotas.
 
 `snapshot()` exposes client phase, per-shard phases/generations/sequences, resume
@@ -86,6 +91,30 @@ Discord itself documents eventual consistency and missing/duplicate events in it
 Raw `GatewayShard.nextEvents` is a single-consumer ingestion adapter, not broadcast;
 do not mix it with `drainEvents`. It retains only one coalesced wake-up signal and
 rejects overlapping consumers. The client is its sole owner.
+
+The package-owned split interaction path has one raw intake child and one ordered
+projection child per opted-in shard. Intake reserves one event and its exact
+envelope bytes in the extra queue, offers an authenticated interaction to the
+private receiver, then commits that entry for projection. The projection child
+processes committed entries in arrival order and publishes public copies once.
+An active projection and an uncommitted private offer count toward the same
+per-shard 128-event/4-MiB defaults. Failure or Stop invalidates private
+admission, closes the queue and joins both children; normal input completion
+drains committed entries before exit. The control reader never runs projections,
+callbacks or REST work. The existing serial path remains the compatibility
+behavior until the separate deadline-aware policy opts into split intake.
+
+Every private split interaction carries a run-local predecessor ordinal and a
+read of completed projection and current socket generation. Completion advances
+only after projection and public publication; public copies have no admission
+capability. Socket receipt age still includes raw and private queue residence.
+An interaction received before READY or RESUMED is projection-only under split
+intake, even if its sequence is greater than the prior session's. The client
+records the fixed `recoveryAgeUnknown` reason and never offers that event later.
+This keeps the dependency direction explicit: trusted socket receipt feeds
+private admission, while ordered projection feeds public observations and
+state-dependent application work. The latter must wait for its predecessor or
+refuse under the later deadline policy; it must not use stale projected state.
 
 `GatewayEventHandlerDispatcher.run` owns callback tasks in a structured group. Its
 default caps are four concurrent handlers and 128 retained events/4 MiB including

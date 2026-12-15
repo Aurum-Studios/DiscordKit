@@ -1407,3 +1407,79 @@ offline macOS arm64 Swift 6.4.2 local evidence; the checkout-local `.build`
 reuse remained 1.7 GiB with 283 GiB free. Full checkpoint gates, independent
 review, Linux, hosted, Apple-device and live consumer qualification remain
 separate.
+
+## Phase 2 T07 — trusted intake and ordered projection
+
+**AC-R02a** resumed from clean `impl/LOCAL2` predecessor
+`38d89894b6b263bfef49e5d9a90451bece4ce1d9` in the existing worktree.
+The pre-fix `trustedOfferDuringPriorProjection` held READY projection while the
+real shard queued its later interaction. With the serial path still selected,
+the required three-suite selector below ran **20 tests in three suites** and
+failed at the one intended assertion: the private offer remained zero while
+prior projection was incomplete and public publication was empty. The first
+sandboxed command could not write SwiftPM/Clang caches and ran stale compiled
+tests; it is a setup failure, not red evidence. The authorized native run
+compiled the new control and established the behavioral red.
+
+```sh
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'ClientRegressionTests|ClientCacheProjectionTests|BridgeTests'
+```
+
+The package-only split mode retains the serial default. Per opted-in shard, a
+single raw intake child reserves one additional bounded ordered entry before
+offering an interaction privately, then commits it for the separate projection
+child. The latter projects and publishes one public copy in arrival order before
+advancing a checked run-local `UInt64` ordinal. Private copies carry the
+required predecessor and a live progress/generation read; public copies strip
+that capability even though their receipt-age observation survives. The shard
+captures readiness at socket receipt before lease validation. Higher-sequence
+interactions received before READY or RESUMED are projection-only with the
+fixed `recoveryAgeUnknown` reason. Failed transfer, failure or Stop closes
+admission and discards queue retention; normal intake EOF drains committed work
+before exit. The aggregate budget charges the additional event/byte ceiling
+only for split mode and rejects overflow or failed resize atomically.
+
+The exact selector above passed **25 tests in three suites, zero issues and zero
+skips** after the final source/test edits. The widened affected selector also
+passed **115 tests in ten suites**:
+
+```sh
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'ClientRegressionTests|ClientCacheProjectionTests|BridgeTests|ClientTests|GatewayConsumerTests'
+```
+
+Controls hold an earlier projection past three seconds plus one nanosecond and
+show a private offer with incomplete predecessor, no public copy before
+release, original age, ordered public copies afterward and invalidation after
+Stop. Another shard projects independently while the held shard processes a
+heartbeat ACK. A two-generation peer supplies a valid pre-RESUMED command and
+a later valid live command: only the live one is privately offered, it gets
+one confirmed HTTP 204 callback on the exact interaction/token path, and a
+second initial callback is refused. The pre-RESUMED command appears once in
+public order with RESUMED and the live command, with zero private effects or
+callback posts. Separate Stop controls cancel/join a provisional private
+offer and an active projection. Direct queue controls prove held-entry count,
+byte boundary, normal EOF drain and zero retained bytes; budget controls
+prove serial/split charges, maximum-integer overflow and failed-resize
+atomicity. The earlier serial bridge expiry control remains in the selector.
+
+The root package manifest adds existing DiscordInteractions and DiscordModels
+products to the `DiscordClientTests` target for the valid callback control; no
+runtime target, dependency pin or release contract changed. `Docs/Client.md`,
+the SupervisedClient DocC guide and the changelog draft describe the extra
+budget, dependency direction and package-only status. The 32 DocC example
+listings and copyright coverage passed. An initial standalone curation check
+found no emitted symbol graphs; the documented archive builder emitted fresh
+graphs, passed curation and strict DocC conversion, then merged **36 public
+module archives**. The rendered SupervisedClient route was found at
+`data/documentation/discordclient/supervisedclient.json` with its expected
+title. This is local macOS arm64 Apple Swift 6.4.2/Xcode 27.2 evidence with
+committed SwiftPM pins, not native-device, Linux, hosted, consumer or release
+qualification. The widened suite and DocC archive build used the existing
+checkout-local build roots; one compiler job was admitted by the documentation
+helper. Final checkpoint gates and independent review remain with the Phase 2
+coordinator after T09.
+
+The T07-owned merged archive (253 MiB) was inspected and released after the
+strict build. The compatible checkout-local `.build` root is retained at 2.0
+GiB for the next authorized Phase 2 task; 283 GiB remained free on the shared
+filesystem. No unknown or other task's cache was removed.

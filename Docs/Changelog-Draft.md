@@ -9,6 +9,11 @@ copyright:end -->
 
 ## Unreleased
 
+- Prepare package-owned split interaction intake: trusted offers can advance while
+  earlier same-shard projection is held, with a separately budgeted ordered queue,
+  receipt-time READY filtering and joined cleanup. Public selection follows in
+  LOCAL-2 T08. [Consumer client](Client.md#broadcast-subscriptions-and-handlers)
+
 - Join a claimed automatic interaction defer before returning a fast handler result.
   Callback failure or owner cancellation retains its response certainty and
   completes child cleanup; a consumed inline HTTP slot cannot emit a second

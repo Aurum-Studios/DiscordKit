@@ -15,6 +15,86 @@ import Testing
 
 /// Tests the optional bridge without coupling the cache product to Gateway or HTTP.
 @Suite struct ClientCacheProjectionTests {
+    /// A normal raw EOF drains both committed events after a held projection, including its active byte charge.
+    /// - Throws: Unexpected queue, publication or bounded fixture failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func orderedTransferDrainsNormalEOF() async throws {
+        let shard = try ShardIdentity(botID: .init(rawValue: 1), topologyGeneration: 0, index: 0, count: 1)
+        let first = try GatewayEvent(shard: shard, name: "FUTURE", sequence: 1, data: .null)
+        let second = try GatewayEvent(shard: shard, name: "FUTURE", sequence: 2, data: .null)
+        let queue = OrderedProjectionQueue(maximumEvents: 2,
+            maximumBytes: first.retainedByteCount + second.retainedByteCount)
+        let hub = GatewayEventHub(configuration: try .init())
+        let subscription = try await hub.subscribe()
+        let entered = TestBarrier(), release = TestBarrier()
+        let projection = Task {
+            while let item = try await queue.nextCommitted() {
+                if item.ordinal == 1 { entered.open(); try await release.wait() }
+                _ = await hub.publish(item.event.forPublicPublication())
+                try await queue.complete(item.ordinal)
+            }
+        }
+        #expect(try await queue.reserve(first) == 1)
+        try await queue.commit(1)
+        try await entered.wait()
+        #expect(try await queue.reserve(second) == 2)
+        try await queue.commit(2)
+        await #expect(throws: OrderedProjectionFailure.capacityExceeded) { _ = try await queue.reserve(first) }
+        #expect(await queue.snapshot().events == 2)
+        #expect(await queue.snapshot().bytes == first.retainedByteCount + second.retainedByteCount)
+        let byteBound = OrderedProjectionQueue(maximumEvents: 3, maximumBytes: first.retainedByteCount)
+        #expect(try await byteBound.reserve(first) == 1)
+        await #expect(throws: OrderedProjectionFailure.capacityExceeded) {
+            _ = try await byteBound.reserve(second)
+        }
+        #expect(await byteBound.snapshot().bytes == first.retainedByteCount)
+        await byteBound.close()
+        #expect(await byteBound.snapshot().bytes == 0)
+        await queue.finishInput()
+        release.open()
+        try await projection.value
+        var iterator = subscription.makeAsyncIterator()
+        #expect(try await iterator.next()?.sequence == 1)
+        #expect(try await iterator.next()?.sequence == 2)
+        let drained = await queue.snapshot()
+        #expect(drained.events == 0 && drained.bytes == 0)
+        #expect(await queue.progress().completed == 2)
+        await hub.finish()
+        #expect(try await iterator.next() == nil)
+        await queue.close()
+        #expect(!(await queue.progress()).valid)
+    }
+
+    /// Split intake doubles the per-shard reservation while failed resize preserves the original charge.
+    /// - Throws: Unexpected budget or shard configuration failure.
+    @Test func splitProjectionBudgetIsModeStable() async throws {
+        let shard = try GatewayShardConfiguration(maximumBufferedEvents: 2, maximumBufferedBytes: 64)
+        let budget = try ClientResourceBudget(maximumClients: 2, maximumShards: 2,
+            maximumRawEvents: 4, maximumRawBytes: 128)
+        let split = try await budget.reserve(shards: 0, configuration: shard, splitProjection: true)
+        try await budget.resize(split, shards: 1, configuration: shard)
+        let charged = await budget.snapshot()
+        #expect(charged.rawEvents == 4 && charged.rawBytes == 128)
+        await #expect(throws: ClientFailure.capacityExceeded) {
+            try await budget.resize(split, shards: 2, configuration: shard)
+        }
+        let unchanged = await budget.snapshot()
+        #expect(unchanged.shards == 1 && unchanged.rawEvents == 4)
+        await budget.release(split)
+        let extreme = try GatewayShardConfiguration(maximumBufferedEvents: Int.max,
+            maximumBufferedBytes: Int.max)
+        await #expect(throws: ClientFailure.capacityExceeded) {
+            _ = try await budget.reserve(shards: 2, configuration: extreme, splitProjection: true)
+        }
+        #expect(await budget.snapshot().clients == 0)
+        let serial = try await budget.reserve(shards: 2, configuration: shard)
+        let serialCharge = await budget.snapshot()
+        #expect(serialCharge.rawEvents == 4 && serialCharge.rawBytes == 128)
+        await budget.release(serial)
+        let released = await budget.snapshot()
+        #expect(released.rawEvents == 0 && released.rawBytes == 0)
+    }
+
     /// Ordered dispatches project sparse state while control/unknown observations remain raw-only.
     @Test func projectsOnlyEntityDispatches() async throws {
         let cache = try EntityCache(clock: ContinuousClock())

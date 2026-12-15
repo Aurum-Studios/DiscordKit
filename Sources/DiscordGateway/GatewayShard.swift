@@ -257,6 +257,13 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             pendingRequests: requests.pending.count, applicationWrites: applicationWrites)
     }
 
+    /// Checks that an offered interaction still belongs to this ready socket generation.
+    /// - Parameter expected: Socket generation carried by the original raw event.
+    /// - Returns: False after Stop, reconnect or any readiness loss.
+    package func isReadyGeneration(_ expected: UInt64) -> Bool {
+        running && generation == expected && state.phase == .ready
+    }
+
     /// Removes the oldest bounded batch in shard ingestion order without waiting for new events.
     /// - Parameter maximum: Positive maximum event count; default 64. Nonpositive values return empty.
     /// - Returns: Up to `maximum` queued events, possibly empty; no global or exactly-once ordering is promised.
@@ -561,9 +568,11 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                 throw GatewayFailure.disconnected
             }
             let receivedAt = clock.now
+            let readyAtReceipt = running && generation == active && state.phase == .ready
             let receipt = intervals?.begin(.gatewayFrame, stage: .socketReceipt, parent: sessionContext)
             do {
-                try await processFrame(message, receivedAt: receivedAt, generation: active, parent: receipt?.context)
+                try await processFrame(message, receivedAt: receivedAt, readyAtReceipt: readyAtReceipt,
+                                       generation: active, parent: receipt?.context)
                 receipt?.end()
             } catch {
                 receipt?.end(Self.intervalOutcome(error))
@@ -573,7 +582,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     }
 
     /// Processes one received frame; duplicate sequences still complete their parse/receipt observations.
-    private func processFrame(_ message: WebSocketMessage, receivedAt: C.Instant, generation active: UInt64,
+    private func processFrame(_ message: WebSocketMessage, receivedAt: C.Instant, readyAtReceipt: Bool,
+                              generation active: UInt64,
                               parent: DiscordIntervalContext?) async throws {
         try await fence(active)
         DiscordLog.makeLogger("gateway.protocol").trace("Gateway frame received for decoding", metadata: ["dk.event": "gateway.frame.received"])
@@ -603,7 +613,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                 reconnectInterval?.end(); reconnectInterval = nil
             }
             sequence = next
-            try append(envelope, receivedAt: receivedAt, parent: parent)
+            try append(envelope, receivedAt: receivedAt, readyAtReceipt: readyAtReceipt, parent: parent)
             requests.ingest(GatewayEvent(shard: identity, envelope: envelope, socketGeneration: active))
             if name == "RATE_LIMITED" { try await recordRateLimit(envelope.data, generation: active) }
         case 1: try await sendHeartbeat(generation: active, scheduled: false)
@@ -621,7 +631,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             heartbeatInterval?.end(); heartbeatInterval = nil
             DiscordLog.makeLogger("gateway.heartbeat").trace("Gateway heartbeat acknowledged", metadata: ["dk.event": "gateway.heartbeat.acknowledged"])
         case 10: throw GatewayFailure.invalidPayload
-        default: try append(envelope, receivedAt: receivedAt, parent: parent)
+        default: try append(envelope, receivedAt: receivedAt, readyAtReceipt: readyAtReceipt, parent: parent)
         }
     }
 
@@ -789,9 +799,11 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// - Parameters:
     ///   - envelope: Validated event or unknown opcode; controls are not queued.
     ///   - receivedAt: Exact monotonic socket receipt instant, before fencing and envelope parsing.
+    ///   - readyAtReceipt: Socket readiness captured before the lease check can suspend.
     ///   - parent: Optional frame-processing context for this independently retained raw queue entry.
     /// - Throws: `eventCapacityExceeded` atomically before exceeding either bound.
-    private func append(_ envelope: GatewayEnvelope, receivedAt: C.Instant, parent: DiscordIntervalContext?) throws {
+    private func append(_ envelope: GatewayEnvelope, receivedAt: C.Instant,
+                        readyAtReceipt: Bool, parent: DiscordIntervalContext?) throws {
         guard events.count < configuration.maximumBufferedEvents,
               envelope.byteCount <= configuration.maximumBufferedBytes - bufferedBytes else {
             DiscordLog.makeLogger("gateway.events").error("Gateway raw event queue exhausted", metadata: ["dk.event": "gateway.events.overflow", "dk.queued": .stringConvertible(events.count), "dk.bytes": .stringConvertible(bufferedBytes)])
@@ -802,7 +814,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         if envelope.opcode == 0, envelope.name == "INTERACTION_CREATE" {
             receiptAge = { receivedAt.duration(to: clock.now) }
         } else { receiptAge = nil }
-        let event = GatewayEvent(shard: identity, envelope: envelope, socketGeneration: generation, receiptAge: receiptAge)
+        let readiness: Bool? = envelope.opcode == 0 && envelope.name == "INTERACTION_CREATE" ? readyAtReceipt : nil
+        let event = GatewayEvent(shard: identity, envelope: envelope, socketGeneration: generation,
+                                 receiptAge: receiptAge, readyAtReceipt: readiness)
         events.append(QueuedEvent(event: event,
             interval: intervals?.begin(.gatewayFrame, stage: .ingestionQueue, parent: parent)))
         bufferedBytes += envelope.byteCount

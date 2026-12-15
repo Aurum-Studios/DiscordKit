@@ -313,3 +313,17 @@ implementation step. Preserve this worktree and its compatible build reuse
 through T09 and the independent checkpoint review. No Phase 3, tracker,
 provider, push, integration, publication, deployment, consumer or release
 work is included in this local step.
+
+## Phase 2 T07 local implementation
+
+T07 / AC-R02a is locally green from clean predecessor
+`38d89894b6b263bfef49e5d9a90451bece4ce1d9` on the same `impl/LOCAL2`
+branch and worktree. The [T07 receipt](EVIDENCE.md#phase-2-t07--trusted-intake-and-ordered-projection)
+records its failing serial control, exact three-suite and widened native
+selectors, split queue/budget behavior, pre-RESUMED projection-only and next
+live confirmed callback, joined Stop, documentation and local limits. The
+new mode is package-only; T08 is the next authorized task that selects it
+through the explicit deadline policy. Keep this worktree and compatible build
+reuse through T09 and independent checkpoint review. No Phase 3, tracker,
+provider, push, integration, publication, deployment, consumer or release
+work is included in this local step.
