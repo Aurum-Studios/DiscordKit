@@ -806,3 +806,43 @@ work occurred. **Next: T20 / AC-R17** starts from the clean records tip and
 establishes `timelyACKDuringDiscovery` and `freshIdentifyClearsPartialUDP`
 red fixtures before changing control intake. T21, T22 and the full Phase 5
 exit gate follow; Phase 6 remains unopened.
+
+## Phase 5 T20 local implementation
+
+The sole writer resumed clean `impl/LOCAL2` at T19b records tip
+`94f1391ba3f3ff1fb7492573eb5621bc6e3f3637`, tree
+`066701052512f67751925b2774f9a08f8e7fcf1e`. The named T20 fixtures
+failed on that unchanged product under the exact three-suite native selector:
+79 tests/three suites, four intended issues for ACK starvation and retained
+partial UDP. The [AC-R17 evidence](EVIDENCE.md#phase-5-t20--bounded-voice-control-intake-and-udp-retry)
+records the exact commands, logs, behavior coverage, actor/queue design and
+remaining broad-run limits.
+
+Coherent T20 source/test/Docs/DocC commit
+`6e070cd59f3e67dc2856eeae4231d2cd8e137a3b`, tree
+`de69e896814eaf5b318992be3938eb9e31dd4e87`, directly follows that
+entry. The final native focused matrix exited **0 with 14 tests/three suites**
+and the T19b deadline preservation selector exited **0 with eight tests**
+against the same compiled source. Fresh strict DocC merged 36 public modules,
+examples passed 32 listings, copyright passed, and offline Knowledge Base
+verification at the full product SHA passed 30 sources/40 pages with zero
+link warnings. The new public queue-capacity case and its migration note are
+included. No codec, crypto, provider, manifest or pin change occurred.
+
+The exact combined native T20 selector and one complete default VoiceSession
+attempt remain **incomplete** after test-helper stalls without a failing
+assertion. Their partial logs and the distinct passing focused results are
+retained. They must be repeated and reconciled at the final Phase 5 exit
+gate; neither is represented as a pass. Device, real audio, interoperability,
+hosted and live-provider qualification remain open. The implementation
+coordinator retains the 4.5 GiB compatible `.build` for T21–T22 and final
+qualification, within the measured shared disk budget. Standard `main`
+remains untouched at approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+No tracker, provider, push, integration, publication, deployment, consumer,
+release or Phase 6 work occurred.
+
+**Next: T21 / AC-R18.** Establish `sameSourcePlaysAfterIdle` red with an
+actual sender/receiver and decoded PCM after idle playout slots, then repair
+RTP sample-time continuity without changing the crypto owner. T22 and the
+complete Phase 5 gate follow in plan order. Release this T20 sole-writer
+checkout to the next bounded owner only after the records commit is clean.

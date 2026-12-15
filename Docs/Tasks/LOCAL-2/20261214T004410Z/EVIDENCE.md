@@ -3136,3 +3136,112 @@ independent review remain for the Phase 5 exit gate after T20–T22. Compatible
 had 266 GiB free. Both task-owned temporary DocC archives were released;
 compact logs and source evidence remain for review. No tracker, provider, push,
 integration, publication, deployment or Phase 6 work occurred.
+
+## Phase 5 T20 — bounded Voice control intake and UDP retry
+
+**Entry and AC-R17 red.** Sole writer entered clean `impl/LOCAL2` at
+`94f1391ba3f3ff1fb7492573eb5621bc6e3f3637`, tree
+`066701052512f67751925b2774f9a08f8e7fcf1e`, after T19b's
+independently unreviewed local implementation. Standard `main` stayed at
+approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. With only
+`timelyACKDuringDiscovery` and `freshIdentifyClearsPartialUDP` plus their
+scripted fixtures changed, the exact plan selector was:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceSessionTests|VoiceStateMachineTests|VoiceGatewayTests'
+```
+
+It exited **1 with 79 tests/three suites and four intended issues** on the
+unchanged product. The held discovery starved ACK processing before the next
+heartbeat, and the pre-selection retry retained old UDP state: the second
+Ready ended in `invalidTransition`, with no second factory admission or
+SSRC-77 discovery request. `/private/tmp/local2-p5-t20-red-selector.log` is
+SHA-256 `b4bf35fc7419c57d7978e6c69f276fa5bf3f483bfd8d3bd7cdfd60db378759ce`.
+
+**Repair.** One socket reader parses each bounded control once, validates ACK
+nonce/debt immediately, and admits other controls to a joined FIFO worker.
+`VoiceControlQueue` charges active frames and bypassed ACK markers toward
+32 records and checked `4 × maximumFrameBytes` wire bytes. Only the contiguous
+applied arrival prefix advances `seq_ack`, including `UInt16` wrap; overflow
+throws the documented public `controlQueueCapacityExceeded` case and closes.
+A synchronous missed-heartbeat attempt fence preserves that causal error
+against late ACKs or suspended backend output. UDP factory, request, reply,
+peer check, deferred local binding and Select Protocol are checked against
+the exact attempt. A pre-selection retry joins the old reader/worker and
+releases partial UDP, early controls and attempted source bindings before
+fresh Identify; post-selection/pre-description loss still requires rejoin.
+True Resume retains its UDP reader, cipher, pipeline and packet history.
+The T19b deadline remains per uninterrupted authorization epoch. Readiness
+now clears its suspension flag and releases the Speaking writer before an
+awaited timer join, so public `.ready`, `mediaPipeline()` and `setSpeaking`
+agree. Stop is rechecked after awaited deadline disarm, media revoke, peer
+close lookup, partial UDP close and socket close, before retry scheduling.
+Voice still uses its injected command sender and DAVE still depends on Voice.
+
+The coherent source/test/Docs/DocC commit is
+`6e070cd59f3e67dc2856eeae4231d2cd8e137a3b`, tree
+`de69e896814eaf5b318992be3938eb9e31dd4e87`, directly after the T19b
+records tip. The final native focused source/test working tree was committed
+unchanged at that SHA. No codec, cryptographic primitive, provider, manifest,
+pin or package dependency changed. `Docs/Migration.md` records the new
+public enum case for exhaustive switches.
+
+**Green and controls.** The final local Mac arm64/Apple Swift 6.4.2 native
+command, with two build jobs and serialized tests, was:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'timelyACKDuringDiscovery|freshIdentifyClearsPartialUDP|controlQueueOverflowDuringDiscovery|wrongACKDuringDiscoveryFailsClosed|lateACKAfterMissedDeadlineKeepsFreshIdentify|repeatedFreshIdentifyReleasesPartialUDP|stopDuringDiscoveryStageJoinsOwners|stopDuringRetryCleanupPreventsNewAttempt|stopDuringPeerCloseClassificationReturnsNormally|boundedControlQueueTracksAppliedPrefix|acknowledgedHeartbeatDoesNotSkipAppliedSequence|bufferedResumeKeepsMatchedIdentity|heartbeatACKDoesNotExtendPendingAuthorization|interruptedProtocolSelectionRequiresFreshJoin'
+```
+
+It exited **0, 14 tests/three suites, zero issues**. Parameterized cases
+include six held discovery stages, two held retry cleanup stages and four
+true Resume variants. It also covers two timely ACKs and unchanged attempt
+count, delayed/wrong ACK, 32-entry and byte overflow, sequence prefix/wrap,
+partial UDP slot reuse over repeated retries, one socket reader, Stop and
+post-selection rejoin. `/private/tmp/local2-p5-t20-focused-final.log` is
+SHA-256 `716d501191de272057963f673d88b893885fe16e3505e46520bbaab13d71a3a4`.
+The final compiled bundle's T19b preservation selector used the same native
+flags plus `--skip-build --filter
+'terminalReauthorizationWithHealthyHeartbeats|pendingReauthorizationCanRecover|pendingReauthorizationWithoutPlaybackExpires|authorizationClockFailureIsTerminal|heartbeatACKDoesNotExtendPendingAuthorization|staleAuthorizationExpiryCannotCloseNewEpoch|pendingAuthorizationAfterResumeStillExpires|lateAuthorizationSuccessAfterDeadlineStaysClosed'`.
+It exited **0, eight tests/one suite**, zero issues; log
+`/private/tmp/local2-p5-t20-t19b-preservation-final.log`, SHA-256
+`76c47150d37c5d3acc31b2117618b31256522f9e5fc2d243ca833596c902c697`.
+
+The **exact combined native** plan selector was attempted on intermediate
+T20 trees. Initial attempts exposed older `VoiceSessionTests` read-entry
+fixtures that assumed control effects had finished; those fixtures now wait
+for observable phase or completed authorization events. A same-binary focused
+matrix passed, then the broad `--skip-build` replay stalled without a failed
+assertion at a later unrelated session test. The final exact combined native
+selector was not rerun after the last Stop fixes. One default-build-system
+`swift test --force-resolved-versions --jobs 2 --no-parallel --filter
+'VoiceSessionTests'` build completed in 22.40 seconds on an intermediate tree,
+but its helper stalled at `pcmPlaybackSurvivesMediaReauthorization(false)`
+without a failed assertion and was interrupted. These are **incomplete**
+qualifications, not passes or confirmed product defects. Repeat the complete
+native/default Phase 5 gates at the final candidate and investigate any
+recurrence; this focused result does not substitute for them.
+
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2
+--output /private/tmp/local2-p5-t20.doccarchive` emitted fresh root, macro and
+extension symbol graphs, checked curation, converted and merged **36 public
+modules** with strict DocC diagnostics. The rendered VoiceControlFailure
+`controlQueueCapacityExceeded` abstract is nonempty. Its text log is SHA-256
+`e289b3256388b8ea46931eeb693ea9324fb1ac103a73f92a86337fbe3920e5e7`.
+`python3 Tools/ci/documentation_examples.py` passed 32 listings;
+`python3 Scripts/sync_copyright.py --apply` and the final check passed 202
+inline and 4,468 central or independent notices after staging the new queue
+source. `git diff --check`, staged whitespace, complete staged inventory/diff,
+`git show --check` and unchanged `Package.swift`/`Package.resolved` passed.
+Offline Knowledge Base verification at full product SHA
+`6e070cd59f3e67dc2856eeae4231d2cd8e137a3b` passed 30 sources/40
+planned pages, zero working-copy sources and zero link warnings; log SHA-256
+`8999c65ae86ba3443361f491cf8a8fc85f4cb4c4347342effa10ed980d5fc711`.
+
+This is **local offline evidence** for AC-R17. It does not establish device,
+real-audio, interoperability, hosted, live-provider, consumer or release
+qualification. The compatible `.build` is 4.5 GiB, the local strict DocC
+archive 254 MiB and the shared filesystem had 264 GiB free. The build cache
+remains owned for T21–T22 and the final Phase 5 gate; the DocC archive is
+disposable after its rendered symbol/log evidence is recorded. No tracker,
+provider, push, integration, publication, deployment or Phase 6 work occurred.

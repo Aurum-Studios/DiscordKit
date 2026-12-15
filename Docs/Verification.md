@@ -9,6 +9,20 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 5 T20 product `6e070cd59f3e67dc2856eeae4231d2cd8e137a3b`
+keeps Voice heartbeat ACKs moving during bounded UDP discovery and frees
+partial UDP ownership before fresh Identify. The named pre-fix native
+three-suite selector failed four assertions across two tests. The final
+focused native matrix passed 14 tests/three suites, including queue limits,
+sequence wrap, held discovery and retry cleanup, true Resume and Stop; eight
+T19b authorization controls also passed. Fresh strict DocC merged 36 public
+modules, examples passed 32 listings, and offline Knowledge Base verification
+at the exact product SHA found zero link warnings. The exact combined native
+selector and one default VoiceSession run were interrupted after helper stalls
+without a failing assertion. They remain required at the full Phase 5 gate;
+local device, real-audio, interoperability, hosted and live-provider acceptance
+is not established. [T20 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-5-t20--bounded-voice-control-intake-and-udp-retry)
+
 Phase 4 T15–T17 product `60201b32ccc68bd355c9ae21328494d69aa7651f`
 followed the clean Phase 3 `a17b644` tip that the user identified as accepted
 by read-only independent review. This checkout has no separate stored Phase 3
