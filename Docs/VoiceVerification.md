@@ -12,6 +12,16 @@ Swift only. They perform no source/vector downloads, native codec linkage, devic
 access or Discord calls. The separate Python unit tests exercise verifier admission,
 fingerprints, malformed inputs, comparisons and report generation hermetically.
 
+The local Voice receive-capacity fixtures use scripted control and UDP peers,
+injected DAVE authorization and complete synthetic Opus frames protected by the
+production transport AEAD. They check live decoder turnover separately from
+per-key replay history, invalid configuration bounds, cap equality, uncharged
+registration and bad tags, returning-source replay, history exhaustion through
+Resume, terminal session closure and manager slot reuse with a distinct key.
+These checks establish offline behavior at the recorded local revision. They do
+not exercise real audio devices, Discord interoperability, a hosted runner or a
+live provider.
+
 The opt-in scripts below accept a separately supplied official libopus 1.6.1
 archive. They validate its pinned SHA256 before extracting regular bounded paths,
 build temporary scalar reference code, compile owned Swift snapshots and compare

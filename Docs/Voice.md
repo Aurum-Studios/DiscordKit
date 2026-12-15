@@ -351,6 +351,21 @@ stream limit, no silent eviction and no state advancement on failed authenticati
 Close drops key references and metadata; Swift/Crypto storage is not guaranteed
 to be securely erased. Diagnostics redact keys, credentials, payloads and endpoints.
 
+`VoiceSessionConfiguration.maximumReceiveStreams` limits concurrent registered
+decoders to 1...1,024 (default 64). The independent
+`maximumReceiveHistoryStreams` limits authenticated SSRC replay windows retained
+for the lifetime of one transport key to the live limit...65,536. The original
+configuration initializer supplies `max(256, maximumReceiveStreams)`; the new
+initializer accepts an explicit history budget. This replay metadata is an
+additional memory ceiling beyond `maximumMediaBytes`, which bounds live jitter
+storage. Registering a source or receiving a bad authentication tag does not
+spend history. A departed source releases its decoder but keeps its replay
+window, so a returning replay remains rejected. When a new authenticated SSRC
+would exceed the history budget, the supervised session closes media and
+terminates with `rejoinRequired`; a real Resume cannot recycle that key. The
+manager can admit a new guild after the failed owner finishes, and a fresh
+session requires distinct transport key material.
+
 The [expired XChaCha draft revision 03](https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.html)
 supplies HChaCha and full AEAD known-answer vectors. The truncated AES128-GCM
 adapter uses public AES block permutation for private candidate decryption and

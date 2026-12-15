@@ -84,33 +84,61 @@ public struct VoiceSessionConfiguration: Sendable {
     /// Maximum bytes in a complete inbound or outbound Voice control, including framing.
     /// Also bounds the aggregate size of early controls buffered before E2EE starts.
     public let maximumFrameBytes: Int
+    /// Concurrent decoder/source cap; departed sources release this live budget.
     public let maximumReceiveStreams: Int
+    /// Lifetime authenticated SSRC replay-window cap for one transport key; departure does not release it.
+    public let maximumReceiveHistoryStreams: Int
     public let maximumMediaBytes: Int
 
-    /// Validates finite bounds without starting tasks or consulting a clock.
+    /// Preserves the original configuration API with at least 256 retained replay windows.
     /// - Parameters:
     ///   - handshakeTimeout: Positive post-HELLO negotiation bound through one day, default 30 seconds.
     ///   - operationTimeout: Positive per connect/write/discovery bound through one day, default ten seconds.
     ///   - retryDelay: Positive retry spacing through one day, default one second.
     ///   - maximumReconnectAttempts: Lifetime resumable retries, 0...30, default five.
     ///   - maximumFrameBytes: Complete control message byte cap, 256...16 MiB, default 1 MiB.
-    ///   - maximumReceiveStreams: Authenticated audio-source cap, 1...1024, default 64.
+    ///   - maximumReceiveStreams: Concurrent audio-source cap, 1...1024, default 64.
     ///   - maximumMediaBytes: Aggregate jitter storage cap, 1...64 MiB, default 4 MiB.
     /// - Throws: `invalidConfiguration` for invalid limits. Retry never raises a bound.
     public init(handshakeTimeout: Duration = .seconds(30), operationTimeout: Duration = .seconds(10),
                 retryDelay: Duration = .seconds(1), maximumReconnectAttempts: Int = 5,
                 maximumFrameBytes: Int = 1_048_576, maximumReceiveStreams: Int = 64,
                 maximumMediaBytes: Int = 4_194_304) throws {
+        try self.init(handshakeTimeout: handshakeTimeout, operationTimeout: operationTimeout,
+            retryDelay: retryDelay, maximumReconnectAttempts: maximumReconnectAttempts,
+            maximumFrameBytes: maximumFrameBytes, maximumReceiveStreams: maximumReceiveStreams,
+            maximumReceiveHistoryStreams: max(256, maximumReceiveStreams), maximumMediaBytes: maximumMediaBytes)
+    }
+
+    /// Validates independent live and lifetime receive budgets without starting work.
+    /// - Parameters:
+    ///   - handshakeTimeout: Positive post-HELLO negotiation bound through one day, default 30 seconds.
+    ///   - operationTimeout: Positive per connect/write/discovery bound through one day, default ten seconds.
+    ///   - retryDelay: Positive retry spacing through one day, default one second.
+    ///   - maximumReconnectAttempts: Lifetime resumable retries, 0...30, default five.
+    ///   - maximumFrameBytes: Complete control message byte cap, 256...16 MiB, default 1 MiB.
+    ///   - maximumReceiveStreams: Concurrent decoder/source cap, 1...1024, default 64.
+    ///   - maximumReceiveHistoryStreams: Authenticated SSRC windows retained until the key closes,
+    ///     from the live limit through 65,536. This is an additional memory ceiling beyond media bytes.
+    ///   - maximumMediaBytes: Aggregate jitter storage cap, 1...64 MiB, default 4 MiB.
+    /// - Throws: `invalidConfiguration` for invalid limits. Departure never reduces history use.
+    public init(handshakeTimeout: Duration = .seconds(30), operationTimeout: Duration = .seconds(10),
+                retryDelay: Duration = .seconds(1), maximumReconnectAttempts: Int = 5,
+                maximumFrameBytes: Int = 1_048_576, maximumReceiveStreams: Int = 64,
+                maximumReceiveHistoryStreams: Int, maximumMediaBytes: Int = 4_194_304) throws {
         guard handshakeTimeout > .zero, handshakeTimeout <= .seconds(86_400),
               operationTimeout > .zero, operationTimeout <= .seconds(86_400),
               retryDelay > .zero, retryDelay <= .seconds(86_400),
               (0...30).contains(maximumReconnectAttempts), (256...16_777_216).contains(maximumFrameBytes),
-              (1...1024).contains(maximumReceiveStreams), (1...67_108_864).contains(maximumMediaBytes) else {
+              (1...1024).contains(maximumReceiveStreams),
+              (maximumReceiveStreams...65_536).contains(maximumReceiveHistoryStreams),
+              (1...67_108_864).contains(maximumMediaBytes) else {
             throw VoiceControlFailure.invalidConfiguration
         }
         self.handshakeTimeout = handshakeTimeout; self.operationTimeout = operationTimeout
         self.retryDelay = retryDelay; self.maximumReconnectAttempts = maximumReconnectAttempts
         self.maximumFrameBytes = maximumFrameBytes; self.maximumReceiveStreams = maximumReceiveStreams
+        self.maximumReceiveHistoryStreams = maximumReceiveHistoryStreams
         self.maximumMediaBytes = maximumMediaBytes
     }
 
@@ -184,6 +212,8 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     private var sources: [UserID: UInt32] = [:]
     private var running = false
     private var stopped = false
+    /// A proven per-key replay-history limit permanently fences this session before cleanup joins.
+    private var receiveHistoryExhausted = false
     private var playing = false
     private var playback: Task<Void, any Error>?
     private var writingSpeaking = false
@@ -290,6 +320,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         logger.trace("Voice session ownership admitted", metadata: ["dk.event": "voice.session.admitted",
             "dk.maximum_reconnect_attempts": .stringConvertible(configuration.maximumReconnectAttempts),
             "dk.maximum_receive_streams": .stringConvertible(configuration.maximumReceiveStreams),
+            "dk.maximum_receive_history_streams": .stringConvertible(configuration.maximumReceiveHistoryStreams),
             "dk.maximum_media_bytes": .stringConvertible(configuration.maximumMediaBytes)])
         running = true
         do {
@@ -332,11 +363,14 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             catch {
                 endMediaSinkWantsAttempt()
                 if stopped { break }
+                if receiveHistoryExhausted { throw VoiceSessionFailure.rejoinRequired }
                 await disarmAuthorizationDeadline()
                 if stopped { break }
+                if receiveHistoryExhausted { throw VoiceSessionFailure.rejoinRequired }
                 suspendingMedia = true
                 await revokeMediaAuthorization()
                 if stopped { break }
+                if receiveHistoryExhausted { throw VoiceSessionFailure.rejoinRequired }
                 try Task.checkCancellation()
                 // Only actual socket loss or heartbeat failure permits a resume. Malformed
                 // signaling, crypto, discovery, timeout and capacity failures preserve their
@@ -350,6 +384,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                 }
                 let code = await (connection as? any WebSocketSessionConnection)?.peerCloseCode()
                 if stopped { break }
+                if receiveHistoryExhausted { throw VoiceSessionFailure.rejoinRequired }
                 if let code, !Self.canResume(closeCode: code) {
                     if lost { throw VoiceSessionFailure.peerClosed(code) }
                     throw error
@@ -742,7 +777,8 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     }
 
     /// Waits for UDP creation, then admits datagrams independently of control work.
-    /// - Throws: Socket loss/cancellation; unauthenticated malformed media is counted and discarded.
+    /// - Throws: Socket loss/cancellation, or `rejoinRequired` when an authenticated new
+    ///   SSRC exceeds this key's retained replay history. Routine malformed media is counted.
     private func receiveMedia() async throws {
         defer {
             mediaSinkWantsAdmission = .closed
@@ -758,6 +794,20 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             guard let media else { continue }
             do { try await media.receive(packet) }
             catch is CancellationError { throw CancellationError() }
+            catch VoiceCryptoError.receiveStreamLimit {
+                receiveHistoryExhausted = true
+                suspendingMedia = true
+                endMediaSinkWantsAttempt()
+                try? state.suspendMedia()
+                authorizationEpoch &+= 1
+                let revision = reserveMediaGateRevision()
+                await media.setSessionGates(authorized: false, sendingAllowed: false, revision: revision)
+                if stopped { return }
+                DiscordLog.makeLogger("voice.session").error("Voice receive history exhausted", metadata: [
+                    "dk.event": "voice.media.receive.history_exhausted",
+                    "dk.reason": "receive_stream_history_exhausted"])
+                throw VoiceSessionFailure.rejoinRequired
+            }
             catch { if rejected < UInt64.max { rejected += 1 } }
         }
     }
@@ -864,7 +914,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             try await e2ee.bindSSRC(localSSRC, userID: identity.userID)
             if let attempt { try ensureCurrentAttempt(attempt) }
             let keyOwner = try VoiceTransportCipher(mode: mode, key: description.secretKey,
-                maximumReceiveStreams: configuration.maximumReceiveStreams)
+                maximumReceiveStreams: configuration.maximumReceiveHistoryStreams)
             cipher = keyOwner
             let pipeline = try VoiceMediaPipeline(clock: clock, transport: datagram, peer: peer, cipher: keyOwner,
                 transformer: e2ee, ssrc: localSSRC, encoder: makeEncoder(),
@@ -946,7 +996,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// Backend receive failures already propagate; a pending readiness result stays suspended.
     /// - Throws: Cancellation or an admitted Speaking write/gate validation failure.
     private func authorizeIfAvailable() async throws {
-        guard !stopped, state.phase == .awaitingE2EE,
+        guard !stopped, !receiveHistoryExhausted, state.phase == .awaitingE2EE,
               let pipeline = media, let socket = connection, let localSSRC else { return }
         let epoch = authorizationEpoch, generation = socketGeneration
         let logger = DiscordLog.makeLogger("voice.session")
@@ -1094,7 +1144,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// - Returns: True only while the same session is still awaiting this authorization.
     private func isCurrentAuthorization(epoch: UInt64, socketGeneration: UInt64,
                                         pipeline: VoiceMediaPipeline<C>) -> Bool {
-        !stopped && state.phase == .awaitingE2EE && authorizationEpoch == epoch &&
+        !stopped && !receiveHistoryExhausted && state.phase == .awaitingE2EE && authorizationEpoch == epoch &&
             self.socketGeneration == socketGeneration && media === pipeline
     }
 
@@ -1213,11 +1263,13 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
 
     /// Rejects a canceled, stopped or replaced socket after an awaited adapter call.
     /// - Parameter generation: Logical socket generation captured before suspension.
-    /// - Throws: Cancellation, `closed` or `staleGeneration` before stale publication.
+    /// - Throws: Cancellation, `closed`, terminal receive-history exhaustion or
+    ///   `staleGeneration` before stale publication.
     private func ensureCurrentAttempt(_ generation: UInt64) throws {
+        guard !stopped else { throw VoiceControlFailure.closed }
+        if receiveHistoryExhausted { throw VoiceSessionFailure.rejoinRequired }
         if missedHeartbeatAttempt == generation { throw VoiceControlFailure.missedHeartbeatACK }
         try Task.checkCancellation()
-        guard !stopped else { throw VoiceControlFailure.closed }
         guard socketGeneration == generation else { throw VoiceControlFailure.staleGeneration }
     }
 

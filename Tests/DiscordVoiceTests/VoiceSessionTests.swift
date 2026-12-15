@@ -10,6 +10,7 @@ import DiscordMedia
 import DiscordTestSupport
 import DiscordTransport
 import DiscordVoiceCodecs
+import DiscordVoiceCrypto
 import Foundation
 import Synchronization
 import Testing
@@ -36,6 +37,7 @@ private final class SessionControlEventProbe: Sendable {
     private let authorizedGates = (0..<4).map { _ in TestBarrier() }
     private let ackCount = Mutex(0)
     private let ackGates = (0..<4).map { _ in TestBarrier() }
+    private let historyReasons = Mutex([Bool]())
 
     /// Creates a SwiftLog value whose only effects are fixed control-decision gates.
     /// - Parameter label: Static subsystem label supplied by DiscordLog.
@@ -75,6 +77,14 @@ private final class SessionControlEventProbe: Sendable {
     /// Reports the number of nonce-validated ACKs observed by the session reader.
     /// - Returns: Finite decision count for this one test session.
     func processedACKCount() -> Int { ackCount.withLock { $0 } }
+
+    /// Records only whether a terminal receive-history diagnostic used the fixed safe reason.
+    /// - Parameter correct: True when the event's reason matches the documented constant.
+    func recordHistoryReason(correct: Bool) { historyReasons.withLock { $0.append(correct) } }
+
+    /// Requires exactly one terminal receive-history event with its fixed safe reason.
+    /// - Returns: False for a missing, repeated or wrong-reason diagnostic.
+    func hasOneFixedHistoryReason() -> Bool { historyReasons.withLock { $0 == [true] } }
 }
 
 /// Test-local SwiftLog sink that opens only fixed session lifecycle gates.
@@ -99,7 +109,36 @@ private struct SessionControlEventHandler: LogHandler {
         if event.metadata?["dk.event"] == .string("voice.heartbeat.missed") { probe.decided.open() }
         if event.metadata?["dk.event"] == .string("voice.media.authorized") { probe.recordAuthorized() }
         if event.metadata?["dk.event"] == .string("voice.heartbeat.ack") { probe.recordACK() }
+        if event.metadata?["dk.event"] == .string("voice.media.receive.history_exhausted") {
+            probe.recordHistoryReason(correct: event.metadata?["dk.reason"] == .string("receive_stream_history_exhausted"))
+        }
     }
+}
+
+/// Records main-Gateway command effects for a real VoiceSession manager integration.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private actor SessionManagerCommandProbe {
+    private var commands: [VoiceManagerCommand] = []
+    private var gates: [Int: TestBarrier] = [:]
+
+    /// Records one injected command without invoking any provider.
+    /// - Parameter command: Exact join or leave request emitted by the manager.
+    func record(_ command: VoiceManagerCommand) {
+        commands.append(command)
+        gates.removeValue(forKey: commands.count)?.open()
+    }
+
+    /// Waits for the named command effect without polling scheduler turns.
+    /// - Parameter count: One-based command count in this finite fixture.
+    /// - Throws: Test cancellation before that command is emitted.
+    func waitForCount(_ count: Int) async throws {
+        if commands.count >= count { return }
+        let gate = gates[count] ?? TestBarrier(); gates[count] = gate
+        try await gate.wait()
+    }
+
+    /// Returns recorded commands without credentials or payloads.
+    func recorded() -> [VoiceManagerCommand] { commands }
 }
 
 /// Lock-protected allocation evidence for a deferred, per-pipeline encoder factory.
@@ -377,7 +416,10 @@ private actor SessionTestDatagram: DatagramTransport {
     nonisolated let mediaReadStarted = TestBarrier()
     nonisolated let closeStarted = TestBarrier()
     private var initial: Datagram?
+    private var queued: [Datagram] = []
     private var sent: [Datagram] = []
+    private var reads = 0
+    private var readGates: [Int: TestBarrier] = [:]
     /// Deterministic observation gates for complete sends, including discovery.
     private var sendCountGates: [Int: TestBarrier] = [:]
     private var waiter: CheckedContinuation<Datagram?, any Error>?
@@ -442,7 +484,9 @@ private actor SessionTestDatagram: DatagramTransport {
     /// - Throws: Cancellation or overlapping read.
     private func read() async throws -> Datagram? {
         try Task.checkCancellation()
+        reads += 1; readGates.removeValue(forKey: reads)?.open()
         if let initial { self.initial = nil; return initial }
+        if !queued.isEmpty { return queued.removeFirst() }
         if closed { return nil }
         guard waiter == nil else { throw TransportFailure.concurrentRead }
         mediaReadStarted.open()
@@ -452,6 +496,23 @@ private actor SessionTestDatagram: DatagramTransport {
                 waiter = continuation
             }
         } onCancel: { Task { await self.cancelRead() } }
+    }
+
+    /// Delivers one scripted inbound packet to the lifetime UDP reader in wire order.
+    /// - Parameter packet: Complete datagram from the negotiated peer.
+    func enqueue(_ packet: Datagram) {
+        guard !closed else { return }
+        if let waiter { self.waiter = nil; waiter.resume(returning: packet) }
+        else { queued.append(packet) }
+    }
+
+    /// Waits for the next receive admission after the preceding packet was processed.
+    /// - Parameter count: One-based UDP read count, including discovery.
+    /// - Throws: Cancellation before the scripted receive enters.
+    func waitForReadCount(_ count: Int) async throws {
+        if reads >= count { return }
+        let gate = readGates[count] ?? TestBarrier(); readGates[count] = gate
+        try await gate.wait()
     }
 
     /// Models owned native adapters by closing the UDP resource when its active read is cancelled.
@@ -1081,6 +1142,31 @@ struct VoiceSessionTests {
             endpoint: endpoint, generation: 7)
     }
 
+    /// Supplies one typed main-Gateway self state for a manager-owned session.
+    /// - Parameters:
+    ///   - guild: Guild being joined by the shared account.
+    ///   - channel: Requested voice channel.
+    ///   - session: Distinct session credential for this join.
+    /// - Returns: Complete immutable VOICE_STATE_UPDATE fixture.
+    /// - Throws: JSON or model validation failure.
+    private func managedState(guild: UInt64, channel: UInt64, session: String) throws -> VoiceState {
+        try VoiceState(data: JSONValue.object(["guild_id": .string(String(guild)), "user_id": .string("2"),
+            "channel_id": .string(String(channel)), "session_id": .string(session),
+            "deaf": .bool(false), "mute": .bool(false), "self_deaf": .bool(false), "self_mute": .bool(false),
+            "self_video": .bool(false), "suppress": .bool(false), "request_to_speak_timestamp": .null]).serialized())
+    }
+
+    /// Supplies one typed main-Gateway server update with a unique synthetic token.
+    /// - Parameters:
+    ///   - guild: Guild whose routing generation receives the update.
+    ///   - token: Ephemeral fake credential used only within this test.
+    /// - Returns: Complete immutable VOICE_SERVER_UPDATE fixture.
+    /// - Throws: JSON or model validation failure.
+    private func managedServer(guild: UInt64, token: String) throws -> GatewayVoiceServerUpdate {
+        try GatewayVoiceServerUpdate(data: JSONValue.object(["guild_id": .string(String(guild)),
+            "token": .string(token), "endpoint": .string("voice.discord.media")]).serialized())
+    }
+
     /// Builds Hello with the authoritative one-second interval and an optional advertised version.
     /// - Parameter version: Exact numeric advertisement, or nil to omit the version field.
     /// - Returns: A complete initial or replacement Hello WebSocket message.
@@ -1095,15 +1181,18 @@ struct VoiceSessionTests {
     /// - Parameters:
     ///   - helloVersion: Exact numeric advertisement, or nil to omit it.
     ///   - ssrc: Synthetic Ready source, default 42; replacement fixtures choose another.
+    ///   - keyOffset: Added to each byte of the fixture key, allowing distinct fresh sessions.
     /// - Returns: Complete server script; only HELLO's one-second interval is authoritative.
     /// - Throws: Fixture serialization failures.
-    private func initialFrames(helloVersion: Int? = nil, ssrc: UInt32 = 42) throws -> [WebSocketMessage] {
+    private func initialFrames(helloVersion: Int? = nil, ssrc: UInt32 = 42,
+                               keyOffset: Int = 0) throws -> [WebSocketMessage] {
         [try hello(version: helloVersion),
          try sessionServerFrame(2, .object(["ssrc": voiceControlNumber(ssrc), "ip": .string("127.0.0.1"),
             "port": voiceControlNumber(50_000), "heartbeat_interval": voiceControlNumber(1),
             "modes": .array([.string("aead_xchacha20_poly1305_rtpsize")])]), sequence: 65_535),
          try sessionServerFrame(4, .object(["mode": .string("aead_xchacha20_poly1305_rtpsize"),
-            "secret_key": .array((0..<32).map(voiceControlNumber)), "dave_protocol_version": voiceControlNumber(1)]), sequence: 0)]
+            "secret_key": .array((0..<32).map { voiceControlNumber(($0 + keyOffset) % 256) }),
+            "dave_protocol_version": voiceControlNumber(1)]), sequence: 0)]
     }
 
     /// Builds the exact fixed-width discovery response expected by Ready's SSRC and peer.
@@ -1116,6 +1205,22 @@ struct VoiceSessionTests {
         for (index, byte) in "127.0.0.1".utf8.enumerated() { bytes[8 + index] = byte }
         bytes[72] = 0xc3; bytes[73] = 0x50
         return Datagram(bytes: Data(bytes), peer: DatagramAddress(host: wrongPeer ? "127.0.0.2" : "127.0.0.1", port: 50_000))
+    }
+
+    /// Seals one valid synthetic E2EE Opus frame with the real negotiated transport AEAD.
+    /// - Parameters:
+    ///   - ssrc: Trusted member mapping published by the scripted control peer.
+    ///   - sequence: RTP sequence for this member's first or later packet.
+    ///   - sender: One shared transmit owner; its nonce counter is never reset.
+    /// - Returns: A complete UDP packet from the negotiated peer.
+    /// - Throws: RTP validation or transport encryption failure.
+    private func authenticatedMediaPacket(ssrc: UInt32, sequence: UInt16,
+                                          sender: VoiceTransportCipher) async throws -> Datagram {
+        let packet = try RTPPacket(payloadType: 120, sequence: sequence, timestamp: UInt32(sequence) * 960,
+                                   ssrc: ssrc, payload: Data([0xad, 0xf8, 0xff, 0xfe]))
+        let bytes = packet.serialized(), header = Data(bytes.prefix(12))
+        let sealed = try await sender.seal(payload: Data(bytes.dropFirst(12)), authenticatedHeader: header)
+        return Datagram(bytes: header + sealed, peer: DatagramAddress(host: "127.0.0.1", port: 50_000))
     }
 
     /// Validates current close-code policy and endpoint/configuration rejection before I/O.
@@ -1132,6 +1237,25 @@ struct VoiceSessionTests {
             #expect(throws: VoiceControlFailure.invalidConfiguration) { try VoiceSessionConfiguration(maximumMediaBytes: bytes) }
         }
         #expect(try VoiceSessionConfiguration(maximumMediaBytes: 67_108_864).maximumMediaBytes == 67_108_864)
+        for streams in [0, 1_025] {
+            #expect(throws: VoiceControlFailure.invalidConfiguration) {
+                try VoiceSessionConfiguration(maximumReceiveStreams: streams)
+            }
+        }
+        for history in [-1, 0, 65_537] {
+            #expect(throws: VoiceControlFailure.invalidConfiguration) {
+                try VoiceSessionConfiguration(maximumReceiveStreams: 1, maximumReceiveHistoryStreams: history)
+            }
+        }
+        #expect(throws: VoiceControlFailure.invalidConfiguration) {
+            try VoiceSessionConfiguration(maximumReceiveStreams: 3, maximumReceiveHistoryStreams: 2)
+        }
+        #expect(try VoiceSessionConfiguration().maximumReceiveHistoryStreams == 256)
+        #expect(try VoiceSessionConfiguration(maximumReceiveStreams: 1_024).maximumReceiveHistoryStreams == 1_024)
+        #expect(try VoiceSessionConfiguration(maximumReceiveStreams: 1,
+            maximumReceiveHistoryStreams: 1).maximumReceiveHistoryStreams == 1)
+        #expect(try VoiceSessionConfiguration(maximumReceiveStreams: 1_024,
+            maximumReceiveHistoryStreams: 65_536).maximumReceiveHistoryStreams == 65_536)
         for timeout in [Duration.zero, .seconds(-1), .seconds(86_401)] {
             #expect(throws: VoiceControlFailure.invalidConfiguration) { try VoiceSessionConfiguration(handshakeTimeout: timeout) }
             #expect(throws: VoiceControlFailure.invalidConfiguration) { try VoiceSessionConfiguration(operationTimeout: timeout) }
@@ -1178,6 +1302,223 @@ struct VoiceSessionTests {
         #expect(snapshot.phase == .closed && snapshot.isRunning == false)
         #expect(await backend.recorded().0)
         #expect(clock.base.pendingSleepCount == 0)
+    }
+
+    /// Departed decoders free live capacity while authenticated key history remains finite.
+    /// A third authenticated SSRC under the same key must end the supervised session.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(.timeLimit(.minutes(1))) func speakerTurnoverRequiresFreshKeyAtHistoryLimit() async throws {
+        let tuple = credentials(), socket = SessionTestSocket(try initialFrames())
+        let backend = SessionTestE2EE(tuple.identity), udp = SessionTestDatagram(discovery())
+        let clock = ManualClock(), finished = TestBarrier(), probe = SessionControlEventProbe()
+        let owner = try VoiceSession(credentials: tuple, webSocket: SessionTestConnector([socket]),
+            makeDatagram: { _ in udp }, e2ee: backend, clock: clock,
+            configuration: VoiceSessionConfiguration(maximumReceiveStreams: 1, maximumReceiveHistoryStreams: 2))
+        let sender = try VoiceTransportCipher(mode: .aeadXChaCha20Poly1305RTPSize,
+            key: Data((0..<32).map { UInt8($0) }))
+        let run = Task {
+            defer { finished.open() }
+            try await DiscordLog.$loggerFactory.withValue({ probe.makeLogger($0) }) { try await owner.run() }
+        }
+        defer { run.cancel() }
+        do {
+            try await socket.waitForRead(4)
+            try await waitForPhase(owner, .ready)
+            let media = try #require(await owner.mediaPipeline())
+            try await udp.waitForReadCount(2)
+
+            await socket.enqueue(try sessionServerFrame(5, .object([
+                "user_id": .string("3"), "ssrc": voiceControlNumber(101), "speaking": voiceControlNumber(1)])))
+            try await waitForMappedSources(owner, count: 1)
+            await udp.enqueue(try await authenticatedMediaPacket(ssrc: 101, sequence: 0, sender: sender))
+            try await udp.waitForReadCount(3)
+            #expect(await media.snapshot().receivedPackets == 1)
+
+            await socket.enqueue(try sessionServerFrame(13, .object(["user_id": .string("3")])))
+            try await waitForMappedSources(owner, count: 0)
+            try await waitForPhase(owner, .ready)
+            await socket.enqueue(try sessionServerFrame(5, .object([
+                "user_id": .string("4"), "ssrc": voiceControlNumber(102), "speaking": voiceControlNumber(1)])))
+            try await waitForMappedSources(owner, count: 1)
+            await udp.enqueue(try await authenticatedMediaPacket(ssrc: 102, sequence: 0, sender: sender))
+            try await udp.waitForReadCount(4)
+            let bPlayout = try await media.playout(ssrc: 102)
+            let bPlayable = bPlayout?.encodedOpus == Data([0xf8, 0xff, 0xfe]) && bPlayout?.concealed == false
+
+            await socket.enqueue(try sessionServerFrame(13, .object(["user_id": .string("4")])))
+            try await waitForMappedSources(owner, count: 0)
+            try await waitForPhase(owner, .ready)
+            await socket.enqueue(try sessionServerFrame(5, .object([
+                "user_id": .string("5"), "ssrc": voiceControlNumber(103), "speaking": voiceControlNumber(1)])))
+            try await waitForMappedSources(owner, count: 1)
+            await udp.enqueue(try await authenticatedMediaPacket(ssrc: 103, sequence: 0, sender: sender))
+            let cRequiresRejoin = try await !effectBeforeTermination({ try await udp.waitForReadCount(5) }, finished: finished)
+            let phaseAfterExhaustion = await owner.snapshot().phase
+            await owner.stop()
+            let outcome = await run.result
+            var failedWithRejoin = false
+            if case .failure(let error) = outcome { failedWithRejoin = error as? VoiceSessionFailure == .rejoinRequired }
+            #expect(bPlayable && cRequiresRejoin && failedWithRejoin && phaseAfterExhaustion != .ready)
+            #expect(probe.hasOneFixedHistoryReason())
+            #expect(await media.snapshot().closed)
+            #expect(await udp.lifecycle().closed)
+            #expect(clock.pendingSleepCount == 0)
+            await sender.close()
+        } catch {
+            await owner.stop()
+            _ = await run.result
+            await sender.close()
+            throw error
+        }
+    }
+
+    /// A real Resume retains the same UDP reader, pipeline and authenticated SSRC history.
+    /// The next distinct sender at the exact history cap still requires fresh key material.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(.timeLimit(.minutes(1))) func receiveHistoryExhaustionSurvivesResume() async throws {
+        let tuple = credentials(), first = SessionTestSocket(try initialFrames())
+        let second = SessionTestSocket([try hello(), try sessionServerFrame(9, .null)])
+        let connector = SessionTestConnector([first, second]), udp = SessionTestDatagram(discovery())
+        let backend = SessionTestE2EE(tuple.identity), clock = SessionTestClock()
+        let probe = SessionControlEventProbe()
+        let owner = try VoiceSession(credentials: tuple, webSocket: connector, makeDatagram: { _ in udp },
+            e2ee: backend, clock: clock,
+            configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50), maximumReceiveStreams: 1,
+                maximumReceiveHistoryStreams: 1))
+        let sender = try VoiceTransportCipher(mode: .aeadXChaCha20Poly1305RTPSize,
+            key: Data((0..<32).map { UInt8($0) }))
+        let run = Task {
+            try await DiscordLog.$loggerFactory.withValue({ probe.makeLogger($0) }) { try await owner.run() }
+        }
+        defer { run.cancel() }
+        do {
+            try await probe.waitForAuthorized(1)
+            let media = try #require(await owner.mediaPipeline())
+            try await udp.waitForReadCount(2)
+            await first.enqueue(try sessionServerFrame(5, .object([
+                "user_id": .string("3"), "ssrc": voiceControlNumber(101), "speaking": voiceControlNumber(1)])))
+            try await waitForMappedSources(owner, count: 1)
+            await udp.enqueue(try await authenticatedMediaPacket(ssrc: 101, sequence: 0, sender: sender))
+            try await udp.waitForReadCount(3)
+            await first.enqueue(try sessionServerFrame(13, .object(["user_id": .string("3")])))
+            try await waitForMappedSources(owner, count: 0)
+            try await probe.waitForAuthorized(2)
+
+            await first.disconnect(code: 4015)
+            try await clock.retry.wait()
+            try clock.base.advance(by: .milliseconds(50))
+            try await second.waitForRead(3)
+            try await probe.waitForAuthorized(3)
+            #expect(await owner.mediaPipeline() === media)
+            #expect(await udp.lifecycle().closed == false)
+            await second.enqueue(try sessionServerFrame(5, .object([
+                "user_id": .string("4"), "ssrc": voiceControlNumber(102), "speaking": voiceControlNumber(1)])))
+            try await waitForMappedSources(owner, count: 1)
+            await udp.enqueue(try await authenticatedMediaPacket(ssrc: 102, sequence: 0, sender: sender))
+            await #expect(throws: VoiceSessionFailure.rejoinRequired) { try await run.value }
+            #expect(await owner.snapshot().phase == .closed)
+            #expect(await media.snapshot().closed)
+            #expect(await connector.recorded().count == 2)
+            #expect(await backend.lifecycle().authorizations == 3)
+            #expect(await udp.lifecycle().closed)
+            #expect(clock.base.pendingSleepCount == 0)
+            await sender.close()
+        } catch {
+            await owner.stop()
+            _ = await run.result
+            await sender.close()
+            throw error
+        }
+    }
+
+    /// A terminal media-history failure retires the manager's only guild before Stop.
+    /// The next guild authenticates under different transport key material and remains playable.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(.timeLimit(.minutes(1))) func mediaHistoryFailureFreesManagerSlotForFreshKey() async throws {
+        let clock = ManualClock(), commands = SessionManagerCommandProbe()
+        let first = SessionTestSocket(try initialFrames()), second = SessionTestSocket(try initialFrames(keyOffset: 64))
+        let firstUDP = SessionTestDatagram(discovery()), secondUDP = SessionTestDatagram(discovery())
+        let configuration = try VoiceSessionConfiguration(maximumReceiveStreams: 1,
+            maximumReceiveHistoryStreams: 1)
+        let manager = try VoiceManager(userID: UserID(rawValue: 2), clock: clock, maximumGuilds: 1,
+            sendCommand: { await commands.record($0) }, makeSession: { credentials in
+                if credentials.guildID == GuildID(rawValue: 1) {
+                    return try VoiceSession(credentials: credentials, webSocket: SessionTestConnector([first]),
+                        makeDatagram: { _ in firstUDP }, e2ee: SessionTestE2EE(credentials.identity),
+                        clock: clock, configuration: configuration)
+                }
+                return try VoiceSession(credentials: credentials, webSocket: SessionTestConnector([second]),
+                    makeDatagram: { _ in secondUDP }, e2ee: SessionTestE2EE(credentials.identity),
+                    clock: clock, configuration: configuration)
+            })
+        let oldSender = try VoiceTransportCipher(mode: .aeadXChaCha20Poly1305RTPSize,
+            key: Data((0..<32).map { UInt8($0) }))
+        let freshSender = try VoiceTransportCipher(mode: .aeadXChaCha20Poly1305RTPSize,
+            key: Data((64..<96).map { UInt8($0) }))
+        do {
+            let firstJoin = Task { try await manager.join(guildID: GuildID(rawValue: 1), channelID: ChannelID(rawValue: 3)) }
+            try await commands.waitForCount(1)
+            let firstGeneration = try #require(await manager.generation(guildID: GuildID(rawValue: 1)))
+            try await manager.route(state: managedState(guild: 1, channel: 3, session: "first"),
+                generation: firstGeneration)
+            try await manager.route(server: managedServer(guild: 1, token: "first-token"),
+                generation: firstGeneration)
+            let firstOwner = try #require(try await firstJoin.value as? VoiceSession<ManualClock>)
+            try await waitForPhase(firstOwner, .ready)
+            try await firstUDP.waitForReadCount(2)
+            await first.enqueue(try sessionServerFrame(5, .object([
+                "user_id": .string("3"), "ssrc": voiceControlNumber(101), "speaking": voiceControlNumber(1)])))
+            try await waitForMappedSources(firstOwner, count: 1)
+            await firstUDP.enqueue(try await authenticatedMediaPacket(ssrc: 101, sequence: 0, sender: oldSender))
+            try await firstUDP.waitForReadCount(3)
+            await first.enqueue(try sessionServerFrame(13, .object(["user_id": .string("3")])))
+            try await waitForMappedSources(firstOwner, count: 0)
+            try await waitForPhase(firstOwner, .ready)
+            await first.enqueue(try sessionServerFrame(5, .object([
+                "user_id": .string("4"), "ssrc": voiceControlNumber(102), "speaking": voiceControlNumber(1)])))
+            try await waitForMappedSources(firstOwner, count: 1)
+            await firstUDP.enqueue(try await authenticatedMediaPacket(ssrc: 102, sequence: 0, sender: oldSender))
+            try await commands.waitForCount(2)
+            try await manager.leave(guildID: GuildID(rawValue: 1))
+            let retired = await manager.snapshot()
+            #expect(retired.retainedGuildCount == 0 && retired.retainedOperationCount == 0)
+            #expect(retired.failedSessionCount == 1 && retired.completedSessionCount == 1)
+            #expect(await firstOwner.snapshot().phase == .closed)
+            #expect(await firstUDP.lifecycle().closed)
+
+            let nextJoin = Task { try await manager.join(guildID: GuildID(rawValue: 2), channelID: ChannelID(rawValue: 5)) }
+            try await commands.waitForCount(3)
+            let nextGeneration = try #require(await manager.generation(guildID: GuildID(rawValue: 2)))
+            try await manager.route(state: managedState(guild: 2, channel: 5, session: "second"),
+                generation: nextGeneration)
+            try await manager.route(server: managedServer(guild: 2, token: "second-token"),
+                generation: nextGeneration)
+            let nextOwner = try #require(try await nextJoin.value as? VoiceSession<ManualClock>)
+            try await waitForPhase(nextOwner, .ready)
+            let nextMedia = try #require(await nextOwner.mediaPipeline())
+            try await secondUDP.waitForReadCount(2)
+            await second.enqueue(try sessionServerFrame(5, .object([
+                "user_id": .string("5"), "ssrc": voiceControlNumber(201), "speaking": voiceControlNumber(1)])))
+            try await waitForMappedSources(nextOwner, count: 1)
+            await secondUDP.enqueue(try await authenticatedMediaPacket(ssrc: 201, sequence: 0, sender: oldSender))
+            try await secondUDP.waitForReadCount(3)
+            #expect(await nextOwner.snapshot().rejectedDatagrams == 1)
+            await secondUDP.enqueue(try await authenticatedMediaPacket(ssrc: 201, sequence: 0, sender: freshSender))
+            try await secondUDP.waitForReadCount(4)
+            #expect(try await nextMedia.playout(ssrc: 201)?.encodedOpus == Data([0xf8, 0xff, 0xfe]))
+            #expect(await manager.snapshot().runningSessionCount == 1)
+            let emitted = await commands.recorded()
+            #expect(emitted.count == 3 && emitted[1].guildID == GuildID(rawValue: 1) && emitted[1].channelID == nil)
+            await manager.stop()
+            #expect(await secondUDP.lifecycle().closed)
+            #expect(await manager.snapshot().retainedGuildCount == 0)
+            #expect(clock.pendingSleepCount == 0)
+            await oldSender.close(); await freshSender.close()
+        } catch {
+            await manager.stop()
+            await oldSender.close(); await freshSender.close()
+            throw error
+        }
     }
 
     /// A held initial Speaking write cannot publish ready media or admit premature playback.

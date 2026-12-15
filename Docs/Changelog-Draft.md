@@ -181,6 +181,11 @@ copyright:end -->
   supervised RTP sample timeline with elapsed 48-kHz media time. PCM, encoded
   Opus, DTX and termination frames share the timeline; long ambiguous gaps
   require a fresh session. [Voice media](Voice.md#transport-encryption-and-rtp)
+- Bound concurrent Voice decoders separately from per-key authenticated SSRC
+  replay history. Departure frees a live decoder without erasing replay
+  protection; history exhaustion closes media and requires a fresh session
+  with distinct transport key material.
+  [Voice receive budgets](Voice.md#transport-encryption-and-rtp)
 - Expose the optional message actor in REST messages, Gateway message creation
   and sparse Gateway message updates. For bot joins, it identifies the user who
   added the bot. [Message actor coverage](Parity/changes/2026-12-05-message-actor.md)

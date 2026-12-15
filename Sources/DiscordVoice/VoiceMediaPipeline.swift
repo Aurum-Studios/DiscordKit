@@ -217,7 +217,8 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
     ///   - ssrc: Local synchronization source assigned by Voice Ready.
     ///   - encoder: Exclusively transferred fixed-format 48kHz Opus encoder. Reference-backed
     ///     implementations must be fresh for this pipeline and must not be retained by callers.
-    ///   - maximumReceiveStreams: Hard stream-history bound in `1...4096`, default 64.
+    ///   - maximumReceiveStreams: Concurrent registered decoder bound in `1...4096`, default 64;
+    ///     the separate transport cipher retains authenticated SSRC replay history.
     ///   - maximumBufferedBytes: Hard aggregate retained RTP byte bound in `1...67108864`.
     ///   - initialSequence: Initial RTP sequence, default zero; wraps independently of crypto.
     ///   - initialTimestamp: Initial 48kHz RTP timestamp, default zero.

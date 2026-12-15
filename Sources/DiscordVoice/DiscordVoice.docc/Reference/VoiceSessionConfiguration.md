@@ -7,6 +7,7 @@
 ### Creating a value
 
 - ``DiscordVoice/VoiceSessionConfiguration/init(handshakeTimeout:operationTimeout:retryDelay:maximumReconnectAttempts:maximumFrameBytes:maximumReceiveStreams:maximumMediaBytes:)``
+- ``DiscordVoice/VoiceSessionConfiguration/init(handshakeTimeout:operationTimeout:retryDelay:maximumReconnectAttempts:maximumFrameBytes:maximumReceiveStreams:maximumReceiveHistoryStreams:maximumMediaBytes:)``
 
 ### Type properties
 
@@ -17,6 +18,7 @@
 - ``DiscordVoice/VoiceSessionConfiguration/handshakeTimeout``
 - ``DiscordVoice/VoiceSessionConfiguration/maximumFrameBytes``
 - ``DiscordVoice/VoiceSessionConfiguration/maximumMediaBytes``
+- ``DiscordVoice/VoiceSessionConfiguration/maximumReceiveHistoryStreams``
 - ``DiscordVoice/VoiceSessionConfiguration/maximumReceiveStreams``
 - ``DiscordVoice/VoiceSessionConfiguration/maximumReconnectAttempts``
 - ``DiscordVoice/VoiceSessionConfiguration/operationTimeout``

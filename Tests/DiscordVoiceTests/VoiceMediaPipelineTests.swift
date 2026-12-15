@@ -869,6 +869,50 @@ import Testing
         #expect(await pipeline.snapshot().bufferedBytes == 0)
     }
 
+    /// Decoder removal permits turnover but never erases authenticated transport history.
+    /// Registration and a bad tag cannot spend one of the two lifetime SSRC windows.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func liveDecoderTurnoverRetainsCipherHistory() async throws {
+        let clock = ManualClock(), sender = try cipher()
+        let transport = PipelineDatagrams()
+        let receiver = try VoiceTransportCipher(mode: .aeadAES256GCMRTPSize,
+            key: Data(repeating: 7, count: 32), maximumReceiveStreams: 2)
+        let pipeline = try makePipeline(clock: clock, transport: transport,
+            transformer: PipelineTransform(), maximumReceiveStreams: 1, receiveCipher: receiver)
+        await pipeline.setAuthorized(true)
+        let opus = Data([0xF8, 0xFF, 0xFE])
+        try await pipeline.registerReceiveStream(ssrc: 7)
+        let a = try await wire(opus: opus, ssrc: 7, sequence: 0, cipher: sender)
+        try await pipeline.receive(a)
+        #expect(try await pipeline.playout(ssrc: 7)?.encodedOpus == opus)
+        await pipeline.removeReceiveStream(ssrc: 7)
+        #expect(await pipeline.snapshot().receiveStreamCount == 0)
+
+        try await pipeline.registerReceiveStream(ssrc: 9)
+        let c = try await wire(opus: opus, ssrc: 9, sequence: 0, cipher: sender)
+        var badBytes = c.bytes
+        badBytes[badBytes.count - 5] ^= 1
+        await #expect(throws: VoiceCryptoError.authenticationFailed) {
+            try await pipeline.receive(Datagram(bytes: badBytes, peer: peer))
+        }
+        await pipeline.removeReceiveStream(ssrc: 9)
+        try await pipeline.registerReceiveStream(ssrc: 8)
+        let b = try await wire(opus: opus, ssrc: 8, sequence: 0, cipher: sender)
+        try await pipeline.receive(b)
+        #expect(try await pipeline.playout(ssrc: 8)?.encodedOpus == opus)
+        await pipeline.removeReceiveStream(ssrc: 8)
+
+        try await pipeline.registerReceiveStream(ssrc: 7)
+        await #expect(throws: VoiceCryptoError.replayedPacket) { try await pipeline.receive(a) }
+        await pipeline.removeReceiveStream(ssrc: 7)
+        try await pipeline.registerReceiveStream(ssrc: 9)
+        await #expect(throws: VoiceCryptoError.receiveStreamLimit) { try await pipeline.receive(c) }
+        #expect(await pipeline.snapshot().receiveStreamCount == 1)
+        #expect(await pipeline.snapshot().receivedPackets == 2)
+        await pipeline.close()
+        await transport.close(); await sender.close(); await receiver.close()
+    }
+
     /// Removing/replacing a registration during E2EE cannot restore stale receive history.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func suspendedReceiveCannotRecreateStream() async throws {
@@ -1114,6 +1158,7 @@ import Testing
     ///   - transformer: Explicit fake whole-frame authenticated boundary.
     ///   - maximumReceiveStreams: Stream bound under test; default 64.
     ///   - maximumBufferedBytes: Aggregate bound under test; default four MiB.
+    ///   - receiveCipher: Optional transport owner with an independent lifetime SSRC budget.
     ///   - initialSequence: Outbound rollover position under test; default zero.
     ///   - initialTimestamp: Outbound timestamp position under test; default zero.
     ///   - encoder: Optional exclusively owned fixed-format encoder; nil selects ordinary mono CELT.
@@ -1122,9 +1167,10 @@ import Testing
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     private func makePipeline(clock: ManualClock, transport: PipelineDatagrams,
                               transformer: PipelineTransform, maximumReceiveStreams: Int = 64,
-                              maximumBufferedBytes: Int = 4_194_304, initialSequence: UInt16 = 0,
+                              maximumBufferedBytes: Int = 4_194_304, receiveCipher: VoiceTransportCipher? = nil,
+                              initialSequence: UInt16 = 0,
                               initialTimestamp: UInt32 = 0, encoder: (any OpusPCMEncoding)? = nil) throws -> VoiceMediaPipeline<ManualClock> {
-        try VoiceMediaPipeline(clock: clock, transport: transport, peer: peer, cipher: cipher(),
+        try VoiceMediaPipeline(clock: clock, transport: transport, peer: peer, cipher: receiveCipher ?? cipher(),
                                transformer: transformer, ssrc: 7, encoder: encoder ?? OpusAudioEncoder(),
                                maximumReceiveStreams: maximumReceiveStreams,
                                maximumBufferedBytes: maximumBufferedBytes, initialSequence: initialSequence,

@@ -95,6 +95,44 @@ import Testing
         #expect(try await spacious.open(sealedPayload: second, authenticatedHeader: secondHeader) == Data([7]))
     }
 
+    /// Exactly two authenticated SSRCs spend two permanent windows under one key.
+    /// A bad tag and replay spend none; only distinct key material can start new history.
+    /// - Parameter mode: Each supported transport AEAD mode with the same no-eviction policy.
+    @Test(arguments: VoiceEncryptionMode.allCases)
+    func receiveHistoryCapEqualityAndFreshKey(mode: VoiceEncryptionMode) async throws {
+        let sender = try VoiceTransportCipher(mode: mode, key: key)
+        let receiver = try VoiceTransportCipher(mode: mode, key: key, maximumReceiveStreams: 2)
+        var bHeader = header, cHeader = header
+        bHeader[11] = 8; cHeader[11] = 9
+        let a = try await sender.seal(payload: Data([1]), authenticatedHeader: header)
+        let b = try await sender.seal(payload: Data([2]), authenticatedHeader: bHeader)
+        let c = try await sender.seal(payload: Data([3]), authenticatedHeader: cHeader)
+        #expect(try await receiver.open(sealedPayload: a, authenticatedHeader: header) == Data([1]))
+        var badC = c
+        badC[badC.count - 5] ^= 1
+        await #expect(throws: VoiceCryptoError.authenticationFailed) {
+            try await receiver.open(sealedPayload: badC, authenticatedHeader: cHeader)
+        }
+        #expect(try await receiver.open(sealedPayload: b, authenticatedHeader: bHeader) == Data([2]))
+        await #expect(throws: VoiceCryptoError.replayedPacket) {
+            try await receiver.open(sealedPayload: a, authenticatedHeader: header)
+        }
+        await #expect(throws: VoiceCryptoError.receiveStreamLimit) {
+            try await receiver.open(sealedPayload: c, authenticatedHeader: cHeader)
+        }
+
+        let freshKey = Data(repeating: 0x66, count: 32)
+        let freshSender = try VoiceTransportCipher(mode: mode, key: freshKey)
+        let freshReceiver = try VoiceTransportCipher(mode: mode, key: freshKey, maximumReceiveStreams: 2)
+        let freshC = try await freshSender.seal(payload: Data([4]), authenticatedHeader: cHeader)
+        #expect(try await freshReceiver.open(sealedPayload: freshC, authenticatedHeader: cHeader) == Data([4]))
+        await #expect(throws: VoiceCryptoError.authenticationFailed) {
+            try await freshReceiver.open(sealedPayload: c, authenticatedHeader: cHeader)
+        }
+        await sender.close(); await receiver.close()
+        await freshSender.close(); await freshReceiver.close()
+    }
+
     /// Tests packet budget exhaustion, byte boundaries, invalid headers, idempotent close and redaction.
     /// Rejected bounds never reserve a counter; a fresh session key is required after close.
     /// - Parameter mode: Each currently supported wire encryption mode.
