@@ -47,7 +47,10 @@ replacement. A queued interaction from a retired generation can remain a raw
 observation but cannot enter new trusted business work. An application command
 rechecks live readiness immediately before its adapter write. A write already
 submitted to the adapter retains its existing uncertainty; retirement does not
-claim to recall it.
+claim to recall it. A newly selected dial socket remains locally owned while
+the losing Stop waiter joins. Cancellation or Stop before shard adoption
+closes and joins that selected socket; an adapter result arriving after Stop
+is also closed before the dial race returns.
 `DiscordClient.snapshot().ready` rechecks each collected shard generation in
 sequence; it is a sampled observation and can change again while sampling.
 

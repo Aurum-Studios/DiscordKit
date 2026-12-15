@@ -119,12 +119,66 @@ private enum GatewayRetirementOrigin {
 
 /// First completed candidate dial or Stop observation; the losing child is always joined.
 private enum GatewayDialRaceResult: Sendable {
-    /// This live socket transferred to the shard before Stop won.
+    /// Connector-selected live socket, still locally owned until final shard adoption.
     case connected(any WebSocketConnection)
     /// The adapter returned its original failure before Stop won.
     case failed(any Error)
     /// Stop won; a late connector result is closed during joined loser cleanup.
     case stopped
+}
+
+/// Joins one dial/Stop race while the chosen socket remains locally owned.
+/// The shard supplies its live-generation decision after both children join;
+/// no returned socket belongs to the shard before that final handoff.
+struct GatewayDialSelection {
+    /// Chooses the first dial or Stop outcome and joins the losing child.
+    /// - Parameters:
+    ///   - dial: Adapter-owned connect attempt; a late socket is closed here.
+    ///   - stopping: Run-local Stop observation, independently cancellable.
+    ///   - mayAdopt: Current shard ownership check after the losing child joins.
+    /// - Returns: Selected live socket, or nil when Stop won or the shard retired.
+    /// - Throws: Original dial failure or cancellation after joined child cleanup.
+    static func connect(
+        dial: @escaping @Sendable () async throws -> any WebSocketConnection,
+        stopping: @escaping @Sendable () async -> Void,
+        mayAdopt: @escaping @Sendable () async -> Bool
+    ) async throws -> (any WebSocketConnection)? {
+        let selected = await withTaskGroup(of: GatewayDialRaceResult.self) { group in
+            group.addTask {
+                do {
+                    let socket = try await dial()
+                    if Task.isCancelled { await socket.close(); return .failed(CancellationError()) }
+                    return .connected(socket)
+                } catch { return .failed(error) }
+            }
+            group.addTask { await stopping(); return .stopped }
+            let first = await group.next()!
+            group.cancelAll()
+            while let later = await group.next() {
+                if case .connected(let socket) = later { await socket.close() }
+            }
+            return first
+        }
+        switch selected {
+        case .connected(let socket):
+            // The winner is still local until the shard adopts it. Cancellation
+            // during the losing Stop waiter's join must close and join this socket.
+            do {
+                try Task.checkCancellation()
+                let live = await mayAdopt()
+                try Task.checkCancellation()
+                guard live else { await socket.close(); return nil }
+                return socket
+            } catch {
+                await socket.close()
+                throw error
+            }
+        case .failed(let error): throw error
+        case .stopped:
+            try Task.checkCancellation()
+            return nil
+        }
+    }
 }
 
 /// First completed finite retry sleep or Stop observation.
@@ -608,7 +662,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             do {
                 try await fence(active)
                 let request = HTTPRequest(method: "GET", url: resumeURL ?? initialURL)
-                guard let socket = try await connectUntilStopped(request) else { return }
+                guard let socket = try await connectUntilStopped(request, generation: active) else { return }
                 guard running, generation == active else { await socket.close(); return }
                 connection = socket
                 DiscordLog.makeLogger("gateway.session").trace("Gateway socket connected", metadata: ["dk.event": "gateway.connection.connected"])
@@ -668,45 +722,33 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         }
     }
 
-    /// Races a candidate dial with run termination, then joins the losing child.
-    /// A late socket returned after cancellation remains adapter-owned until closed here.
-    /// - Parameter request: Trusted initial or validated Resume upgrade request.
+    /// Races a candidate dial with run termination and transfers only a still-live winner.
+    /// - Parameters:
+    ///   - request: Trusted initial or validated Resume upgrade request.
+    ///   - active: Generation that may adopt the returned socket after joined cleanup.
     /// - Returns: Transferred live connection, or nil after Stop or terminal ownership loss.
     /// - Throws: Original dial, deadline or cancellation failure after child cleanup.
-    private func connectUntilStopped(_ request: HTTPRequest) async throws -> (any WebSocketConnection)? {
+    private func connectUntilStopped(_ request: HTTPRequest, generation active: UInt64) async throws
+        -> (any WebSocketConnection)? {
         let transport = self.transport
         let context = TransportContext(clock: clock, deadline: clock.now.advanced(by: configuration.helloTimeout))
         let (waiterID, stopping) = registerStopWaiter()
         defer { releaseStopWaiter(waiterID) }
-        let selected = await withTaskGroup(of: GatewayDialRaceResult.self) { group in
-            group.addTask {
-                do {
-                    let socket = try await transport.connectWebSocket(request, context: context)
-                    if Task.isCancelled { await socket.close(); return .failed(CancellationError()) }
-                    return .connected(socket)
-                } catch { return .failed(error) }
-            }
-            group.addTask {
+        return try await GatewayDialSelection.connect(
+            dial: { try await transport.connectWebSocket(request, context: context) },
+            stopping: {
                 var iterator = stopping.makeAsyncIterator()
                 _ = await iterator.next()
-                return .stopped
-            }
-            let first = await group.next()!
-            group.cancelAll()
-            while let later = await group.next() {
-                if case .connected(let socket) = later { await socket.close() }
-            }
-            return first
-        }
-        switch selected {
-        case .connected(let socket):
-            try Task.checkCancellation()
-            return socket
-        case .failed(let error): throw error
-        case .stopped:
-            try Task.checkCancellation()
-            return nil
-        }
+            },
+            mayAdopt: { await self.isDialGenerationLive(active) }
+        )
+    }
+
+    /// Checks the selected dial's current ownership after the losing Stop waiter joins.
+    /// - Parameter active: Generation captured before connector entry.
+    /// - Returns: Whether this shard can still receive the selected socket.
+    private func isDialGenerationLive(_ active: UInt64) -> Bool {
+        running && generation == active && retiredGeneration != active
     }
 
     /// Waits for one finite retry deadline or the run's terminal stop signal, joining both racers.

@@ -16,7 +16,10 @@ product `c40c2c9c608d8ed25528641b709bf9eb97314ee3` only in run records.
 Default and native macOS Swift runners each reported **3,023 tests in 358
 suites**, zero issues and the same two opt-in MLS skips. T03 and T07
 preservation selectors passed 97/8 and 34/3; T08 and T10–T14 selectors
-passed on the exact review tip. Python CI helpers passed 749 tests with
+passed on the tested `c04878fed4c36dd5e419d7c965695233cdebc5b9`
+revision. The reviewed `81252f5c0d4549b05201d6b5546f4017179df562`
+tip is its five-file documentation/status descendant. Python CI helpers
+passed 749 tests with
 eight skips, Node 38/38, source preflight 12 components/34 declared targets,
 32 DocC example listings, offline KB 30 sources/40 pages with no link warnings,
 and strict DocC merged 36 public modules. Macros and extensions passed their

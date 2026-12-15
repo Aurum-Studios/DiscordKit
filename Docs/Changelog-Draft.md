@@ -32,9 +32,10 @@ copyright:end -->
 
 - Withdraw Gateway shard readiness and trusted interaction admission at the first
   terminal signal, before peer inspection or socket cleanup. Partial requests
-  disconnect promptly, Stop wakes held dials and retry sleeps, and a generation
-  cannot restart until its physical close and control children join. Fatal peer
-  and ownership failures retain their cause through a racing Stop.
+  disconnect promptly, Stop wakes held dials and retry sleeps, and a selected
+  dial socket closes and joins if cancellation or Stop wins before shard adoption.
+  A generation cannot restart until its physical close and control children
+  join. Fatal peer and ownership failures retain their cause through a racing Stop.
   [Gateway lifecycle](Gateway.md#sharded-gateway-lifecycle-dispatches-and-requests)
 
 - Bind NIO HTTP and WebSocket connection results to the selected dial channel.

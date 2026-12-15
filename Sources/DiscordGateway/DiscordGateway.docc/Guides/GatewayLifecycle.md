@@ -67,8 +67,11 @@ invalidates trusted interaction admission before awaiting a peer-code lookup,
 socket close or child join. Correlated waiters receive disconnection with any
 bounded partial observations. A queued raw event remains available for
 inspection, but it cannot authorize new business work after retirement.
-Stop wakes a held dial or retry sleep and joins the losing child. An already
-submitted application write retains its existing uncertain delivery status.
+Stop wakes a held dial or retry sleep and joins the losing child. A dial
+winner stays locally owned through that join: cancellation or Stop before
+shard adoption closes and joins it, and a late dial result after Stop is
+closed before the race returns. An already submitted application write
+retains its existing uncertain delivery status.
 
 ``GatewayCloseDisposition`` classifies authentication/configuration errors as fatal, invalid-session/normal closures as requiring Identify and other recoverable closures as candidates for Resume when retained state permits it. Do not restart a fatal configuration unchanged or reset shared quotas by constructing new authorities.
 

@@ -441,6 +441,112 @@ struct GatewayRuntimeTests {
         #expect(await fixture.leases.retainedLeaseCount() == 0)
     }
 
+    /// A selected dial still belongs to the race while its cancelled Stop waiter joins.
+    /// Canceling that owner or observing Stop in this exact window must close the
+    /// winner before the race returns; the cancellation arm is the reviewed leak.
+    /// - Parameter cancelRun: True cancels the run; false makes the shard adoption check observe Stop.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func selectedDialHandoffClosesWinner(cancelRun: Bool) async throws {
+        let stopEntered = TestBarrier(), loserCancelled = TestBarrier(), allowDial = TestBarrier()
+        let joinHold = DialHandoffHold()
+        let mayAdopt = Mutex(true)
+        let socket = GatewayTestSocket(steps: [])
+        let race = Task {
+            try await GatewayDialSelection.connect(
+                dial: { try await allowDial.wait(); return socket },
+                stopping: {
+                    stopEntered.open()
+                    await withTaskCancellationHandler {
+                        await joinHold.wait()
+                    } onCancel: { loserCancelled.open() }
+                },
+                mayAdopt: { mayAdopt.withLock { $0 } }
+            )
+        }
+        try await stopEntered.wait()
+        allowDial.open()
+        try await loserCancelled.wait()
+        if cancelRun { race.cancel() }
+        else { mayAdopt.withLock { $0 = false } }
+        await joinHold.release()
+        if cancelRun {
+            await #expect(throws: CancellationError.self) { _ = try await race.value }
+        } else {
+            #expect(try await race.value == nil)
+        }
+        let closed = await socket.closed
+        #expect(closed)
+        if !closed { await socket.close() } // Release the deliberately leaked red fixture.
+    }
+
+    /// Cancellation after selection waits for the selected socket's physical close,
+    /// even when the losing Stop waiter has only just finished its own join.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func selectedDialCancellationJoinsWinnerClose() async throws {
+        let stopEntered = TestBarrier(), loserCancelled = TestBarrier(), allowDial = TestBarrier()
+        let finished = TestBarrier(), didFinish = Mutex(false)
+        let joinHold = DialHandoffHold(), closeHold = DialHandoffHold()
+        let socket = DialHandoffSocket(closeHold: closeHold)
+        let race = Task {
+            defer { didFinish.withLock { $0 = true }; finished.open() }
+            return try await GatewayDialSelection.connect(
+                dial: { try await allowDial.wait(); return socket },
+                stopping: {
+                    stopEntered.open()
+                    await withTaskCancellationHandler {
+                        await joinHold.wait()
+                    } onCancel: { loserCancelled.open() }
+                },
+                mayAdopt: { true }
+            )
+        }
+        try await stopEntered.wait()
+        allowDial.open()
+        try await loserCancelled.wait()
+        race.cancel()
+        await joinHold.release()
+        let enteredClose = await withTaskGroup(of: Bool.self) { group in
+            group.addTask { try? await socket.closeEntered.wait(); return true }
+            group.addTask { try? await finished.wait(); return false }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        #expect(enteredClose)
+        if enteredClose { #expect(!didFinish.withLock { $0 }) }
+        await closeHold.release()
+        await #expect(throws: CancellationError.self) { _ = try await race.value }
+        #expect(await socket.closed)
+        #expect(await socket.closeCalls == 1)
+        if !(await socket.closed) { await socket.close() }
+    }
+
+    /// Stop winning before a held dial completes still joins and closes a late socket.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func stopFirstJoinsLateDialSocket() async throws {
+        let dialEntered = TestBarrier(), dialCancelled = TestBarrier()
+        let lateDial = DialHandoffHold()
+        let socket = GatewayTestSocket(steps: [])
+        let race = Task {
+            try await GatewayDialSelection.connect(
+                dial: {
+                    dialEntered.open()
+                    return await withTaskCancellationHandler {
+                        await lateDial.wait()
+                        return socket
+                    } onCancel: { dialCancelled.open() }
+                },
+                stopping: { try? await dialEntered.wait() },
+                mayAdopt: { true }
+            )
+        }
+        try await dialCancelled.wait()
+        await lateDial.release()
+        #expect(try await race.value == nil)
+        #expect(await socket.closed)
+    }
+
     /// A socket finishing its upgrade after explicit stop is immediately closed before authentication.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func lateConnectAfterStop() async throws {
@@ -725,6 +831,67 @@ func makeRuntime(sockets: [GatewayTestSocket], retries: Int = 2, maximumEvents: 
         configuration: try configuration ?? GatewayShardConfiguration(maximumBufferedEvents: maximumEvents, maximumReconnectAttempts: retries),
         identifyConfiguration: identifyConfiguration, commandCoordinator: commandCoordinator, intervals: intervals, random: { jitter })
     return RuntimeFixture(shard: shard, clock: clock, leases: leases, startup: startup, transport: transport)
+}
+
+/// A deliberately cancellation-insensitive hold for a selected dial's losing-child join.
+/// The test releases it explicitly after observing group cancellation.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private actor DialHandoffHold {
+    private var released = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Waits until the test releases the join, even when the waiter is cancelled.
+    func wait() async {
+        if released { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    /// Resumes every held waiter; repeated release is harmless.
+    func release() {
+        guard !released else { return }
+        released = true
+        for waiter in waiters { waiter.resume() }
+        waiters.removeAll()
+    }
+}
+
+/// A socket whose physical close is held independently of task cancellation.
+/// It proves the selected dial owner cannot return while native cleanup is pending.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private actor DialHandoffSocket: WebSocketConnection {
+    /// Signals that the runtime has begun closing the selected winner.
+    nonisolated let closeEntered = TestBarrier()
+    private let closeHold: DialHandoffHold
+    /// Number of close calls; the selected winner should close once.
+    private(set) var closeCalls = 0
+    /// True only after the test releases physical close completion.
+    private(set) var closed = false
+
+    /// Stores the cancellation-insensitive native-close completion gate.
+    /// - Parameter closeHold: Gate released only after join behavior is observed.
+    init(closeHold: DialHandoffHold) { self.closeHold = closeHold }
+
+    /// Rejects writes because this fixture exists only to observe close ownership.
+    /// - Parameters:
+    ///   - message: Ignored complete message.
+    ///   - context: Ignored operation context.
+    /// - Throws: Always `TransportFailure.closed`.
+    func send<C: Clock>(_ message: WebSocketMessage, context: TransportContext<C>) async throws
+        where C.Duration == Duration { throw TransportFailure.closed }
+
+    /// Supplies no inbound message; the fixture never opens a peer.
+    /// - Parameter context: Ignored operation context.
+    /// - Returns: Nil without I/O.
+    func receive<C: Clock>(context: TransportContext<C>) async throws -> WebSocketMessage?
+        where C.Duration == Duration { nil }
+
+    /// Holds completion after close entry until the test releases native cleanup.
+    func close() async {
+        closeCalls += 1
+        closeEntered.open()
+        await closeHold.wait()
+        closed = true
+    }
 }
 
 /// Finite test-only transport recording reconnect URL choice without opening sockets.
