@@ -17,7 +17,14 @@
 - ``DiscordBotDSL/BotFailureStage/events``
 - ``DiscordBotDSL/BotFailureStage/handler``
 - ``DiscordBotDSL/BotFailureStage/interactions``
+- ``DiscordBotDSL/BotFailureStage/invalidInput``
+- ``DiscordBotDSL/BotFailureStage/privateDelivery``
+- ``DiscordBotDSL/BotFailureStage/projection``
+- ``DiscordBotDSL/BotFailureStage/publicSubscription``
+- ``DiscordBotDSL/BotFailureStage/rawQueue``
 - ``DiscordBotDSL/BotFailureStage/setup``
+- ``DiscordBotDSL/BotFailureStage/transfer``
+- ``DiscordBotDSL/BotFailureStage/wire``
 
 ## See Also
 

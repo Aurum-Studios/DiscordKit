@@ -13,6 +13,94 @@ import Testing
 /// Public replay-envelope validation and owned asynchronous raw-consumer regression contracts.
 @Suite("Gateway consumer ingress", .timeLimit(.minutes(1)))
 struct GatewayConsumerTests {
+    /// Default raw count and byte ceilings admit their exact boundary, then end continuity on one more frame.
+    /// - Parameter bytes: True fills four MiB with individually legal one MiB envelopes; false fills 128 events.
+    /// - Throws: Unexpected scripted Gateway admission, frame shape or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true]) func rawQueueLimitKeepsItsStage(bytes: Bool) async throws {
+        let identified = TestBarrier(), atLimit = TestBarrier(), overflow = TestBarrier()
+        let configuration = try GatewayShardConfiguration(maximumBufferedEvents: 128,
+            maximumBufferedBytes: 4_194_304, maximumReconnectAttempts: 0)
+        var steps: [GatewayTestSocket.Step] = [
+            { .text(consumerHello) },
+            { try await identified.wait(); return .text(consumerReady) }
+        ]
+        let readyBytes = try GatewayEnvelope(.text(consumerReady), maximumBytes: 1_048_576).byteCount
+        if bytes {
+            for sequence in 2...5 {
+                let target = sequence == 5 ? 4_194_304 - readyBytes - 3 * 1_048_576 : 1_048_576
+                let frame = try Self.rawFrame(sequence: sequence, targetBytes: target)
+                steps.append { .text(frame) }
+            }
+        } else {
+            for sequence in 2...128 {
+                let frame = #"{"op":0,"s":\#(sequence),"t":"FUTURE","d":null}"#
+                steps.append { .text(frame) }
+            }
+        }
+        let nextSequence = bytes ? 6 : 129
+        let beyond = #"{"op":0,"s":\#(nextSequence),"t":"FUTURE","d":null}"#
+        steps.append { atLimit.open(); try await overflow.wait(); return .text(beyond) }
+        let socket = GatewayTestSocket(steps: steps, onSend: { if $0.opcode == 2 { identified.open() } })
+        let fixture = try makeRuntime(sockets: [socket], configuration: configuration)
+        let owner = Task { try await fixture.shard.run() }
+        do {
+            try await atLimit.wait()
+            let snapshot = await fixture.shard.snapshot()
+            #expect(snapshot.bufferedEvents == (bytes ? 5 : 128))
+            if bytes { #expect(snapshot.bufferedBytes == 4_194_304) }
+            else { #expect(snapshot.bufferedBytes < 4_194_304) }
+            overflow.open()
+            await #expect(throws: GatewayFailure.eventCapacityExceeded) { try await owner.value }
+        } catch {
+            overflow.open()
+            owner.cancel()
+            _ = await owner.result
+            throw error
+        }
+        #expect(await fixture.shard.drainEvents().isEmpty)
+        #expect(await fixture.shard.snapshot().bufferedBytes == 0)
+        #expect(await fixture.leases.retainedLeaseCount() == 0)
+        #expect(await socket.closed)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// Builds one complete dispatch of an exact UTF-8 envelope size without exceeding a single-frame limit.
+    /// - Parameters:
+    ///   - sequence: Increasing per-session dispatch sequence.
+    ///   - targetBytes: Required complete JSON envelope length in bytes.
+    /// - Returns: One legal string-payload frame with the requested byte count.
+    /// - Throws: Invalid fixture size when the fixed envelope alone exceeds the target.
+    private static func rawFrame(sequence: Int, targetBytes: Int) throws -> String {
+        let prefix = "{\"op\":0,\"s\":\(sequence),\"t\":\"FUTURE\",\"d\":\""
+        let suffix = "\"}"
+        guard targetBytes >= prefix.utf8.count + suffix.utf8.count else {
+            throw TestSupportFailure.capacityExceeded
+        }
+        let frame = prefix + String(repeating: "x", count: targetBytes - prefix.utf8.count - suffix.utf8.count) + suffix
+        #expect(frame.utf8.count == targetBytes)
+        return frame
+    }
+
+    /// Invalid socket input remains a terminal input error with no queued event or replay.
+    /// - Throws: Unexpected scripted frame, shard or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func invalidInputKeepsItsStage() async throws {
+        let identified = TestBarrier()
+        let socket = GatewayTestSocket(steps: [
+            { .text(consumerHello) },
+            { try await identified.wait(); return .text(consumerReady) },
+            { .text(#"{"op":0,"s":"invalid","t":"FUTURE","d":null}"#) },
+        ], onSend: { if $0.opcode == 2 { identified.open() } })
+        let fixture = try makeRuntime(sockets: [socket], configuration: .init(maximumReconnectAttempts: 0))
+        await #expect(throws: GatewayFailure.invalidPayload) { try await fixture.shard.run() }
+        #expect(await fixture.shard.drainEvents().isEmpty)
+        #expect(await fixture.shard.snapshot().bufferedBytes == 0)
+        #expect(await fixture.leases.retainedLeaseCount() == 0)
+        #expect(await socket.closed)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
     /// Accounted bytes equal complete UTF-8 JSON envelopes; local socket generations add no wire bytes.
     @Test func publicEventEnvelopeAndGeneration() throws {
         let shard = try ShardIdentity(botID: UserID(rawValue: UInt64.max), topologyGeneration: .max,

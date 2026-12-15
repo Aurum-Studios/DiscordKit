@@ -337,8 +337,8 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     /// interaction receiver can enqueue bounded input only; arbitrary handlers and HTTP response work
     /// belong to a separately supervised dispatcher. Public hub publication never calls this receiver.
     /// - Parameter shard: This run's exclusive raw queue consumer; raw ownership is never transferred.
-    /// - Throws: Cancellation, raw ingestion/queue failures, or sanitized `invalidPayload` for private
-    ///   receiver/projection failure in serial mode. A failed event is not published or replayed. Actor suspension
+    /// - Throws: Cancellation, raw ingestion/queue failures, the exact private delivery failure, or a
+    ///   closed private-receiver/projection failure in serial mode. A failed event is not published or replayed. Actor suspension
     ///   permits other shards to progress; heartbeat/control receive remains owned by the shard.
     private func ingest(_ shard: GatewayShard<C, Leases>) async throws {
         if interactionIntakeMode == .split { try await ingestSplit(shard); return }
@@ -348,22 +348,33 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
             DiscordLog.makeLogger("client.ingestion").trace("Raw Gateway event batch received", metadata: ["dk.event": "client.ingestion.batch_received", "dk.events": .stringConvertible(batch.count)])
             for event in batch {
                 let interval = intervals?.begin(.clientLifecycle, stage: .ingestion, parent: lifecycleContext)
-                do {
-                    try Task.checkCancellation()
-                    if event.opcode == 0, event.name == "INTERACTION_CREATE" {
-                        DiscordLog.makeLogger("client.ingestion").trace("Offering trusted interaction to private receiver", metadata: ["dk.event": "client.ingestion.interaction_offered", "dk.receiver_present": .stringConvertible(interactionHandler != nil)])
-                        try await interactionHandler?(event)
+                do { try Task.checkCancellation() }
+                catch { interval?.end(.cancelled); throw CancellationError() }
+                if event.opcode == 0, event.name == "INTERACTION_CREATE" {
+                    DiscordLog.makeLogger("client.ingestion").trace("Offering trusted interaction to private receiver", metadata: ["dk.event": "client.ingestion.interaction_offered", "dk.receiver_present": .stringConvertible(interactionHandler != nil)])
+                    do { try await interactionHandler?(event) }
+                    catch is CancellationError { interval?.end(.cancelled); throw CancellationError() }
+                    catch let failure as GatewayEventDeliveryFailure {
+                        DiscordLog.makeLogger("client.ingestion").error("Private Gateway delivery lost continuity", metadata: ["dk.event": "client.private_delivery.failed", "dk.stage": "private_delivery"])
+                        interval?.end(.failed)
+                        throw failure
+                    } catch {
+                        DiscordLog.makeLogger("client.ingestion").error("Private Gateway receiver failed", metadata: ["dk.event": "client.private_receiver.failed", "dk.stage": "private_delivery"])
+                        interval?.end(.failed)
+                        throw ClientFailure.privateReceiverFailed
                     }
-                    DiscordLog.makeLogger("client.ingestion").trace("Projecting Gateway event before publication", metadata: ["dk.event": "client.ingestion.projecting"])
-                    try await project(event)
-                    DiscordLog.makeLogger("client.ingestion").trace("Gateway event projection completed", metadata: ["dk.event": "client.ingestion.projected"])
                 }
+                DiscordLog.makeLogger("client.ingestion").trace("Projecting Gateway event before publication", metadata: ["dk.event": "client.ingestion.projecting"])
+                do { try await project(event) }
                 catch is CancellationError { interval?.end(.cancelled); throw CancellationError() }
                 catch {
-                    DiscordLog.makeLogger("client.ingestion").error("Client event projection failed", metadata: ["dk.event": "client.projection.failed"])
+                    DiscordLog.makeLogger("client.ingestion").error("Client event projection failed", metadata: ["dk.event": "client.projection.failed", "dk.stage": "projection"])
                     interval?.end(.failed)
-                    throw GatewayFailure.invalidPayload
+                    throw OrderedProjectionFailure.projectionFailed
                 }
+                DiscordLog.makeLogger("client.ingestion").trace("Gateway event projection completed", metadata: ["dk.event": "client.ingestion.projected"])
+                do { try Task.checkCancellation() }
+                catch { interval?.end(.cancelled); throw CancellationError() }
                 _ = await events.publish(event)
                 interval?.end()
                 if localReadyInterval != nil, event.opcode == 0 {
@@ -424,7 +435,15 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
                             let stillLive = await queue.progress()
                             return (stillLive.completed, progress.valid && stillLive.valid && ready)
                         }
-                        try await interactionHandler(event.forPrivateAdmission(admission))
+                        do { try await interactionHandler(event.forPrivateAdmission(admission)) }
+                        catch is CancellationError { throw CancellationError() }
+                        catch let failure as GatewayEventDeliveryFailure {
+                            DiscordLog.makeLogger("client.ingestion").error("Private Gateway delivery lost continuity", metadata: ["dk.event": "client.private_delivery.failed", "dk.stage": "private_delivery"])
+                            throw failure
+                        } catch {
+                            DiscordLog.makeLogger("client.ingestion").error("Private Gateway receiver failed", metadata: ["dk.event": "client.private_receiver.failed", "dk.stage": "private_delivery"])
+                            throw ClientFailure.privateReceiverFailed
+                        }
                     } else if event.readyAtReceipt == false {
                         DiscordLog.makeLogger("client.ingestion").notice("Recovery interaction is projection-only", metadata: [
                             "dk.event": "client.ingestion.recovery_projection_only",
@@ -437,6 +456,10 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
             await queue.finishInput()
         } catch OrderedProjectionFailure.closed where Task.isCancelled {
             throw CancellationError()
+        } catch let failure as OrderedProjectionFailure {
+            DiscordLog.makeLogger("client.ingestion").error("Ordered Gateway transfer failed", metadata: [
+                "dk.event": "client.transfer.failed", "dk.stage": "transfer"])
+            throw failure
         }
     }
 
@@ -450,9 +473,13 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
                 try Task.checkCancellation()
                 do { try await project(item.event) }
                 catch is CancellationError { throw CancellationError() }
-                catch { throw OrderedProjectionFailure.projectionFailed }
+                catch {
+                    DiscordLog.makeLogger("client.ingestion").error("Client event projection failed", metadata: [
+                        "dk.event": "client.projection.failed", "dk.stage": "projection"])
+                    throw OrderedProjectionFailure.projectionFailed
+                }
                 try Task.checkCancellation()
-                guard await queue.progress().valid else { throw OrderedProjectionFailure.closed }
+                try await queue.beginPublication(item.ordinal)
                 _ = await events.publish(item.event.forPublicPublication())
                 try await queue.complete(item.ordinal)
                 interval?.end()

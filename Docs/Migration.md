@@ -123,6 +123,14 @@ closed deadline observer exposes the first blocking reason and joined refusal
 result without token, route or submitted input. This is local source behavior;
 release and consumer adoption still require their separate gates.
 
+The local continuity repair adds `ClientFailure.privateReceiverFailed`, fixed
+`BotFailureStage` queue/input values and closed `BotFailureCategory` entries for
+ordered transfer and projection. Source consumers with exhaustive switches on
+these public enums must handle the new cases for 2.0.0. An external reducer
+failure now reports the fixed projection category; a private subscription's
+`resynchronizationRequired` remains its original public error. No release or
+consumer migration is claimed by this source change.
+
 ## Semantic logging migration
 
 Logging now uses dotted component labels, for example `discordkit.http.execution`

@@ -9,6 +9,12 @@ copyright:end -->
 
 ## Unreleased
 
+- Preserve the source of Gateway continuity failures. Private hub
+  resynchronization no longer becomes malformed input; raw, ordered transfer,
+  projection and invalid-input stages have separate closed diagnostics. Wire
+  queue overflow remains subject to bounded reconnect, while a public hub
+  failure affects only its subscriber. [Client continuity](Client.md#diagnose-continuity-by-owning-queue)
+
 - Add explicit deadline-aware trusted Gateway interaction admission. Split intake
   can refuse a later valid command while an earlier projection is held; initial
   response tickets release on confirmed acknowledgement while handler cleanup

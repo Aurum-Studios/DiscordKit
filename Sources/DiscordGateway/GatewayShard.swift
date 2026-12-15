@@ -806,7 +806,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                         readyAtReceipt: Bool, parent: DiscordIntervalContext?) throws {
         guard events.count < configuration.maximumBufferedEvents,
               envelope.byteCount <= configuration.maximumBufferedBytes - bufferedBytes else {
-            DiscordLog.makeLogger("gateway.events").error("Gateway raw event queue exhausted", metadata: ["dk.event": "gateway.events.overflow", "dk.queued": .stringConvertible(events.count), "dk.bytes": .stringConvertible(bufferedBytes)])
+            DiscordLog.makeLogger("gateway.events").error("Gateway raw event queue exhausted", metadata: [
+                "dk.event": "gateway.events.overflow", "dk.stage": "raw_queue",
+                "dk.queued": .stringConvertible(events.count), "dk.bytes": .stringConvertible(bufferedBytes)])
             throw GatewayFailure.eventCapacityExceeded
         }
         let clock = self.clock

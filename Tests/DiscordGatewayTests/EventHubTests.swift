@@ -13,6 +13,36 @@ import Testing
 /// Independent broadcast, queue accounting, shutdown, and cancellation without live Discord I/O.
 @Suite("Gateway event hub", .timeLimit(.minutes(1)))
 struct EventHubTests {
+    /// A public subscriber reaches its exact count or byte bound, then reports its own resynchronization.
+    /// An independently drained subscriber still receives each event once and no queued bytes survive.
+    /// - Parameter bytes: True chooses exact two-envelope byte capacity; false chooses two-event capacity.
+    /// - Throws: Invalid bounded fixture or unexpected hub ownership failure.
+    @Test(arguments: [false, true]) func continuityFailureKeepsItsPublicStage(bytes: Bool) async throws {
+        let first = try makeDeliveryEvent(1), second = try makeDeliveryEvent(2), third = try makeDeliveryEvent(3)
+        #expect(first.retainedByteCount == second.retainedByteCount)
+        let hub = GatewayEventHub(configuration: try .init(
+            maximumEventsPerSubscription: bytes ? 128 : 2,
+            maximumBytesPerSubscription: bytes ? 2 * first.retainedByteCount : 1_048_576))
+        let slow = try await hub.subscribe(), fast = try await hub.subscribe()
+        var fastIterator = fast.makeAsyncIterator()
+        #expect(await hub.publish(first).delivered == 2)
+        #expect(try await fastIterator.next()?.sequence == 1)
+        #expect(await hub.publish(second).delivered == 2)
+        #expect(try await fastIterator.next()?.sequence == 2)
+        let exact = await hub.snapshot()
+        #expect(exact.bufferedEvents == 2 && exact.bufferedBytes == 2 * first.retainedByteCount)
+        let overflow = await hub.publish(third)
+        #expect(overflow.delivered == 1 && overflow.terminated == 1)
+        #expect(try await fastIterator.next()?.sequence == 3)
+        var lost = slow.makeAsyncIterator()
+        await #expect(throws: GatewayEventDeliveryFailure.resynchronizationRequired) { try await lost.next() }
+        #expect(try await lost.next() == nil)
+        await fast.cancel()
+        await hub.finish()
+        let cleared = await hub.snapshot()
+        #expect(cleared.bufferedEvents == 0 && cleared.bufferedBytes == 0 && cleared.subscriptions == 0)
+    }
+
     /// Rejects every nonpositive bound and accepts extreme positive arithmetic-safe bounds.
     @Test func configurationValidation() throws {
         for value in [0, -1, Int.min] {

@@ -18,6 +18,234 @@ import Testing
 /// Correlated facade delivery, cancellation-safe shutdown and observable terminal ownership failures.
 @Suite("Client shutdown regressions", .timeLimit(.minutes(1)))
 struct ClientRegressionTests {
+    /// Private continuity keeps its typed error in both intake modes; arbitrary receivers fail closed.
+    /// - Parameters:
+    ///   - split: True selects the independently ordered transfer path.
+    ///   - typed: True throws the known private hub continuity category, false an injected arbitrary error.
+    /// - Throws: Unexpected scripted socket, client cleanup or retained-publication failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true], [false, true])
+    func continuityFailureKeepsItsStage(split: Bool, typed: Bool) async throws {
+        let offers = Mutex(0), replayedEffects = Mutex(0)
+        let socket = SplitClientSocket(controlProcessed: TestBarrier())
+        let fixture = try RegressionClientFixture(transportOverride: SplitClientTransport(sockets: [socket]),
+            project: { event in
+                if event.name == "INTERACTION_CREATE" { replayedEffects.withLock { $0 += 1 } }
+            })
+        try await fixture.client.setInteractionHandler({ _ in
+            offers.withLock { $0 += 1 }
+            if typed { throw GatewayEventDeliveryFailure.resynchronizationRequired }
+            throw TestSupportFailure.scripted("private receiver detail")
+        }, mode: split ? .split : .serial)
+        let run = Task { try await fixture.client.run() }
+        if typed {
+            await #expect(throws: GatewayEventDeliveryFailure.resynchronizationRequired) { try await run.value }
+        } else {
+            await #expect(throws: ClientFailure.privateReceiverFailed) { try await run.value }
+        }
+        #expect(offers.withLock { $0 } == 1)
+        #expect(replayedEffects.withLock { $0 } == 0)
+        #expect(await fixture.hub.snapshot().bufferedBytes == 0)
+        #expect(await fixture.budget.snapshot().rawBytes == 0)
+        #expect(await socket.closed)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// A held active projection counts toward the additional transfer's exact 128-event and four-MiB bounds.
+    /// - Parameter bytes: True fills the byte ceiling with four legal frames; false fills the count ceiling.
+    /// - Throws: Unexpected bounded event construction or ordered-queue cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true]) func orderedTransferLimitKeepsItsStage(bytes: Bool) async throws {
+        let shard = try ShardIdentity(botID: UserID(rawValue: 42), topologyGeneration: 0, index: 0, count: 1)
+        let queue = OrderedProjectionQueue(maximumEvents: 128, maximumBytes: 4_194_304)
+        let admitted = bytes ? 4 : 128
+        var accountedBytes = 0
+        for sequence in 1...admitted {
+            let event = try Self.transferEvent(shard: shard, sequence: sequence,
+                targetBytes: bytes ? 1_048_576 : nil)
+            accountedBytes += event.retainedByteCount
+            let ordinal = try await queue.reserve(event)
+            try await queue.commit(ordinal)
+            if sequence == 1 {
+                let active = try #require(try await queue.nextCommitted())
+                #expect(active.ordinal == ordinal)
+            }
+        }
+        let held = await queue.snapshot()
+        #expect(held.events == admitted)
+        #expect(held.bytes == accountedBytes)
+        if bytes { #expect(held.bytes == 4_194_304) }
+        let next = try Self.transferEvent(shard: shard, sequence: admitted + 1, targetBytes: nil)
+        await #expect(throws: OrderedProjectionFailure.capacityExceeded) { _ = try await queue.reserve(next) }
+        await queue.close()
+        let cleared = await queue.snapshot()
+        #expect(cleared.events == 0 && cleared.bytes == 0)
+        let progress = await queue.progress()
+        #expect(!progress.valid)
+        await #expect(throws: OrderedProjectionFailure.closed) { _ = try await queue.reserve(next) }
+    }
+
+    /// The actual split client propagates transfer overflow while an earlier reducer holds its active entry.
+    /// Pacing each socket frame after the private offer isolates the ordered queue from raw overflow.
+    /// - Throws: Unexpected scripted socket, private offer, queue or joined cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func heldReducerSplitTransferOverflowKeepsItsStage() async throws {
+        let priorEntered = TestBarrier(), priorRelease = TestBarrier(), firstOffer = TestBarrier()
+        let offers = Mutex(0), replayedEffects = Mutex(0)
+        let socket = SplitClientSocket(controlProcessed: priorEntered, transferBurst: firstOffer)
+        let fixture = try RegressionClientFixture(transportOverride: SplitClientTransport(sockets: [socket]),
+            project: { event in
+                if event.name == "READY" {
+                    priorEntered.open()
+                    try await priorRelease.wait()
+                }
+                if event.name == "INTERACTION_CREATE" { replayedEffects.withLock { $0 += 1 } }
+            }, shardConfiguration: try .init(maximumBufferedEvents: 2, maximumReconnectAttempts: 0))
+        defer { priorRelease.open() }
+        try await fixture.client.setInteractionHandler({ _ in
+            offers.withLock { $0 += 1 }
+            firstOffer.open()
+        }, mode: .split)
+        let run = Task { try await fixture.client.run() }
+        try await priorEntered.wait()
+        try await firstOffer.wait()
+        await #expect(throws: OrderedProjectionFailure.capacityExceeded) { try await run.value }
+        #expect(offers.withLock { $0 } == 1 && replayedEffects.withLock { $0 } == 0)
+        #expect(await fixture.hub.snapshot().bufferedBytes == 0)
+        #expect(await fixture.budget.snapshot().rawBytes == 0)
+        #expect(await socket.closed)
+        #expect(priorRelease.waitingCount == 0 && fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// A public copy claimed before intake failure joins before its error is reported; no later claim can start.
+    /// - Throws: Unexpected ordered-queue, hub or deterministic publication-gate failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func publicationClaimJoinsRacingContinuityBreak() async throws {
+        let shard = try ShardIdentity(botID: UserID(rawValue: 42), topologyGeneration: 0, index: 0, count: 1)
+        let first = try Self.transferEvent(shard: shard, sequence: 1, targetBytes: nil)
+        let second = try Self.transferEvent(shard: shard, sequence: 2, targetBytes: nil)
+        let queue = OrderedProjectionQueue(maximumEvents: 2, maximumBytes: 4_194_304)
+        let hub = GatewayEventHub(configuration: try .init())
+        let subscriber = try await hub.subscribe()
+        let ordinal = try await queue.reserve(first)
+        try await queue.commit(ordinal)
+        _ = try #require(try await queue.nextCommitted())
+        try await queue.beginPublication(ordinal)
+        let entered = TestBarrier(), release = TestBarrier()
+        let publication = Task {
+            entered.open()
+            try await release.wait()
+            _ = await hub.publish(first)
+            try await queue.complete(ordinal)
+        }
+        try await entered.wait()
+        await queue.close()
+        #expect(await queue.snapshot().bytes == first.retainedByteCount)
+        await #expect(throws: OrderedProjectionFailure.closed) { _ = try await queue.reserve(second) }
+        await #expect(throws: OrderedProjectionFailure.closed) { try await queue.beginPublication(ordinal) }
+        release.open()
+        await #expect(throws: OrderedProjectionFailure.closed) { try await publication.value }
+        let cleared = await queue.snapshot()
+        #expect(cleared.events == 0 && cleared.bytes == 0)
+        var iterator = subscriber.makeAsyncIterator()
+        #expect(try await iterator.next()?.sequence == 1)
+        await subscriber.cancel()
+        await hub.finish()
+        #expect(await hub.snapshot().bufferedBytes == 0)
+        let stoppedBeforeClaim = OrderedProjectionQueue(maximumEvents: 1, maximumBytes: 1_024)
+        let later = try await stoppedBeforeClaim.reserve(second)
+        try await stoppedBeforeClaim.commit(later)
+        _ = try #require(try await stoppedBeforeClaim.nextCommitted())
+        await stoppedBeforeClaim.close()
+        await #expect(throws: OrderedProjectionFailure.closed) {
+            try await stoppedBeforeClaim.beginPublication(later)
+        }
+        #expect(await stoppedBeforeClaim.snapshot().bytes == 0)
+        let cancelledBeforeClaim = OrderedProjectionQueue(maximumEvents: 1, maximumBytes: 1_024)
+        let cancelledOrdinal = try await cancelledBeforeClaim.reserve(second)
+        try await cancelledBeforeClaim.commit(cancelledOrdinal)
+        _ = try #require(try await cancelledBeforeClaim.nextCommitted())
+        let attempt = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await cancelledBeforeClaim.beginPublication(cancelledOrdinal)
+        }
+        await #expect(throws: CancellationError.self) { try await attempt.value }
+        #expect(await cancelledBeforeClaim.progress().valid)
+        await cancelledBeforeClaim.close()
+        #expect(await cancelledBeforeClaim.snapshot().bytes == 0)
+        #expect(release.waitingCount == 0)
+    }
+
+    /// Creates an accurately charged event for a transfer count or exact wire-byte boundary.
+    /// - Parameters:
+    ///   - shard: Fixed synthetic owner for the run-local queue.
+    ///   - sequence: Monotonic synthetic arrival ordinal encoded as a Gateway sequence.
+    ///   - targetBytes: Complete envelope target, nil for a small null payload.
+    /// - Returns: A valid event within the default one-MiB frame limit.
+    /// - Throws: Invalid fixture envelope or a target smaller than its fixed JSON fields.
+    private static func transferEvent(shard: ShardIdentity, sequence: Int, targetBytes: Int?) throws -> GatewayEvent {
+        guard let targetBytes else {
+            return try GatewayEvent(shard: shard, name: "FUTURE", sequence: Int64(sequence), data: .null)
+        }
+        let empty = try GatewayEvent(shard: shard, name: "FUTURE", sequence: Int64(sequence), data: .string(""))
+        guard targetBytes >= empty.retainedByteCount else { throw TestSupportFailure.capacityExceeded }
+        let event = try GatewayEvent(shard: shard, name: "FUTURE", sequence: Int64(sequence),
+            data: .string(String(repeating: "x", count: targetBytes - empty.retainedByteCount)))
+        #expect(event.retainedByteCount == targetBytes)
+        return event
+    }
+
+    /// A reducer failure keeps the projection stage in both serial and split clients after joined cleanup.
+    /// - Parameter split: Whether the package-only ordered intake is selected for this run.
+    /// - Throws: Unexpected discovery, socket, projection or owned cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true]) func projectionFailureKeepsItsStage(split: Bool) async throws {
+        let projected = Mutex(0)
+        let fixture = try RegressionClientFixture(project: { event in
+            if event.name == "READY" {
+                projected.withLock { $0 += 1 }
+                throw TestSupportFailure.scripted("private reducer detail")
+            }
+        })
+        if split { try await fixture.client.setInteractionHandler({ _ in }, mode: .split) }
+        await #expect(throws: OrderedProjectionFailure.projectionFailed) { try await fixture.client.run() }
+        #expect(projected.withLock { $0 } == 1)
+        #expect(await fixture.hub.snapshot().bufferedBytes == 0)
+        #expect(await fixture.budget.snapshot().rawBytes == 0)
+        #expect(await fixture.socket.closed)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// Stop during a reducer wait cannot publish its event after cancellation, even if the reducer returns.
+    /// - Parameter split: True selects ordered transfer; false exercises the compatible serial catch.
+    /// - Throws: Unexpected scripted socket, cancellation, public delivery or joined cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true]) func stopDuringHeldProjectionPublishesNoLateCopy(split: Bool) async throws {
+        let entered = TestBarrier(), release = TestBarrier(), cancelled = TestBarrier()
+        let fixture = try RegressionClientFixture(project: { event in
+            if event.name == "READY" {
+                entered.open()
+                do { try await release.wait() }
+                catch is CancellationError { cancelled.open() }
+            }
+        })
+        let subscription = try await fixture.hub.subscribe()
+        if split { try await fixture.client.setInteractionHandler({ _ in }, mode: .split) }
+        let run = Task { try await fixture.client.run() }
+        try await entered.wait()
+        let stop = Task { await fixture.client.shutdown() }
+        try await cancelled.wait()
+        release.open()
+        await stop.value
+        try await run.value
+        var iterator = subscription.makeAsyncIterator()
+        #expect(try await iterator.next() == nil)
+        #expect(await fixture.hub.snapshot().bufferedBytes == 0)
+        #expect(await fixture.budget.snapshot().rawBytes == 0)
+        #expect(await fixture.socket.closed)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
     /// A dispatch received before RESUMED is public projection only; the next ready dispatch is privately offered.
     /// - Throws: Unexpected reconnect, socket, projection or joined client failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -273,12 +501,13 @@ private struct RegressionClientFixture {
     ///   - transportOverride: Optional fixture-owned socket factory for multi-shard or reconnect controls.
     ///   - project: Optional cooperative projection seam, default empty.
     ///   - clock: Shared deterministic clock, default a fresh private instance.
+    ///   - shardConfiguration: Optional raw and ordered bounds for an isolated overflow control.
     /// - Throws: Invalid fixture transport, credential sentinel, or runtime-bound construction errors.
     init(holdCleanup: Bool = false, failRelease: Bool = false, holdRelease: Bool = false,
          respondToMemberRequests: Bool = false, discoveryShards: Int = 1,
          transportOverride: (any WebSocketTransport)? = nil,
          project: @escaping @Sendable (GatewayEvent) async throws -> Void = { _ in },
-         clock: ManualClock = ManualClock()) throws {
+         clock: ManualClock = ManualClock(), shardConfiguration: GatewayShardConfiguration? = nil) throws {
         self.clock = clock
         hub = GatewayEventHub(configuration: try .init())
         budget = try ClientResourceBudget()
@@ -296,7 +525,7 @@ private struct RegressionClientFixture {
         let authority = try ClientAuthority(botID: UserID(rawValue: 42), clock: clock, budget: budget)
         let cleanup = cleanup
         client = DiscordClient(token: try BotToken("regression-test-sentinel"),
-            configuration: try ClientConfiguration(intents: [.guilds]), services: ServiceContext(rest: rest),
+            configuration: try ClientConfiguration(intents: [.guilds], shard: shardConfiguration ?? .init()), services: ServiceContext(rest: rest),
             transport: transportOverride ?? ScriptedWebSocketTransport(connection: socket), clock: clock, leases: leases,
             authority: authority, events: hub, project: project, cleanup: { await cleanup.perform() })
     }
@@ -541,13 +770,19 @@ private actor SplitClientTransport: WebSocketTransport {
 private actor SplitClientSocket: WebSocketConnection {
     private let identified = TestBarrier(), idle = TestBarrier()
     private let controlProcessed: TestBarrier
+    /// Optional paced second dispatch; nil retains the existing two-shard script.
+    private let transferBurst: TestBarrier?
     private var shardIndex: Int?
     private var next = 0
-    private var closed = false
+    private(set) var closed = false
 
     /// Installs one content-free control progress signal shared by the two sockets.
-    /// - Parameter controlProcessed: Opens only after shard zero processed its heartbeat ACK.
-    init(controlProcessed: TestBarrier) { self.controlProcessed = controlProcessed }
+    /// - Parameters:
+    ///   - controlProcessed: Existing control marker, or the held prior projection's release signal.
+    ///   - transferBurst: Optional gate opened after the first private offer before the next frame.
+    init(controlProcessed: TestBarrier, transferBurst: TestBarrier? = nil) {
+        self.controlProcessed = controlProcessed; self.transferBurst = transferBurst
+    }
 
     /// Reads Identify's assigned shard and permits its scripted READY; other sends are inert.
     /// - Parameters:
@@ -586,8 +821,14 @@ private actor SplitClientSocket: WebSocketConnection {
         case 1:
             try await identified.wait()
             return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"split","resume_gateway_url":"wss://gateway.discord.gg"}}"#)
-        case 2: return .text(#"{"op":0,"s":2,"t":"FUTURE","d":null}"#)
+        case 2:
+            if transferBurst != nil {
+                try await controlProcessed.wait()
+                return .text(#"{"op":0,"s":2,"t":"INTERACTION_CREATE","d":null}"#)
+            }
+            return .text(#"{"op":0,"s":2,"t":"FUTURE","d":null}"#)
         case 3 where shardIndex == 0:
+            try await transferBurst?.wait()
             return .text(#"{"op":0,"s":3,"t":"INTERACTION_CREATE","d":null}"#)
         case 4 where shardIndex == 0: return .text(#"{"op":11,"d":null}"#)
         default:
@@ -598,7 +839,7 @@ private actor SplitClientSocket: WebSocketConnection {
     }
 
     /// Closes this socket and unblocks the sole read, including during Identify.
-    func close() { closed = true; identified.open(); idle.open() }
+    func close() { closed = true; identified.open(); idle.open(); transferBurst?.open() }
 }
 
 /// Counts only package-private interaction offers from the reconnect control.

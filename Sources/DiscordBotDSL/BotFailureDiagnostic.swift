@@ -12,9 +12,24 @@ import DiscordLogging
 import DiscordTransport
 
 /// Operation boundary captured before supervised failures are aggregated.
-/// Stages describe the observed boundary, never an inference from HTTP status or arbitrary error text.
+/// Known typed continuity failures refine the observing child to their fixed queue/input stage.
+/// Other stages retain the observed boundary; no stage is inferred from error text or HTTP status.
 public enum BotFailureStage: String, Sendable, CaseIterable {
     case setup, client, events, interactions, acknowledgement, continuation, handler, cleanup
+    /// A caller-observed WebSocket receive/connection boundary before Gateway retry policy is applied.
+    case wire
+    /// The shard's bounded raw event queue ended continuity.
+    case rawQueue = "raw_queue"
+    /// The client could not retain or complete its ordered transfer.
+    case transfer
+    /// The injected reducer failed before public publication.
+    case projection
+    /// A Gateway envelope or dispatch was invalid before trusted business work.
+    case invalidInput = "invalid_input"
+    /// The trusted private subscriber lost or refused an event.
+    case privateDelivery = "private_delivery"
+    /// An independent public event subscriber must resynchronize.
+    case publicSubscription = "public_subscription"
 }
 
 /// Closed diagnostic categories. Numeric API status/code and fatal close code are separate evidence;
@@ -99,6 +114,16 @@ public enum BotFailureCategory: String, Sendable, CaseIterable {
     case clientStopped = "client.stopped"
     case clientCapacityExceeded = "client.capacity_exceeded"
     case clientNotReady = "client.not_ready"
+    /// A private receiver failed without a safe typed delivery outcome.
+    case clientPrivateReceiverFailed = "client.private_receiver_failed"
+    /// The per-shard ordered transfer exceeded its exact count or byte allocation.
+    case clientOrderedTransferCapacityExceeded = "client.ordered_transfer_capacity_exceeded"
+    /// A run-local ordered transfer could not issue another checked ordinal.
+    case clientOrderedTransferOrdinalExhausted = "client.ordered_transfer_ordinal_exhausted"
+    /// Ordered transfer was already invalidated when another operation tried to use it.
+    case clientOrderedTransferClosed = "client.ordered_transfer_closed"
+    /// An injected state projection failed after private intake, before public publication.
+    case clientProjectionFailed = "client.projection_failed"
     case rateLimitQueueFull = "rate_limit.queue_full"
     case rateLimitMetadataFull = "rate_limit.metadata_full"
     case rateLimitDeadlineExceeded = "rate_limit.deadline_exceeded"
@@ -141,7 +166,7 @@ public struct BotFailureDiagnostic: Sendable, Equatable {
             self = Self(classifying: cleanup.original, stage: .cleanup)
             return
         }
-        self.stage = stage
+        self.stage = Self.continuityStage(for: error, observed: stage)
         var status: Int?, code: Int?, close: Int?
         let category: BotFailureCategory
         switch error {
@@ -258,6 +283,14 @@ public struct BotFailureDiagnostic: Sendable, Equatable {
             case .stopped: category = .clientStopped
             case .capacityExceeded: category = .clientCapacityExceeded
             case .notReady: category = .clientNotReady
+            case .privateReceiverFailed: category = .clientPrivateReceiverFailed
+            }
+        case let failure as OrderedProjectionFailure:
+            switch failure {
+            case .capacityExceeded: category = .clientOrderedTransferCapacityExceeded
+            case .ordinalExhausted: category = .clientOrderedTransferOrdinalExhausted
+            case .closed: category = .clientOrderedTransferClosed
+            case .projectionFailed: category = .clientProjectionFailed
             }
         case let failure as RateLimitFailure:
             switch failure {
@@ -291,6 +324,33 @@ public struct BotFailureDiagnostic: Sendable, Equatable {
         httpStatus = status
         apiCode = code
         gatewayCloseCode = close
+    }
+
+    /// Refines only typed client/event continuity errors, retaining the observed owner for other failures.
+    /// - Parameters:
+    ///   - error: Closed error family from a known queue or projection boundary.
+    ///   - observed: Supervised child stage, which remains authoritative when the type is insufficient.
+    /// - Returns: Fixed source stage without inspecting error text or guessing a wire cause after reconnect.
+    private static func continuityStage(for error: any Error, observed: BotFailureStage) -> BotFailureStage {
+        if observed == .interactions,
+           (error as? GatewayEventDeliveryFailure) == .resynchronizationRequired { return .privateDelivery }
+        if observed == .events {
+            return (error as? GatewayEventDeliveryFailure) == .resynchronizationRequired ? .publicSubscription : .events
+        }
+        guard observed == .client else { return observed }
+        if let ordered = error as? OrderedProjectionFailure {
+            return ordered == .projectionFailed ? .projection : .transfer
+        }
+        if let gateway = error as? GatewayFailure {
+            switch gateway {
+            case .eventCapacityExceeded: return .rawQueue
+            case .invalidPayload: return .invalidInput
+            default: return observed
+            }
+        }
+        if (error as? ClientFailure) == .privateReceiverFailed { return .privateDelivery }
+        if (error as? GatewayEventDeliveryFailure) == .resynchronizationRequired { return .privateDelivery }
+        return observed
     }
 
     /// Classifies a runtime aggregate entry by entry, with a hard maximum of three diagnostics.

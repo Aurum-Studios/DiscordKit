@@ -20,6 +20,8 @@ private enum WebSocketPeerMode: Sendable, Equatable {
     case echo, fragment, invalidUTF8, masked, excessive, reject, halfClose, flood, unsolicitedExtension, unsolicitedProtocol, bufferedClose
     case unexpectedContinuation, interleavedFragment, reservedBit, fragmentedPing, holdUpgrade
     case closePayload(Data)
+    /// First trigger fills an exact receive boundary and sends a control marker; second sends one byte beyond it.
+    case boundedBurst(count: Int, payloadBytes: Int)
 }
 
 /// Legal empty, standard and application close-code boundaries, with a UTF-8 reason.
@@ -39,6 +41,10 @@ private struct WebSocketTestPeer: Sendable {
     let channel: any Channel
     let controlObserved: EventLoopPromise<Void>
     let controlCompleted: NIOLockedValueBox<Bool>
+    /// Signals that the client closed the upgraded wire after a bounded receive failure.
+    let overflowClosed: EventLoopPromise<Void>
+    /// Completes the optional client-close observation exactly once across handler and teardown.
+    let overflowCompleted: NIOLockedValueBox<Bool>
 
     /// Binds an ephemeral local peer and installs the chosen handshake/frame behavior.
     /// A five-second failure guard resolves the optional pong observation, so a
@@ -50,6 +56,14 @@ private struct WebSocketTestPeer: Sendable {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         let controlObserved = group.next().makePromise(of: Void.self)
         let controlCompleted = NIOLockedValueBox(false)
+        let overflowClosed = group.next().makePromise(of: Void.self)
+        let overflowCompleted = NIOLockedValueBox(false)
+        let overflowGuard = group.next().scheduleTask(in: .seconds(5)) {
+            if !overflowCompleted.withLockedValue({ value in let old = value; value = true; return old }) {
+                overflowClosed.fail(TransportFailure.deadlineExceeded)
+            }
+        }
+        overflowClosed.futureResult.whenComplete { _ in overflowGuard.cancel() }
         let guardTimer = group.next().scheduleTask(in: .seconds(5)) {
             if !controlCompleted.withLockedValue({ value in let old = value; value = true; return old }) {
                 controlObserved.fail(TransportFailure.deadlineExceeded)
@@ -75,7 +89,9 @@ private struct WebSocketTestPeer: Sendable {
                     upgradePipelineHandler: { channel, _ in
                         channel.pipeline.removeHandler(name: "http-fallback").flatMap {
                             channel.eventLoop.makeCompletedFuture {
-                                try channel.pipeline.syncOperations.addHandler(WebSocketTestHandler(mode: mode, controlObserved: controlObserved, controlCompleted: controlCompleted))
+                                try channel.pipeline.syncOperations.addHandler(WebSocketTestHandler(mode: mode,
+                                    controlObserved: controlObserved, controlCompleted: controlCompleted,
+                                    overflowClosed: overflowClosed, overflowCompleted: overflowCompleted))
                             }
                         }
                     })
@@ -85,9 +101,12 @@ private struct WebSocketTestPeer: Sendable {
                     }
                 }
             }.bind(host: "127.0.0.1", port: 0).get()
-            return WebSocketTestPeer(group: group, channel: channel, controlObserved: controlObserved, controlCompleted: controlCompleted)
+            return WebSocketTestPeer(group: group, channel: channel, controlObserved: controlObserved,
+                controlCompleted: controlCompleted, overflowClosed: overflowClosed,
+                overflowCompleted: overflowCompleted)
         } catch {
             if !controlCompleted.withLockedValue({ value in let old = value; value = true; return old }) { controlObserved.succeed(()) }
+            if !overflowCompleted.withLockedValue({ value in let old = value; value = true; return old }) { overflowClosed.succeed(()) }
             try? await group.shutdownGracefully(); throw error
         }
     }
@@ -102,6 +121,7 @@ private struct WebSocketTestPeer: Sendable {
     /// listener, accepted sockets and event-loop resources after the test.
     func close() async {
         if !controlCompleted.withLockedValue({ value in let old = value; value = true; return old }) { controlObserved.succeed(()) }
+        if !overflowCompleted.withLockedValue({ value in let old = value; value = true; return old }) { overflowClosed.succeed(()) }
         try? await channel.close().get(); try? await group.shutdownGracefully()
     }
 }
@@ -156,14 +176,24 @@ private final class WebSocketTestHandler: ChannelInboundHandler {
     let mode: WebSocketPeerMode
     let controlObserved: EventLoopPromise<Void>
     let controlCompleted: NIOLockedValueBox<Bool>
+    /// Client close following an exact-boundary-plus-one receive failure.
+    let overflowClosed: EventLoopPromise<Void>
+    /// Prevents duplicate completion when close and the test peer's teardown race.
+    let overflowCompleted: NIOLockedValueBox<Bool>
+    /// Event-loop-confined phase of the exact-boundary receive-burst fixture.
+    private var burstPhase = 0
 
     /// Stores one deterministic frame behavior; no tasks or timers are created.
     /// - Parameters:
     ///   - mode: Scenario exercised when the first application frame arrives.
     ///   - controlObserved: Completes when a matching masked pong reaches this peer.
     ///   - controlCompleted: Exactly-once result reservation shared with teardown/guard.
-    init(mode: WebSocketPeerMode, controlObserved: EventLoopPromise<Void>, controlCompleted: NIOLockedValueBox<Bool>) {
+    ///   - overflowClosed: Client-side terminal receive observation for bounded burst tests.
+    ///   - overflowCompleted: Exactly-once completion for that observation.
+    init(mode: WebSocketPeerMode, controlObserved: EventLoopPromise<Void>, controlCompleted: NIOLockedValueBox<Bool>,
+         overflowClosed: EventLoopPromise<Void>, overflowCompleted: NIOLockedValueBox<Bool>) {
         self.mode = mode; self.controlObserved = controlObserved; self.controlCompleted = controlCompleted
+        self.overflowClosed = overflowClosed; self.overflowCompleted = overflowCompleted
     }
 
     /// Echoes bytes, emits fragmented/control frames or intentionally malformed input.
@@ -199,6 +229,19 @@ private final class WebSocketTestHandler: ChannelInboundHandler {
         case .flood:
             for _ in 0..<16 { context.write(wrapOutboundOut(WebSocketFrame(fin: true, opcode: .text, data: context.channel.allocator.buffer(string: "flood"))), promise: nil) }
             context.flush()
+        case .boundedBurst(let count, let payloadBytes):
+            if burstPhase == 0 {
+                burstPhase = 1
+                for _ in 0..<count {
+                    let payload = context.channel.allocator.buffer(repeating: 0, count: payloadBytes)
+                    context.write(wrapOutboundOut(WebSocketFrame(fin: true, opcode: .binary, data: payload)), promise: nil)
+                }
+                context.writeAndFlush(wrapOutboundOut(WebSocketFrame(fin: true, opcode: .ping,
+                    data: context.channel.allocator.buffer(string: "ping"))), promise: nil)
+            } else {
+                context.writeAndFlush(wrapOutboundOut(WebSocketFrame(fin: true, opcode: .binary,
+                    data: context.channel.allocator.buffer(bytes: [1]))), promise: nil)
+            }
         case .closePayload(let bytes):
             context.writeAndFlush(wrapOutboundOut(WebSocketFrame(fin: true, opcode: .connectionClose, data: context.channel.allocator.buffer(bytes: bytes))), promise: nil)
         case .unexpectedContinuation:
@@ -217,6 +260,15 @@ private final class WebSocketTestHandler: ChannelInboundHandler {
             context.writeAndFlush(wrapOutboundOut(WebSocketFrame(fin: true, opcode: .connectionClose, data: context.channel.allocator.buffer(bytes: [3, 232]))), promise: nil)
         case .reject, .unsolicitedExtension, .unsolicitedProtocol, .holdUpgrade: break
         }
+    }
+
+    /// Signals the peer-visible terminal close after the client's receive queue failed.
+    /// - Parameter context: Upgraded server channel that lost its client.
+    func channelInactive(context: ChannelHandlerContext) {
+        if !overflowCompleted.withLockedValue({ value in let old = value; value = true; return old }) {
+            overflowClosed.succeed(())
+        }
+        context.fireChannelInactive()
     }
 }
 
@@ -366,6 +418,43 @@ private final class WebSocketTestHandler: ChannelInboundHandler {
             #expect(await transport.connectionCount() == 0)
         } catch { await transport.close(); await peer.close(); throw error }
         await transport.close(); await peer.close()
+    }
+
+    /// Exact default wire count and byte queues stay live; one more payload fails on the NIO stage.
+    /// - Parameter bytes: True exercises the aggregate one-MiB payload bound, false the eight-message count.
+    /// - Throws: Unexpected loopback upgrade, control marker or owned adapter cleanup failure.
+    @Test(arguments: [false, true]) func wireQueueLimitKeepsItsStage(bytes: Bool) async throws {
+        let count = bytes ? 1 : 8, size = bytes ? 1_048_576 : 1
+        for overflow in [false, true] {
+            let peer = try await WebSocketTestPeer.open(.boundedBurst(count: count, payloadBytes: size))
+            let transport = try NIOWebSocketTransport(configuration: .init())
+            do {
+                let connection = try await transport.connectWebSocket(peer.request(), context: context())
+                try await connection.send(.text("start"), context: context())
+                try await peer.controlObserved.futureResult.get()
+                #expect(await transport.connectionCount() == 1)
+                if overflow {
+                    try await connection.send(.text("more"), context: context())
+                    try await peer.overflowClosed.futureResult.get()
+                    let expected: NIOAdapterFailure = bytes ? .messageTooLarge : .capacityExceeded
+                    await #expect(throws: expected) { _ = try await connection.receive(context: context()) }
+                } else {
+                    for _ in 0..<count {
+                        guard case .binary(let payload) = try await connection.receive(context: context()) else {
+                            Issue.record("Exact wire boundary lost a queued binary payload")
+                            continue
+                        }
+                        #expect(payload.count == size)
+                    }
+                }
+                await connection.close()
+                #expect(await transport.connectionCount() == 0)
+            } catch {
+                await transport.close(); await peer.close()
+                throw error
+            }
+            await transport.close(); await peer.close()
+        }
     }
 
     /// Cancelling an admitted receive race closes the connection and returns its

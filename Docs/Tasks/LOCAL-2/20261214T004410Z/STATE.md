@@ -351,3 +351,16 @@ worktree for T09; the standard `main` checkout remains untouched. Full
 combined local gates, independent review, Phase 3, tracker, provider, push,
 integration, publication, deployment, consumer and release work are not
 claimed by this T08 handoff.
+
+## Phase 2 T09 local implementation
+
+T09 / AC-Q02 is locally green from clean predecessor
+`b321aa94f4dbce4afaf5ed3082a5178f96b79aa9` in the existing
+`impl/LOCAL2` worktree. The [continuity receipt](EVIDENCE.md#phase-2-t09--continuity-stage-attribution)
+records its pre-fix private error loss, passing five-suite selector,
+distinct queue/input/wire stages, count and byte boundaries, joined cleanup
+and local limits. The next step is the combined Phase 2 local gates and
+independent checkpoint review against the complete approved-base-to-candidate
+diff. Preserve the implementation ref/worktree for that review. No Phase 3,
+tracker, provider, push, integration, publication, deployment, consumer or
+release work is authorized or claimed by this checkpoint.

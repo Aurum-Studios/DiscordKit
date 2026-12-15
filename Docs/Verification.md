@@ -9,6 +9,16 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 2's T09 local continuity selector passed 67 tests across five suites on
+the implementation working tree, covering independently bounded NIO, raw,
+ordered-transfer, private and public queues. The overlapping T05–T09 selectors
+and T02 full-runtime pair also passed locally; exact candidate and full-root
+receipts belong to the checkpoint handoff. This local selector alone does not
+establish cross-platform, hosted or live acceptance. Fresh root symbol graphs,
+generated public reference navigation and strict merged 36-module DocC
+conversion passed on the working tree; the temporary archive was released.
+[Run evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-2-t09--continuity-stage-attribution)
+
 The [consumer comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1)
 reproduced the shipped exhaustive switch break and executed the audio migration on macOS arm64.
 The tag's host validation mismatch remains a historical failure. The approved base had 2,798 passes

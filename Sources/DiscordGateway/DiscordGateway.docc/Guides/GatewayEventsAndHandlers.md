@@ -32,4 +32,13 @@ Handlers run outside publication and control tasks. A slow handler backpressures
 
 After overflow, identify what state the consumer needs, fetch authoritative current data through an eligible REST path, reconcile it and establish a new subscription. Retain a deliberate freshness policy; a new subscription does not recover lost events automatically. Preserve per-shard order without inventing a global sequence across shards or socket generations.
 
+Keep the wire, raw and subscription limits separate. The default NIO receive
+buffer admits eight messages and 1 MiB total payload before a typed adapter
+failure and bounded reconnect. The shard raw queue admits 128 events and 4 MiB
+before terminal `GatewayFailure.eventCapacityExceeded`. A default public
+subscriber admits 128 copies and 1 MiB before its own
+`GatewayEventDeliveryFailure.resynchronizationRequired`; this does not turn
+another subscriber's ordered stream into a replay. The client may also reserve
+one independently bounded split projection queue for trusted interactions.
+
 Test multiple independent subscribers, queue overflow, shutdown racing subscription, abandoned iterators, duplicate events, reconnect generations, handler failure, cancellation and per-shard ordering. Use barriers and virtual clocks instead of timing-dependent sleeps.

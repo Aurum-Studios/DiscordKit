@@ -116,6 +116,38 @@ private admission, while ordered projection feeds public observations and
 state-dependent application work. The latter must wait for its predecessor or
 refuse under the later deadline policy; it must not use stale projected state.
 
+## Diagnose continuity by owning queue
+
+The limits below are independent. Each failure closes only its stated owner;
+increasing a later queue does not repair loss at an earlier one.
+
+| Boundary | Closed failure or diagnostic | Result |
+| --- | --- | --- |
+| NIO receive buffer, eight messages or 1 MiB payload | `NIOAdapterFailure.capacityExceeded` for count, `.messageTooLarge` for bytes; direct wire stage | The socket closes; Gateway may make a bounded reconnect. Its eventual `retryLimitExceeded` does not identify the earlier wire cause. |
+| Raw shard queue, 128 events or 4 MiB | `GatewayFailure.eventCapacityExceeded`; `raw_queue` stage | Terminal run continuity loss; no replay. |
+| Split ordered transfer, an additional 128 events or 4 MiB | `OrderedProjectionFailure.capacityExceeded`; `transfer` stage | Closes the queue, invalidates private admission and joins intake/projection. |
+| Injected reducer | `OrderedProjectionFailure.projectionFailed`; `projection` stage | No public copy of the failed event; both children join. |
+| Trusted private subscriber | `GatewayEventDeliveryFailure.resynchronizationRequired`; `private_delivery` stage | Ends this client owner without relabeling the failure as malformed input. |
+| Public broadcast subscriber | The same `resynchronizationRequired`; `public_subscription` stage when observed by the event child | Only that subscription loses continuity; another subscriber may continue. |
+| Invalid Gateway input | `GatewayFailure.invalidPayload`; `invalid_input` stage | Terminal protocol/input failure, separate from reducer and queue pressure. |
+
+`BotFailureStage` names the fixed source boundary only when its typed error and
+supervised owner prove it. Unknown private receiver failures become
+`ClientFailure.privateReceiverFailed`; arbitrary error text never enters
+diagnostics. `OrderedProjectionFailure` is package-only; external hosts use
+the fixed diagnostic stage/category rather than naming that internal type in
+their own source. A source-level wire error is visible at the NIO adapter. The
+Gateway retry budget can replace it with `retryLimitExceeded`, so runtime
+diagnostics retain the observing client stage rather than inventing a wire
+cause. Reconcile remote state and start a new owner after terminal continuity
+loss; public subscription resynchronization requires a fresh subscriber.
+
+Ordered projection claims public publication while its run is valid. A racing
+close invalidates new claims immediately. One copy already claimed can finish
+its nonthrowing hub publication, but the client joins that child and releases
+its retained bytes before reporting the continuity break. No later event is
+claimed or replayed after closure.
+
 `GatewayEventHandlerDispatcher.run` owns callback tasks in a structured group. Its
 default caps are four concurrent handlers and 128 retained events/4 MiB including
 active and pending work. Callbacks execute serially per complete shard identity;

@@ -4,9 +4,11 @@
 // https://aurum-studios.com
 
 import DiscordClient
+import DiscordCommandDSL
+import DiscordCommands
 import DiscordCore
 import DiscordDSL
-import DiscordGateway
+@testable import DiscordGateway
 import DiscordHTTP
 import DiscordInteractions
 import DiscordLogging
@@ -41,6 +43,53 @@ private struct SecretDiagnosticFailure: Error, Sendable, CustomStringConvertible
     var description: String { "sentinel-arbitrary-error-description" }
 }
 
+/// One actual trusted socket whose third interaction exceeds a held private one-slot subscription.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private actor DiagnosticBurstSocket: WebSocketConnection {
+    nonisolated let identified = TestBarrier(), idle = TestBarrier()
+    private var next = 0
+    private(set) var closed = false
+
+    /// Observes Identify before delivering READY; no application write is expected.
+    /// - Parameters:
+    ///   - message: Bounded control command.
+    ///   - context: Shared cancellation and deadline authority.
+    /// - Throws: Invalid control JSON or context expiry.
+    func send<C: Clock>(_ message: WebSocketMessage, context: TransportContext<C>) async throws
+        where C.Duration == Duration {
+        try context.check()
+        let envelope = try GatewayEnvelope(message, maximumBytes: 4_096)
+        if envelope.opcode == 2 { identified.open() }
+    }
+
+    /// Emits Hello, READY and three complete command dispatches, then waits for owner close.
+    /// - Parameter context: Shared cancellation and deadline authority.
+    /// - Returns: The next bounded frame, or nil after joined closure.
+    /// - Throws: Context or canceled fixture wait.
+    func receive<C: Clock>(context: TransportContext<C>) async throws -> WebSocketMessage?
+        where C.Duration == Duration {
+        try context.check()
+        guard !closed else { return nil }
+        let slot = next
+        next += 1
+        switch slot {
+        case 0: return .text(#"{"op":10,"d":{"heartbeat_interval":10000}}"#)
+        case 1:
+            try await identified.wait()
+            return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"t09","resume_gateway_url":"wss://gateway.discord.gg"}}"#)
+        case 2...4:
+            let id = slot - 1
+            return .text("{\"op\":0,\"s\":\(slot),\"t\":\"INTERACTION_CREATE\",\"d\":{\"id\":\"\(id)\",\"application_id\":\"9\",\"type\":2,\"token\":\"t09-\(id)\",\"version\":1,\"data\":{\"id\":\"3\",\"name\":\"hold\",\"type\":1},\"app_permissions\":\"0\",\"entitlements\":[],\"authorizing_integration_owners\":{},\"attachment_size_limit\":1048576}}")
+        default:
+            try await idle.wait()
+            return nil
+        }
+    }
+
+    /// Closes the sole read and handshake gates after runtime cancellation.
+    func close() { closed = true; identified.open(); idle.open() }
+}
+
 /// A raw callback receives synthetic public events solely to exercise supervised event-stage failures.
 private struct DiagnosticEventHandler: GatewayEventHandler {
     let callback: @Sendable () async throws -> Void
@@ -59,6 +108,91 @@ private struct DiagnosticEventHandler: GatewayEventHandler {
 /// Safe classification and supervised-boundary attribution use offline finite peers only.
 @Suite("Safe bot failure diagnostics", .timeLimit(.minutes(1)))
 struct DiagnosticTests {
+    /// The actual private adapter hub keeps its typed continuity error at one exact count or byte charge.
+    /// - Parameter bytes: True exhausts the exact envelope-byte cap, false the single-event cap.
+    /// - Throws: Unexpected inert catalog, trusted receipt or bounded subscription setup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true]) func privateHubContinuityFailureKeepsItsStage(bytes: Bool) async throws {
+        let fixture = try DiagnosticRuntimeFixture(steps: [])
+        let clock = fixture.clock
+        let rest = RESTClient(credential: .bot(try BotToken("private-hub-sentinel")), identity: .init(),
+            transport: fixture.http, coordinator: RateLimitCoordinator(clock: clock), clock: clock)
+        let services = BotServiceAdapter(services: ServiceContext(rest: rest), clock: clock,
+            initialClient: { _ in rest }, continuationServices: { _ in ServiceContext(rest: rest) })
+        let commands = try CommandCompilation.compile(ExistingCommandFamily(id: "t09-private"))
+        let envelope = try GatewayEnvelope(.text(#"{"op":0,"s":1,"t":"INTERACTION_CREATE","d":null}"#),
+            maximumBytes: 1_048_576)
+        let event = GatewayEvent(shard: try .init(botID: .init(rawValue: 42), topologyGeneration: 0,
+            index: 0, count: 1), envelope: envelope, receiptAge: { .zero })
+        let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
+            services: services, clock: clock, admission: InteractionAcknowledgementAdmission(),
+            maximumPendingInteractions: bytes ? 128 : 1,
+            maximumPendingBytes: bytes ? event.retainedByteCount : 8 * 1_024 * 1_024)
+        try await adapter.prepare(client: fixture.client)
+        try await adapter.receive(event)
+        await #expect(throws: GatewayEventDeliveryFailure.resynchronizationRequired) {
+            try await adapter.receive(event)
+        }
+        #expect(await adapter.snapshot().bufferedBytes == 0)
+        #expect(await fixture.http.executionCount == 0)
+        await adapter.cancel()
+        await fixture.client.shutdown()
+        #expect(await adapter.snapshot().subscriptions == 0)
+        #expect(await fixture.budget.snapshot().clients == 0)
+    }
+
+    /// Either supervised child may observe actual private hub overflow first; both retain the same fixed stage.
+    /// - Throws: Unexpected signed fixture, Gateway socket or joined runtime failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func runtimePrivateHubOverflowHasOneStage() async throws {
+        let clock = ManualClock(), socket = DiagnosticBurstSocket()
+        let discovery = #"{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#
+        let http = try ScriptedHTTPTransport(steps: [{ _ in
+            HTTPResponse(status: 200, body: try RequestBody(bytes: Data(discovery.utf8),
+                contentType: "application/json").makeStream())
+        }])
+        let rates = RateLimitCoordinator(clock: clock)
+        let token = try BotToken("diagnostic-private-burst")
+        let rest = RESTClient(credential: .bot(token), identity: .init(), transport: http,
+            coordinator: rates, clock: clock)
+        let budget = try ClientResourceBudget()
+        let client = DiscordClient(token: token, configuration: try .init(intents: [],
+            shard: .init(maximumReconnectAttempts: 0)), services: ServiceContext(rest: rest),
+            transport: ScriptedWebSocketTransport(connection: socket), clock: clock,
+            leases: try InProcessShardLeaseStore(clock: clock, maximumLeases: 1),
+            authority: try ClientAuthority(botID: .init(rawValue: 42), clock: clock, budget: budget),
+            events: GatewayEventHub(configuration: try .init()))
+        let held = TestBarrier()
+        let commands = try CommandCompilation.compile(ExistingCommandFamily(id: "t09-burst", definitions: [
+            .slash(name: "hold", description: "Offline private hub continuity")
+        ], routes: [CommandRoute(key: .command(name: "hold"), handler: { _ in try await held.wait() })]))
+        let services = BotServiceAdapter(services: ServiceContext(rest: rest), clock: clock,
+            initialClient: { _ in rest }, continuationServices: { _ in ServiceContext(rest: rest) })
+        let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
+            services: services, clock: clock, admission: InteractionAcknowledgementAdmission(),
+            configuration: .init(maximumConcurrentHandlers: 1, maximumRetainedEvents: 1),
+            maximumPendingInteractions: 1)
+        let events = try EventCompilation.compile(Module(id: "t09-burst-events") {}, intents: [])
+        let capture = DiagnosticCapture()
+        let runtime = try BotRuntime(client: client, events: events, handlerConfiguration: .init(), interactions: adapter,
+            failureObserver: capture.record)
+        do {
+            try await runtime.run()
+            Issue.record("Private hub overflow did not end its owner")
+        } catch {
+            let observations = BotFailureDiagnostic.classify(error, stage: .client)
+            #expect(observations.contains { $0.stage == .privateDelivery &&
+                $0.category == .eventDeliveryResynchronizationRequired })
+        }
+        let observed = capture.diagnostics.filter { $0.category == .eventDeliveryResynchronizationRequired }
+        #expect(!observed.isEmpty && observed.allSatisfy { $0.stage == .privateDelivery })
+        #expect(await adapter.snapshot().bufferedBytes == 0)
+        #expect(await budget.snapshot().rawBytes == 0)
+        #expect(await socket.closed)
+        #expect(held.waitingCount == 0 && clock.pendingSleepCount == 0)
+        await rates.close()
+    }
+
     /// Known categories retain only fixed names and optional numeric evidence, including unknown API codes.
     @Test func knownFamiliesAndNumericEvidence() {
         let cases: [(any Error, BotFailureCategory)] = [
@@ -139,6 +273,11 @@ struct DiagnosticTests {
             (ClientFailure.stopped, .clientStopped),
             (ClientFailure.capacityExceeded, .clientCapacityExceeded),
             (ClientFailure.notReady, .clientNotReady),
+            (ClientFailure.privateReceiverFailed, .clientPrivateReceiverFailed),
+            (OrderedProjectionFailure.capacityExceeded, .clientOrderedTransferCapacityExceeded),
+            (OrderedProjectionFailure.ordinalExhausted, .clientOrderedTransferOrdinalExhausted),
+            (OrderedProjectionFailure.closed, .clientOrderedTransferClosed),
+            (OrderedProjectionFailure.projectionFailed, .clientProjectionFailed),
             (RateLimitFailure.queueFull, .rateLimitQueueFull),
             (RateLimitFailure.metadataFull, .rateLimitMetadataFull),
             (RateLimitFailure.deadlineExceeded, .rateLimitDeadlineExceeded),
@@ -185,7 +324,31 @@ struct DiagnosticTests {
         #expect(fatal.gatewayCloseCode == 4014)
         #expect(fatal.logMetadata["dk.gateway_close_code"]?.description == "4014")
         #expect(Set(BotFailureStage.allCases.map(\.rawValue)) ==
-            ["setup", "client", "events", "interactions", "acknowledgement", "continuation", "handler", "cleanup"])
+            ["setup", "client", "events", "interactions", "acknowledgement", "continuation", "handler", "cleanup",
+             "wire", "raw_queue", "transfer", "projection", "invalid_input", "private_delivery", "public_subscription"])
+    }
+
+    /// Typed continuity errors refine the fixed client/event stage; unknown retries keep their observed owner.
+    @Test func continuityFailureKeepsItsStage() {
+        let cases: [(any Error, BotFailureStage, BotFailureStage, BotFailureCategory)] = [
+            (GatewayFailure.eventCapacityExceeded, .client, .rawQueue, .gatewayEventCapacityExceeded),
+            (OrderedProjectionFailure.capacityExceeded, .client, .transfer, .clientOrderedTransferCapacityExceeded),
+            (OrderedProjectionFailure.projectionFailed, .client, .projection, .clientProjectionFailed),
+            (GatewayFailure.invalidPayload, .client, .invalidInput, .gatewayInvalidPayload),
+            (GatewayEventDeliveryFailure.resynchronizationRequired, .client, .privateDelivery, .eventDeliveryResynchronizationRequired),
+            (GatewayEventDeliveryFailure.resynchronizationRequired, .interactions, .privateDelivery, .eventDeliveryResynchronizationRequired),
+            (ClientFailure.privateReceiverFailed, .client, .privateDelivery, .clientPrivateReceiverFailed),
+            (GatewayEventDeliveryFailure.resynchronizationRequired, .events, .publicSubscription, .eventDeliveryResynchronizationRequired),
+            (GatewayFailure.disconnected, .wire, .wire, .gatewayDisconnected),
+            (GatewayFailure.retryLimitExceeded, .client, .client, .gatewayRetryLimitExceeded),
+        ]
+        for (error, observed, stage, category) in cases {
+            let diagnostic = BotFailureDiagnostic(classifying: error, stage: observed)
+            #expect(diagnostic.stage == stage && diagnostic.category == category)
+            #expect(diagnostic.logMetadata["dk.stage"]?.description == stage.rawValue)
+            #expect(diagnostic.logMetadata["dk.failure"]?.description == category.rawValue)
+            #expect(diagnostic.httpStatus == nil && diagnostic.apiCode == nil && diagnostic.gatewayCloseCode == nil)
+        }
     }
 
     /// Nested aggregates are never recursively reflected; only primary and two additional entries are projected.

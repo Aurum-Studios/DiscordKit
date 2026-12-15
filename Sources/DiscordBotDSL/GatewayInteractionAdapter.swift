@@ -371,7 +371,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         guard event.opcode == 0, event.name == "INTERACTION_CREATE" else { return }
         let publication = await hub.publish(event)
         guard publication.delivered == 1, publication.terminated == 0 else {
-            DiscordLog.makeLogger("bot.interactions").warning("Trusted interaction queue cannot preserve continuity", metadata: ["dk.event": "bot_dsl.interactions.delivery_failed"])
+            DiscordLog.makeLogger("bot.interactions").warning("Trusted interaction queue cannot preserve continuity", metadata: [
+                "dk.event": "bot_dsl.interactions.delivery_failed", "dk.stage": "private_delivery"])
             throw GatewayEventDeliveryFailure.resynchronizationRequired
         }
         DiscordLog.makeLogger("bot.interactions").trace("Trusted Gateway interaction queued", metadata: ["dk.event": "bot_dsl.interactions.queued"])

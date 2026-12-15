@@ -30,6 +30,7 @@ import Testing
         let projection = Task {
             while let item = try await queue.nextCommitted() {
                 if item.ordinal == 1 { entered.open(); try await release.wait() }
+                try await queue.beginPublication(item.ordinal)
                 _ = await hub.publish(item.event.forPublicPublication())
                 try await queue.complete(item.ordinal)
             }

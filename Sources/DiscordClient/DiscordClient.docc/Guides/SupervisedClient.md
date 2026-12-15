@@ -31,6 +31,18 @@ Subscribe to the injected event hub before starting `run` when initial READY and
 
 `snapshot` returns bounded phase/queue/request observations; readiness can change immediately afterward, so a snapshot cannot promise a later send will succeed.
 
+The raw shard queue, extra split transfer, private interaction hub and public
+broadcast subscriptions have independent count/byte limits. Raw overflow ends
+the run with `GatewayFailure.eventCapacityExceeded`; split transfer overflow and
+reducer failure retain distinct package errors. A private hub
+`resynchronizationRequired` reaches the client unchanged, while public hub
+resynchronization terminates only its own subscriber. The NIO receive buffer
+has a separate eight-message/1-MiB limit and follows bounded socket reconnect.
+See [continuity stages](../../../../Docs/Client.md#diagnose-continuity-by-owning-queue).
+The ordered queue claims publication before the public hub actor hop. Closure
+blocks new claims immediately and joins an already claimed copy before the
+client reports failure, then releases its retained bytes.
+
 The client is single-use. A stopped or failed client cannot run again. Construct a replacement while preserving credential startup/opcode/rate authorities and choosing a fresh cache visibility domain. A re-created client must not reset consumed Identify budget.
 
 ### Await shutdown on every exit

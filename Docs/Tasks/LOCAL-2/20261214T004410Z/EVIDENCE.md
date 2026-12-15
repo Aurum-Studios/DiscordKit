@@ -1617,3 +1617,92 @@ physical first write. T11 owns early socket retirement and that later
 qualification. No replay or fallback is authorized by this limit. No
 tracker, provider, push, publication, integration, deployment, consumer or
 release activity occurred.
+
+## Phase 2 T09 — continuity stage attribution
+
+**AC-Q02** began from clean `impl/LOCAL2` tip
+`b321aa94f4dbce4afaf5ed3082a5178f96b79aa9`, the T08 record
+descendant. The pre-fix `continuityFailureKeepsItsStage` control injected a
+typed private-subscription continuity loss through an actual socket-backed
+serial client. The exact required selector below ran **55 tests in five
+suites** with one intended failure: `ClientRegressionTests.swift:36`
+expected `GatewayEventDeliveryFailure.resynchronizationRequired` but received
+`GatewayFailure.invalidPayload`. An earlier first attempt stopped before tests
+because a new test read a private socket getter; that setup error was corrected
+and is not red evidence.
+
+```sh
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'ClientRegressionTests|EventHubTests|GatewayConsumerTests|DiagnosticTests|WebSocketAdapterTests'
+```
+
+Serial ingestion now separates private offer from reducer projection. Known
+private hub loss retains its public error; arbitrary injected private receiver
+failure becomes closed `ClientFailure.privateReceiverFailed`. Split intake
+applies the same private-error policy. Both serial and split reducer failures
+retain package-only `OrderedProjectionFailure.projectionFailed`. Entry and
+post-reducer cancellation checks prevent a late public copy after Stop.
+The ordered queue claims public publication atomically while continuity is
+valid. A close denies new claims immediately; a copy already claimed can
+finish its nonthrowing hub publication, and the structured projection child
+releases its bytes before the supervisor reports the original break. No
+queue limit was raised.
+
+`BotFailureDiagnostic` now refines the observed client/event child to a fixed
+`raw_queue`, `transfer`, `projection`, `invalid_input`, `private_delivery` or
+`public_subscription` stage only for known typed failures. Both client and
+interaction child observations of an actual private hub overflow map to
+`private_delivery`; arbitrary error text is neither retained nor formatted.
+The direct NIO wire boundary remains distinct. Gateway's bounded reconnect
+can later report `retryLimitExceeded` without proving which transient wire
+cause exhausted it; runtime diagnostics keep the observing `client` stage
+instead of inventing a wire cause.
+
+The final T09 five-suite selector on the working tree passed **67 tests in
+five suites, zero issues and zero skips**. Independent controls exercised:
+the NIO eight-message and one-MiB exact limits plus one beyond
+(`capacityExceeded` versus `messageTooLarge`); terminal raw 128-event and
+four-MiB limits; T07 ordered transfer with a held active projection at both
+bounds; a paced real split-client transfer overflow; actual private hub count
+and byte overflow; public subscriber resynchronization; serial/split typed and arbitrary private
+receiver failures; serial/split reducer failure; malformed wire dispatch;
+Stop during a reducer that ignored cancellation; and publication claim→close,
+close→claim and cancelled-before-claim orders. Raw, transfer and hub owners
+joined with zero retained bytes and zero replayed business effects; NIO
+closed its connection after its typed queue failure. One already claimed public
+copy may complete before failure is reported, but no new copy is admitted
+after close. A slow public subscriber alone failed while an independently
+drained subscriber continued. The early NIO/raw fixture attempts that failed
+before final assertion or compile are not counted as acceptance: NIO
+connection accounting was initially mistaken for a failure signal, a
+macOS-15-only test barrier was used in a macOS-14 helper, and an empty
+dispatch name did not exercise the intended invalid-sequence path. These
+were corrected before the passing selector.
+
+`Docs/Client.md`, `Docs/Gateway.md`, their relevant DocC guides, the generated
+ClientFailure/BotFailureStage/BotFailureCategory references, migration notes
+and verification record describe the stages and API implications. This is
+offline scripted and local NIO loopback evidence on macOS 27.2.1 arm64, Xcode
+27.2 and Apple Swift 6.4.2 with committed pins. The compatible checkout-local
+`.build` was 3.1 GiB and 278 GiB remained free before final selectors; no
+unknown cache was removed. The overlapping T05–T09 selectors passed,
+respectively, **63/5, 44/3, 32/3, 77/7 and 67/5** tests/suites on this
+working tree after the queue-claim change, all with zero issues/skips. The
+T02 `weekWithAndWithoutHeaders` full-runtime pair passed both argument cases
+in 23.541 seconds. These selectors overlap and must not be summed. The first
+DocC curation initially found three stale generated reference pages. The
+first regeneration used inherited T08 symbol graphs and could not represent
+the new public cases. The repository helper refreshed **37 root public symbol
+graphs** with the native two-job build, then regenerated exactly the three
+affected pages; full curation check reported `changedFiles: 0` with the new
+case links present. The strict archive builder reused those graphs and merged
+**36 public-module DocC archives** with warnings treated as errors. The
+SupervisedClient, GatewayEventsAndHandlers, ClientFailure, BotFailureStage and
+BotFailureCategory routes were present in the 254-MiB merged archive. That
+owned temporary archive was inspected, removed and verified absent. An
+initial curation attempt failed before reading content because SwiftPM's
+module cache was sandbox-blocked, then succeeded with authorized cache
+access; an initial archive attempt rejected a path missing `.doccarchive`
+before conversion. Final exact-candidate and full-root local runners and
+independent checkpoint review remain separate gates. Linux,
+hosted, devices, external stores, wall-clock soak, MiniCarson adoption and
+release remain unverified.

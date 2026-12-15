@@ -10,6 +10,8 @@ import DiscordTransport
 /// Closed runtime failures; diagnostics never embed credentials or received payloads.
 public enum ClientFailure: Error, Sendable, Equatable {
     case invalidConfiguration, alreadyRunning, stopped, capacityExceeded, notReady
+    /// An injected private receiver failed without a safe typed delivery category; its details are discarded.
+    case privateReceiverFailed
 }
 
 /// Immutable explicit intents, topology and ingestion limits for one single-use client.

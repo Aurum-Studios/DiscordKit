@@ -159,6 +159,18 @@ aggregate queue ceiling; parser/index/allocator overhead is additional. Queue ov
 requires resynchronization. Stop requests drain; await run completion before handoff.
 Changing total shard count requires a new topology generation and resynchronization.
 
+The NIO WebSocket receive buffer is a separate earlier boundary: eight queued
+messages and 1 MiB aggregate payload by default. A ninth message fails with
+`NIOAdapterFailure.capacityExceeded`; one byte beyond its payload cap fails
+with `.messageTooLarge`. That socket failure follows the configured bounded
+reconnect policy. The raw shard queue instead throws terminal
+`GatewayFailure.eventCapacityExceeded` at its independent count or byte bound.
+Malformed Gateway input throws `GatewayFailure.invalidPayload`. Ordered client
+transfer, reducer and private hub failures keep their own typed categories;
+public hub overflow requires only the affected subscription to resynchronize.
+No queue silently replays a failed event. See the
+[continuity stage table](Client.md#diagnose-continuity-by-owning-queue).
+
 Deterministic suites cover transition guards, every documented close-code class,
 Identify contention, reset/bucket boundaries, reconnect/resume/invalid sessions,
 heartbeat ACKs, event order/duplicates/overflow, lease loss and cancellation cleanup.

@@ -10,6 +10,7 @@
 - ``DiscordClient/ClientFailure/capacityExceeded``
 - ``DiscordClient/ClientFailure/invalidConfiguration``
 - ``DiscordClient/ClientFailure/notReady``
+- ``DiscordClient/ClientFailure/privateReceiverFailed``
 - ``DiscordClient/ClientFailure/stopped``
 
 ## See Also

@@ -7,9 +7,13 @@ import DiscordGateway
 
 /// Closed split-ingestion continuity failures; no event or resource content escapes.
 package enum OrderedProjectionFailure: Error, Sendable, Equatable {
+    /// The additional per-shard count or exact envelope-byte allocation is full.
     case capacityExceeded
+    /// The run cannot safely issue another monotonically increasing ordinal.
     case ordinalExhausted
+    /// The injected reducer failed before the event could be publicly published.
     case projectionFailed
+    /// The transfer was invalidated or used after its owning run closed.
     case closed
 }
 
@@ -27,6 +31,8 @@ package actor OrderedProjectionQueue {
     private let maximumBytes: Int
     private var entries: [Entry] = []
     private var active: Entry?
+    /// An active event admitted to public publication before a racing continuity close.
+    private var publishingOrdinal: UInt64?
     private var retainedBytes = 0
     private var issuedOrdinal: UInt64 = 0
     private var completedOrdinal: UInt64 = 0
@@ -93,16 +99,31 @@ package actor OrderedProjectionQueue {
         return nil
     }
 
-    /// Releases the active entry only after ordered projection and public publication join.
+    /// Claims public publication only while this run still preserves continuity.
+    /// A later close invalidates new claims but retains this active event until its joined publish returns.
+    /// - Parameter ordinal: Exact active event reserved by the projection child.
+    /// - Throws: Cancellation, closed or inconsistent transfer ownership before any public copy can be sent.
+    package func beginPublication(_ ordinal: UInt64) throws {
+        try Task.checkCancellation()
+        guard valid, let active, active.ordinal == ordinal, publishingOrdinal == nil else {
+            throw OrderedProjectionFailure.closed
+        }
+        publishingOrdinal = ordinal
+    }
+
+    /// Releases the active entry only after its claimed public publication joins.
     /// - Parameter ordinal: Active entry's exact run-local ordinal.
-    /// - Throws: Inconsistent or closed ownership; no success is inferred after invalidation.
+    /// - Throws: Missing publication claim, inconsistent or closed ownership; a racing close still
+    ///   releases this claim's bytes before reporting failure.
     package func complete(_ ordinal: UInt64) throws {
-        guard valid else { throw OrderedProjectionFailure.closed }
         guard let active, active.ordinal == ordinal else { throw OrderedProjectionFailure.closed }
+        guard publishingOrdinal == ordinal else { throw OrderedProjectionFailure.closed }
         retainedBytes -= active.event.retainedByteCount
-        completedOrdinal = ordinal
+        if valid { completedOrdinal = ordinal }
         self.active = nil
-        signal.continuation.yield(())
+        publishingOrdinal = nil
+        if valid { signal.continuation.yield(()) }
+        else { throw OrderedProjectionFailure.closed }
     }
 
     /// Reads the completed predecessor watermark and whether this run still admits work.
@@ -125,14 +146,15 @@ package actor OrderedProjectionQueue {
         signal.continuation.yield(())
     }
 
-    /// Invalidates private admission, discards all owned copies and wakes the projection waiter.
+    /// Invalidates private admission, discards unclaimed copies and wakes the projection waiter.
+    /// An already claimed public copy remains charged until its projector joins publication.
     /// Repeated closure is harmless; no subsequent reserve or commit can reopen the queue.
     package func close() {
         guard valid else { return }
         valid = false
         entries.removeAll()
-        active = nil
-        retainedBytes = 0
+        if publishingOrdinal == nil { active = nil; retainedBytes = 0 }
+        else { retainedBytes = active?.event.retainedByteCount ?? 0 }
         signal.continuation.finish()
     }
 }

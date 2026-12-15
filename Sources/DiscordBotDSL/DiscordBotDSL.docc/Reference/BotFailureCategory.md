@@ -25,6 +25,11 @@
 - ``DiscordBotDSL/BotFailureCategory/clientCapacityExceeded``
 - ``DiscordBotDSL/BotFailureCategory/clientInvalidConfiguration``
 - ``DiscordBotDSL/BotFailureCategory/clientNotReady``
+- ``DiscordBotDSL/BotFailureCategory/clientOrderedTransferCapacityExceeded``
+- ``DiscordBotDSL/BotFailureCategory/clientOrderedTransferClosed``
+- ``DiscordBotDSL/BotFailureCategory/clientOrderedTransferOrdinalExhausted``
+- ``DiscordBotDSL/BotFailureCategory/clientPrivateReceiverFailed``
+- ``DiscordBotDSL/BotFailureCategory/clientProjectionFailed``
 - ``DiscordBotDSL/BotFailureCategory/clientStopped``
 - ``DiscordBotDSL/BotFailureCategory/eventDeliveryConcurrentIteration``
 - ``DiscordBotDSL/BotFailureCategory/eventDeliveryFinished``
