@@ -3033,3 +3033,106 @@ path is `Tests/DiscordVoiceTests/VoiceManagerTests.swift` in
 does not reattribute T19 tests to a later product SHA. No separate red run was
 needed for the fixture repair; the original named T18 red witness remains in
 the [T18 receipt](#phase-5-t18--failed-voice-guild-retirement).
+
+## Phase 5 T19b — pending and terminal voice reauthorization
+
+**Entry and characterization.** The sole T19b writer entered clean
+`impl/LOCAL2` at `2738c4820b69c102c345245c83c5a97c1e1e0274`, tree
+`5cfe0b8b5e02e03ed54933c8fc2b012dbcf9d15c`, after the T18 fixture
+repair. The approved base remains
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Only the T19b synthetic
+fixture changed for the red run; product code was still at the entry revision.
+The first attempted native red run was blocked before compilation by sandbox
+denial of the worktree `.build` database and Clang module cache. With the
+authorized local build permissions, a test-only access-level compile mistake
+was corrected before behavioral interpretation. The exact discriminating red
+command was:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'terminalReauthorizationWithHealthyHeartbeats'
+```
+
+It exited **1** with three cases and **two intended issues**: after a prior
+healthy ACK, the closed and unclassified backend authorization errors were
+swallowed and replaced by a reconnect failure. Caller cancellation propagated
+as a green control. The final characterization retains the socket after
+self-disconnect and races joined termination against an observed later ACK,
+with a bounded Stop fallback; it closes only for the backend's causal terminal
+error. `/private/tmp/local2-t19b-red.log` is 4,758 bytes, SHA-256
+`ee2232a0eba7845a34bd9902509402f792b4f249da082ef24a65d4e477cc8cf7`.
+The contrast command with identical flags and
+`--filter 'pendingReauthorizationCanRecover'` exited **0**: one temporary
+pending epoch reauthorized on the next authenticated control, with no outbound
+send while suspended. `/private/tmp/local2-t19b-control.log` is 1,816 bytes,
+SHA-256 `60fab07d58364e074f636dc03c2f604a80d7ffbd1e0f526b2ac1a9776a7ae4da`.
+The real DAVE fixture also confirms authenticated local self-disconnect closes
+its backend; only `DAVESessionError.mediaUnavailable` reports `isPending`.
+
+**Conditional repair.** Because terminal errors were demonstrably swallowed,
+Voice now recognizes `VoiceAuthorizationFailure.isPending` for temporary epoch
+absence only. DAVE conforms with `.mediaUnavailable` alone. Cancellation,
+closed, unknown, invalid and admission failures propagate. This is a public
+behavior migration for custom `VoiceSessionE2EE` backends: recoverable errors
+must explicitly conform; all unclassified errors terminate. Voice keeps one
+joined `handshakeTimeout` sleeper for initial/Resume negotiation and each later
+uninterrupted authorization epoch. ACKs and repeated pending controls do not
+extend it. A fresh per-attempt expiry stream prevents a canceled old socket
+watcher from disabling Resume supervision. Expiry and unexpectedly failed
+clock sleeps revoke both media gates before a fixed terminal outcome. The
+authorization epoch, socket generation and gate revision fence late success,
+late Speaking and obsolete timeouts. Stop, success and replacement cancel and
+join the sleeper. No playback caller is required for expiry.
+
+The coherent source/test/Docs/DocC commit is
+`fb02b0e2a88f82a6fdd44e64f4c56f9671c95b17`, tree
+`240a2b93e7eb959f58e8b1b28c6401af8fd2c83a`, directly after entry
+`2738c482`. It changes no codec, cryptographic primitive, provider, manifest,
+pin or package dependency. Voice still depends on its injected sender/backend;
+DAVE depends on Voice.
+
+**Green and controls.** The final exact plan selector was:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceSessionDAVETests|DAVEProtocolSessionTests|VoiceSessionTests'
+```
+
+It exited **0**, **65 tests/three suites**, zero issues, on local macOS arm64
+with Apple Swift 6.4.2, two jobs, serialized tests and pinned SwiftPM
+resolution. The same product/test tree was committed unchanged at `fb02b0e`.
+The suites cover the named terminal/healthy-ACK characterization, real DAVE
+self-disconnect, pending recovery, current epoch expiry without playback,
+repeated pending and ACKs, timely recovery, late success, stale expiry, Resume,
+clock scheduling failure, cancellation and zero owned sleepers after terminal
+cleanup. `/private/tmp/local2-t19b-combined-final.log` is 83,372 bytes,
+SHA-256 `e5505def3f7b808c11fda1f01df90fe18bbcec48992a7e966107ca59ae4e5532`.
+
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2
+--output /private/tmp/local2-t19b-final.doccarchive` emitted fresh root,
+macro and extension symbol graphs, passed curated navigation and strict DocC,
+then merged **36 public modules**. The new Voice authorization type and DAVE
+`isPending` property rendered in the local archive before scratch release. The first DocC attempt
+correctly detected stale generated navigation for the new public type; the
+page was refreshed from the fresh graphs with
+`python3 Tools/ci/curate_docc.py --repository . --symbolgraphs
+.build/out/symbolgraph --write`, then strict conversion passed.
+`/private/tmp/local2-t19b-docc-final.log` is 817,767 bytes, SHA-256
+`9b2ad73afdfdd4e9c03ea3e0afc4d43ac4c75ce072e12d8dd6f065144572160f`.
+`python3 Tools/ci/documentation_examples.py` passed **32 listings**.
+`python3 Scripts/sync_copyright.py --root .` passed **202 inline/4,467
+central or independent** notices after the new DocC page was staged.
+`git diff --check`, staged whitespace, `git show --check`, complete staged
+changed-file inspection and `git diff --exit-code -- Package.swift
+Package.resolved` passed. Offline Knowledge Base verification at full
+`fb02b0e2a88f82a6fdd44e64f4c56f9671c95b17` passed **30 sources/40
+planned pages**, zero working-copy sources and zero link warnings. Its
+`/private/tmp/local2-t19b-kb.log` is 379 bytes, SHA-256
+`533efd709011df927fe47e64a179dde7ba2b7ba96c522914d4096e1bc4cec949`.
+
+This is **local offline evidence** for AC-Q04. Device, real audio, independent
+interoperability, hosted CI, live-provider, consumer and release qualification
+remain unverified. The phase-wide default/native regressions and exact-SHA
+independent review remain for the Phase 5 exit gate after T20–T22. Compatible
+`.build` is retained at 4.4 GiB for the next serial task; the shared filesystem
+had 266 GiB free. Both task-owned temporary DocC archives were released;
+compact logs and source evidence remain for review. No tracker, provider, push,
+integration, publication, deployment or Phase 6 work occurred.

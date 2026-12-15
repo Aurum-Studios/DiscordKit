@@ -759,3 +759,50 @@ records the exact native 28-test selector and local limits. No product source,
 dependency, build configuration or T19 test changed. The clean `impl/LOCAL2`
 checkout is released to the next sole writer for **T19b / AC-Q04**; T20–T22
 remain ordered after it. No Phase 6 or service work began.
+
+## Phase 5 T19b local implementation
+
+The sole T19b writer entered the clean `impl/LOCAL2` worktree at
+`2738c4820b69c102c345245c83c5a97c1e1e0274`, tree
+`5cfe0b8b5e02e03ed54933c8fc2b012dbcf9d15c`. The named native
+`terminalReauthorizationWithHealthyHeartbeats` test ran red against that
+unchanged product (two intended issues for swallowed closed/unknown failures;
+cancellation control passed). The native `pendingReauthorizationCanRecover`
+contrast passed. The [AC-Q04 receipt](EVIDENCE.md#phase-5-t19b--pending-and-terminal-voice-reauthorization)
+records the exact commands, logs, case coverage and local qualification limits.
+
+Because the red run reproduced terminal error swallowing, T19b added Voice's
+explicit `VoiceAuthorizationFailure.isPending` contract and DAVE's
+`.mediaUnavailable`-only classification. It added one joined finite deadline
+per uninterrupted authorization epoch, including later renewal without
+playback. ACKs and repeated pending controls cannot restart it. Current
+authorization/socket/gate generations fence late completions and timeout
+events; each socket attempt gets its own expiry watcher. The source/test/guide
+commit is `fb02b0e2a88f82a6fdd44e64f4c56f9671c95b17`, tree
+`240a2b93e7eb959f58e8b1b28c6401af8fd2c83a`, with exact parent
+`2738c482` and only T19b paths.
+
+The required native green command
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel --filter
+'VoiceSessionDAVETests|DAVEProtocolSessionTests|VoiceSessionTests'` exited
+**0 with 65 tests/three suites**. It includes real DAVE self-disconnect,
+temporary pending, terminal/unknown/cancellation, later deadline, healthy
+ACKs, repeated pending, timely recovery, late success, stale expiry, Resume,
+clock failure and joined cleanup. Fresh symbol graphs and strict DocC merged
+36 public modules; examples passed 32 listings; copyright, exact-commit
+offline Knowledge Base (30 sources/40 pages, zero link warnings), pin and Git
+whitespace checks passed. No default full-suite, device, real-audio,
+interoperability, hosted or live-provider claim is made from this focused
+local result.
+
+The standard `main` checkout remains at approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de` and was not edited.
+The compatible `.build` remains owned by the implementation coordinator for
+T20–T22 and the Phase 5 gate; both task-owned DocC archives were released after
+their passing log and rendered API evidence were recorded. No tracker,
+provider, push, integration, publication, deployment, consumer or release
+work occurred. **Next: T20 / AC-R17** starts from the clean records tip and
+establishes `timelyACKDuringDiscovery` and `freshIdentifyClearsPartialUDP`
+red fixtures before changing control intake. T21, T22 and the full Phase 5
+exit gate follow; Phase 6 remains unopened.
