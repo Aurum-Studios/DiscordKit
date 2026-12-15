@@ -9,6 +9,16 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 3 T12 product `29dfa257b429859217005f3b6a2edc5f1a0b7df4`
+serialized Gateway lease renewal and validation through a committed but
+undelivered replacement. Exact native and default T12 selectors each passed
+39 tests in three suites; both T11 regression selectors passed 87 in six.
+Four direct-store virtual weeks advanced 20,160 ticks each. The local
+controls cover old-ticket equality, capped issuance, Stop and cancellation,
+revocation, outage, uncertain remote commit and release failure. External
+store integration, hosted qualification, complete Phase 3 gates and independent
+review remain open. [T12 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-t12--serialized-lease-publication)
+
 Phase 2 checkpoint 2 qualified local implementation tree
 `4a2dd31f71a5f05f0f15dd74090e15b657054026` after T05–T09 and a
 test-only complete-429 control alignment. The default and native macOS Swift

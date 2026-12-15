@@ -449,3 +449,22 @@ The approved base remains `ba8fbca7a5ce75215bca20a478b6f4aba99275de`;
 the standard `main` checkout stays untouched. No tracker, provider, push,
 integration, publication, deployment, consumer, Phase 4 or release action is
 included in this checkpoint.
+
+## Phase 3 T12 local implementation
+
+T12 / AC-R05 followed clean T11 records tip
+`1754828cf09c74e3d46c1962d3bf84b1c601c6f3` in the existing
+`impl/LOCAL2` worktree. The coherent source, tests and documentation commit is
+`29dfa257b429859217005f3b6a2edc5f1a0b7df4` (tree
+`74203f755da0309a73ee386d85662d9f6dcfd517`). The
+[lease renewal receipt](EVIDENCE.md#phase-3-t12--serialized-lease-publication)
+records the pre-fix red witness, exact product SHA selectors, four real-store
+virtual weeks, cleanup cases, docs and local limits.
+
+The next authorized task is T13 / AC-R06 and AC-Q01. Keep this one implementation
+ref and checkout on the approved-base lineage for T13–T14 and the combined
+Phase 3 gate. Root `.build` and the isolated default Swift scratch are retained
+as compatible Phase 3 caches under the coordinator's ownership; release them
+after the combined local gate. Standard `main` remains clean at the approved
+base. No tracker, provider, push, integration, publication, deployment,
+consumer, Phase 4 or release action is included.

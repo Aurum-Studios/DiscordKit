@@ -2017,3 +2017,96 @@ combined documentation gate; that gate must prime the test modules and run
 strict DocC against its final candidate. No process remained active at this
 handoff. Linux, devices, hosted CI, live Discord, full Phase 3 gates and
 independent review remain unqualified. T12 is next.
+
+## Phase 3 T12 — serialized lease publication
+
+**AC-R05.** The clean T11 records tip was
+`1754828cf09c74e3d46c1962d3bf84b1c601c6f3`; the approved base remains
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. T12 source, tests and
+same-phase documentation were committed at
+`29dfa257b429859217005f3b6a2edc5f1a0b7df4`, tree
+`74203f755da0309a73ee386d85662d9f6dcfd517`.
+
+The test-only red `renewalCommittedBeforeTicketDelivered` used a real
+`InProcessShardLeaseStore`, committed N+1 and held its return. On the
+pre-fix T11 product, the native plan selector ran 30 tests in three suites.
+The new control produced **two expected issues**: the shard had already
+withdrawn READY and its application write returned `notReady` while the
+store's N+1 was held; all earlier selected controls passed. The first
+attempt failed to compile because the test gate reused a property name;
+that fixture error was corrected before the recorded red run. Command:
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel --filter
+'LeaseReceiptControlTests|GatewayReconnectBudgetTests|ShardOwnershipTests'`.
+Red log `/private/tmp/local2-t12-red.log`, SHA-256
+`1a21cd603345a8aaf85b3e1f41daa4204c37f88a1320a502c2205eb9601a5d9e`.
+
+The shard now publishes a single run-owned renewal before suspending in the
+store. Local frame, heartbeat and application fences wait on actor-local
+signals and validate N+1 before proceeding. A late N validation retries
+only with an exact same-run predecessor receipt retained while that validation
+is in flight. The renewal schedule uses the earlier configured half-life or
+half the issued ticket's actual remaining lifetime. Its old-expiry timer
+withdraws READY and wakes local waiters at equality, even when a committed
+store return is still held. The owner separately cancels and joins that call,
+captures a returned N+1 through Stop or timeout, and releases only the
+same-owner ticket once. A malformed return is never released on another
+owner's behalf. Unknown remote commit and release failures remain visible
+after old-ticket cleanup. Store-origin cancellation on an uncancelled caller
+retires authority; one caller's own cancellation leaves the run renewal live.
+
+| Offline control | Result at `29dfa25` |
+| --- | --- |
+| Held N+1 before return, then frame, scheduled heartbeat and application write | No old-ticket send or false ownership loss; after delivery, one frame, heartbeat and application write |
+| Held return through old expiry equality | READY withdrawn, application and event waiters wake before return; late N+1 joined and released |
+| Stop before and after real commit | Both orders join the renewal, close the socket and leave zero tickets and sleepers |
+| Late old validation | Exact predecessor receipt permits one new-ticket recheck and one write after N+1 publication |
+| External cap of eight seconds | Renewal starts at four seconds, before the configured 30-second half-life |
+| Real revocation, unavailable validation, unknown return and malformed return | All fail closed; unknown/malformed remote records remain visible until fixture reconciliation |
+| Release failure and uncancelled store cancellation | No false clean handoff or application send; failed remote release remains observable |
+| One cancelled application fence | The second caller uses the same renewed authority; one submitted application write |
+| Four direct-store virtual weeks | One staggered pair and coincident cohorts of two, four and eight each advanced 20,160 thirty-second ticks; current tickets validated and stale tickets failed, with zero final records/sleepers |
+
+The **exact-product native T12 selector** passed **39 tests in three suites**,
+zero issues or skips. Log `/private/tmp/local2-t12-exact-native.log`, SHA-256
+`df09a883d65e53cafcb63141986a5427a02eb1da3dc44339ca079b5f1ac502fc`.
+The same selector on the default Swift runner with `--scratch-path
+/private/tmp/local2-t12-default-build` passed **7 tests in one suite plus 32
+in two suites**, totaling **39 in three**, zero issues or skips. Log
+`/private/tmp/local2-t12-exact-default.log`, SHA-256
+`27e722e7c1fc6a74ecd925e7d2abf103819edfa10c80bd564b5ae007c4c9f23c`.
+The exact-product T11 regression filter
+`GatewayReconnectBudgetTests|GatewayRuntimeTests|GatewayRequestTests|ClientRegressionTests|GatewayDeadlineTests`
+passed **87 tests in six suites** on native and **69 + 13 + 5 = 87 tests in
+six suites** on default, zero issues or skips. Native log
+`/private/tmp/local2-t12-exact-t11.log`, SHA-256
+`14963acd1432b0b3a618d2cd9e574ccc0475edd8a3cadb455b84bb3f5c97d85b`;
+default log `/private/tmp/local2-t12-exact-default-t11.log`, SHA-256
+`4fb7f68f8ea986d3c0f60bb639677d2545f4f7c097d43d2591eecf343dd37862`.
+The first native T11 regression run exposed an unknown-error category
+change; T12 then preserved the original sanitized category and the exact
+reruns above passed. Native SwiftPM emitted its build-system deprecation
+warning. The cold default build emitted existing deprecation and
+unnecessary-`try` warnings outside the T12 diff.
+
+Exact-product source preflight validated **12 components and 34 declared
+targets**; it did not discover individual test leaves or evaluate SwiftPM.
+Documentation examples verified **32 DocC listings**; offline Knowledge Base
+verification found **30 source documents, 40 planned pages, zero link
+warnings and no working-copy source drift**. Copyright coverage reported
+**202 inline and 4,466 central/independent files**. `git show --check`,
+`git diff --check` and staged diff checks passed. These are macOS 27.2.1
+arm64, Apple Swift 6.4.2, Xcode 27.2, offline/scripted results. Real external
+lease-store cancellation and remote commit behavior, Linux, devices, hosted
+CI, live Discord, long wall-clock soak, the combined Phase 3 gate and
+independent review remain unqualified. The strict merged DocC archive was
+not run for T12; T11's cold test-module prerequisite remains for the combined
+documentation gate.
+
+At handoff, root `.build` measured about 2.0 GiB and the isolated default
+scratch `/private/tmp/local2-t12-default-build` about 2.6 GiB, with 269 GiB
+free host space. Both are compatible Phase 3 caches retained for the next
+owner under the coordinator's aggregate budget; release after the combined
+local gate. Compact exact logs and the source preflight receipt remain in
+`/private/tmp/local2-t12-*`. No T12-owned compiler, test, server or watcher
+remained active. T13 follows on the same clean `impl/LOCAL2` lineage.
