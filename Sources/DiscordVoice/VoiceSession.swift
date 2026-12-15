@@ -12,6 +12,15 @@ import DiscordVoiceCodecs
 import DiscordVoiceCrypto
 import Foundation
 
+/// Classifies an injected backend's authorization failure without importing its implementation.
+/// Only a temporary absence of a usable media epoch should return `isPending == true`.
+/// Unknown and terminal errors close the supervised session; custom backends that previously
+/// relied on every authorization error being retried must explicitly adopt this contract.
+public protocol VoiceAuthorizationFailure: Error {
+    /// Whether later authenticated signaling may establish this exact authorization epoch.
+    var isPending: Bool { get }
+}
+
 /// Injected owned DAVE signaling and complete-frame protection for one exact session.
 /// Implementations serialize bounded cryptographic admission and authenticate actual MLS state.
 /// Voice never imports a concrete DAVE implementation or trusts a boolean readiness flag.
@@ -31,7 +40,8 @@ public protocol VoiceSessionE2EE: VoiceFrameTransformer {
     /// Checks live MLS readiness and exact identity before authorizing the copied reducer.
     /// - Parameter state: Reducer currently awaiting E2EE.
     /// - Returns: Ready reducer only if current membership, epoch and identity match.
-    /// - Throws: Unavailable media before establishment, or identity/version/admission failures.
+    /// - Throws: A `VoiceAuthorizationFailure` with `isPending == true` only for a temporary
+    ///   unavailable epoch. Cancellation and all other failures terminate supervision.
     func authorizeGateway(_ state: VoiceGatewaySessionState) async throws -> VoiceGatewaySessionState
     /// Associates an authenticated Ready/Speaking SSRC with its account.
     /// - Parameters:
@@ -128,6 +138,19 @@ public struct VoiceSessionSnapshot: Sendable {
 /// Transport and DAVE nonces survive resumable socket replacement. Media is suspended until
 /// the actual E2EE owner reauthorizes the exact reducer; there is no plaintext fallback.
 public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Duration {
+    /// Bounded timer reports carry no backend error or credential through supervision.
+    private enum AuthorizationDeadlineEvent: Sendable {
+        /// The clock reached the named authorization generation's original deadline.
+        case elapsed(UInt64)
+        /// The clock could not schedule or complete a noncancelled deadline sleep.
+        case clockFailed(UInt64)
+
+        /// Generation of the sleeper that produced this result.
+        var epoch: UInt64 {
+            switch self { case .elapsed(let value), .clockFailed(let value): value }
+        }
+    }
+
     /// Selection admission follows the control socket, independently of media authorization.
     private enum MediaSinkWantsAdmission: Equatable {
         /// No current socket is eligible to send selection.
@@ -174,6 +197,12 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     private var socketGeneration: UInt64 = 0
     /// Changes only when media authority is revoked, so later authorization work has one epoch.
     private var authorizationEpoch: UInt64 = 0
+    /// The one absolute authorization deadline for initial, resumed or later pending work.
+    private var authorizationDeadline: C.Instant?
+    /// A cancellation-aware owned sleeper; cleanup and replacement join it before returning.
+    private var authorizationTimer: Task<Void, Never>?
+    /// Current socket attempt's bounded expiry channel; a replacement gets its own stream.
+    private var authorizationExpiry: AsyncStream<AuthorizationDeadlineEvent>.Continuation?
     /// Orders every asynchronous pipeline gate update, including explicit Speaking off.
     private var mediaGateRevision: UInt64 = 0
     /// Selection admission for the owned control socket.
@@ -299,6 +328,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             catch {
                 endMediaSinkWantsAttempt()
                 if stopped { break }
+                await disarmAuthorizationDeadline()
                 suspendingMedia = true
                 await revokeMediaAuthorization()
                 try Task.checkCancellation()
@@ -568,11 +598,14 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         guard let interval = state.heartbeatIntervalMilliseconds else { throw VoiceControlFailure.invalidPayload }
         logger.trace("Voice handshake supervisors starting", metadata: ["dk.event": "voice.handshake.children.starting",
             "dk.heartbeat_interval_ms": .stringConvertible(interval)])
-        let handshakeDeadline = clock.now.advanced(by: configuration.handshakeTimeout)
+        let expiry = AsyncStream<AuthorizationDeadlineEvent>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        authorizationExpiry = expiry.continuation
+        defer { authorizationExpiry?.finish(); authorizationExpiry = nil }
+        armAuthorizationDeadline()
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { try await self.receiveControls(socket) }
             group.addTask { try await self.heartbeat(interval: .milliseconds(Int64(interval))) }
-            group.addTask { try await self.checkHandshake(until: handshakeDeadline) }
+            group.addTask { try await self.watchAuthorizationExpiry(expiry.stream) }
             defer { group.cancelAll() }
             while let _ = try await group.next() { if stopped { group.cancelAll(); return } }
         }
@@ -639,16 +672,29 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         }
     }
 
-    /// Enforces initial/resume E2EE completion without relying on future control arrivals.
-    /// - Parameter deadline: Absolute negotiation deadline in this session clock.
-    /// - Throws: Cancellation or deadlineExceeded unless media is ready when the deadline expires.
-    private func checkHandshake(until deadline: C.Instant) async throws {
-        try await clock.sleep(until: deadline, tolerance: nil)
-        guard state.phase == .ready || stopped else {
+    /// Reports only the current expired authorization epoch to the attempt task group.
+    /// An obsolete expiry cannot close a recovered or replaced socket generation.
+    /// - Parameter stream: Bounded event stream owned by the exact socket attempt.
+    /// - Throws: Cancellation or the current epoch's finite handshake deadline.
+    private func watchAuthorizationExpiry(_ stream: AsyncStream<AuthorizationDeadlineEvent>) async throws {
+        for await event in stream {
+            try Task.checkCancellation()
+            guard !stopped, authorizationEpoch == event.epoch, let deadline = authorizationDeadline,
+                  state.phase != .ready || suspendingMedia else { continue }
+            let revision = reserveMediaGateRevision()
+            await media?.setSessionGates(authorized: false, sendingAllowed: false, revision: revision)
+            guard !stopped, authorizationEpoch == event.epoch, authorizationDeadline == deadline,
+                  state.phase != .ready || suspendingMedia else { continue }
             endMediaSinkWantsAttempt()
-            DiscordLog.makeLogger("voice.session").warning("Voice handshake deadline expired", metadata: ["dk.event": "voice.handshake.expired",
-                "dk.phase": .string(Self.phaseCategory(state.phase))])
-            throw TransportFailure.deadlineExceeded
+            let reason: String
+            switch event { case .elapsed: reason = "elapsed"; case .clockFailed: reason = "clock_failed" }
+            DiscordLog.makeLogger("voice.session").warning("Voice authorization deadline failed", metadata: [
+                "dk.event": "voice.handshake.expired", "dk.phase": .string(Self.phaseCategory(state.phase)),
+                "dk.reason": .string(reason)])
+            switch event {
+            case .elapsed: throw TransportFailure.deadlineExceeded
+            case .clockFailed: throw VoiceSessionFailure.unavailable
+            }
         }
     }
 
@@ -660,7 +706,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         let suspendsAuthorizedMedia = state.phase == .ready && (21...31).contains(frame.opcode)
         if suspendsAuthorizedMedia {
             suspendingMedia = true
-            await revokeMediaAuthorization()
+            await revokeMediaAuthorization(armDeadline: true)
             guard !stopped else { throw VoiceControlFailure.closed }
         }
         defer { if suspendsAuthorizedMedia { suspendingMedia = false } }
@@ -783,20 +829,28 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         do {
             authorized = try await e2ee.authorizeGateway(state)
         } catch is CancellationError { throw CancellationError() }
-        catch {
+        catch let failure as any VoiceAuthorizationFailure where failure.isPending {
             logger.trace("Voice media authorization pending", metadata: ["dk.event": "voice.media.authorization.pending"])
             return
+        } catch {
+            throw error
         }
         guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+        guard try await requireAuthorizationDeadline(epoch: epoch, socketGeneration: generation,
+            pipeline: pipeline) else { return }
         try state.validateAuthorization(from: authorized)
         await waitForSpeakingWriter()
         guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+        guard try await requireAuthorizationDeadline(epoch: epoch, socketGeneration: generation,
+            pipeline: pipeline) else { return }
         writingSpeaking = true; defer { releaseSpeakingWriter() }
         // Encoded-pipeline clients start with explicit on intent. Each newly authorized
         // outbound phase repeats that signal on the captured socket before any send gate opens.
         if desiredSpeaking {
             try await sendSpeaking(true, ssrc: localSSRC, on: socket)
             guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+            guard try await requireAuthorizationDeadline(epoch: epoch, socketGeneration: generation,
+                pipeline: pipeline) else { return }
             confirmedSpeaking = true
         }
         while true {
@@ -804,6 +858,8 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             if !desiredSpeaking && confirmedSpeaking {
                 try await sendSpeaking(false, ssrc: localSSRC, on: socket)
                 guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+                guard try await requireAuthorizationDeadline(epoch: epoch, socketGeneration: generation,
+                    pipeline: pipeline) else { return }
                 confirmedSpeaking = false
             }
             let intent = desiredSpeaking
@@ -811,8 +867,11 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             await pipeline.setSessionGates(authorized: true, sendingAllowed: intent && confirmedSpeaking,
                 revision: revision)
             guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
+            guard try await requireAuthorizationDeadline(epoch: epoch, socketGeneration: generation,
+                pipeline: pipeline) else { return }
             guard revision == mediaGateRevision, intent == desiredSpeaking else { continue }
             try state.acceptAuthorization(from: authorized)
+            await disarmAuthorizationDeadline()
             logger.info("Voice media authorized", metadata: ["dk.event": "voice.media.authorized"])
             return
         }
@@ -839,10 +898,58 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
 
     /// Revokes old receive/send authority before later socket or membership work can publish it.
     /// A new authorization epoch begins only here, not for ACKs or repeated pending checks.
-    private func revokeMediaAuthorization() async {
+    private func revokeMediaAuthorization(armDeadline: Bool = false) async {
         authorizationEpoch &+= 1
+        if armDeadline { armAuthorizationDeadline() }
         let revision = reserveMediaGateRevision()
         await media?.setSessionGates(authorized: false, sendingAllowed: false, revision: revision)
+    }
+
+    /// Starts one joined finite sleeper for the current uninterrupted authorization epoch.
+    /// Repeated pending checks and heartbeat ACKs leave its absolute deadline unchanged.
+    private func armAuthorizationDeadline() {
+        guard !stopped, authorizationTimer == nil, let expiry = authorizationExpiry else { return }
+        let deadline = clock.now.advanced(by: configuration.handshakeTimeout)
+        let epoch = authorizationEpoch, clock = clock
+        authorizationDeadline = deadline
+        authorizationTimer = Task {
+            do {
+                try await clock.sleep(until: deadline, tolerance: nil)
+                expiry.yield(.elapsed(epoch))
+            } catch is CancellationError {
+                // Only owner cancellation disarms; a spontaneous clock cancellation is terminal.
+                if !Task.isCancelled { expiry.yield(.clockFailed(epoch)) }
+            } catch {
+                expiry.yield(.clockFailed(epoch))
+            }
+        }
+    }
+
+    /// Disarms and joins the one current sleeper before replacing a socket or completing readiness.
+    private func disarmAuthorizationDeadline() async {
+        let timer = authorizationTimer
+        authorizationTimer = nil; authorizationDeadline = nil
+        timer?.cancel()
+        await timer?.value
+    }
+
+    /// Rejects a backend or Speaking completion at or after its original deadline.
+    /// - Parameters:
+    ///   - epoch: Exact authorization epoch checked again after pipeline revocation.
+    ///   - socketGeneration: Captured socket generation, never inferred from a later replacement.
+    ///   - pipeline: Captured media owner whose old gates are revoked on expiry.
+    /// - Returns: False when a newer owner superseded this one during the gate update.
+    /// - Throws: Current deadline expiry even if the watcher has not consumed its notification.
+    private func requireAuthorizationDeadline(epoch: UInt64, socketGeneration: UInt64,
+                                              pipeline: VoiceMediaPipeline<C>) async throws -> Bool {
+        guard let deadline = authorizationDeadline, clock.now < deadline else {
+            let revision = reserveMediaGateRevision()
+            await pipeline.setSessionGates(authorized: false, sendingAllowed: false, revision: revision)
+            guard isCurrentAuthorization(epoch: epoch, socketGeneration: socketGeneration,
+                                         pipeline: pipeline) else { return false }
+            throw TransportFailure.deadlineExceeded
+        }
+        return true
     }
 
     /// Checks the exact suspended authorization owner before any post-await gate or phase change.
@@ -916,7 +1023,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             let wasReady = state.phase == .ready
             if wasReady {
                 suspendingMedia = true
-                await revokeMediaAuthorization()
+                await revokeMediaAuthorization(armDeadline: true)
                 guard !stopped else { throw VoiceControlFailure.closed }
             }
             defer { if wasReady { suspendingMedia = false } }
@@ -1030,6 +1137,9 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             "dk.rejected_packets": .stringConvertible(rejected), "dk.sources": .stringConvertible(sources.count)])
         mediaSinkWantsAdmission = .closed
         stopped = true; authorizationEpoch &+= 1; _ = reserveMediaGateRevision()
+        let authorizationTimer = authorizationTimer
+        self.authorizationTimer = nil; authorizationDeadline = nil
+        authorizationTimer?.cancel(); authorizationExpiry?.finish(); authorizationExpiry = nil
         desiredSpeaking = false; confirmedSpeaking = false
         let speakingWaiter = speakingWriterWaiter; speakingWriterWaiter = nil
         speakingWaiter?.resume()
@@ -1041,6 +1151,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         self.media = nil; self.cipher = nil; self.connection = nil; self.datagram = nil; peer = nil
         let task = Task {
             let logger = DiscordLog.makeLogger("voice.session")
+            await authorizationTimer?.value
             logger.trace("Voice media ownership releasing", metadata: ["dk.event": "voice.session.cleanup.media"])
             await media?.close()
             _ = await playback?.result

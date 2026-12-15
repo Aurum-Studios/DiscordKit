@@ -16,6 +16,12 @@ public enum DAVESessionError: Error, Sendable, Equatable {
     case mediaUnavailable, invalidClock, closed
 }
 
+extension DAVESessionError: VoiceAuthorizationFailure {
+    /// Only an unavailable active epoch may be completed by later authenticated signaling.
+    /// Closed, invalid, admission and protocol errors require terminal session cleanup.
+    public var isPending: Bool { self == .mediaUnavailable }
+}
+
 /// Parsed authenticated-channel DAVE controls, still subject to MLS authentication.
 /// Wire DAVE version 1 is distinct from Voice v8 and whitepaper revision 1.1.4.
 public enum DAVESignaling: Sendable, Equatable {

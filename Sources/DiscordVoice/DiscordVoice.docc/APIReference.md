@@ -60,6 +60,7 @@ Browse the public types and operations provided by DiscordVoice.
 
 ### Voice Session
 
+- ``DiscordVoice/VoiceAuthorizationFailure``
 - ``DiscordVoice/VoiceSession``
 - ``DiscordVoice/VoiceSessionConfiguration``
 - ``DiscordVoice/VoiceSessionE2EE``

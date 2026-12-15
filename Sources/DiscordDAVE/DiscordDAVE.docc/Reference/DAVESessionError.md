@@ -18,6 +18,10 @@
 - ``DiscordDAVE/DAVESessionError/operationInProgress``
 - ``DiscordDAVE/DAVESessionError/unsupportedVersion``
 
+### Instance properties
+
+- ``DiscordDAVE/DAVESessionError/isPending``
+
 ## See Also
 
 - <doc:APIReference>

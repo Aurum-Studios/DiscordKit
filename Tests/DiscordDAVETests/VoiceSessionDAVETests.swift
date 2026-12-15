@@ -180,6 +180,22 @@ import Testing
         #expect(await pair.first.snapshot().sourceCount == 0)
     }
 
+    /// Authenticated local departure closes the real DAVE owner; later Voice readiness is terminal.
+    /// Temporary epoch absence alone remains the backend's classified pending outcome.
+    @Test func selfDisconnectMakesReauthorizationTerminal() async throws {
+        let pair = try await established()
+        do {
+            var state = try await pair.first.authorizeGateway(suspended(pair.firstCredentials))
+            try state.suspendMedia()
+            #expect(DAVESessionError.mediaUnavailable.isPending)
+            #expect(!DAVESessionError.closed.isPending)
+            #expect(!DAVESessionError.operationInProgress.isPending)
+            #expect(try await pair.first.receive(json(13, ["user_id": .string("1")]), now: 11).isEmpty)
+            await #expect(throws: DAVESessionError.closed) { try await pair.first.authorizeGateway(state) }
+        } catch { await pair.first.close(); await pair.second.close(); throw error }
+        await pair.first.close(); await pair.second.close()
+    }
+
     /// Source count remains bounded; collisions, zero accounts and rejected updates
     /// leave existing mappings intact. Same-user source replacement releases the old SSRC.
     /// - Throws: Key, source-binding, or fixture assertion failures.

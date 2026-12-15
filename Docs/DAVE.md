@@ -156,6 +156,13 @@ actor validates a real active epoch and the reducer's exact identity/version.
 No reusable readiness token escapes. Subsequent media calls still pass the
 session actor's active-epoch and membership checks; a copied ready reducer does
 not replace those checks.
+For supervised Voice authorization, `DAVESessionError` conforms to Voice's
+`VoiceAuthorizationFailure`: only `mediaUnavailable` is pending. Closure,
+including an authenticated disconnect of the local account, and every other
+DAVE error are terminal for the Voice session. The supervisor gates media until
+success and enforces its original finite authorization deadline without extending
+it for heartbeat ACKs or repeated pending controls. A custom backend must mark
+its own temporary errors through Voice's protocol; unknown errors terminate.
 
 One cross-actor control/media operation is admitted at a time; overlapping calls
 throw `operationInProgress` without creating an internal queue. Cancellation is

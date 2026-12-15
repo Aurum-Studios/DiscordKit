@@ -73,6 +73,12 @@ failed first Speaking write cannot admit playback. Media revocation advances
 an authorization epoch so delayed old writes cannot reopen retained pipelines.
 For a pipeline returned by the session, the public standalone gate setters have
 no effect; use the owning session's Speaking API for outbound intent.
+An injected backend marks only temporarily unavailable epochs with
+``VoiceAuthorizationFailure/isPending``. Unclassified failures and cancellation
+terminate the session. The one joined authorization deadline covers initial
+negotiation and each later uninterrupted renewal, even without playback;
+heartbeat ACKs and repeated pending results never extend it. An obsolete
+deadline cannot close a newly authorized or replaced owner.
 
 After accepting Hello, the supervisor schedules heartbeats using its interval,
 discovers UDP only from the negotiated peer and installs the accepted RTP-size

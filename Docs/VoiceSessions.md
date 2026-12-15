@@ -120,6 +120,26 @@ A held or failed initial Speaking write therefore
 leaves `mediaPipeline()` unavailable. Heartbeats and server sequence continue
 to advance while the Speaking write is pending.
 
+`VoiceSessionE2EE.authorizeGateway(_:)` may report a temporary absence of a
+usable epoch by throwing a `VoiceAuthorizationFailure` whose `isPending` is true.
+Only that result leaves the session suspended for later authenticated controls.
+Cancellation, closure, unknown errors and classified terminal errors propagate
+through `run()` after joined cleanup. Custom backends must adopt this explicit
+classification for recoverable authorization waits; an unclassified error is
+terminal. The built-in DAVE adapter classifies only `mediaUnavailable` as pending.
+An authenticated local self-disconnect closes DAVE and makes later authorization
+terminal even if the Voice socket continues to acknowledge heartbeats.
+
+The supervisor starts one `handshakeTimeout` deadline after Hello for initial
+or Resume negotiation. Successful readiness joins that sleeper. Any later
+continuous period without authorization gets a fresh deadline when media is
+revoked, including when there is no playback caller. Repeated pending responses
+and heartbeat ACKs never extend it. Success, Stop and socket replacement cancel
+and join the current sleeper; an obsolete timeout cannot close a newer epoch.
+Expiry gates receive and send before `run()` reports the deadline. A playback
+caller retains its own bounded source wait, but no playback is needed to enforce
+the session deadline.
+
 ### Diagnose a rejected Hello
 
 A malformed or incompatible version ends the session before the affected

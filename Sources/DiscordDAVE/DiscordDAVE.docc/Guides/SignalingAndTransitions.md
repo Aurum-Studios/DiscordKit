@@ -70,6 +70,11 @@ backends continue to use the public Voice E2EE interface.
 The protocol owner rejects overlapping operations. The adapter adds bounded serialization, prioritizes queued controls over media and reserves one queue position for control admission. Do not bypass its overlap gate or create a parallel protocol writer to work around overload. Stop/close must revoke admission and await cleanup.
 
 A fresh Voice identity gets a fresh DAVE backend. Resuming the same authorized connection preserves appropriate crypto owners rather than resetting counters. The supervisor rechecks actual DAVE readiness after resumable socket replacement before enabling media.
+``DAVESessionError/mediaUnavailable`` alone is a pending Voice authorization
+result. Closed or otherwise invalid DAVE state is terminal, including a local
+authenticated disconnect. The supervisor applies one finite deadline to each
+uninterrupted authorization epoch; ACKs and repeated pending responses do not
+restart it.
 
 ### Exercise recovery and failure
 

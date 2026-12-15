@@ -23,6 +23,7 @@ Begin with the guides for ownership and composition, then use the complete type 
 - ``VoiceSession``
 - ``VoiceSessionConfiguration``
 - ``VoiceSessionE2EE``
+- ``VoiceAuthorizationFailure``
 - ``VoiceJoinRendezvous``
 - ``VoiceConnectionIdentity``
 - ``VoiceMediaPipeline``
