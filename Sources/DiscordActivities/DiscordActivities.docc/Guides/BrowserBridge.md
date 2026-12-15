@@ -72,10 +72,11 @@ An aborted subscription drops its listener and AbortSignal registration immediat
 without keeping an upstream release promise. If SUBSCRIBE later acknowledges with
 no listeners, the bridge sends one UNSUBSCRIBE. Explicit final `unsubscribe()`
 keeps one completion per group until the latest desired membership is stable;
-repeated calls on a handle return that handle's same promise. Failure, timeout
-and close reject the completion and clear its `diagnostics.releaseObligations`
-count. This behavior is covered by scripted Node host tests; real browser-host
-embedding remains a separate qualification.
+repeated calls on a handle return that handle's same promise. A later explicit
+call after abort joins any pending final release. Failure, timeout and close
+reject the completion and clear `diagnostics.releaseObligations`. This behavior
+is covered by scripted Node host tests; real browser-host embedding remains a
+separate qualification.
 
 Default bounds are 1 MiB per frame, 64 pending commands, 4 MiB pending command bytes, 64 subscription groups, 128 listeners, 128 queued events and 4 MiB queued event bytes. The default deadline is 15 seconds. Positive integer overrides must fit the native timer range. Queue overflow and malformed authenticated frames terminate the lifecycle rather than retaining unbounded state.
 

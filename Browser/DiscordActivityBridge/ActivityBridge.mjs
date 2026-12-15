@@ -491,7 +491,13 @@ export class ActivityBridge {
     #release(group, token, error, explicit = false) {
         if (token.released) {
             if (!explicit) return;
-            token.releasePromise ??= Promise.resolve();
+            if (!token.releasePromise) {
+                if (this.#state === "ready" && this.#subscriptions.get(group.key) === group
+                    && group.tokens.size === 0 && (group.active || group.running)) {
+                    group.release ??= deferred();
+                    token.releasePromise = group.release.promise;
+                } else token.releasePromise = Promise.resolve();
+            }
             return token.releasePromise;
         }
         token.released = true;

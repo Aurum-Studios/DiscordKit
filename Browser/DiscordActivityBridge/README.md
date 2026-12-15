@@ -86,7 +86,9 @@ SUBSCRIBE is pending, a later acknowledgement triggers one UNSUBSCRIBE when no
 listeners remain. Explicit `unsubscribe()` also removes its listener immediately;
 the final handle returns one promise that settles when the serialized upstream
 membership reaches its latest desired state. Repeating `unsubscribe()` on a
-handle returns the same promise. Races serialize subscribe/unsubscribe transitions.
+handle returns the same promise. If `AbortSignal` removed the final listener, a
+later explicit `unsubscribe()` joins any pending upstream release. Races
+serialize subscribe/unsubscribe transitions.
 A transition that fails or never acknowledges closes the session to prevent
 ambiguous remote subscription state from accumulating. Listeners run in receive
 order without awaiting returned promises; synchronous listener exceptions are
