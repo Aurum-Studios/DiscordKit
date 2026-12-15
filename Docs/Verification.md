@@ -9,15 +9,20 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
-Phase 2's T09 local continuity selector passed 67 tests across five suites on
-the implementation working tree, covering independently bounded NIO, raw,
-ordered-transfer, private and public queues. The overlapping T05–T09 selectors
-and T02 full-runtime pair also passed locally; exact candidate and full-root
-receipts belong to the checkpoint handoff. This local selector alone does not
-establish cross-platform, hosted or live acceptance. Fresh root symbol graphs,
-generated public reference navigation and strict merged 36-module DocC
-conversion passed on the working tree; the temporary archive was released.
-[Run evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-2-t09--continuity-stage-attribution)
+Phase 2 checkpoint 2 qualified local implementation tree
+`4a2dd31f71a5f05f0f15dd74090e15b657054026` after T05–T09 and a
+test-only complete-429 control alignment. The default and native macOS Swift
+runners each passed **2,976 tests in 358 suites** with the same two opt-in
+MLS skips. The overlapping T05–T09 selectors passed 63/5, 44/3, 32/3,
+77/7 and 67/5 tests/suites; T02's full-runtime pair passed both cases.
+The full Python CI-helper suite passed 749 tests with eight skips using host
+process visibility and closed-loopback HTTP proxies; an earlier restricted
+run had two process-group visibility failures. Node passed 38 tests, source
+preflight validated 12 components/34 declared targets, 32 DocC examples and
+offline KB links passed, strict DocC merged 36 modules, and the DSLBot,
+macro and extension package tests passed. The local checks do not establish
+Linux, device, hosted, external-store, consumer or release acceptance.
+[Combined checkpoint evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-2-checkpoint-2--combined-local-qualification)
 
 The [consumer comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1)
 reproduced the shipped exhaustive switch break and executed the audio migration on macOS arm64.

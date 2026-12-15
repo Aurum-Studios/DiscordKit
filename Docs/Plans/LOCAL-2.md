@@ -112,11 +112,14 @@ have never been attempted. The [run state](../Tasks/LOCAL-2/20261214T004410Z/STA
 candidates. T26, hosted qualification
 and release remain open.
 
-**Phase 2 progress.** T05–T08 have local implementation receipts in the same
-run. The T08 source product is `88a87e0379fa246a571bac4ea54d79c0c7cf02b8`;
-the [T08 evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-2-t08--deadline-aware-trusted-admission)
-records its exact affected checks and remaining limit. T09 is next. The
-combined checkpoint still needs T09's gates and independent review.
+**Phase 2 checkpoint.** T05–T09 have local implementation receipts in the same
+run. T09 product `63a32e1e889c8120912ac551f2b3a3f68cdb220b` was followed
+by test-only complete-429 control alignment at
+`4a2dd31f71a5f05f0f15dd74090e15b657054026`. The
+[combined local qualification](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-2-checkpoint-2--combined-local-qualification)
+records both full Swift runners, the affected selectors, offline helpers,
+documentation and limits. Independent review of the complete approved-base
+diff is next. Phase 3, hosted qualification and release remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All

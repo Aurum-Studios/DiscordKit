@@ -371,3 +371,33 @@ after T05's definite complete-429 evidence change. Its
 changes only that offline regression assertion and the run record. Both
 focused runner variants pass; complete default and native reruns remain the
 next local gate before the independent checkpoint handoff.
+
+## Phase 2 checkpoint 2 local qualification
+
+The approved base is `ba8fbca7a5ce75215bca20a478b6f4aba99275de`,
+and the verified clean Phase 2 predecessor is
+`4fe07a135619fd6127e330145fff8ada6a54d058`. T09 product
+`63a32e1e889c8120912ac551f2b3a3f68cdb220b` plus test-only D6
+alignment `4a2dd31f71a5f05f0f15dd74090e15b657054026` form the exact
+qualified implementation tree. The [combined checkpoint receipt](EVIDENCE.md#phase-2-checkpoint-2--combined-local-qualification)
+maps AC-R10, AC-R11, AC-R02a, AC-R02b and AC-Q02 to their red/green
+controls, coherent commits, commands and local limits.
+
+Both complete macOS Swift runners passed 2,976 tests in 358 suites with
+the same two opt-in MLS skips. T05–T09 selectors and the T02 full-runtime
+pair passed on `4a2dd31f`. The full Python CI-helper suite passed 749
+tests with eight skips under host process visibility and closed-loopback
+HTTP proxies; its initial restricted-sandbox run had two process-group
+visibility failures that were reproduced and diagnosed separately. Node,
+source preflight, documentation examples, offline Knowledge Base links,
+strict 36-module DocC, DSLBot and affected macro/extension package checks
+passed. This is local evidence only. The independent source/documentation
+checkpoint review has not begun or accepted the candidate.
+
+Keep `impl/LOCAL2` and its worktree clean for independent observational
+review of the complete approved-base diff. The standard `main` checkout
+remains clean at the approved base; no review, docs or integration successor
+workspace was opened. A Git-common post-commit handoff records the final
+records-only SHA and exact `discordkit-review` request. Phase 3, tracker,
+provider, push, integration, publication, deployment, consumer and release
+work remain outside this prompt.

@@ -1727,3 +1727,92 @@ checks. Focused default and native rebuilds each passed **one test in one
 suite, zero issues** on the corrected working tree. The pre-fix full-run
 failure is not counted as a passing gate; both complete Swift runners remain
 to be repeated on the committed correction before checkpoint review.
+
+## Phase 2 checkpoint 2 — combined local qualification
+
+The approved base is `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+The clean Phase 2 predecessor was
+`4fe07a135619fd6127e330145fff8ada6a54d058`. T09 product
+`63a32e1e889c8120912ac551f2b3a3f68cdb220b` and the test-only D6
+alignment `4a2dd31f71a5f05f0f15dd74090e15b657054026` form the exact
+qualified implementation tree. The latter commit changes only one regression
+test and the two run records. All results below are local macOS 27.2.1 arm64,
+Xcode 27.2, Apple Swift 6.4.2, Python 3.14 and Node execution with committed
+SwiftPM pins; no live provider, Discord credential or external consumer was used.
+
+| Acceptance | Local result on the qualified tree |
+| --- | --- |
+| AC-R10 · T05 | Fresh claim proof, normal and busy REST, definite unsent retry, complete 429, second-write loss and pre/post-write cancellation; T05 selector 63 tests/five suites passed. The D6 control now asserts definite 429 evidence after joined cancellation. |
+| AC-R11 · T06 | Claimed auto-defer joins delivery across success, handler failure, ambiguity, owner cancellation, late wake and exact cutoff; T06 selector 44 tests/three suites passed. |
+| AC-R02a · T07 | Split trusted intake, ordered projection, receipt-time readiness, private capability, count/byte budget and joined EOF/Stop; T07 selector 32 tests/three suites passed, including later Stop and publication-claim corrections. |
+| AC-R02b · T08 | Explicit deadline policy, first reason plus wire outcome, initial/router/shared/local ownership, typed/manual/middleware fences, protected initial lane, 12 pressure cases and offline example; T08 selector 77 tests/seven suites passed. |
+| AC-Q02 · T09 | Distinct NIO, raw, transfer, private and public continuity boundaries, fixed stages and no replay after join; T09 selector 67 tests/five suites passed. |
+
+The five selectors used the exact plan filters under
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --skip-build --no-parallel --filter
+'<selector>'` on `4a2dd31f`; every selector reported zero issues and zero
+skips. They overlap and must not be summed. The T02
+`--filter 'weekWithAndWithoutHeaders'` run passed both `learn` argument cases
+in 25.538 seconds. The complete native runner also executed both cases.
+
+The default configured pair ran with `--jobs 2` and `--no-parallel` for tests
+in one owned `/private/tmp` scratch root. `swift build
+--force-resolved-versions --jobs 2 --scratch-path <owned-default-root>` passed
+in 135.90 seconds. `swift test --force-resolved-versions --jobs 2
+--no-parallel --scratch-path <owned-default-root>` then passed **2,976 tests
+in 358 suites**, with two opt-in MLS interoperability skips and zero issues.
+The native reproduction sequence ran on the compatible checkout-local build
+root: `swift build --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --build-tests` passed;
+`swift test list` with the same native flags and `--skip-build` completed and
+listed the T05–T09 and T02 controls; its saved output has one truncated
+identifier, so the line count is not used as a discovery total. `swift test`
+with those flags, `--skip-build --no-parallel`
+passed **2,976 tests in 358 suites**, the same two MLS skips and zero issues.
+The first default full run on pre-correction `63a32e1` failed only the stale
+D6 assertion documented above; it is not substituted for the passing rerun.
+
+`python3 -m unittest discover -s Tools/ci` ran **749 tests** in the initial
+restricted sandbox but failed two process-group cleanup readbacks with
+`groupState: unknown` and skipped eight. Those same two fixtures passed with
+host process visibility. The complete suite then passed **749 tests with
+eight skips** using host process visibility and HTTP proxies pointed at a
+closed loopback port; the test's GitHub-shaped log lines were mocked fixture
+output, not provider activity. `node --test
+Browser/DiscordActivityBridge/*.test.mjs` passed **38/38**. Source preflight
+validated **12 components and 34 declared root targets**; its inventory does
+not claim discovered test leaves. The standalone documentation example check
+verified **32** DocC listings. Offline Knowledge Base source/link verification
+on `4a2dd31f` inspected **30 source documents and 38 planned pages** with
+zero link warnings. An initial KB invocation with a mistyped revision failed
+its revision guard before verification; the exact-SHA rerun passed.
+
+Strict `build_documentation_site.py --archive-only --jobs 2` merged **36
+public-module DocC archives**. Rendered SupervisedClient, Gateway events,
+BotFailureStage/Category, deadline policy/outcome/reason, HostingModules and
+InvocationRecovery routes had the expected titles. The offline DSLBot package
+passed **three tests**; its executable completed `ready → ping → stop` with
+one callback, zero registration requests and zero owned resources.
+DiscordDSLMacros passed **34 tests/five suites** and DiscordDSLExtensions
+passed **six tests/one suite** in separate owned scratch roots. Copyright
+coverage and `git diff --check` passed.
+
+The digest-only Git-common receipt at
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase2-final-receipts/manifest.json`
+contains names, byte counts and SHA-256 digests for 30 local logs, not their
+payloads. Its SHA-256 is
+`d1ae05d837289019a48a2d4a82a3154b39200461f4d6fb54ea4d6620bfa394ef`.
+The owned default, example, macro, extension and merged-DocC temporary output
+was removed after receipt readback. The compatible implementation `.build`
+is retired at checkpoint handoff; pre-existing nested build roots of uncertain
+ownership are preserved. Free space was 281 GiB after final cleanup.
+
+These checks establish local scripted, loopback and offline behavior only.
+Linux, Apple devices, hosted TeamCity, external rate/lease stores, a seven-day
+wall-clock soak, MiniCarson adoption and release remain unverified. Foundation's
+pre-return 429-head interval and the async socket-generation check to
+physical callback write remain separate qualifications; Gateway retry
+exhaustion cannot prove which earlier transient wire failure caused it.
+Independent exact-SHA review of the complete approved-base-to-candidate diff
+is the next checkpoint, with no Phase 3 or external work under this prompt.
