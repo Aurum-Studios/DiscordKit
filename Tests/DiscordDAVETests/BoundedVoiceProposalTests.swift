@@ -22,6 +22,7 @@ private actor ProposalControlSocket: WebSocketConnection {
     private var pendingRead: CheckedContinuation<WebSocketMessage?, any Error>?
     private var readCount = 0
     private var checkpoints: [Int: TestBarrier] = [:]
+    private var commandGates: [UInt8: [Int: TestBarrier]] = [:]
     private var closed = false
 
     /// Stores the initial handshake frames without starting reads.
@@ -37,7 +38,12 @@ private actor ProposalControlSocket: WebSocketConnection {
         where C.Duration == Duration {
         try context.check()
         guard !closed else { throw TransportFailure.closed }
-        outgoing.append(try VoiceGatewayFrame(message, direction: .clientToServer))
+        let frame = try VoiceGatewayFrame(message, direction: .clientToServer)
+        outgoing.append(frame)
+        let count = outgoing.filter { $0.opcode == frame.opcode }.count
+        var gates = commandGates[frame.opcode] ?? [:]
+        gates.removeValue(forKey: count)?.open()
+        commandGates[frame.opcode] = gates
     }
 
     /// Starts one pull under the supervisor's read context.
@@ -107,6 +113,21 @@ private actor ProposalControlSocket: WebSocketConnection {
         outgoing.filter { $0.opcode == opcode }
     }
 
+    /// Waits for a completed client command rather than a new socket read.
+    /// - Parameters:
+    ///   - opcode: Output opcode whose effect must finish before inspection.
+    ///   - count: One-based command occurrence for that opcode.
+    /// - Throws: Cancellation or socket closure before the command is sent.
+    func waitForCommand(_ opcode: UInt8, count: Int) async throws {
+        if commands(opcode).count >= count { return }
+        var gates = commandGates[opcode] ?? [:]
+        let gate = gates[count] ?? TestBarrier()
+        gates[count] = gate
+        commandGates[opcode] = gates
+        try await gate.wait()
+        guard !closed, commands(opcode).count >= count else { throw TransportFailure.closed }
+    }
+
     /// Ends the read and wakes all observers, including the failure path.
     func close() async {
         closed = true
@@ -115,6 +136,8 @@ private actor ProposalControlSocket: WebSocketConnection {
         waiter?.resume(returning: nil)
         for gate in checkpoints.values { gate.open() }
         checkpoints.removeAll()
+        for gates in commandGates.values { for gate in gates.values { gate.open() } }
+        commandGates.removeAll()
     }
 }
 
@@ -161,6 +184,21 @@ private actor ProposalDiscoverySocket: DatagramTransport {
 /// Tests outgoing limits on the actual Voice supervisor and DAVE backend.
 @Suite
 struct BoundedVoiceProposalTests {
+
+    /// Waits for the supervisor's completed authorization instead of a socket read entry.
+    /// - Parameter supervisor: Exact session under this test's finite time limit.
+    /// - Throws: Cancellation or terminal closure before media becomes ready.
+    /// The FIFO control worker may still be applying an already-read DAVE control.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private func waitForReady(_ supervisor: VoiceSession<ManualClock>) async throws {
+        while true {
+            try Task.checkCancellation()
+            let phase = await supervisor.snapshot().phase
+            if phase == .ready { return }
+            if phase == .closed { throw VoiceControlFailure.closed }
+            await Task.yield()
+        }
+    }
 
     /// Serializes a server JSON control.
     /// - Parameters:
@@ -215,7 +253,7 @@ struct BoundedVoiceProposalTests {
     /// Ensures a batch exceeding the Voice output cap leaves the live candidate selectable.
     /// - Throws: Invalid fixture geometry, transport setup, or unexpected closure or MLS errors.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func boundedVoiceRefusesLargerCandidateBeforePublication() async throws {
+    @Test(.timeLimit(.minutes(1))) func boundedVoiceRefusesLargerCandidateBeforePublication() async throws {
         let credentials = VoiceConnectionCredentials(guildID: GuildID(rawValue: 1), userID: UserID(rawValue: 1),
             channelID: ChannelID(rawValue: 3), sessionID: "bounded", token: "synthetic",
             endpoint: "voice.discord.media", generation: 1)
@@ -268,25 +306,29 @@ struct BoundedVoiceProposalTests {
             try await socket.deliver(json(21, ["transition_id": voiceControlNumber(0), "protocol_version": voiceControlNumber(1)]))
             try await socket.deliver(membership)
             try await socket.deliver(prior)
+            try await socket.waitForCommand(28, count: 1)
             let initialCommands = await socket.commands(28)
             try #require(initialCommands.count == 1)
             let initial = try #require(initialCommands.first)
             guard case .binary(let payload) = initial.payload else { throw DAVESessionError.invalidMessage }
             let candidate = try MLSTentativeCommit.decodeDAVECommitWelcome(payload)
             try await socket.deliver(growth)
-            #expect(await socket.commands(28) == [initial])
-            #expect(await supervisor.snapshot().phase == .ready)
+            // The empty batch follows the refused growth in the FIFO worker. Its
+            // second output proves both effects finished before transcript checks.
+            try await socket.deliver(append([], sequence: 4))
+            try await socket.waitForCommand(28, count: 2)
+            #expect(await socket.commands(28) == [initial, initial])
+            try await waitForReady(supervisor)
             #expect(await supervisor.mediaPipeline() != nil)
             #expect(!(await backend.snapshot()).isClosed)
             #expect(!(try await backend.seal(Data([0xf8, 1, 2]), ssrc: 42)).isEmpty)
 
-            try await socket.deliver(append([], sequence: 4))
-            #expect(await socket.commands(28) == [initial, initial])
             try await socket.deliver(.binary(Data([0, 5, 29, 0, 7]) + candidate.commit))
+            try await socket.waitForCommand(23, count: 1)
             #expect(await socket.commands(23).count == 1)
             #expect(await socket.commands(31).isEmpty)
             try await socket.deliver(json(22, ["transition_id": voiceControlNumber(7)]))
-            #expect(await supervisor.snapshot().phase == .ready)
+            try await waitForReady(supervisor)
         } catch {
             await supervisor.stop()
             _ = await run.result
