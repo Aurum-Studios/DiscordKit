@@ -53,7 +53,7 @@ after that run's exact replacement. Inclusive old-ticket expiry withdraws
 READY and wakes waiters even when a store has committed N+1 but has not yet
 returned it. Stop joins that store call and releases the committed ticket;
 an unresolved remote commit remains a visible handoff failure. Injected
-``ShardLeaseStore`` implementations must return a committed replacement after
+`ShardLeaseStore` implementations must return a committed replacement after
 cancellation or compensate it before throwing. The in-process store and
 scripted peers establish local behavior; external coordinators need separate
 qualification.
