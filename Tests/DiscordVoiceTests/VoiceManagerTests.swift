@@ -517,16 +517,54 @@ struct VoiceManagerTests {
         #expect(await owner.snapshot().retainedGuildCount == 1)
         runGate.open()
         try await failed.stopEntered.wait()
-        for _ in 0..<10_000 {
-            if await owner.generation(guildID: GuildID(rawValue: 1)) == nil { break }
-            await Task.yield()
-        }
+        // Only the finished run can originate this leave. Joining it removes the slot
+        // without a scheduler-count proxy and cannot conceal a missing auto-close.
+        try await harness.waitForCommand(2)
+        try await owner.leave(guildID: GuildID(rawValue: 1))
         let snapshot = await owner.snapshot()
         let generationA = await owner.generation(guildID: GuildID(rawValue: 1))
         #expect(snapshot.retainedGuildCount == 0 && snapshot.retainedOperationCount == 0 && generationA == nil)
         #expect(snapshot.completedSessionCount == 1 && snapshot.failedSessionCount == 1)
         #expect(await failed.stopCount() == 1)
         if generationA != nil { await owner.stop(); return }
+
+        let second = Task { try await owner.join(guildID: GuildID(rawValue: 2), channelID: ChannelID(rawValue: 5)) }
+        try await harness.waitForCommand(3)
+        _ = try await complete(owner, guild: 2, channel: 5)
+        _ = try await second.value
+        #expect(await owner.snapshot().runningSessionCount == 1)
+        await owner.stop()
+        #expect(await owner.snapshot().retainedGuildCount == 0)
+    }
+
+    /// Automatic failure cleanup shares its one held leave error and frees capacity anyway.
+    /// A second guild can join before Stop even though the first leave sender failed.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(.timeLimit(.minutes(1))) func failedSessionLeaveErrorStillFreesGuild() async throws {
+        let runGate = TestBarrier(), leaveGate = TestBarrier()
+        let harness = VoiceManagerHarness(failRun: true, failFirstRunOnly: true,
+            runGate: runGate, leaveGate: leaveGate, failLeave: true)
+        let owner = try manager(harness, maximumGuilds: 1)
+        let first = Task { try await owner.join(guildID: GuildID(rawValue: 1), channelID: ChannelID(rawValue: 3)) }
+        try await harness.waitForCommand(1)
+        _ = try await complete(owner)
+        _ = try await first.value
+        let failed = await harness.session(0)
+        try await failed.started.wait()
+        runGate.open()
+        // The auto-close reached its one sender while its guild remains fenced.
+        try await harness.waitForCommand(2)
+        #expect(await owner.snapshot().closingGuildCount == 1)
+        let entered = TestBarrier()
+        let sharing = Task { try await concurrentLeave(owner, entered: entered) }
+        try await entered.wait()
+        leaveGate.open()
+        await #expect(throws: VoiceManagerFailure.invalidConfiguration) { try await sharing.value }
+        let retired = await owner.snapshot()
+        #expect(retired.retainedGuildCount == 0 && retired.retainedOperationCount == 0)
+        #expect(retired.completedSessionCount == 1 && retired.failedSessionCount == 1)
+        #expect(await owner.generation(guildID: GuildID(rawValue: 1)) == nil)
+        #expect(await harness.recorded().0.count == 2)
 
         let second = Task { try await owner.join(guildID: GuildID(rawValue: 2), channelID: ChannelID(rawValue: 5)) }
         try await harness.waitForCommand(3)
