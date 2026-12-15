@@ -124,33 +124,138 @@ struct NIORequestTarget: Sendable, Hashable {
     }
 }
 
-/// A cancellation latch installed before TCP connect completes. All state is
-/// synchronized; a channel arriving after cancellation is closed immediately.
+/// A cancellation latch installed before TCP connect completes. Happy Eyeballs
+/// may initialize several channels before returning one; each remains owned until
+/// selection, native closure, or terminal cancellation. A late channel closes.
 final class NIOConnectionAttempt: Sendable {
-    private struct State: Sendable { var channel: (any Channel)?; var cancelled = false }
+    private struct State: Sendable {
+        var channels: [ObjectIdentifier: any Channel] = [:]
+        var closing: Set<ObjectIdentifier> = []
+        var initializers: [UUID: EventLoopFuture<Void>] = [:]
+        var selected: ObjectIdentifier?
+        var cancelled = false
+    }
     private let state = NIOLockedValueBox(State())
 
-    /// Registers a socket before connection/handshake work can suspend.
-    /// - Parameter channel: Operation-owned channel; cancellation retains no payloads.
+    /// Registers one candidate before channel initialization can suspend. A
+    /// completed close forgets its identity without retaining this attempt.
+    /// - Parameter channel: Operation-owned candidate channel.
     func install(_ channel: any Channel) {
-        state.withLockedValue { state in
-            state.channel = channel
-            if state.cancelled { channel.eventLoop.execute { channel.close(promise: nil) } }
+        let id = ObjectIdentifier(channel)
+        let installed = state.withLockedValue { state in
+            guard state.channels[id] == nil else { return false }
+            state.channels[id] = channel
+            if state.cancelled || state.selected != nil {
+                Self.scheduleClose(id, state: &state)
+            }
+            return true
+        }
+        guard installed else { return }
+        channel.closeFuture.whenComplete { [weak self] _ in self?.forget(id) }
+    }
+
+    /// Selects the connected live candidate and retires all losing candidates.
+    /// The selection and cancellation latch share one lock, so cancellation cannot
+    /// subsequently retarget a losing socket or return a stale winner.
+    /// - Parameter channel: Exact channel returned by the typed connector.
+    /// - Throws: `NIOAdapterFailure.connectionFailed` for a stale, inactive or
+    ///   cancelled candidate.
+    func select(_ channel: any Channel) throws {
+        let id = ObjectIdentifier(channel)
+        try state.withLockedValue { state in
+            guard !state.cancelled, state.selected == nil,
+                  state.channels[id] != nil, channel.isActive else {
+                throw NIOAdapterFailure.connectionFailed
+            }
+            state.selected = id
+            for loser in state.channels.keys where loser != id {
+                Self.scheduleClose(loser, state: &state)
+            }
         }
     }
 
     /// Terminates pending connect/read/write without blocking the calling executor.
-    /// Only the first call schedules socket closure; later calls remain safe after
-    /// the owning event loop stops. Closure is queued while holding the latch,
-    /// preventing cleanup from overtaking a preempted cancellation submission.
-    /// A future install observes the terminal state.
+    /// Before selection all live candidates close; afterward only the selected
+    /// channel is targeted, since selection already closed the losers. Each native
+    /// close is scheduled once while holding the latch so cleanup cannot overtake
+    /// a preempted cancellation submission. Future installs observe cancellation.
     func cancel() {
         state.withLockedValue { state in
             guard !state.cancelled else { return }
             state.cancelled = true
-            if let channel = state.channel {
-                channel.eventLoop.execute { channel.close(promise: nil) }
+            if let selected = state.selected {
+                Self.scheduleClose(selected, state: &state)
+            } else {
+                for id in state.channels.keys { Self.scheduleClose(id, state: &state) }
             }
         }
+    }
+
+    /// Tracks an initializer future from the point after candidate registration
+    /// through pipeline setup. A held initializer remains owned when the connector
+    /// has already returned another channel.
+    /// - Parameter future: Candidate-local initializer result, successful or failed.
+    /// - Returns: The unchanged future for the typed connector.
+    func trackInitialization<Output: Sendable>(_ future: EventLoopFuture<Output>) -> EventLoopFuture<Output> {
+        let id = UUID()
+        let completion = future.eventLoop.makePromise(of: Void.self)
+        state.withLockedValue { $0.initializers[id] = completion.futureResult }
+        future.whenComplete { [weak self] _ in
+            completion.succeed(())
+            self?.forgetInitialization(id)
+        }
+        return future
+    }
+
+    /// Joins the candidate-local setup futures before a successful HTTP wire
+    /// leaves its lease for idle reuse. Loser channels were closed at selection.
+    func joinLosingCandidates() async {
+        await joinInitializers()
+        let losers = state.withLockedValue { state in
+            state.channels.filter { $0.key != state.selected }.map { $0.value }
+        }
+        for channel in losers { try? await channel.closeFuture.get() }
+    }
+
+    /// Joins tracked initializer callbacks and native closure after cancellation
+    /// and connector completion. Initializers are registered before their first
+    /// suspension, so a held loser cannot escape the channel snapshot.
+    func joinClosure() async {
+        await joinInitializers()
+        let channels = state.withLockedValue { Array($0.channels.values) }
+        for channel in channels { try? await channel.closeFuture.get() }
+    }
+
+    /// Waits for every candidate-local initializer result currently owned by
+    /// this completed connector, including failures that already closed a channel.
+    private func joinInitializers() async {
+        let initializers = state.withLockedValue { Array($0.initializers.values) }
+        for initializer in initializers { try? await initializer.get() }
+    }
+
+    /// Schedules one native close while state is locked; the channel's event loop
+    /// owns physical closure and its future releases the registration.
+    /// - Parameters:
+    ///   - id: Identity of one registered channel.
+    ///   - state: Locked candidate and close state to mutate.
+    private static func scheduleClose(_ id: ObjectIdentifier, state: inout State) {
+        guard !state.closing.contains(id), let channel = state.channels[id] else { return }
+        state.closing.insert(id)
+        channel.eventLoop.execute { channel.close(promise: nil) }
+    }
+
+    /// Drops one closed candidate without retaining its channel through a callback cycle.
+    /// - Parameter id: Closed channel identity.
+    private func forget(_ id: ObjectIdentifier) {
+        state.withLockedValue { state in
+            state.channels.removeValue(forKey: id)
+            state.closing.remove(id)
+        }
+    }
+
+    /// Removes one settled initializer after waking any concurrent joiner.
+    /// - Parameter id: Initializer identity.
+    private func forgetInitialization(_ id: UUID) {
+        _ = state.withLockedValue { $0.initializers.removeValue(forKey: id) }
     }
 }

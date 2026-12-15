@@ -90,13 +90,14 @@ public actor NIOWebSocketTransport: WebSocketTransport, TransportResource {
         DiscordLog.makeLogger("nio.websocket").trace("Starting NIO WebSocket connection", metadata: ["dk.event": "nio.websocket.connect"])
         var id: UUID?
         var operation: Task<WebSocketWire, any Error>?
+        var ownedAttempt: NIOConnectionAttempt?
         do {
             try context.check()
             let target = try NIORequestTarget(request, webSocket: true, headerLimit: configuration.maximumHeaderBytes)
             guard !closed else { throw TransportFailure.closed }
             guard attempts.count < configuration.maximumConnections else { throw NIOAdapterFailure.capacityExceeded }
             let token = UUID(); id = token
-            let attempt = NIOConnectionAttempt(); attempts[token] = attempt
+            let attempt = NIOConnectionAttempt(); attempts[token] = attempt; ownedAttempt = attempt
             let task = Task { [self] in
                 try await context.run {
                     try await withTaskCancellationHandler {
@@ -118,9 +119,10 @@ public actor NIOWebSocketTransport: WebSocketTransport, TransportResource {
             return NIOWebSocketConnection(wire: wire, configuration: configuration, attempt: attempt,
                                           release: { await self.release(token) })
         } catch {
-            if let id { attempts[id]?.cancel() }
+            ownedAttempt?.cancel()
             operation?.cancel()
             if let operation, let wire = try? await operation.value { await wire.close() }
+            await ownedAttempt?.joinClosure()
             if let id {
                 attempts.removeValue(forKey: id)
                 connecting.removeValue(forKey: id)
@@ -154,6 +156,7 @@ public actor NIOWebSocketTransport: WebSocketTransport, TransportResource {
                 if let wire = try? await operation.value { await wire.close() }
             }
             for wire in wires { await wire.close() }
+            for attempt in attempts { await attempt.joinClosure() }
             try? await group.shutdownGracefully()
         }
         cleanup = task; await task.value
@@ -180,53 +183,69 @@ public actor NIOWebSocketTransport: WebSocketTransport, TransportResource {
                       attempt: NIOConnectionAttempt) async throws -> WebSocketWire {
         let configuration = self.configuration
         let tls = self.tls
-        let promise = group.next().makePromise(of: WebSocketWire.self)
-        let completion = WebSocketUpgradeCompletion(promise)
+        var selected: WebSocketDialCandidate?
         let bootstrap = ClientBootstrap(group: group)
             .connectTimeout(.seconds(10))
-            .channelOption(ChannelOptions.maxMessagesPerRead, value: 1)
-            .channelOption(ChannelOptions.recvAllocator, value: FixedSizeRecvByteBufferAllocator(capacity: 16_384))
-            .channelInitializer { channel in
+        do {
+            let candidate = try await bootstrap.connect(host: target.host, port: target.port) { channel in
+                // Register before any channel-option or pipeline future can suspend.
                 attempt.install(channel)
-                return channel.eventLoop.makeCompletedFuture {
-                    if target.secure {
-                        try channel.pipeline.syncOperations.addHandler(NIOSSLClientHandler(context: tls.context, serverHostname: target.host))
-                    }
-                    let observer = WebSocketUpgradeObserver(completion: completion)
-                    let boundObserver = NIOLoopBound(observer, eventLoop: channel.eventLoop)
-                    let upgrader = NIOWebSocketClientUpgrader(maxFrameSize: configuration.maximumMessageBytes) { channel, response in
+                let initializer = channel.setOption(ChannelOptions.maxMessagesPerRead, value: 1)
+                    .flatMap { channel.setOption(ChannelOptions.recvAllocator,
+                                                 value: FixedSizeRecvByteBufferAllocator(capacity: 16_384)) }
+                    .flatMap {
                         channel.eventLoop.makeCompletedFuture {
-                            guard !response.headers.contains(name: "Sec-WebSocket-Extensions"),
-                                  !response.headers.contains(name: "Sec-WebSocket-Protocol") else {
-                                completion.fail(NIOAdapterFailure.upgradeRejected)
-                                channel.close(promise: nil)
-                                throw NIOAdapterFailure.upgradeRejected
+                            if target.secure {
+                                try channel.pipeline.syncOperations.addHandler(NIOSSLClientHandler(context: tls.context, serverHostname: target.host))
                             }
-                            _ = channel.pipeline.syncOperations.removeHandler(boundObserver.value)
-                            let handler = WebSocketWireHandler(configuration: configuration)
-                            try channel.pipeline.syncOperations.addHandler(handler)
-                            completion.succeed(WebSocketWire(channel: channel, handler: NIOLoopBound(handler, eventLoop: channel.eventLoop), attempt: attempt, peerCode: handler.peerCode))
+                            let completion = WebSocketUpgradeCompletion(channel.eventLoop.makePromise(of: WebSocketWire.self))
+                            let observer = WebSocketUpgradeObserver(completion: completion)
+                            let boundObserver = NIOLoopBound(observer, eventLoop: channel.eventLoop)
+                            let upgrader = NIOWebSocketClientUpgrader(maxFrameSize: configuration.maximumMessageBytes) { channel, response in
+                                channel.eventLoop.makeCompletedFuture {
+                                    guard !response.headers.contains(name: "Sec-WebSocket-Extensions"),
+                                          !response.headers.contains(name: "Sec-WebSocket-Protocol") else {
+                                        completion.fail(NIOAdapterFailure.upgradeRejected)
+                                        channel.close(promise: nil)
+                                        throw NIOAdapterFailure.upgradeRejected
+                                    }
+                                    _ = channel.pipeline.syncOperations.removeHandler(boundObserver.value)
+                                    let handler = WebSocketWireHandler(configuration: configuration)
+                                    try channel.pipeline.syncOperations.addHandler(handler)
+                                    completion.succeed(WebSocketWire(channel: channel, handler: NIOLoopBound(handler, eventLoop: channel.eventLoop), attempt: attempt, peerCode: handler.peerCode))
+                                }
+                            }
+                            var limits = NIOHTTPDecoderLimitConfiguration()
+                            limits.maxHeaderFieldSize = configuration.maximumHeaderBytes
+                            limits.maxHeaderListSize = configuration.maximumHeaderBytes
+                            limits.maxHeaderFieldCount = min(1024, configuration.maximumHeaderBytes)
+                            try channel.pipeline.syncOperations.addHTTPClientHandlers(
+                                leftOverBytesStrategy: .forwardBytes, decoderLimitConfiguration: limits,
+                                withClientUpgrade: ([upgrader], { _ in }))
+                            try channel.pipeline.syncOperations.addHandler(observer)
+                            return WebSocketDialCandidate(channel: channel, completion: completion)
                         }
                     }
-                    var limits = NIOHTTPDecoderLimitConfiguration()
-                    limits.maxHeaderFieldSize = configuration.maximumHeaderBytes
-                    limits.maxHeaderListSize = configuration.maximumHeaderBytes
-                    limits.maxHeaderFieldCount = min(1024, configuration.maximumHeaderBytes)
-                    try channel.pipeline.syncOperations.addHTTPClientHandlers(
-                        leftOverBytesStrategy: .forwardBytes, decoderLimitConfiguration: limits,
-                        withClientUpgrade: ([upgrader], { _ in }))
-                    try channel.pipeline.syncOperations.addHandler(observer)
-                }
+                return attempt.trackInitialization(initializer)
             }
-        do {
-            let channel = try await bootstrap.connect(host: target.host, port: target.port).get()
+            selected = candidate
+            try attempt.select(candidate.channel)
+            try Task.checkCancellation()
             var headers = HTTPHeaders(request.headers.map { ($0.name, $0.value) })
             headers.add(name: "Host", value: target.hostHeader)
             let head = HTTPRequestHead(version: .http1_1, method: .GET, uri: target.path, headers: headers)
-            channel.write(HTTPClientRequestPart.head(head), promise: nil)
-            try await channel.writeAndFlush(HTTPClientRequestPart.end(nil)).get()
-            return try await promise.futureResult.get()
-        } catch { completion.fail(NIOAdapterFailure.upgradeRejected); attempt.cancel(); throw error }
+            candidate.channel.write(HTTPClientRequestPart.head(head), promise: nil)
+            try await candidate.channel.writeAndFlush(HTTPClientRequestPart.end(nil)).get()
+            let wire = try await candidate.completion.promise.futureResult.get()
+            guard ObjectIdentifier(wire.channel) == ObjectIdentifier(candidate.channel), wire.channel.isActive else {
+                throw NIOAdapterFailure.connectionFailed
+            }
+            return wire
+        } catch {
+            selected?.completion.fail(NIOAdapterFailure.upgradeRejected)
+            attempt.cancel()
+            throw error
+        }
     }
 }
 
@@ -421,6 +440,7 @@ private struct WebSocketWire: Sendable {
                 attempt.cancel()
                 try? await channel.closeFuture.get()
                 try? await channel.eventLoop.submit { handler.value.discard() }.get()
+                await attempt.joinClosure()
             }
             existing = task
             return task
@@ -430,13 +450,20 @@ private struct WebSocketWire: Sendable {
 
 }
 
-/// Exactly-once cross-event-loop upgrade completion, with synchronized reservation.
+/// One initializer result returned by the typed connector, including only this
+/// candidate's upgrade completion. Losing observers cannot settle the winner.
+private struct WebSocketDialCandidate: Sendable {
+    let channel: any Channel
+    let completion: WebSocketUpgradeCompletion
+}
+
+/// Exactly-once candidate-local upgrade completion, with synchronized reservation.
 private final class WebSocketUpgradeCompletion: Sendable {
     let promise: EventLoopPromise<WebSocketWire>
     let finished = NIOLockedValueBox(false)
 
-    /// Retains the caller's final upgrade promise.
-    /// - Parameter promise: Promise safe to resolve from any owning channel event loop.
+    /// Retains this candidate's upgrade promise.
+    /// - Parameter promise: Promise safe to resolve from its owning channel event loop.
     init(_ promise: EventLoopPromise<WebSocketWire>) { self.promise = promise }
 
     /// Transfers an upgraded wire once; a late socket is closed immediately.
@@ -460,7 +487,7 @@ private final class WebSocketUpgradeObserver: ChannelInboundHandler, RemovableCh
     let completion: WebSocketUpgradeCompletion
 
     /// Stores the exactly-once handshake completion coordinator.
-    /// - Parameter completion: Shared result for connect and HTTP/TLS failure paths.
+    /// - Parameter completion: This candidate's HTTP/TLS result.
     init(completion: WebSocketUpgradeCompletion) { self.completion = completion }
 
     /// Rejects an ordinary HTTP response forwarded after an unsuccessful upgrade.

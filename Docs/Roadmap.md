@@ -7,9 +7,9 @@ copyright:end -->
 
 # Roadmap
 
-- The [2.0.0 plan](Plans/LOCAL-2.md) has an accepted local Phase 0–1 HTTP
-  checkpoint and an in-progress local Phase 2 trusted interaction checkpoint.
-  Independent review, later phases, sustained qualification and release remain open.
+- The [2.0.0 plan](Plans/LOCAL-2.md) has accepted local Phase 0–1 and Phase 2
+  checkpoints. Phase 3 connection ownership is in local implementation.
+  Independent Phase 3 review, later phases, sustained qualification and release remain open.
   [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
 
 - See the [available products](../README.md#available-products) for the library's current scope.

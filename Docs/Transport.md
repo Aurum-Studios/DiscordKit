@@ -201,8 +201,19 @@ HTTP/2, proxies, cookies, client TLS identities or TLS verification bypasses.
 TLS 1.2. By default NIOSSL uses system trust roots. Explicit PEM trust anchors
 replace system roots for private PKI and local fixture tests; they do not disable
 hostname verification. Native errors are sanitized rather than retaining URLs,
-headers, bodies or certificate paths. DNS uses NIO's resolver; a cancellation
-closes the operation-owned channel, but cannot forcibly terminate an OS resolver
+headers, bodies or certificate paths. An NIO dial can initialize more than one
+candidate channel while address families race. The adapter registers each candidate
+before its initializer suspends, selects the exact channel returned by the connector,
+and closes losing channels. Cancellation before selection closes every candidate;
+after selection it closes the selected live channel. An inactive or stale connector
+result fails as `NIOAdapterFailure.connectionFailed`, while explicit transport-owner
+shutdown reports `TransportFailure.closed`. HTTP response and WebSocket upgrade
+completion are bound to the selected channel, so a losing candidate cannot supply a
+wire or settle the winner's upgrade. HTTP idle reuse selects its existing channel.
+The selected wire and pending reads or body cleanup close and join before the pool
+slot is released. A losing channel's initializer also joins before a successful
+HTTP wire becomes idle, so a delayed initializer cannot outlive its pool lease.
+DNS uses NIO's resolver; cancellation cannot forcibly terminate an OS resolver
 call already in progress. This limitation is distinct from socket cleanup.
 
 Foundation owns protocol negotiation, proxy/decompression behavior, private

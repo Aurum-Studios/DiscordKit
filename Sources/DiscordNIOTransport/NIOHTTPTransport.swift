@@ -222,6 +222,8 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
                 if wire.channel.isActive {
                     if !entries.isEmpty { idle[origin] = entries }
                     let attempt = NIOConnectionAttempt(); attempt.install(wire.channel)
+                    do { try attempt.select(wire.channel) }
+                    catch { attempt.cancel(); continue }
                     let lease = Lease(origin: origin, wire: wire, attempt: attempt, upload: upload)
                     let id = UUID(); leases[id] = lease; return (id, lease)
                 }
@@ -244,12 +246,15 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
     /// - Parameters:
     ///   - wire: Channel and event-loop-confined response handler.
     ///   - id: Existing lease token; absent tokens mean pool shutdown won the race.
-    /// - Throws: `TransportFailure.closed` if shutdown removed the reservation.
-    ///   Closing the newly opened socket is initiated before returning the failure.
+    /// - Throws: `TransportFailure.closed` if shutdown removed the reservation,
+    ///   or `NIOAdapterFailure.connectionFailed` for an inactive peer. The
+    ///   operation's single attempt owner closes and joins the rejected channel.
     private func record(_ wire: HTTPWire, id: UUID) throws {
         guard var lease = leases[id], !closed, lease.cleanup == nil else {
-            wire.channel.close(promise: nil)
             throw TransportFailure.closed
+        }
+        guard wire.channel.isActive else {
+            throw NIOAdapterFailure.connectionFailed
         }
         lease.wire = wire
         leases[id] = lease
@@ -304,31 +309,34 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
         DiscordLog.makeLogger("nio.http.connection").trace("NIO HTTP socket connection started", metadata: ["dk.event": "nio.http.connection.started", "dk.tls": .stringConvertible(target.secure)])
         let configuration = self.configuration
         let tls = self.tls
-        let result = NIOLockedValueBox<HTTPWire?>(nil)
         let bootstrap = ClientBootstrap(group: group)
             .connectTimeout(.seconds(10))
-            .channelOption(ChannelOptions.autoRead, value: false)
-            .channelOption(ChannelOptions.maxMessagesPerRead, value: 1)
-            .channelOption(ChannelOptions.recvAllocator, value: FixedSizeRecvByteBufferAllocator(capacity: configuration.chunkBytes))
-            .channelInitializer { channel in
-                attempt.install(channel)
-                return channel.eventLoop.makeCompletedFuture {
-                    if target.secure {
-                        try channel.pipeline.syncOperations.addHandler(NIOSSLClientHandler(context: tls.context, serverHostname: target.host))
-                    }
-                    var limits = NIOHTTPDecoderLimitConfiguration()
-                    limits.maxHeaderFieldSize = configuration.maximumHeaderBytes
-                    limits.maxHeaderListSize = configuration.maximumHeaderBytes
-                    limits.maxHeaderFieldCount = min(1024, configuration.maximumHeaderBytes)
-                    try channel.pipeline.syncOperations.addHTTPClientHandlers(decoderLimitConfiguration: limits)
-                    let handler = HTTPWireHandler(configuration: configuration)
-                    try channel.pipeline.syncOperations.addHandler(handler)
-                    result.withLockedValue { $0 = HTTPWire(channel: channel, handler: NIOLoopBound(handler, eventLoop: channel.eventLoop)) }
-                }
-            }
         do {
-            _ = try await bootstrap.connect(host: target.host, port: target.port).get()
-            guard let wire = result.withLockedValue({ $0 }) else { throw NIOAdapterFailure.connectionFailed }
+            let wire = try await bootstrap.connect(host: target.host, port: target.port) { channel in
+                // Register before any channel-option or pipeline future can suspend.
+                attempt.install(channel)
+                let initializer = channel.setOption(ChannelOptions.autoRead, value: false)
+                    .flatMap { channel.setOption(ChannelOptions.maxMessagesPerRead, value: 1) }
+                    .flatMap { channel.setOption(ChannelOptions.recvAllocator,
+                                                 value: FixedSizeRecvByteBufferAllocator(capacity: configuration.chunkBytes)) }
+                    .flatMap {
+                        channel.eventLoop.makeCompletedFuture {
+                            if target.secure {
+                                try channel.pipeline.syncOperations.addHandler(NIOSSLClientHandler(context: tls.context, serverHostname: target.host))
+                            }
+                            var limits = NIOHTTPDecoderLimitConfiguration()
+                            limits.maxHeaderFieldSize = configuration.maximumHeaderBytes
+                            limits.maxHeaderListSize = configuration.maximumHeaderBytes
+                            limits.maxHeaderFieldCount = min(1024, configuration.maximumHeaderBytes)
+                            try channel.pipeline.syncOperations.addHTTPClientHandlers(decoderLimitConfiguration: limits)
+                            let handler = HTTPWireHandler(configuration: configuration)
+                            try channel.pipeline.syncOperations.addHandler(handler)
+                            return HTTPWire(channel: channel, handler: NIOLoopBound(handler, eventLoop: channel.eventLoop))
+                        }
+                    }
+                return attempt.trackInitialization(initializer)
+            }
+            try attempt.select(wire.channel)
             DiscordLog.makeLogger("nio.http.connection").trace("NIO HTTP socket connected", metadata: ["dk.event": "nio.http.connection.connected"])
             return wire
         } catch { attempt.cancel(); throw error }
@@ -340,6 +348,8 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
     ///   - wire: Channel with either completed framing or unread/failed input.
     private func release(_ id: UUID, wire: HTTPWire) async {
         guard let current = leases[id], current.cleanup == nil else { return }
+        await current.attempt.joinLosingCandidates()
+        guard leases[id]?.cleanup == nil else { return }
         let reusable = (try? await wire.finish()) ?? false
         guard let lease = leases[id], lease.cleanup == nil else { return }
         if reusable && !closed && wire.channel.isActive {
@@ -378,7 +388,7 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
         // A transferred stream marks itself closed before interrupting its read;
         // otherwise native cancellation could escape as an error instead of EOF.
         lease.cancelSubmission?()
-        if lease.response == nil { lease.attempt.cancel() }
+        lease.attempt.cancel()
         lease.operation?.cancel()
         let resources = lease
         let task = Task {
@@ -390,6 +400,7 @@ public actor NIOHTTPTransport: HTTPTransport, TransportResource {
                 _ = try? await wire.finish()
                 try? await wire.channel.close().get()
             }
+            await resources.attempt.joinClosure()
         }
         lease.cleanup = task
         leases[id] = lease
@@ -504,7 +515,7 @@ private struct HTTPWire: Sendable {
         try await channel.eventLoop.flatSubmit {
             let promise = channel.eventLoop.makePromise(of: HTTPResponse.self)
             guard channel.isActive else {
-                promise.fail(TransportFailure.closed)
+                promise.fail(NIOAdapterFailure.connectionFailed)
                 return promise.futureResult
             }
             var headers = HTTPHeaders(request.headers.map { ($0.name, $0.value) })

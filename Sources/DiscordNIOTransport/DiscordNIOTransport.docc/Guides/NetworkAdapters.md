@@ -90,6 +90,15 @@ func makeWebSocketTransport() throws -> NIOWebSocketTransport {
 Fragmented frames become one bounded message. Ping/pong processing remains independent of a slow application reader. If the bounded receive queue overflows, the connection closes; the adapter does not silently lose messages or accumulate producer tasks. Gateway compression, reconnect, resume and protocol heartbeat policy belong to their respective protocol clients.
 
 A connect context covers connection and upgrade only. Every returned connection operation takes its own context. Await connection cleanup and then transport cleanup when retiring an owner; transport closure also drains its connecting work.
+When NIO races address-family candidates, it binds HTTP wire state and WebSocket
+upgrade completion to the channel returned by the connector. Cancellation before
+selection closes every initialized candidate; after selection it closes the
+winner and joins initializer and native closure before releasing the connection
+slot. A losing candidate cannot complete the selected upgrade. A failed or inactive peer is
+reported as `NIOAdapterFailure.connectionFailed`; explicit adapter shutdown uses
+`TransportFailure.closed`. An operating-system DNS lookup already in progress can
+outlive cancellation, so an outage involving a blocked resolver needs separate
+host qualification.
 
 ### Preserve certificate and hostname verification
 

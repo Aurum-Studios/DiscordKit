@@ -9,6 +9,12 @@ copyright:end -->
 
 ## Unreleased
 
+- Bind NIO HTTP and WebSocket connection results to the selected dial channel.
+  Cancellation closes the chosen socket, losing candidates cannot supply a stale
+  HTTP wire or settle its WebSocket upgrade, and adapter shutdown joins pending
+  initializer and socket cleanup. Inactive peers report connection failure
+  separately from explicit adapter closure. [Transport ownership](Transport.md#implemented-behavior-and-budgets)
+
 - Preserve the source of Gateway continuity failures. Private hub
   resynchronization no longer becomes malformed input; raw, ordered transfer,
   projection and invalid-input stages have separate closed diagnostics. Wire
