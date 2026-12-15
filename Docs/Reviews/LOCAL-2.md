@@ -567,3 +567,24 @@ Apple devices, seven-day wall-clock soak, MiniCarson consumption, release and
 production acceptance remain open. The final documentation-only descendant
 has a separate exact-SHA read-only verdict in Git-common
 `air-workflow/handoffs/LOCAL-2/20261214T004410Z-final-doc-review.md`.
+
+## Phase 4 checkpoint review · 15 December 2026
+
+The user reported an independent read-only verdict of **changes required** for
+sealed candidate `bcb8832c8f1af859422dcf01c2d34142275ee699` against approved
+base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The findings concern
+documentation accuracy and public symbol abstracts. They do not revoke the
+earlier local product results at `60201b32ccc68bd355c9ae21328494d69aa7651f`;
+retaining those results for a repaired candidate depends on checking its
+complete intervening diff for behavior changes.
+
+| Finding | Evidence in the rejected candidate | Required repair |
+| --- | --- | --- |
+| P4-D1 | [Verification](../Verification.md#local-200-work) attributes all T15–T17 selector passes to the final product, although T15 and T16 passed at their source commits. | State each selector's tested revision and distinguish the complete default/native suites and nine preservation selectors at `60201b3`. |
+| P4-D2 | [Changelog draft](../Changelog-Draft.md#unreleased) says old work is joined before replacement. [ReadSafetyTests](../../Tests/DiscordHTTPTests/ReadSafetyTests.swift) starts a replacement while the old exchange remains held. | State that retiring work remains capacity charged and is joined before invalidation returns. |
+| P4-D3 | Public `httpReadClosed` and `httpReadCapacityExceeded` cases in [BotFailureDiagnostic.swift](../../Sources/DiscordBotDSL/BotFailureDiagnostic.swift) have no descriptions. | Document each trigger and meaning, then inspect fresh rendered DocC pages for abstracts. |
+
+The implementation coordinator owns the repair, documentation validation and
+new exact-SHA handoff in the [run ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md).
+Only a fresh independent read-only review can accept the repaired candidate.
+Phase 5 remains unopened.

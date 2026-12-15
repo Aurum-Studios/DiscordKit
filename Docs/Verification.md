@@ -19,15 +19,19 @@ On macOS arm64 with Apple Swift 6.4.2/Xcode 27.2, the default root log has
 34 passing target summaries totaling **3,050 tests in 358 suites** with two
 opt-in MLS interoperability skips. Its shell exit line was not retained after
 the session handle expired. The native runner exited `0` and reported the
-same **3,050 tests/358 suites**, skips and zero issues. T15–T17 selectors and the
-T03, T07/T08, T10/T10b and T11–T14 preservation selectors passed on the
-exact product. Python CI helpers passed 749 tests with eight skips; Node 38,
-source preflight, 32 DocC examples, offline Knowledge Base links and copyright
-checks passed. Strict DocC merged **36 public modules** after a
+same **3,050 tests/358 suites**, skips and zero issues. The native T15 selector
+passed at source commit `ec8ecbfd949788c2248b36126363e05b4bc5c332`, T16
+at `8a656e922d87b784ab5c64b688dd91a4e6f13795`, and T17 at the exact
+product `60201b3`. Both complete suites and the nine T03, T07/T08, T10/T10b
+and T11–T14 preservation selectors ran at `60201b3`. Python CI helpers passed
+749 tests with eight skips; Node passed 38 tests. Source preflight, 32 DocC
+examples, offline Knowledge Base links and copyright checks passed. Strict
+DocC merged **36 public modules** after a
 documentation-only symbol-navigation and link correction at `5e3982b`.
 The [Phase 4 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
-names exact commands, receipts, scope and limits. Independent review of the
-sealed local candidate is next; hosted, Linux/device, external-store, live
+names exact commands, receipts, scope and limits. Independent review of sealed
+`bcb8832` required three documentation repairs; the repaired candidate awaits
+fresh exact-SHA review. Hosted, Linux/device, external-store, live
 Discord, sustained, consumer and release qualification remain open.
 
 The independent Phase 3 review of `81252f5c0d4549b05201d6b5546f4017179df562`

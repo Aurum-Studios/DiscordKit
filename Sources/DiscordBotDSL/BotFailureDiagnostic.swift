@@ -40,7 +40,10 @@ public enum BotFailureCategory: String, Sendable, CaseIterable {
     case api
     /// An eligible read was displaced by a successful local mutation or explicit scope change.
     case httpReadSuperseded = "http_read.superseded"
+    /// An eligible shared read was refused because its coalescer had closed.
     case httpReadClosed = "http_read.closed"
+    /// A shared read could not enter or join the coalescer because a bound was reached.
+    /// This covers representation size, subscriber count, and active exchange limits.
     case httpReadCapacityExceeded = "http_read.capacity_exceeded"
     case validationEmptyCredential = "validation.empty_credential"
     case validationInvalidCredential = "validation.invalid_credential"

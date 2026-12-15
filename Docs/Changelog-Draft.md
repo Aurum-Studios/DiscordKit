@@ -11,7 +11,9 @@ copyright:end -->
 
 - Keep tagged read supersession local to affected callers. Unrelated mutations
   leave current-user reads and their runtime alive, while a superseded read has
-  a fixed safe diagnostic and its old exchange is joined before replacement.
+  a fixed safe diagnostic. A replacement can begin while the old exchange
+  remains held; the old work stays capacity charged and is joined before
+  invalidation returns.
   [HTTP reuse](HTTP.md#coalescing-freshness-and-bounded-ownership)
 
 - Bound a sparse entity patch by the oldest available observation it inherits.
