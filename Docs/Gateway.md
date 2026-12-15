@@ -290,24 +290,40 @@ remain raw events without completing the request.
 Successful member results use chunk-index order and soundboard results use the
 requested guild order; failure partial events retain bounded observations.
 
+A request reserves its member nonce or every guild/family scope before awaiting
+intent, routing, coordinator and lease checks. A response received while only
+reserved remains a raw event and cannot complete that request. Immediately before
+calling the socket adapter, the live generation, caller cancellation and rolling
+write cap are checked and the operation becomes submitted without another await.
+An immediate response during the adapter call can therefore complete a correlated
+request. Definite local prewrite denial or cancellation releases reserved keys;
+after adapter entry, delivery may be uncertain and the operation is never replayed.
+Raw `send` reserves the same keys but retires them at adapter entry, before its
+write can suspend, so a raw reply cannot become a correlated result.
+
 Soundboard and channel-info commands have **no documented response nonce**. They
-use exclusive guild/family ownership within the socket generation. A failed or
-directly sent correlation key cannot be reused in that generation: a late response cannot safely
-be distinguished from a replacement request. Successful keys may be reused after
-completion, but upstream duplicate or unsolicited responses remain ambiguous and
-can be mistaken for the replacement response; establish a new generation when this
-ambiguity is unacceptable. Soundboard completes after one response per requested
-guild; channel-info completes after its guild response. These rules deliberately
-avoid inventing a protocol nonce or promising exactly-once correlation.
+use exclusive guild/family ownership within the socket generation. Submitted
+member nonces retire on every outcome. A submitted nonce-less request that ends
+without an unambiguous complete response poisons each scope until socket
+replacement, including raw sends. A definitely unsent scope is reusable.
+Successful correlated nonce-less scopes may be reused after completion, but
+upstream duplicate or unsolicited responses remain ambiguous and can be mistaken
+for the replacement response; establish a new generation when that ambiguity is
+unacceptable. Soundboard completes after one response per requested guild;
+channel-info completes after its guild response. These rules do not invent a
+protocol nonce or promise exactly-once correlation.
 
 Requests use caller-selected finite deadlines through one day (30 seconds by
-default). Defaults allow 16 pending requests, 4,096 response events per request,
-8 MiB retained response bytes across pending requests and 4,096 active/retired
-correlation keys per shard. Cancellation, stop and connection-generation changes
-clean up registrations and retained results. Cancellation throws `CancellationError`;
-timeout/disconnect/invalid-response/capacity/rate failures carry bounded partial
-observations in `GatewayRequestFailure`. They are never replayed automatically after reconnect;
-callers decide whether to issue a new read using a fresh correlation identity.
+default). Defaults allow 16 pending operations, 4,096 response events per request,
+8 MiB retained response bytes and 4,096 total active or retired correlation keys
+per shard. `GatewayShardSnapshot.pendingRequests` counts all registered operations;
+`reservedRequestKeys` and `submittedRequestKeys` count their active keys separately,
+while `retiredRequestKeys` counts nonce tombstones and `poisonedRequestScopes` counts
+ambiguous scope tombstones without exposing their identifiers. Cancellation, Stop
+and generation changes release registrations and retained results. Cancellation
+throws `CancellationError`; timeout, disconnect, invalid-response, capacity and
+rate failures retain bounded partial observations in `GatewayRequestFailure`.
+Callers decide whether to issue a new read using a fresh correlation identity.
 Ordinary drained events remain independently available, so request assembly does
 not consume the consumer's event stream or await handlers. Awaiting a request does
 not drain raw ingestion: keep a consumer draining the configured raw queue (128

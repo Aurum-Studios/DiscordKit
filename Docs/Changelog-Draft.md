@@ -9,6 +9,13 @@ copyright:end -->
 
 ## Unreleased
 
+- Release Gateway correlation keys when intent, routing, rate, cancellation or
+  another local check proves an operation was not submitted. A nonce or ambiguous
+  scope is retained only after the socket adapter call begins; raw sends fence at
+  that same boundary. Snapshot counts distinguish reserved, submitted, retired
+  and poisoned keys without exposing identifiers.
+  [Gateway requests](Gateway.md#bounded-requests-and-outgoing-admission)
+
 - Retain a validated Gateway Resume session and last sequence across failed
   pre-socket dials, without consuming another Identify start. Snapshot readiness
   age begins only after a confirmed Identify or Resume write; 180 ACKs alone do

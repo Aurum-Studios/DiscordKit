@@ -13,39 +13,143 @@ import Testing
 /// Deterministic request-correlation and per-bot command-admission contracts, without live Discord requests.
 @Suite("Gateway requests and shared command admission")
 struct GatewayRequestTests {
-    /// Raw request sends retire correlatable nonces and nonce-less scopes before a later response can be misattributed.
+    /// Raw sends reserve during preflight and retire only after adapter entry;
+    /// a submitted raw reply can never claim a correlated result stream.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func rawSendCorrelationFences() throws {
         var registry = makeRequestRegistry(maximumRetiredKeys: 3)
-        try registry.fenceUncorrelated(GatewayCommand.updatePresence(GatewayPresence()))
-        try registry.fenceUncorrelated(GatewayCommand.updateVoiceState(guildID: GuildID(rawValue: 1), channelID: nil))
-        try registry.fenceUncorrelated(GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1), query: "", limit: 0))
-        try registry.fenceUncorrelated(GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1), query: "", limit: 0, nonce: ""))
+        #expect(try registry.fenceUncorrelated(GatewayCommand.updatePresence(GatewayPresence())) == nil)
+        #expect(try registry.fenceUncorrelated(GatewayCommand.updateVoiceState(
+            guildID: GuildID(rawValue: 1), channelID: nil)) == nil)
+        #expect(try registry.fenceUncorrelated(GatewayCommand.requestGuildMembers(
+            guildID: GuildID(rawValue: 1), query: "", limit: 0)) == nil)
+        #expect(try registry.fenceUncorrelated(GatewayCommand.requestGuildMembers(
+            guildID: GuildID(rawValue: 1), query: "", limit: 0, nonce: "")) == nil)
         let member = try memberRequest()
         let soundboard = try GatewayCommand.requestSoundboardSounds(guildIDs: [GuildID(rawValue: 1)])
         let channelInfo = try GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 1))
-        for command in [member, soundboard, channelInfo] { try registry.fenceUncorrelated(command) }
-        #expect(registry.pending.isEmpty)
-        // Once all reserved key capacity is retired, further potentially correlatable requests fail closed.
+        for command in [member, soundboard, channelInfo] {
+            let id = try #require(try registry.fenceUncorrelated(command))
+            #expect(registry.reservedRequestKeys == 1)
+            try registry.markSubmitted(id, uncorrelated: true)
+        }
+        #expect(registry.pending.isEmpty && registry.reservedRequestKeys == 0)
+        #expect(registry.retiredRequestKeys == 1 && registry.poisonedRequestScopes == 2)
         #expect(throws: GatewayFailure.commandCapacityExceeded) {
             try registry.fenceUncorrelated(memberRequest(nonce: "new"))
         }
         registry.reset()
         for command in [member, soundboard, channelInfo] {
-            try registry.fenceUncorrelated(command)
+            let id = try #require(try registry.fenceUncorrelated(command))
+            try registry.markSubmitted(id, uncorrelated: true)
             registry.reset()
         }
         var conflicts = makeRequestRegistry()
         let id = UUID()
-        _ = try conflicts.register(id: id, command: member)
+        _ = try conflicts.registerSubmitted(id: id, command: member)
         #expect(throws: GatewayFailure.requestConflict) { try conflicts.fenceUncorrelated(member) }
         conflicts.remove(id)
         #expect(throws: GatewayFailure.requestConflict) { try conflicts.fenceUncorrelated(member) }
-        try conflicts.fenceUncorrelated(soundboard)
-        #expect(throws: GatewayFailure.requestConflict) { try conflicts.register(id: UUID(), command: soundboard) }
-        try conflicts.fenceUncorrelated(channelInfo)
-        #expect(throws: GatewayFailure.requestConflict) { try conflicts.register(id: UUID(), command: channelInfo) }
+        let soundID = try #require(try conflicts.fenceUncorrelated(soundboard))
+        try conflicts.markSubmitted(soundID, uncorrelated: true)
+        #expect(throws: GatewayFailure.requestConflict) {
+            try conflicts.registerSubmitted(id: UUID(), command: soundboard)
+        }
+        let infoID = try #require(try conflicts.fenceUncorrelated(channelInfo))
+        try conflicts.markSubmitted(infoID, uncorrelated: true)
+        #expect(throws: GatewayFailure.requestConflict) {
+            try conflicts.registerSubmitted(id: UUID(), command: channelInfo)
+        }
         conflicts.reset()
+    }
+
+    /// A reserved nonce ignores both replies and rate metadata until the socket
+    /// entry is confirmed; definite pre-write disposal releases it for reuse.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func reservedReplyAndRateEventWaitForSubmission() async throws {
+        var registry = makeRequestRegistry()
+        let command = try memberRequest(nonce: "reserved")
+        let firstID = UUID()
+        _ = try registry.register(id: firstID, command: command)
+        #expect(registry.reservedRequestKeys == 1 && registry.submittedRequestKeys == 0)
+        registry.ingest(try memberChunk(nonce: "reserved"))
+        registry.rateLimited(opcode: 8, guild: GuildID(rawValue: 1), nonce: "reserved",
+            retryAfter: .seconds(1))
+        #expect(registry.pending.count == 1 && registry.partial(firstID).isEmpty)
+        registry.remove(firstID)
+        #expect(registry.pending.isEmpty && registry.retiredRequestKeys == 0)
+        let secondID = UUID()
+        let stream = try registry.register(id: secondID, command: command)
+        try registry.markSubmitted(secondID)
+        #expect(registry.reservedRequestKeys == 0 && registry.submittedRequestKeys == 1)
+        registry.ingest(try memberChunk(nonce: "reserved"))
+        var iterator = stream.makeAsyncIterator()
+        #expect(try await iterator.next()?.events.map(\.sequence) == [1])
+        #expect(registry.pending.isEmpty && registry.retiredRequestKeys == 1)
+        registry.reset()
+    }
+
+    /// One raw multi-guild reservation occupies capacity at equality, frees it
+    /// before submission, then poisons every scope only after adapter entry.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func rawMultiGuildKeysReserveThenPoison() throws {
+        var registry = makeRequestRegistry(maximumRetiredKeys: 2)
+        let command = try GatewayCommand.requestSoundboardSounds(guildIDs: [
+            GuildID(rawValue: 1), GuildID(rawValue: 2)])
+        let firstID = try #require(try registry.fenceUncorrelated(command))
+        #expect(registry.reservedRequestKeys == 2 && registry.poisonedRequestScopes == 0)
+        #expect(throws: GatewayFailure.commandCapacityExceeded) {
+            try registry.register(id: UUID(), command: GatewayCommand.requestChannelInfo(
+                guildID: GuildID(rawValue: 3)))
+        }
+        registry.remove(firstID)
+        #expect(registry.reservedRequestKeys == 0 && registry.poisonedRequestScopes == 0)
+        let submittedID = try #require(try registry.fenceUncorrelated(command))
+        try registry.markSubmitted(submittedID, uncorrelated: true)
+        #expect(registry.pending.isEmpty && registry.poisonedRequestScopes == 2)
+        for guild in [GuildID(rawValue: 1), GuildID(rawValue: 2)] {
+            // The exact two-key cap fails before the same poisoned scope is inspected.
+            #expect(throws: GatewayFailure.commandCapacityExceeded) {
+                try registry.register(id: UUID(), command: GatewayCommand.requestSoundboardSounds(
+                    guildIDs: [guild]))
+            }
+        }
+        registry.reset()
+        #expect(registry.poisonedRequestScopes == 0)
+        _ = try registry.register(id: UUID(), command: command)
+        registry.reset()
+        var scoped = makeRequestRegistry(maximumRetiredKeys: 3)
+        let scopedID = try #require(try scoped.fenceUncorrelated(command))
+        try scoped.markSubmitted(scopedID, uncorrelated: true)
+        for guild in [GuildID(rawValue: 1), GuildID(rawValue: 2)] {
+            #expect(throws: GatewayFailure.requestConflict) {
+                try scoped.register(id: UUID(), command: GatewayCommand.requestSoundboardSounds(
+                    guildIDs: [guild]))
+            }
+        }
+        scoped.reset()
+    }
+
+    /// The configured default-sized tombstone bound accepts exactly 4,096
+    /// transmitted nonces and fails closed until a new generation resets it.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func submittedNonceCapacityAtDefaultEquality() throws {
+        #expect(try GatewayShardConfiguration().maximumRequestKeys == 4_096)
+        var registry = makeRequestRegistry(maximumRequests: 1, maximumRetiredKeys: 4_096)
+        for index in 0..<4_096 {
+            let id = UUID()
+            _ = try registry.registerSubmitted(id: id, command: memberRequest(nonce: "n\(index)"))
+            registry.remove(id)
+        }
+        #expect(registry.retiredRequestKeys == 4_096)
+        #expect(registry.reservedRequestKeys == 0 && registry.submittedRequestKeys == 0)
+        #expect(throws: GatewayFailure.commandCapacityExceeded) {
+            try registry.register(id: UUID(), command: memberRequest(nonce: "overflow"))
+        }
+        registry.reset()
+        #expect(registry.retiredRequestKeys == 0)
+        _ = try registry.register(id: UUID(), command: memberRequest(nonce: "overflow"))
+        registry.reset()
     }
 
     /// Out-of-order member chunks complete once in chunk order; duplicate chunks retain the first observation.
@@ -54,7 +158,7 @@ struct GatewayRequestTests {
         var registry = makeRequestRegistry()
         let id = UUID()
         let command = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1), query: "", limit: 0, nonce: "private-nonce")
-        let stream = try registry.register(id: id, command: command)
+        let stream = try registry.registerSubmitted(id: id, command: command)
         let last = try memberChunk(index: 1, count: 2, sequence: 2)
         registry.ingest(last)
         registry.ingest(try memberChunk(index: 1, count: 2, sequence: 3))
@@ -70,7 +174,7 @@ struct GatewayRequestTests {
         #expect(!String(reflecting: result).contains("private-nonce"))
         #expect(result.customMirror.children.count == 1)
         #expect(result.customMirror.children.first?.value as? Bool == true)
-        #expect(throws: GatewayFailure.requestConflict) { try registry.register(id: UUID(), command: command) }
+        #expect(throws: GatewayFailure.requestConflict) { try registry.registerSubmitted(id: UUID(), command: command) }
     }
 
     /// Exact nonce, guild and event-family checks ignore unrelated responses and malformed snowflake spellings.
@@ -79,7 +183,7 @@ struct GatewayRequestTests {
         var registry = makeRequestRegistry()
         let id = UUID()
         let command = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1), userIDs: [UserID(rawValue: 1)], nonce: "private-nonce")
-        let stream = try registry.register(id: id, command: command)
+        let stream = try registry.registerSubmitted(id: id, command: command)
         for event in [
             try memberChunk(guild: "2"), try memberChunk(guild: "+1"), try memberChunk(guild: " 1"),
             try memberChunk(guild: "18446744073709551616"), try memberChunk(nonce: "other"),
@@ -109,7 +213,7 @@ struct GatewayRequestTests {
         for mutation in mutations {
             var registry = makeRequestRegistry()
             let id = UUID()
-            let stream = try registry.register(id: id, command: memberRequest())
+            let stream = try registry.registerSubmitted(id: id, command: memberRequest())
             var data: [String: JSONValue] = ["guild_id": .string("1"), "nonce": .string("private-nonce"),
                 "chunk_index": gatewayNumber(0), "chunk_count": gatewayNumber(2), "members": .array([])]
             data.merge(mutation) { _, replacement in replacement }
@@ -127,7 +231,7 @@ struct GatewayRequestTests {
     @Test func inconsistentMemberCounts() async throws {
         for index in [0, 1] {
             var registry = makeRequestRegistry()
-            let stream = try registry.register(id: UUID(), command: memberRequest())
+            let stream = try registry.registerSubmitted(id: UUID(), command: memberRequest())
             registry.ingest(try memberChunk(index: 0, count: 2, sequence: 10))
             registry.ingest(try memberChunk(index: index, count: 3, sequence: 20))
             let failure = try await requestFailure(stream)
@@ -143,7 +247,7 @@ struct GatewayRequestTests {
         var registry = makeRequestRegistry()
         let id = UUID()
         let command = try GatewayCommand.requestSoundboardSounds(guildIDs: [GuildID(rawValue: 2), GuildID(rawValue: 1)])
-        let stream = try registry.register(id: id, command: command)
+        let stream = try registry.registerSubmitted(id: id, command: command)
         registry.ingest(try soundboardEvent(guild: "1", sequence: 1))
         registry.ingest(try soundboardEvent(guild: "1", sequence: 2))
         registry.ingest(try soundboardEvent(guild: "3", sequence: 3))
@@ -154,7 +258,7 @@ struct GatewayRequestTests {
         #expect(try await iterator.next()?.events.map(\.sequence) == [5, 1])
         #expect(try await iterator.next() == nil)
         // Successful nonce-less completion permits a later intentional request on the same socket.
-        _ = try registry.register(id: UUID(), command: command)
+        _ = try registry.registerSubmitted(id: UUID(), command: command)
         registry.reset()
     }
 
@@ -163,7 +267,7 @@ struct GatewayRequestTests {
     @Test func channelInfoCompletionAndMalformedResponse() async throws {
         let command = try GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 1))
         var registry = makeRequestRegistry()
-        let stream = try registry.register(id: UUID(), command: command)
+        let stream = try registry.registerSubmitted(id: UUID(), command: command)
         registry.ingest(try channelInfoEvent(guild: "2"))
         #expect(registry.pending.count == 1)
         registry.ingest(try channelInfoEvent(sequence: 17))
@@ -172,7 +276,7 @@ struct GatewayRequestTests {
         for (name, command, field) in [("CHANNEL_INFO", command, "channels"),
             ("SOUNDBOARD_SOUNDS", try GatewayCommand.requestSoundboardSounds(guildIDs: [GuildID(rawValue: 1)]), "soundboard_sounds")] {
             var registry = makeRequestRegistry()
-            let stream = try registry.register(id: UUID(), command: command)
+            let stream = try registry.registerSubmitted(id: UUID(), command: command)
             registry.ingest(try requestEvent(name: name, data: .object(["guild_id": .string("1"), field: .null])))
             #expect(try await requestFailure(stream).reason == .invalidResponse)
         }
@@ -184,18 +288,18 @@ struct GatewayRequestTests {
         var registry = makeRequestRegistry()
         let id = UUID()
         let first = try memberRequest()
-        _ = try registry.register(id: id, command: first)
-        #expect(throws: GatewayFailure.requestConflict) { try registry.register(id: id, command: memberRequest(nonce: "different")) }
-        #expect(throws: GatewayFailure.requestConflict) { try registry.register(id: UUID(), command: first) }
-        _ = try registry.register(id: UUID(), command: memberRequest(nonce: "different"))
+        _ = try registry.registerSubmitted(id: id, command: first)
+        #expect(throws: GatewayFailure.requestConflict) { try registry.registerSubmitted(id: id, command: memberRequest(nonce: "different")) }
+        #expect(throws: GatewayFailure.requestConflict) { try registry.registerSubmitted(id: UUID(), command: first) }
+        _ = try registry.registerSubmitted(id: UUID(), command: memberRequest(nonce: "different"))
         let soundboard = try GatewayCommand.requestSoundboardSounds(guildIDs: [GuildID(rawValue: 1), GuildID(rawValue: 2)])
-        _ = try registry.register(id: UUID(), command: soundboard)
+        _ = try registry.registerSubmitted(id: UUID(), command: soundboard)
         #expect(throws: GatewayFailure.requestConflict) {
-            try registry.register(id: UUID(), command: GatewayCommand.requestSoundboardSounds(guildIDs: [GuildID(rawValue: 2), GuildID(rawValue: 3)]))
+            try registry.registerSubmitted(id: UUID(), command: GatewayCommand.requestSoundboardSounds(guildIDs: [GuildID(rawValue: 2), GuildID(rawValue: 3)]))
         }
-        _ = try registry.register(id: UUID(), command: GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 1)))
+        _ = try registry.registerSubmitted(id: UUID(), command: GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 1)))
         #expect(throws: GatewayFailure.requestConflict) {
-            try registry.register(id: UUID(), command: GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 1)))
+            try registry.registerSubmitted(id: UUID(), command: GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 1)))
         }
         #expect(registry.pending.count == 4)
         registry.reset()
@@ -210,7 +314,7 @@ struct GatewayRequestTests {
             try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1), query: "", limit: 0),
             try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1), query: "", limit: 0, nonce: "")]
         for command in commands {
-            #expect(throws: GatewayFailure.invalidConfiguration) { try registry.register(id: UUID(), command: command) }
+            #expect(throws: GatewayFailure.invalidConfiguration) { try registry.registerSubmitted(id: UUID(), command: command) }
         }
         #expect(registry.pending.isEmpty)
     }
@@ -220,25 +324,25 @@ struct GatewayRequestTests {
     @Test func registrationCapacity() throws {
         var countRegistry = makeRequestRegistry(maximumRequests: 1)
         let id = UUID()
-        _ = try countRegistry.register(id: id, command: memberRequest())
+        _ = try countRegistry.registerSubmitted(id: id, command: memberRequest())
         #expect(throws: GatewayFailure.commandCapacityExceeded) {
-            try countRegistry.register(id: UUID(), command: memberRequest(nonce: "next"))
+            try countRegistry.registerSubmitted(id: UUID(), command: memberRequest(nonce: "next"))
         }
         countRegistry.remove(id)
-        _ = try countRegistry.register(id: UUID(), command: memberRequest(nonce: "next"))
+        _ = try countRegistry.registerSubmitted(id: UUID(), command: memberRequest(nonce: "next"))
         countRegistry.reset()
         var metadataRegistry = makeRequestRegistry(maximumRetiredKeys: 2)
         #expect(throws: GatewayFailure.commandCapacityExceeded) {
-            try metadataRegistry.register(id: UUID(), command: GatewayCommand.requestSoundboardSounds(
+            try metadataRegistry.registerSubmitted(id: UUID(), command: GatewayCommand.requestSoundboardSounds(
                 guildIDs: [GuildID(rawValue: 1), GuildID(rawValue: 2), GuildID(rawValue: 3)]))
         }
-        _ = try metadataRegistry.register(id: UUID(), command: GatewayCommand.requestSoundboardSounds(
+        _ = try metadataRegistry.registerSubmitted(id: UUID(), command: GatewayCommand.requestSoundboardSounds(
             guildIDs: [GuildID(rawValue: 1), GuildID(rawValue: 2)]))
         #expect(throws: GatewayFailure.commandCapacityExceeded) {
-            try metadataRegistry.register(id: UUID(), command: GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 3)))
+            try metadataRegistry.registerSubmitted(id: UUID(), command: GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 3)))
         }
         metadataRegistry.reset()
-        _ = try metadataRegistry.register(id: UUID(), command: memberRequest())
+        _ = try metadataRegistry.registerSubmitted(id: UUID(), command: memberRequest())
         metadataRegistry.reset()
     }
 
@@ -246,7 +350,7 @@ struct GatewayRequestTests {
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func responseCapacityAndAccountingRelease() async throws {
         var countRegistry = makeRequestRegistry(maximumEvents: 1)
-        let countStream = try countRegistry.register(id: UUID(), command: memberRequest())
+        let countStream = try countRegistry.registerSubmitted(id: UUID(), command: memberRequest())
         countRegistry.ingest(try memberChunk(index: 0, count: 2))
         let countFailure = try await requestFailure(countStream)
         #expect(countFailure.reason == .responseCapacityExceeded)
@@ -255,7 +359,7 @@ struct GatewayRequestTests {
         let second = try memberChunk(index: 1, count: 2, sequence: 2)
         var bytesRegistry = makeRequestRegistry(maximumBytes: first.byteCount + second.byteCount - 1)
         let id = UUID()
-        let bytesStream = try bytesRegistry.register(id: id, command: memberRequest())
+        let bytesStream = try bytesRegistry.registerSubmitted(id: id, command: memberRequest())
         bytesRegistry.ingest(first)
         #expect(bytesRegistry.partial(id).count == 1)
         bytesRegistry.ingest(second)
@@ -263,7 +367,7 @@ struct GatewayRequestTests {
         #expect(byteFailure.reason == .responseCapacityExceeded)
         #expect(byteFailure.partialEvents.map(\.sequence) == [1])
         #expect(bytesRegistry.pending.isEmpty)
-        let replacement = try bytesRegistry.register(id: UUID(), command: memberRequest(nonce: "replacement"))
+        let replacement = try bytesRegistry.registerSubmitted(id: UUID(), command: memberRequest(nonce: "replacement"))
         bytesRegistry.ingest(try memberChunk(nonce: "replacement", sequence: 3))
         var iterator = replacement.makeAsyncIterator()
         #expect(try await iterator.next()?.events.count == 1)
@@ -275,8 +379,8 @@ struct GatewayRequestTests {
         let first = try memberChunk(index: 0, count: 2, sequence: 1)
         var registry = makeRequestRegistry(maximumBytes: first.byteCount)
         let firstID = UUID()
-        let firstStream = try registry.register(id: firstID, command: memberRequest())
-        let secondStream = try registry.register(id: UUID(), command: memberRequest(nonce: "second"))
+        let firstStream = try registry.registerSubmitted(id: firstID, command: memberRequest())
+        let secondStream = try registry.registerSubmitted(id: UUID(), command: memberRequest(nonce: "second"))
         registry.ingest(first)
         registry.ingest(try memberChunk(nonce: "second"))
         #expect(try await requestFailure(secondStream).reason == .responseCapacityExceeded)
@@ -293,28 +397,28 @@ struct GatewayRequestTests {
         var registry = makeRequestRegistry()
         let id = UUID()
         let command = try memberRequest()
-        let stream = try registry.register(id: id, command: command)
+        let stream = try registry.registerSubmitted(id: id, command: command)
         registry.remove(id)
         registry.remove(id)
         registry.ingest(try memberChunk())
         #expect(registry.pending.isEmpty)
         var iterator = stream.makeAsyncIterator()
         #expect(try await iterator.next() == nil)
-        #expect(throws: GatewayFailure.requestConflict) { try registry.register(id: UUID(), command: command) }
+        #expect(throws: GatewayFailure.requestConflict) { try registry.registerSubmitted(id: UUID(), command: command) }
         let soundboard = try GatewayCommand.requestSoundboardSounds(guildIDs: [GuildID(rawValue: 1), GuildID(rawValue: 2)])
         let soundID = UUID()
-        _ = try registry.register(id: soundID, command: soundboard)
+        _ = try registry.registerSubmitted(id: soundID, command: soundboard)
         registry.remove(soundID)
         for guild in [GuildID(rawValue: 1), GuildID(rawValue: 2)] {
             #expect(throws: GatewayFailure.requestConflict) {
-                try registry.register(id: UUID(), command: GatewayCommand.requestSoundboardSounds(guildIDs: [guild]))
+                try registry.registerSubmitted(id: UUID(), command: GatewayCommand.requestSoundboardSounds(guildIDs: [guild]))
             }
         }
-        _ = try registry.register(id: UUID(), command: GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 1)))
+        _ = try registry.registerSubmitted(id: UUID(), command: GatewayCommand.requestChannelInfo(guildID: GuildID(rawValue: 1)))
         registry.reset()
         registry.reset()
-        _ = try registry.register(id: UUID(), command: command)
-        _ = try registry.register(id: UUID(), command: soundboard)
+        _ = try registry.registerSubmitted(id: UUID(), command: command)
+        _ = try registry.registerSubmitted(id: UUID(), command: soundboard)
         registry.reset()
     }
 
@@ -323,10 +427,10 @@ struct GatewayRequestTests {
     @Test func scopedRateLimitFailures() async throws {
         var registry = makeRequestRegistry()
         let firstID = UUID()
-        let firstStream = try registry.register(id: firstID, command: memberRequest())
-        let secondStream = try registry.register(id: UUID(), command: memberRequest(nonce: "other"))
+        let firstStream = try registry.registerSubmitted(id: firstID, command: memberRequest())
+        let secondStream = try registry.registerSubmitted(id: UUID(), command: memberRequest(nonce: "other"))
         let soundCommand = try GatewayCommand.requestSoundboardSounds(guildIDs: [GuildID(rawValue: 1)])
-        let soundStream = try registry.register(id: UUID(), command: soundCommand)
+        let soundStream = try registry.registerSubmitted(id: UUID(), command: soundCommand)
         registry.ingest(try memberChunk(index: 1, count: 2, sequence: 21))
         registry.rateLimited(opcode: 8, guild: GuildID(rawValue: 2), nonce: nil, retryAfter: .seconds(4))
         registry.rateLimited(opcode: 8, guild: GuildID(rawValue: 1), nonce: "unknown", retryAfter: .seconds(4))
@@ -348,7 +452,7 @@ struct GatewayRequestTests {
         registry.rateLimited(opcode: 31, guild: nil, nonce: nil, retryAfter: .seconds(3))
         #expect(try await requestFailure(soundStream).retryAfter == .seconds(3))
         #expect(registry.pending.isEmpty)
-        #expect(throws: GatewayFailure.requestConflict) { try registry.register(id: UUID(), command: soundCommand) }
+        #expect(throws: GatewayFailure.requestConflict) { try registry.registerSubmitted(id: UUID(), command: soundCommand) }
     }
 
     /// Concurrent owners and topology generations share exactly one full-member allowance for the same bot and guild.
@@ -485,6 +589,24 @@ struct GatewayRequestTests {
     }
 }
 
+/// Direct registry fixtures model a command that has crossed the final adapter
+/// boundary; new reservation controls call `register` itself and retain `.reserved`.
+private extension GatewayRequestRegistry {
+    /// Reserves and submits one test operation before injecting a simulated reply.
+    /// - Parameters:
+    ///   - id: Test-owned operation identity.
+    ///   - command: Typed request whose response is injected by the fixture.
+    /// - Returns: The original bounded result stream.
+    /// - Throws: Reservation conflict, capacity or an invalid submission transition.
+    mutating func registerSubmitted(
+        id: UUID, command: GatewayCommand
+    ) throws -> AsyncThrowingStream<GatewayRequestResult, any Error> {
+        let stream = try register(id: id, command: command)
+        try markSubmitted(id)
+        return stream
+    }
+}
+
 /// Constructs an isolated finite response registry for deterministic direct reducer testing.
 /// - Parameters:
 ///   - maximumRequests: Concurrent waiter bound, default eight.
@@ -604,8 +726,8 @@ extension GatewayRequestTests {
         var registry = makeRequestRegistry()
         let full = try memberRequest()
         let targeted = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1), userIDs: [UserID(rawValue: 1)], nonce: "targeted")
-        let fullStream = try registry.register(id: UUID(), command: full)
-        let targetedID = UUID(), targetedStream = try registry.register(id: targetedID, command: targeted)
+        let fullStream = try registry.registerSubmitted(id: UUID(), command: full)
+        let targetedID = UUID(), targetedStream = try registry.registerSubmitted(id: targetedID, command: targeted)
         registry.rateLimited(opcode: 8, guild: GuildID(rawValue: 1), nonce: nil, retryAfter: .seconds(1))
         #expect(try await requestFailure(fullStream).reason == .rateLimited)
         #expect(registry.pending.count == 1)

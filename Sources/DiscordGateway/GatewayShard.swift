@@ -86,7 +86,16 @@ public struct GatewayShardSnapshot: Sendable {
     public let awaitingReadyFor: Duration?
     public let bufferedEvents: Int
     public let bufferedBytes: Int
+    /// Total registered request operations, including pre-write reservations.
     public let pendingRequests: Int
+    /// Keys held for operations that have not entered the socket adapter.
+    public let reservedRequestKeys: Int
+    /// Keys with an unresolved response after an adapter call began.
+    public let submittedRequestKeys: Int
+    /// Transmitted member nonces unavailable until socket replacement.
+    public let retiredRequestKeys: Int
+    /// Transmitted ambiguous guild/family scopes unavailable until replacement.
+    public let poisonedRequestScopes: Int
     public let applicationWrites: Int
 
     /// Applies a caller-selected positive readiness alert threshold to this snapshot.
@@ -373,7 +382,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         return GatewayShardSnapshot(phase: state.phase, socketGeneration: generation, sequence: sequence,
             hasResumableSession: sessionID != nil && sequence != nil && resumeURL != nil,
             awaitingReadyFor: awaitingReadyFor, bufferedEvents: events.count, bufferedBytes: bufferedBytes,
-            pendingRequests: requests.pending.count, applicationWrites: applicationWrites)
+            pendingRequests: requests.pending.count, reservedRequestKeys: requests.reservedRequestKeys,
+            submittedRequestKeys: requests.submittedRequestKeys, retiredRequestKeys: requests.retiredRequestKeys,
+            poisonedRequestScopes: requests.poisonedRequestScopes, applicationWrites: applicationWrites)
     }
 
     /// Checks that an offered interaction still belongs to a live ready socket generation.
@@ -429,8 +440,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// Application writes use immediate bounded admission: at most 110 total events per rolling
     /// minute leaves ten of Discord's 120 slots for control traffic. Presence additionally allows
     /// five writes per 20 seconds. Reservations are never refunded after an ambiguous write.
-    /// Raw sends of request commands fence their nonce or nonce-less guild scopes for this
-    /// generation, preventing a later correlated request from consuming their late replies.
+    /// Raw request keys are reserved during preflight, then retired at socket entry.
+    /// A proven pre-write refusal releases them for another operation in this generation;
+    /// a submitted raw response cannot complete a later correlated request.
     /// - Parameter command: Validated 4,096-byte command with explicit required intents and guild scope.
     /// - Throws: Cancellation, `notReady`, `missingIntent`, capacity, scope, rate, authority or
     ///   sanitized adapter errors. Caller decides whether a failed mutation can safely be repeated.
@@ -438,8 +450,10 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         do {
             try Task.checkCancellation()
             guard state.phase == .ready else { throw GatewayFailure.notReady }
-            try requests.fenceUncorrelated(command)
-            try await sendCommand(command, generation: generation)
+            let requestID = try requests.fenceUncorrelated(command)
+            defer { if let requestID { requests.remove(requestID) } }
+            try await sendCommand(command, generation: generation,
+                                  requestID: requestID, uncorrelated: true)
         }
         catch { throw safeGatewayFailure(error) }
     }
@@ -452,7 +466,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// Successful nonce-less replies identify guild/family only; unsolicited/duplicate replies
     /// are inherently indistinguishable. Consumers requiring stronger freshness must reconnect.
     /// Raw responses remain independently available in `drainEvents`; callers must drain that
-    /// ingestion queue to avoid its documented overflow. No automatic retry or request replay runs.
+    /// ingestion queue to avoid its documented overflow. A proven pre-write refusal releases
+    /// its reserved key; after adapter entry the nonce or ambiguous scope stays fenced.
+    /// No automatic retry or request replay runs.
     /// - Parameters:
     ///   - command: Typed request with correct shard routing; presence/voice updates are rejected.
     ///   - timeout: Positive total send-and-response deadline through one day, default 30 seconds.
@@ -470,7 +486,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         do {
             return try await withThrowingTaskGroup(of: GatewayRequestResult.self) { group in
                 group.addTask {
-                    do { try await self.sendCommand(command, generation: active) }
+                    do { try await self.sendCommand(command, generation: active, requestID: id) }
                     catch {
                         // A reply or disconnect may finish registration while the write's
                         // post-send fence is suspended. Prefer that buffered terminal evidence.
@@ -506,9 +522,12 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// - Parameters:
     ///   - command: Validated typed command; its encoded data never enters errors.
     ///   - generation: Captured generation, checked around coordinator and transport suspensions.
+    ///   - requestID: Optional reserved correlation operation, submitted only at adapter entry.
+    ///   - uncorrelated: Whether a raw send must retire its submitted key before adapter suspension.
     /// - Throws: Cancellation, missing intent, nonready/stale session, finite capacity,
     ///   wrong shard, caller-visible rate delay, authority loss or adapter write failure.
-    private func sendCommand(_ command: GatewayCommand, generation active: UInt64) async throws {
+    private func sendCommand(_ command: GatewayCommand, generation active: UInt64,
+                             requestID: UUID? = nil, uncorrelated: Bool = false) async throws {
         try Task.checkCancellation()
         guard state.phase == .ready else { throw GatewayFailure.notReady }
         guard command.requiredIntents.rawValue & intents == command.requiredIntents.rawValue else { throw GatewayFailure.missingIntent }
@@ -532,7 +551,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             }
             presenceSentAt.append(now)
         }
-        try await send(opcode: command.opcode.rawValue, data: command.data, generation: active)
+        try await send(opcode: command.opcode.rawValue, data: command.data, generation: active,
+                       requestID: requestID, uncorrelated: uncorrelated)
     }
 
     /// Records RATE_LIMITED independently of REST and completes matching request waiters.
@@ -1009,8 +1029,13 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     ///   - data: Exact JSON payload, possibly containing the token; never logged.
     ///   - generation: Socket fence rechecked around every suspension.
     ///   - observeHeartbeat: Starts a scheduled heartbeat ACK interval only after confirmed adapter write.
+    ///   - requestID: Optional reserved correlation operation to commit after the final
+    ///     readiness, cancellation and rolling-cap checks without another suspension.
+    ///   - uncorrelated: Whether to retire a raw request's keys before the adapter can suspend.
     /// - Throws: Authority, cancellation, 4096-byte outbound limit or adapter/deadline failures.
-    private func send(opcode: Int, data: JSONValue, generation active: UInt64, observeHeartbeat: Bool = false) async throws {
+    private func send(opcode: Int, data: JSONValue, generation active: UInt64,
+                      observeHeartbeat: Bool = false, requestID: UUID? = nil,
+                      uncorrelated: Bool = false) async throws {
         try await fence(active)
         guard let socket = connection else { throw GatewayFailure.disconnected }
         let bytes = try JSONValue.object(["op": gatewayNumber(opcode), "d": data])
@@ -1025,6 +1050,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             throw GatewayFailure.commandRateLimited(retryAfter: retry)
         }
         if !control { guard isReadyGeneration(active) else { throw GatewayFailure.notReady } }
+        try Task.checkCancellation()
+        if let requestID { try requests.markSubmitted(requestID, uncorrelated: uncorrelated) }
         sentAt.append(now)
         try await socket.send(.text(String(decoding: bytes, as: UTF8.self)), context:
             TransportContext(clock: clock, deadline: clock.now.advanced(by: configuration.writeTimeout)))

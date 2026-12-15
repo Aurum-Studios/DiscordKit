@@ -16,7 +16,22 @@ Opcode admission is separate from REST and Identify budgets. Share its authority
 
 ### Correlate with exact request identity
 
-Requests that have protocol correlation use their documented nonce and response rules. Register bounded ownership before a response can race the outgoing send. Reject conflicting or excessive pending requests instead of collecting unbounded waiters. Connection generations and shard identity fence late replies from an older session.
+Requests with protocol correlation reserve their nonce or all guild/family scopes
+before preflight. A reply received while only reserved remains a raw observation;
+it does not complete that request. The shard marks the reservation submitted at
+the final synchronous point before calling the socket, after intent, shard routing,
+coordinator, generation, cancellation and rolling-cap checks. An immediate reply
+during the adapter call is then correlatable. A definite prewrite refusal releases
+the keys for reuse. Once the adapter is called, uncertain delivery keeps submitted
+member nonces retired and ambiguous nonce-less scopes poisoned until replacement.
+Raw `send` reserves keys during preflight but retires them at that same adapter
+boundary, so its response cannot satisfy a later correlated request.
+
+``GatewayShardSnapshot`` reports total registered operations and separate
+reserved, submitted, retired-nonce and poisoned-scope counts without identifiers.
+The default 4,096-key budget includes active and retired keys. Reject conflicts or
+capacity exhaustion instead of collecting unbounded waiters. Socket generations
+and shard identity fence late replies from an older session.
 
 Member/soundboard request families can return multiple chunks or partial data. Completion follows their actual count/index/correlation contract. An empty chunk does not universally mean completion, and another consumer's unrelated event must not satisfy the request. Keep unknown and duplicate events available to ordinary event consumers while resolving only the matching request owner.
 

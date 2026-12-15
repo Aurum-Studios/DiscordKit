@@ -4,6 +4,7 @@
 // https://aurum-studios.com
 
 import DiscordCore
+import DiscordTestSupport
 import DiscordTransport
 import Foundation
 import Testing
@@ -12,6 +13,278 @@ import Testing
 /// Offline protocol-contract coverage; fixtures never open sockets or use Discord credentials.
 @Suite("Gateway outgoing commands")
 struct GatewayCommandTests {
+    /// Two definitely unsent full-member commands must not exhaust the nonce
+    /// budget needed by a later valid targeted request on the same socket.
+    /// - Throws: Scripted peer, request or joined cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func unsentNonceIsReusable() async throws {
+        let identified = TestBarrier(), ready = TestBarrier(), sent = TestBarrier(), idle = TestBarrier()
+        let socket = GatewayTestSocket(steps: [
+            { .text(#"{"op":10,"d":{"heartbeat_interval":10000}}"#) },
+            { try await identified.wait(); return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"wss://resume.discord.gg/"}}"#) },
+            { ready.open(); try await sent.wait(); return .text(#"{"op":0,"s":2,"t":"GUILD_MEMBERS_CHUNK","d":{"guild_id":"1","members":[],"chunk_index":0,"chunk_count":1,"nonce":"targeted"}}"#) },
+            { try await idle.wait(); return nil }
+        ], onSend: { event in
+            if event.opcode == 2 { identified.open() }
+            if event.opcode == 8 { sent.open() }
+        })
+        let fixture = try makeRuntime(sockets: [socket],
+            configuration: GatewayShardConfiguration(maximumReconnectAttempts: 0, maximumRequestKeys: 2))
+        let run = Task { try await fixture.shard.run() }
+        do {
+            try await ready.wait()
+            for nonce in ["unsent-a", "unsent-b"] {
+                let full = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                    query: "", limit: 0, nonce: nonce)
+                await #expect(throws: GatewayFailure.missingIntent) {
+                    try await fixture.shard.request(full)
+                }
+            }
+            let targeted = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                userIDs: [UserID(rawValue: 2)], nonce: "targeted")
+            let result = try await fixture.shard.request(targeted)
+            let sentMemberCommands = await socket.sent.filter { $0.opcode == 8 }.count
+            let snapshot = await fixture.shard.snapshot()
+            #expect(result.events.map(\.sequence) == [2])
+            #expect(sentMemberCommands == 1 && snapshot.pendingRequests == 0
+                && snapshot.retiredRequestKeys == 1)
+            await fixture.shard.stop()
+            try await run.value
+            #expect(await fixture.leases.retainedLeaseCount() == 0)
+            #expect(fixture.clock.pendingSleepCount == 0)
+        } catch {
+            await fixture.shard.stop()
+            _ = try? await run.value
+            throw error
+        }
+    }
+
+    /// Raw member keys denied for intent or shard routing remain reusable until
+    /// one valid adapter call begins on the same socket generation.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func rawPreflightDenialsReleaseNonce() async throws {
+        let identified = TestBarrier(), ready = TestBarrier(), idle = TestBarrier()
+        let socket = GatewayTestSocket(steps: [
+            { .text(#"{"op":10,"d":{"heartbeat_interval":10000}}"#) },
+            { try await identified.wait(); return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"wss://resume.discord.gg/"}}"#) },
+            { ready.open(); try await idle.wait(); return nil }
+        ], onSend: { if $0.opcode == 2 { identified.open() } })
+        let fixture = try makeRuntime(sockets: [socket],
+            configuration: GatewayShardConfiguration(maximumReconnectAttempts: 0, maximumRequestKeys: 1))
+        let run = Task { try await fixture.shard.run() }
+        do {
+            try await ready.wait()
+            let full = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                query: "", limit: 0, nonce: "reusable")
+            await #expect(throws: GatewayFailure.missingIntent) { try await fixture.shard.send(full) }
+            let wrong = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 4_194_304),
+                userIDs: [UserID(rawValue: 2)], nonce: "reusable")
+            await #expect(throws: GatewayFailure.invalidConfiguration) { try await fixture.shard.send(wrong) }
+            let before = await fixture.shard.snapshot()
+            #expect(before.pendingRequests == 0 && before.retiredRequestKeys == 0
+                && before.reservedRequestKeys == 0)
+            let valid = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                userIDs: [UserID(rawValue: 2)], nonce: "reusable")
+            try await fixture.shard.send(valid)
+            let after = await fixture.shard.snapshot()
+            #expect(await socket.sent.filter { $0.opcode == 8 }.count == 1)
+            #expect(after.pendingRequests == 0 && after.retiredRequestKeys == 1)
+            await fixture.shard.stop(); try await run.value
+            #expect(await fixture.leases.retainedLeaseCount() == 0)
+        } catch {
+            await fixture.shard.stop(); _ = try? await run.value
+            throw error
+        }
+    }
+
+    /// A local coordinator rate refusal is definitely pre-write, so the same
+    /// raw nonce can be used by a later admitted call without replacing the socket.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func rawRateDenialReleasesNonce() async throws {
+        let identified = TestBarrier(), ready = TestBarrier(), idle = TestBarrier()
+        let authority = GatewayCommandAdmissionProbe(mode: .limited)
+        let socket = GatewayTestSocket(steps: [
+            { .text(#"{"op":10,"d":{"heartbeat_interval":10000}}"#) },
+            { try await identified.wait(); return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"wss://resume.discord.gg/"}}"#) },
+            { ready.open(); try await idle.wait(); return nil }
+        ], onSend: { if $0.opcode == 2 { identified.open() } })
+        let fixture = try makeRuntime(sockets: [socket],
+            configuration: GatewayShardConfiguration(maximumReconnectAttempts: 0, maximumRequestKeys: 1),
+            commandCoordinator: authority)
+        let run = Task { try await fixture.shard.run() }
+        do {
+            try await ready.wait()
+            let command = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                userIDs: [UserID(rawValue: 2)], nonce: "rate")
+            await #expect(throws: GatewayFailure.commandRateLimited(retryAfter: .seconds(1))) {
+                try await fixture.shard.send(command)
+            }
+            #expect(await fixture.shard.snapshot().retiredRequestKeys == 0)
+            try await fixture.shard.send(command)
+            #expect(await socket.sent.filter { $0.opcode == 8 }.count == 1)
+            #expect(await fixture.shard.snapshot().retiredRequestKeys == 1)
+            await fixture.shard.stop(); try await run.value
+        } catch {
+            await fixture.shard.stop(); _ = try? await run.value
+            throw error
+        }
+    }
+
+    /// The rolling application cap refuses a reserved raw nonce before adapter
+    /// entry; after the exact window expires, that same nonce can be submitted.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func rawRollingCapDenialReleasesNonce() async throws {
+        let identified = TestBarrier(), ready = TestBarrier(), idle = TestBarrier()
+        let socket = GatewayTestSocket(steps: [
+            { .text(#"{"op":10,"d":{"heartbeat_interval":3600000}}"#) },
+            { try await identified.wait(); return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"wss://resume.discord.gg/"}}"#) },
+            { ready.open(); try await idle.wait(); return nil }
+        ], onSend: { if $0.opcode == 2 { identified.open() } })
+        let fixture = try makeRuntime(sockets: [socket],
+            configuration: GatewayShardConfiguration(maximumReconnectAttempts: 0,
+                leaseLifetime: .seconds(600), maximumRequestKeys: 1))
+        let run = Task { try await fixture.shard.run() }
+        do {
+            try await ready.wait()
+            let voice = try GatewayCommand.updateVoiceState(guildID: GuildID(rawValue: 1), channelID: nil)
+            for _ in 0..<109 { try await fixture.shard.send(voice) }
+            let member = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                userIDs: [UserID(rawValue: 2)], nonce: "rolling")
+            await #expect(throws: GatewayFailure.commandRateLimited(retryAfter: .seconds(60))) {
+                try await fixture.shard.send(member)
+            }
+            let denied = await fixture.shard.snapshot()
+            #expect(denied.pendingRequests == 0 && denied.reservedRequestKeys == 0
+                && denied.retiredRequestKeys == 0)
+            #expect(await socket.sent.filter { $0.opcode == 8 }.isEmpty)
+            try fixture.clock.advance(by: .seconds(60))
+            try await fixture.shard.send(member)
+            #expect(await socket.sent.filter { $0.opcode == 8 }.count == 1)
+            #expect(await fixture.shard.snapshot().retiredRequestKeys == 1)
+            await fixture.shard.stop(); try await run.value
+        } catch {
+            await fixture.shard.stop(); _ = try? await run.value
+            throw error
+        }
+    }
+
+    /// Cancellation during shared coordinator admission releases a raw reserved
+    /// key; no adapter call or socket-lifetime tombstone was possible yet.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func rawCancellationBeforeHandoffReleasesNonce() async throws {
+        let identified = TestBarrier(), ready = TestBarrier(), idle = TestBarrier()
+        let authority = GatewayCommandAdmissionProbe(mode: .hold)
+        let socket = GatewayTestSocket(steps: [
+            { .text(#"{"op":10,"d":{"heartbeat_interval":10000}}"#) },
+            { try await identified.wait(); return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"wss://resume.discord.gg/"}}"#) },
+            { ready.open(); try await idle.wait(); return nil }
+        ], onSend: { if $0.opcode == 2 { identified.open() } })
+        let fixture = try makeRuntime(sockets: [socket],
+            configuration: GatewayShardConfiguration(maximumReconnectAttempts: 0, maximumRequestKeys: 1),
+            commandCoordinator: authority)
+        let run = Task { try await fixture.shard.run() }
+        do {
+            try await ready.wait()
+            let command = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                userIDs: [UserID(rawValue: 2)], nonce: "cancel-before")
+            let denied = Task { try await fixture.shard.send(command) }
+            try await authority.entered.wait()
+            #expect(await fixture.shard.snapshot().reservedRequestKeys == 1)
+            denied.cancel()
+            await #expect(throws: CancellationError.self) { try await denied.value }
+            authority.release.open()
+            let before = await fixture.shard.snapshot()
+            #expect(before.reservedRequestKeys == 0 && before.retiredRequestKeys == 0)
+            try await fixture.shard.send(command)
+            #expect(await socket.sent.filter { $0.opcode == 8 }.count == 1)
+            #expect(await fixture.shard.snapshot().retiredRequestKeys == 1)
+            await fixture.shard.stop(); try await run.value
+        } catch {
+            authority.release.open()
+            await fixture.shard.stop(); _ = try? await run.value
+            throw error
+        }
+    }
+
+    /// Cancellation after the socket call begins retains the submitted raw
+    /// nonce and prevents the same key from claiming a later response.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func rawCancellationAfterHandoffRetiresNonce() async throws {
+        let identified = TestBarrier(), ready = TestBarrier(), idle = TestBarrier()
+        let uploadEntered = TestBarrier()
+        let upload = TestBarrier(onWaitScheduled: { uploadEntered.open() })
+        let socket = GatewayTestSocket(steps: [
+            { .text(#"{"op":10,"d":{"heartbeat_interval":10000}}"#) },
+            { try await identified.wait(); return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"wss://resume.discord.gg/"}}"#) },
+            { ready.open(); try await idle.wait(); return nil }
+        ], applicationSendGate: upload, onSend: { if $0.opcode == 2 { identified.open() } })
+        let fixture = try makeRuntime(sockets: [socket],
+            configuration: GatewayShardConfiguration(maximumReconnectAttempts: 0, maximumRequestKeys: 2))
+        let run = Task { try await fixture.shard.run() }
+        do {
+            try await ready.wait()
+            let command = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                userIDs: [UserID(rawValue: 2)], nonce: "cancel-after")
+            let sending = Task { try await fixture.shard.send(command) }
+            try await uploadEntered.wait()
+            #expect(await socket.sent.filter { $0.opcode == 8 }.count == 1)
+            #expect(await fixture.shard.snapshot().retiredRequestKeys == 1)
+            sending.cancel()
+            await #expect(throws: CancellationError.self) { try await sending.value }
+            await #expect(throws: GatewayFailure.requestConflict) { try await fixture.shard.send(command) }
+            upload.open()
+            await fixture.shard.stop(); try await run.value
+            #expect(upload.waitingCount == 0)
+        } catch {
+            upload.open()
+            await fixture.shard.stop(); _ = try? await run.value
+            throw error
+        }
+    }
+
+    /// A correlated reply arriving while the adapter's send completion is held
+    /// still resolves the submitted request exactly once and retires its nonce.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func correlatedReplyDuringSendUsesSubmittedKey() async throws {
+        let identified = TestBarrier(), ready = TestBarrier(), sent = TestBarrier(), idle = TestBarrier()
+        let uploadEntered = TestBarrier()
+        let upload = TestBarrier(onWaitScheduled: { uploadEntered.open() })
+        let socket = GatewayTestSocket(steps: [
+            { .text(#"{"op":10,"d":{"heartbeat_interval":10000}}"#) },
+            { try await identified.wait(); return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"wss://resume.discord.gg/"}}"#) },
+            { ready.open(); try await sent.wait(); return .text(#"{"op":0,"s":2,"t":"GUILD_MEMBERS_CHUNK","d":{"guild_id":"1","members":[],"chunk_index":0,"chunk_count":1,"nonce":"immediate"}}"#) },
+            { try await idle.wait(); return nil }
+        ], applicationSendGate: upload, onSend: { event in
+            if event.opcode == 2 { identified.open() }
+            if event.opcode == 8 { sent.open() }
+        })
+        let fixture = try makeRuntime(sockets: [socket],
+            configuration: GatewayShardConfiguration(maximumReconnectAttempts: 0, maximumRequestKeys: 1))
+        let run = Task { try await fixture.shard.run() }
+        do {
+            try await ready.wait()
+            #expect(await fixture.shard.drainEvents().map(\.name) == ["READY"])
+            let command = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                userIDs: [UserID(rawValue: 2)], nonce: "immediate")
+            let request = Task { try await fixture.shard.request(command) }
+            try await uploadEntered.wait()
+            let raw = try #require(try await fixture.shard.nextEvents())
+            #expect(raw.map(\.name) == ["GUILD_MEMBERS_CHUNK"])
+            let whileHeld = await fixture.shard.snapshot()
+            #expect(whileHeld.pendingRequests == 0 && whileHeld.retiredRequestKeys == 1)
+            upload.open()
+            let result = try await request.value
+            #expect(result.events.map(\.sequence) == [2])
+            #expect(await socket.sent.filter { $0.opcode == 8 }.count == 1)
+            await fixture.shard.stop(); try await run.value
+            #expect(fixture.clock.pendingSleepCount == 0)
+        } catch {
+            upload.open()
+            await fixture.shard.stop(); _ = try? await run.value
+            throw error
+        }
+    }
+
     /// Checks every documented opcode independently and preserves unknown future values exactly.
     @Test func opcodeDefinitions() {
         let definitions: [(GatewayOpcode, Int)] = [
@@ -354,4 +627,50 @@ struct GatewayCommandTests {
         #expect(mirror.children.first?.value as? Bool == true)
         #expect(command.serialized() == command.serialized())
     }
+}
+
+/// Scripted local command authority that denies or holds only its first application reservation.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private actor GatewayCommandAdmissionProbe: GatewayCommandCoordinator {
+    /// First-call outcome; later calls admit through the same authority instance.
+    enum Mode {
+        /// First reservation receives a local rate refusal.
+        case limited
+        /// First reservation waits on a cancellable coordinator gate.
+        case hold
+    }
+    private let mode: Mode
+    private var first = true
+    nonisolated let entered = TestBarrier()
+    nonisolated let release = TestBarrier()
+
+    /// Stores the one-shot admission behavior without starting work.
+    /// - Parameter mode: Local rate refusal or cancellation-aware coordinator hold.
+    init(mode: Mode) { self.mode = mode }
+
+    /// Checks routing and supplies the selected first-call result without touching the socket.
+    /// - Parameters:
+    ///   - command: Typed command with concrete guild routing.
+    ///   - shard: Active shard identity to validate.
+    /// - Returns: One local denial or an admitted operation.
+    /// - Throws: Cancellation, wrong shard or an interrupted held callback.
+    func reserve(_ command: GatewayCommand, for shard: ShardIdentity) async throws -> GatewayCommandAdmission {
+        try Task.checkCancellation()
+        guard command.guildIDs.allSatisfy({ shard.routes($0) }) else { throw GatewayFailure.invalidConfiguration }
+        if first {
+            first = false
+            switch mode {
+            case .limited: return .limited(retryAfter: .seconds(1))
+            case .hold: entered.open(); try await release.wait()
+            }
+        }
+        return .admitted
+    }
+
+    /// Ignores server rate metadata because this fixture supplies only local admission outcomes.
+    /// - Parameters:
+    ///   - opcode: Server opcode, unused by this closed local fixture.
+    ///   - guildID: Optional scope, unused.
+    ///   - retryAfter: Validated duration, unused.
+    func recordLimit(opcode: GatewayOpcode, guildID: GuildID?, retryAfter: Duration) async throws {}
 }

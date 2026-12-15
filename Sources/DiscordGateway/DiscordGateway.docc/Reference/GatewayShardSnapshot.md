@@ -13,8 +13,12 @@
 - ``DiscordGateway/GatewayShardSnapshot/hasResumableSession``
 - ``DiscordGateway/GatewayShardSnapshot/pendingRequests``
 - ``DiscordGateway/GatewayShardSnapshot/phase``
+- ``DiscordGateway/GatewayShardSnapshot/poisonedRequestScopes``
+- ``DiscordGateway/GatewayShardSnapshot/reservedRequestKeys``
+- ``DiscordGateway/GatewayShardSnapshot/retiredRequestKeys``
 - ``DiscordGateway/GatewayShardSnapshot/sequence``
 - ``DiscordGateway/GatewayShardSnapshot/socketGeneration``
+- ``DiscordGateway/GatewayShardSnapshot/submittedRequestKeys``
 
 ### Instance methods
 
