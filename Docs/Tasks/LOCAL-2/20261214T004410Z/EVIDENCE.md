@@ -1332,6 +1332,14 @@ RespondingToInteractions DocC guide and the changelog draft record the behavior.
 passed before staging. Full local and documentation gates, independent review,
 Linux, hosted and native-device qualification remain for the checkpoint owner.
 
+The next full interaction-lifecycle selector exposed one stale T05 test expectation:
+the public custom sink's bare `DiscordError.validation` had been treated as a
+definite no-send, despite supplying no submission proof. The conservative T05
+contract leaves that case indeterminate. `initialFailureEvidence` now expects
+indeterminate for this custom-sink arm and checks that a second callback and
+continuation are blocked. This test alignment is separate from T06's claimed
+auto-defer race and was checked with the `initialFailureEvidence` selector.
+
 ### T05 normal Gateway adapter coverage correction
 
 An independent read-only inspection of sealed T05 `7850750b0c4e69f12d72d1b0d775ce79b4a3a536`

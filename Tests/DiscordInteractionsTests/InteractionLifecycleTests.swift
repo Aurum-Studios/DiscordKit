@@ -276,7 +276,7 @@ import Testing
     }
 
     /// Only explicit no-send or complete API rejection evidence reopens the acknowledgement slot.
-    /// - Parameter variant: Explicit no-send, 400 API rejection, local validation, or ambiguous failures.
+    /// - Parameter variant: Explicit no-send, 400 API rejection, unproven custom validation, or ambiguous failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: 0..<6) func initialFailureEvidence(variant: Int) async throws {
         let failure: any Error
@@ -290,9 +290,9 @@ import Testing
         }
         let fixture = try LifecycleFixture(sink: InteractionResponseSink(initial: { _, _ in throw failure }))
         await #expect(throws: (any Error).self) { try await fixture.responder.deferResponse() }
-        #expect(await fixture.responder.snapshot() == (variant < 3 ? .pending : .indeterminate))
+        #expect(await fixture.responder.snapshot() == (variant < 2 ? .pending : .indeterminate))
         #expect(await fixture.admission.snapshot().activeCount == 0)
-        if variant >= 3 {
+        if variant >= 2 {
             await #expect(throws: InteractionLifecycleError.indeterminateAcknowledgement) { try await fixture.responder.deferResponse() }
             await #expect(throws: InteractionLifecycleError.indeterminateAcknowledgement) {
                 try await fixture.responder.followup(InteractionMessageCreate(content: .value("unsafe")))
