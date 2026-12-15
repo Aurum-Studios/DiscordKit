@@ -86,11 +86,14 @@ private struct RecoverySecretError: Error, Sendable, CustomStringConvertible {
 private final class RecoveryEvidence: @unchecked Sendable {
     let observed = TestBarrier(), succeeded = TestBarrier(), eventDelivered = TestBarrier()
     let entered = TestBarrier(), blocked = TestBarrier()
+    let readFinished = TestBarrier()
     private let lock = NSLock()
     private var diagnostics: [BotFailureDiagnostic] = []
     private var failureRuns = 0
     private var successRuns = 0
     private var responseState: InteractionResponseState?
+    private var readSuccesses = 0
+    private var deletes = 0
 
     /// Retains at most four immutable diagnostics; the callback receives no interaction or original error.
     /// - Parameter diagnostic: Already sanitized closed library evidence.
@@ -109,17 +112,91 @@ private final class RecoveryEvidence: @unchecked Sendable {
     /// Records a successful next invocation before opening the cooperative assertion gate.
     func successfulHandlerFinished() { lock.withLock { successRuns += 1 }; succeeded.open() }
 
+    /// Records completed shared read subscribers and the one successful unrelated mutation.
+    /// - Parameters:
+    ///   - reads: Number of validated current-user results.
+    ///   - deletes: Number of successful message deletions.
+    func recordReads(_ reads: Int, deletes: Int) {
+        lock.withLock { readSuccesses = reads; self.deletes = deletes }
+        readFinished.open()
+    }
+
     /// Returns finite typed observations without rendering unknown errors.
     /// - Returns: Diagnostic values, execution counts and acknowledgement state.
     func snapshot() -> (diagnostics: [BotFailureDiagnostic], failures: Int, successes: Int,
-                        state: InteractionResponseState?) {
-        lock.withLock { (diagnostics, failureRuns, successRuns, responseState) }
+                        state: InteractionResponseState?, readSuccesses: Int, deletes: Int) {
+        lock.withLock { (diagnostics, failureRuns, successRuns, responseState, readSuccesses, deletes) }
     }
 }
 
 /// Uses a real client's private receipt boundary and one open synthetic socket, without live Discord.
 @Suite("Recoverable Gateway invocations", .timeLimit(.minutes(1)))
 struct RecoveryTests {
+    /// Two acknowledged current-user subscribers survive a message DELETE on one live runtime.
+    /// - Throws: Unexpected transport, response, command, or joined-shutdown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func messageDeleteDoesNotCancelCurrentUser() async throws {
+        let fixture = try RecoveryFixture(mode: .handler, terminalMode: "messageDeleteRead")
+        let runtime = try fixture.runtime(), owner = Task { try await runtime.run() }
+        fixture.socket.release(0)
+        try await fixture.evidence.readFinished.wait()
+        let result = fixture.evidence.snapshot()
+        #expect(result.readSuccesses == 2 && result.deletes == 1)
+        #expect(result.diagnostics.isEmpty)
+        #expect(await fixture.botHTTP.executionCount == 3)
+        let running = await runtime.phase == .running
+        #expect(running)
+        guard result.readSuccesses == 2, result.deletes == 1, running else {
+            _ = try? await runtime.shutdown()
+            _ = try? await owner.value
+            await fixture.expectEmpty()
+            return
+        }
+        #expect(await fixture.client.snapshot().ready)
+        fixture.socket.release(1)
+        try await fixture.evidence.succeeded.wait()
+        #expect(fixture.evidence.snapshot().successes == 1)
+        #expect(await fixture.initialHTTP.executionCount == 2)
+        #expect(await fixture.transport.connections == 1)
+        try await runtime.shutdown()
+        try await owner.value
+        await fixture.expectEmpty()
+    }
+
+    /// An explicitly superseded handler ends locally and the same host serves the next command.
+    /// - Throws: Unexpected fixture, diagnostic, or joined-shutdown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func supersededReadKeepsRuntimeRunning() async throws {
+        let fixture = try RecoveryFixture(mode: .handler, terminalMode: "supersededRead")
+        let runtime = try fixture.runtime(), owner = Task { try await runtime.run() }
+        fixture.socket.release(0)
+        try await fixture.evidence.observed.wait()
+        #expect(fixture.evidence.snapshot().diagnostics.map(\.category) == [.httpReadSuperseded])
+        #expect(await runtime.phase == .running)
+        #expect(await fixture.client.snapshot().ready)
+        fixture.socket.release(1)
+        try await fixture.evidence.succeeded.wait()
+        #expect(fixture.evidence.snapshot().successes == 1)
+        #expect(await fixture.initialHTTP.executionCount == 1)
+        #expect(await fixture.transport.connections == 1)
+        try await runtime.shutdown()
+        try await owner.value
+        await fixture.expectEmpty()
+    }
+
+    /// The default fail-fast policy keeps a superseded handler terminal to the runtime owner.
+    /// - Throws: Unexpected fixture or a missing joined terminal failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func failFastReadSupersessionStopsRuntime() async throws {
+        let fixture = try RecoveryFixture(mode: .handler, terminalMode: "supersededRead", failFast: true)
+        let runtime = try fixture.runtime(), owner = Task { try await runtime.run() }
+        fixture.socket.release(0)
+        await #expect(throws: (any Error).self) { try await owner.value }
+        #expect(fixture.evidence.snapshot().diagnostics.map(\.category).contains(.httpReadSuperseded))
+        #expect(await runtime.phase != .running)
+        await fixture.expectEmpty()
+    }
+
     /// Deadline-aware recovery keeps an uncertain first callback single-use while the next command proceeds.
     /// - Throws: Scripted initial transport or joined runtime failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -211,7 +288,8 @@ struct RecoveryTests {
     @Test(arguments: ["application", "malformed", "malformedRoute", "untrusted", "preparation", "overflow", "cancellation",
                       "discordCancellation", "closedRateOwner", "lostRateAuthority", "invalidRateOwner",
                       "gatewayOwner", "eventContinuity", "clientOwner", "responseOwner", "shardAuthority",
-                      "transportOwner", "invalidTransportOwner", "concurrentTransportOwner", "exhaustedTransportOwner"])
+                      "transportOwner", "invalidTransportOwner", "concurrentTransportOwner", "exhaustedTransportOwner",
+                      "closedReadOwner"])
     func recoveryKeepsSecurityAndOwnerFailuresTerminal(_ mode: String) async throws {
         let fixture = try RecoveryFixture(mode: .handler, terminalMode: mode)
         try await fixture.adapter.prepare(client: fixture.client)
@@ -419,22 +497,40 @@ private struct RecoveryFixture {
     let leases: InProcessShardLeaseStore<ManualClock>
     let client: DiscordClient<ManualClock, InProcessShardLeaseStore<ManualClock>>
     let adapter: GatewayInteractionAdapter<ManualClock>
+    let readStarted = TestBarrier()
+    let readGate = TestBarrier()
+    let readCoalescer = RequestCoalescer()
 
     /// Creates only inert bounded owners; the explicit runtime starts discovery and command execution.
     /// - Parameters:
     ///   - mode: Invocation failure to inject into the first command.
-    ///   - terminalMode: Optional security/owner gate, used only by direct admission regression tests.
+    ///   - terminalMode: Optional security, owner, or scoped-read control selected by the caller.
     ///   - secondaryStore: Optional authority that rejects release/completion after primary failure.
     ///   - secondaryContinuation: Whether the failing authority belongs to continuations, default initial.
+    ///   - failFast: Whether explicit read supersession remains terminal under the default policy.
     /// - Throws: Invalid fixture or production finite configuration.
     init(mode: RecoveryMode, terminalMode: String? = nil, secondaryStore: RecoverySecondaryFailureStore? = nil,
-         secondaryContinuation: Bool = false, deadlinePolicy: Bool = false) throws {
+         secondaryContinuation: Bool = false, deadlinePolicy: Bool = false, failFast: Bool = false) throws {
         let clock = self.clock, evidence = self.evidence, responseBodies = self.responseBodies
+        let readStarted = self.readStarted, readGate = self.readGate, readCoalescer = self.readCoalescer
         socket = RecoverySocket(firstName: mode == .staleCommand ? "stale" : "failure")
         transport = RecoveryTransport(socket: socket)
-        botHTTP = try ScriptedHTTPTransport(steps: [{ _ in
+        var botSteps: [ScriptedHTTPTransport.Step] = [{ _ in
             try Self.response(#"{"url":"wss://gateway.discord.gg/?RECOVERY_URL_SECRET","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#)
-        }])
+        }]
+        if terminalMode == "messageDeleteRead" {
+            botSteps.append { request in
+                #expect(request.method == "GET" && request.url.path == "/api/v10/users/@me")
+                readStarted.open()
+                try await readGate.wait()
+                return try Self.response(#"{"id":"42","username":"bot","discriminator":"0","global_name":null,"avatar":null}"#)
+            }
+            botSteps.append { request in
+                #expect(request.method == "DELETE" && request.url.path == "/api/v10/channels/1/messages/2")
+                return HTTPResponse(status: 204)
+            }
+        }
+        botHTTP = try ScriptedHTTPTransport(steps: botSteps)
         var initialSteps: [ScriptedHTTPTransport.Step] = []
         if mode.failedInitialCount > 0 {
             initialSteps.append { _ in
@@ -450,6 +546,9 @@ private struct RecoveryFixture {
                 }
                 return try Self.response("", status: 204)
             }
+        }
+        if terminalMode == "messageDeleteRead" {
+            initialSteps.append { _ in try Self.response("", status: 204) }
         }
         initialSteps.append { _ in try Self.response("", status: 204) }
         initialHTTP = try ScriptedHTTPTransport(steps: initialSteps)
@@ -472,7 +571,8 @@ private struct RecoveryFixture {
         budget = try ClientResourceBudget()
         leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 1)
         let bot = RESTClient(credential: .bot(try BotToken("RECOVERY_BOT_SECRET")), identity: RateLimitIdentity(),
-            transport: botHTTP, coordinator: RateLimitCoordinator(clock: clock), clock: clock)
+            transport: botHTTP, coordinator: RateLimitCoordinator(clock: clock), clock: clock,
+            coalescer: terminalMode == "messageDeleteRead" ? readCoalescer : nil)
         let failedIdentity = RateLimitIdentity(), successIdentity = RateLimitIdentity()
         let responseIdentity: @Sendable (Interaction) -> RateLimitIdentity = {
             $0.id.rawValue == 3 ? successIdentity : failedIdentity
@@ -498,8 +598,23 @@ private struct RecoveryFixture {
         let failed = try CommandRoute(key: .command(name: "failure"), prepare: { context in
             if terminalMode == "preparation" { throw DiscordError.validation(.invalidValue) }
             return {
-                evidence.failedHandlerEntered()
+                if terminalMode != "messageDeleteRead" { evidence.failedHandlerEntered() }
                 do {
+                    if terminalMode == "messageDeleteRead" {
+                        defer { readGate.open(); evidence.readFinished.open() }
+                        try await context.responder.reply(InteractionMessageCreate(content: .value("ready")))
+                        let endpoint = try UserEndpoints.current()
+                        async let firstUser = bot.execute(endpoint)
+                        while await readCoalescer.snapshot().waiters < 1 { try Task.checkCancellation(); await Task.yield() }
+                        try await readStarted.wait()
+                        async let secondUser = bot.execute(endpoint)
+                        while await readCoalescer.snapshot().waiters < 2 { try Task.checkCancellation(); await Task.yield() }
+                        _ = try await bot.execute(MessageEndpoints.delete(channelID: .init(rawValue: 1), messageID: .init(rawValue: 2)))
+                        readGate.open()
+                        let one = try await firstUser, two = try await secondUser
+                        evidence.recordReads([one, two].filter { $0.id.rawValue == 42 }.count, deletes: 1)
+                        return
+                    }
                     if terminalMode == "cancellation" { throw CancellationError() }
                     if terminalMode == "discordCancellation" { throw DiscordError.cancelled }
                     if terminalMode == "closedRateOwner" { throw RateLimitFailure.closed }
@@ -514,6 +629,8 @@ private struct RecoveryFixture {
                     if terminalMode == "invalidTransportOwner" { throw TransportFailure.invalidLimit }
                     if terminalMode == "concurrentTransportOwner" { throw TransportFailure.concurrentRead }
                     if terminalMode == "exhaustedTransportOwner" { throw TransportFailure.scriptExhausted }
+                    if terminalMode == "closedReadOwner" { throw HTTPReadFailure.closed }
+                    if terminalMode == "supersededRead" { throw HTTPReadFailure.superseded }
                     if terminalMode == "blocked" || terminalMode == "queuedFailure" { try await evidence.blocked.wait() }
                     switch mode {
                     case .handler, .staleCommand: throw RecoverySecretError()
@@ -555,12 +672,12 @@ private struct RecoveryFixture {
                 services: services, clock: clock, admission: admission, authority: handlerAuthority,
                 maximumPendingInteractions: 4, maximumConcurrentHandlers: 1, serializesPerShard: false,
                 deadlinePolicy: .init(maximumInitialHandlers: 1),
-                failurePolicy: .continueInvocations, failureObserver: { evidence.observe($0) })
+                failurePolicy: failFast ? .failFast : .continueInvocations, failureObserver: { evidence.observe($0) })
         } else {
             adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
                 services: services, clock: clock, admission: admission, authority: handlerAuthority,
                 maximumPendingInteractions: 4, maximumConcurrentHandlers: 1,
-                failurePolicy: .continueInvocations, failureObserver: { evidence.observe($0) })
+                failurePolicy: failFast ? .failFast : .continueInvocations, failureObserver: { evidence.observe($0) })
         }
     }
 

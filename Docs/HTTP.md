@@ -288,6 +288,11 @@ total and 256 per flight. One cancelled subscriber leaves others intact; the fin
 subscriber cancels and awaits exchange cleanup. Shared flights have a bounded client
 exchange deadline independent of subscriber deadlines. Close awaits owned tasks;
 there are no permanently running background loops.
+Scoped invalidation matches bounded flight tags and returns `HTTPReadFailure.superseded`
+to affected subscribers before cancelling their shared exchange. Disjoint tagged
+reads in the same identity and reads in other identities continue. Empty read tags
+are unknown dependencies; empty invalidation is broad. Retired physical work
+remains charged and joined, so a late completion cannot replace a newer flight.
 
 `ReadCache` is opt-in per descriptor TTL and per injected owner. Defaults are 256
 entries/4 MiB payload total and 64 entries/1 MiB payload per identity. LRU eviction,
@@ -298,6 +303,8 @@ implemented. These conservative private-cache rules follow
 [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html). Cache
 entries never retain HTTP failures as absence. Successful local writes invalidate
 declared tags; observed visibility/scope changes require explicit invalidation.
+Untagged entries are conservatively affected by every tagged change. A global
+revision fence prevents stale insertion across cache and flight actor handoff.
 TTL bounds staleness from unobserved external changes. Every key is capped at 128 KiB,
 and invalidation metadata at 128 tags/64 KiB per entry; payload byte counters exclude
 that separately bounded metadata and Swift allocator/index overhead.

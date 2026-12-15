@@ -266,7 +266,9 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                         let subscriber = self.intervals?.begin(.httpSubscriber, stage: .subscriber)
                         let data: Data
                         do {
-                            data = try await coalescer.run(key: key) { try await operation().data }
+                            data = try await coalescer.run(key: key, tags: endpoint.readPolicy?.tags ?? []) {
+                                try await operation().data
+                            }
                             if let timing = self.timing, let subscriberStarted {
                                 timing.record(.httpCoalescedSubscriber, since: subscriberStarted)
                             }
@@ -306,11 +308,15 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
 
     /// Invalidates observed permission, visibility or credential-scope changes and awaits old reads.
     /// - Parameter tags: Matching cache tags, or empty to remove all snapshots for this scope.
-    /// TTL alone cannot detect unobserved external changes. Existing coalesced readers cancel.
+    /// TTL alone cannot detect unobserved external changes. Matching coalesced readers
+    /// receive explicit supersession after the cache revision is fenced.
     public func invalidate(tags: Set<String> = []) async {
         DiscordLog.makeLogger("http.cache").debug("REST read scope invalidation started", metadata: ["dk.event": "http.cache.invalidation.started", "dk.tags": .stringConvertible(tags.count)])
         await cache?.invalidate(identity: identity, tags: tags)
-        await coalescer?.invalidate(identity: identity)
+        await coalescer?.invalidate(identity: identity, tags: tags)
+        // A new exchange can begin between these actors. Fence any insertion it
+        // made while an old, cancellation-insensitive flight was being joined.
+        await cache?.invalidate(identity: identity, tags: tags)
         DiscordLog.makeLogger("http.cache").trace("REST read scope invalidation completed", metadata: ["dk.event": "http.cache.invalidation.completed"])
     }
 

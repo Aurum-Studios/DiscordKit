@@ -176,12 +176,13 @@ public actor ReadCache<C: Clock> where C.Duration == Duration {
     /// - Parameters:
     ///   - identity: Scope whose visibility or local state changed.
     ///   - tags: Intersecting endpoint tags; empty invalidates every scoped representation.
+    /// Untagged retained reads have unknown dependencies and are invalidated by any scoped change.
     public func invalidate(identity: RateLimitIdentity, tags: Set<String> = []) {
         revision &+= 1
         var key = identities[identity]?.oldest
         while let current = key, let entry = entries[current] {
             key = entry.identityNext
-            if tags.isEmpty || !entry.tags.isDisjoint(with: tags) { remove(current) }
+            if tags.isEmpty || entry.tags.isEmpty || !entry.tags.isDisjoint(with: tags) { remove(current) }
         }
     }
 

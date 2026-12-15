@@ -19,6 +19,12 @@ token windows end only that invocation. Recovery sends no response, retries no
 operation, refreshes no token and never repeats a handler. An indeterminate callback
 remains indeterminate; confirmed deferral retains the existing responder state.
 Applications reconcile possible side effects explicitly.
+An explicit ``HTTPReadFailure/superseded`` from a matched handler or response
+operation is one invocation's failure under `.continueInvocations`. Its fixed
+`http_read.superseded` diagnostic contains no read key, tags or credential.
+The host can serve the next command on the same live owner. Real caller
+cancellation, closed read ownership and other terminal owner failures still stop
+the supervised runtime; `.failFast` also stops on supersession.
 Deadline-aware admission counts an expired, stale or unsupported private input
 without invoking a handler. Its one refusal slot still uses the original
 callback deadline and cannot reply twice after an uncertain send. An initial

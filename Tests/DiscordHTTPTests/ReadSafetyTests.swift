@@ -12,6 +12,133 @@ import Testing
 
 /// Regressions for cache freshness, cancellation publication and mutation uncertainty.
 @Suite(.timeLimit(.minutes(1))) struct ReadSafetyTests {
+    /// An unrelated successful DELETE leaves both subscribers to a current-user read live.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func messageDeleteDoesNotCancelCurrentUser() async throws {
+        let gate = TestBarrier()
+        let clock = ManualClock()
+        let identity = RateLimitIdentity()
+        let coalescer = RequestCoalescer()
+        let transport = try ScriptedHTTPTransport(steps: [
+            { request in
+                #expect(request.method == "GET")
+                try await gate.wait()
+                return HTTPResponse(status: 200, body: try RequestBody(bytes: Data("user".utf8), contentType: "text/plain").makeStream())
+            },
+            { request in
+                #expect(request.method == "DELETE")
+                return HTTPResponse(status: 204)
+            }
+        ])
+        let client = RESTClient(credential: .bot(try BotToken("synthetic")), identity: identity,
+            transport: transport, coordinator: RateLimitCoordinator(clock: clock), clock: clock,
+            coalescer: coalescer)
+        let current = try Endpoint(method: "GET", path: ["users", "@me"], authentication: .bot,
+            retrySafety: .safe, readPolicy: .init(tags: ["user-catalog"]), decode: { $0 })
+        let first = Task { try await client.execute(current) }
+        while await coalescer.snapshot().waiters < 1 { try Task.checkCancellation(); await Task.yield() }
+        let second = Task { try await client.execute(current) }
+        while await coalescer.snapshot().waiters < 2 { try Task.checkCancellation(); await Task.yield() }
+        _ = try await client.execute(MessageEndpoints.delete(channelID: .init(rawValue: 1), messageID: .init(rawValue: 2)))
+        gate.open()
+        let values = try await [first.value, second.value]
+        #expect(values == [Data("user".utf8), Data("user".utf8)])
+        #expect(await transport.executionCount == 2)
+        #expect(await coalescer.snapshot().flights == 0)
+        #expect(await coalescer.snapshot().waiters == 0)
+    }
+
+    /// Retired work keeps its capacity until join and cannot erase a same-key replacement.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func supersededLateCompletionCannotReplaceNewFlight() async throws {
+        let identity = RateLimitIdentity()
+        let key = HTTPReadKey(identity: identity, representation: "catalog")
+        let coalescer = RequestCoalescer(maximumFlights: 2)
+        let oldGate = UncancellableReadGate(), newGate = UncancellableReadGate()
+        let old = Task { try await coalescer.run(key: key, tags: ["catalog"]) {
+            await oldGate.wait(); return Data("old".utf8)
+        } }
+        while await coalescer.snapshot().waiters < 1 { try Task.checkCancellation(); await Task.yield() }
+        let invalidation = Task { await coalescer.invalidate(identity: identity, tags: ["catalog"]) }
+        await #expect(throws: HTTPReadFailure.superseded) { try await old.value }
+        #expect(await coalescer.snapshot().flights == 1)
+        #expect(await coalescer.snapshot().waiters == 0)
+        let replacement = Task { try await coalescer.run(key: key, tags: ["catalog"]) {
+            await newGate.wait(); return Data("new".utf8)
+        } }
+        while await coalescer.snapshot().waiters < 1 { try Task.checkCancellation(); await Task.yield() }
+        await oldGate.open()
+        await invalidation.value
+        #expect(await coalescer.snapshot().flights == 1)
+        #expect(await coalescer.snapshot().waiters == 1)
+        await newGate.open()
+        #expect(try await replacement.value == Data("new".utf8))
+        #expect(await coalescer.snapshot().flights == 0)
+
+        let bounded = RequestCoalescer(maximumFlights: 1)
+        let held = UncancellableReadGate()
+        let first = Task { try await bounded.run(key: key, tags: ["catalog"]) {
+            await held.wait(); return Data()
+        } }
+        while await bounded.snapshot().waiters < 1 { try Task.checkCancellation(); await Task.yield() }
+        let retiring = Task { await bounded.invalidate(identity: identity, tags: ["catalog"]) }
+        await #expect(throws: HTTPReadFailure.superseded) { try await first.value }
+        await #expect(throws: HTTPReadFailure.capacityExceeded) {
+            try await bounded.run(key: key, tags: ["catalog"]) { Data() }
+        }
+        await held.open()
+        await retiring.value
+        #expect(try await bounded.run(key: key, tags: ["catalog"]) { Data([1]) } == Data([1]))
+    }
+
+    /// A real caller cancellation remains cancellation when it races a tagged invalidation.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func subscriberCancellationWinsSupersessionRace() async throws {
+        let coalescer = RequestCoalescer()
+        let identity = RateLimitIdentity(), key = HTTPReadKey(identity: identity, representation: "cancel-race")
+        let gate = UncancellableReadGate()
+        let read = Task { try await coalescer.run(key: key, tags: ["message"]) {
+            await gate.wait(); return Data()
+        } }
+        while await coalescer.snapshot().waiters == 0 { try Task.checkCancellation(); await Task.yield() }
+        read.cancel()
+        let invalidation = Task { await coalescer.invalidate(identity: identity, tags: ["message"]) }
+        await gate.open()
+        await #expect(throws: CancellationError.self) { try await read.value }
+        await invalidation.value
+        #expect(await coalescer.snapshot().flights == 0)
+        #expect(await coalescer.snapshot().waiters == 0)
+    }
+
+    /// A held tagged response cannot leave completed stale bytes after invalidation joins it.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func joinedSupersessionLeavesNoCompletedCacheEntry() async throws {
+        let clock = ManualClock(), identity = RateLimitIdentity()
+        let cache = ReadCache(clock: clock), coalescer = RequestCoalescer()
+        let entered = TestBarrier(), gate = UncancellableReadGate()
+        let transport = try ScriptedHTTPTransport(steps: [
+            { _ in
+                entered.open()
+                await gate.wait()
+                return HTTPResponse(status: 200, body: try RequestBody(bytes: Data("old".utf8), contentType: "text/plain").makeStream())
+            }
+        ])
+        let client = RESTClient(credential: .none, identity: identity, transport: transport,
+            coordinator: RateLimitCoordinator(clock: clock), clock: clock, cache: cache, coalescer: coalescer)
+        let endpoint = try Endpoint(method: "GET", path: ["held-cache"], authentication: .none,
+            retrySafety: .safe, readPolicy: .init(timeToLive: .seconds(30), tags: ["catalog"]), decode: { $0 })
+        let read = Task { try await client.execute(endpoint) }
+        while await coalescer.snapshot().waiters == 0 { try Task.checkCancellation(); await Task.yield() }
+        try await entered.wait()
+        let invalidation = Task { await client.invalidate(tags: ["catalog"]) }
+        await #expect(throws: HTTPReadFailure.superseded) { try await read.value }
+        #expect(await coalescer.snapshot().flights == 1)
+        await gate.open()
+        await invalidation.value
+        #expect(await coalescer.snapshot().flights == 0)
+        #expect(await cache.snapshot().entries == 0)
+        #expect(await transport.executionCount == 1)
+    }
     /// Builds an explicitly eligible byte read and sends exactly one scripted response.
     /// - Parameters:
     ///   - headers: Server cache directives whose retention effect is under test.

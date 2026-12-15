@@ -198,6 +198,9 @@ struct DiagnosticTests {
         let cases: [(any Error, BotFailureCategory)] = [
             (CancellationError(), .cancelled),
             (DiscordError.cancelled, .cancelled),
+            (HTTPReadFailure.superseded, .httpReadSuperseded),
+            (HTTPReadFailure.closed, .httpReadClosed),
+            (HTTPReadFailure.capacityExceeded, .httpReadCapacityExceeded),
             (DiscordError.validation(.emptyCredential), .validationEmptyCredential),
             (DiscordError.validation(.invalidCredential), .validationInvalidCredential),
             (DiscordError.validation(.invalidValue), .validationInvalidValue),
@@ -341,6 +344,8 @@ struct DiagnosticTests {
             (GatewayEventDeliveryFailure.resynchronizationRequired, .events, .publicSubscription, .eventDeliveryResynchronizationRequired),
             (GatewayFailure.disconnected, .wire, .wire, .gatewayDisconnected),
             (GatewayFailure.retryLimitExceeded, .client, .client, .gatewayRetryLimitExceeded),
+            (HTTPReadFailure.superseded, .handler, .handler, .httpReadSuperseded),
+            (HTTPReadFailure.closed, .handler, .handler, .httpReadClosed),
         ]
         for (error, observed, stage, category) in cases {
             let diagnostic = BotFailureDiagnostic(classifying: error, stage: observed)

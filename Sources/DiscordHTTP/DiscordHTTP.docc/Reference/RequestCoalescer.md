@@ -12,7 +12,9 @@
 
 - ``DiscordHTTP/RequestCoalescer/close()``
 - ``DiscordHTTP/RequestCoalescer/invalidate(identity:)``
+- ``DiscordHTTP/RequestCoalescer/invalidate(identity:tags:)``
 - ``DiscordHTTP/RequestCoalescer/run(key:operation:)``
+- ``DiscordHTTP/RequestCoalescer/run(key:tags:operation:)``
 - ``DiscordHTTP/RequestCoalescer/snapshot()``
 
 ## See Also

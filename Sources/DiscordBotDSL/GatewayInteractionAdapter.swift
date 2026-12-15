@@ -954,6 +954,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         if error is CancellationError { return false }
         if let failure = error as? DiscordError, failure == .cancelled { return false }
         if stage == .preparation { return false }
+        if let failure = error as? HTTPReadFailure, failure == .closed { return false }
         if let failure = error as? GatewayInteractionFailure { return failure == .unmatchedCommand }
         if error is GatewayFailure || error is GatewayEventDeliveryFailure || error is ClientFailure ||
             error is BotRuntimeFailure || error is BotRuntimeFailures || error is ShardOwnershipFailure ||

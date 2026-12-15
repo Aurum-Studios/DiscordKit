@@ -38,6 +38,10 @@ public enum BotFailureCategory: String, Sendable, CaseIterable {
     case unclassified
     case cancelled
     case api
+    /// An eligible read was displaced by a successful local mutation or explicit scope change.
+    case httpReadSuperseded = "http_read.superseded"
+    case httpReadClosed = "http_read.closed"
+    case httpReadCapacityExceeded = "http_read.capacity_exceeded"
     case validationEmptyCredential = "validation.empty_credential"
     case validationInvalidCredential = "validation.invalid_credential"
     case validationInvalidValue = "validation.invalid_value"
@@ -171,6 +175,12 @@ public struct BotFailureDiagnostic: Sendable, Equatable {
         let category: BotFailureCategory
         switch error {
         case is CancellationError: category = .cancelled
+        case let failure as HTTPReadFailure:
+            switch failure {
+            case .superseded: category = .httpReadSuperseded
+            case .closed: category = .httpReadClosed
+            case .capacityExceeded: category = .httpReadCapacityExceeded
+            }
         case let failure as APIResponseError:
             category = .api; status = failure.status; code = failure.code
         case let failure as DiscordError:

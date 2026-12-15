@@ -91,6 +91,14 @@ A deadline bounds admission, backoff, transport and body EOF. An expiry or cance
 ### Opt into reuse with exact authorization scope
 
 ``RequestCoalescer`` shares one eligible in-flight read among subscribers. Cancelling one subscriber preserves others; the final subscriber cancels and awaits the exchange. A shared flight has a finite exchange lifetime independent of one subscriber's shorter deadline.
+Each flight carries the endpoint's bounded resource tags. A successful local write
+supersedes only intersecting reads in the same authorization identity. Empty or
+over-budget read tags mean unknown dependencies and are affected by every scoped
+invalidation; empty invalidation affects every read in that identity. A superseded
+subscriber receives ``HTTPReadFailure/superseded`` after its flight is detached,
+while the old physical exchange remains capacity charged until it finishes. Caller
+cancellation and coalescer close retain their distinct outcomes. Mutations are never
+replayed to recover a displaced read.
 
 ``ReadCache`` stores successful response bytes only when a descriptor supplies a TTL and the host injects a cache. GET alone does not enable reuse. Keys include opaque authorization identity, path, ordered queries, representation, response type and relevant execution/freshness bounds. Streaming bodies cannot enter reuse keys. Share reuse owners only across clients with the same authorization interpretation and transport backend.
 
@@ -99,6 +107,10 @@ The default coalescer caps 128 flights and 1,024 subscribers in aggregate. The d
 ### Invalidate when observations change
 
 Successful local writes invalidate declared tags. Explicitly invalidate when permissions, credentials, visibility or externally observed state changes. Rotate read scope on credential changes. TTL bounds unobserved staleness, and cached bytes never prove current authorization. HTTP response caching and DiscordCache entity projections have distinct ownership and invalidation policies.
+Completed untagged entries also have unknown dependencies and are removed by any
+tagged change in their identity. Cache revision fencing remains global: an unrelated
+invalidation can conservatively decline an in-progress cache insertion without
+cancelling that caller's live read.
 
 ### Test request reduction and failure boundaries
 
