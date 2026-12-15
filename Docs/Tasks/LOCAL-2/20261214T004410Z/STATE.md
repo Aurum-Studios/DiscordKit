@@ -327,3 +327,9 @@ through the explicit deadline policy. Keep this worktree and compatible build
 reuse through T09 and independent checkpoint review. No Phase 3, tracker,
 provider, push, integration, publication, deployment, consumer or release
 work is included in this local step.
+
+The exact tested T07 product is `40295b2c95e4d77a5597c29eab6cd4a9ee8dbbf6`
+(tree `517af2423424c82442f8524b8bbdc2a3eae3747c`), with the required
+three-suite selector rerun successfully on that clean commit. Its
+[revision-bound evidence](EVIDENCE.md#exact-t07-product-receipt) is a
+records-only descendant; T08 begins from that descendant after this handoff.

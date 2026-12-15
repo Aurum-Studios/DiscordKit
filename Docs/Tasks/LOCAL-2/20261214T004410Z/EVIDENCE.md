@@ -1483,3 +1483,16 @@ The T07-owned merged archive (253 MiB) was inspected and released after the
 strict build. The compatible checkout-local `.build` root is retained at 2.0
 GiB for the next authorized Phase 2 task; 283 GiB remained free on the shared
 filesystem. No unknown or other task's cache was removed.
+
+### Exact T07 product receipt
+
+The coherent T07 product, test, guide and first evidence commit is
+`40295b2c95e4d77a5597c29eab6cd4a9ee8dbbf6` (tree
+`517af2423424c82442f8524b8bbdc2a3eae3747c`), directly after verified
+predecessor `38d89894b6b263bfef49e5d9a90451bece4ce1d9`. The worktree
+was clean at that SHA. The exact three-suite selector above was rerun on this
+committed revision and passed **25 tests in three suites, zero issues and zero
+skips**. Its source and test contents match the earlier widened 115-test run;
+the latter was not rerun after commit. The strict DocC build used the same
+product and guide content before the commit. This record-only descendant
+changes no source, tests, manifest or reader-facing guide.
