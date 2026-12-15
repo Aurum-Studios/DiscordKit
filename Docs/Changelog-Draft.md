@@ -23,10 +23,10 @@ copyright:end -->
   token horizon. Closed outcomes retain the first refusal reason and joined
   delivery result. [Bot applications](BotApplications.md#admit-only-live-ordered-interactions)
 
-- Prepare package-owned split interaction intake: trusted offers can advance while
+- Add package-owned split interaction intake: trusted offers can advance while
   earlier same-shard projection is held, with a separately budgeted ordered queue,
-  receipt-time READY filtering and joined cleanup. Public selection follows in
-  LOCAL-2 T08. [Consumer client](Client.md#broadcast-subscriptions-and-handlers)
+  receipt-time READY filtering and joined cleanup. Hosts select this path with
+  the explicit deadline policy. [Consumer client](Client.md#broadcast-subscriptions-and-handlers)
 
 - Join a claimed automatic interaction defer before returning a fast handler result.
   Callback failure or owner cancellation retains its response certainty and
