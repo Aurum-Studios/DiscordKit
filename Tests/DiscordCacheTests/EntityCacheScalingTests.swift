@@ -10,6 +10,34 @@ import DiscordTestSupport
 
 /// Independent scan-model checks for indexed retention under mixed expiry, scope and budget churn.
 @Suite struct EntityCacheScalingTests {
+    /// Repeated sparse patches cannot accumulate expiry records or keep an old name fresh.
+    /// - Throws: Unexpected virtual-clock or cache failure.
+    @Test func repeatedSparsePatchesBoundOldestObservationAndIndices() async throws {
+        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else { return }
+        let clock = ManualClock(), scope = CacheScope(identity: "sparse-scaling", intents: 0)
+        let cache = try EntityCache(clock: clock)
+        let key = EntityKey(kind: .channel, id: 3)
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("old")], completeness: .complete),
+            for: key, scope: scope)
+        for index in 0..<100 {
+            try clock.advance(by: .seconds(29))
+            try await cache.apply(EntitySnapshot(fields: ["topic": .string("topic-\(index)")]), for: key, scope: scope)
+            let indices = await cache.retainedIndexCounts()
+            #expect(indices.expiry == 1 && indices.identities == 1)
+            #expect(await cache.statistics().entries == 1)
+            #expect(await cache.statistics().bytes < 1_024)
+        }
+        try clock.advance(by: .seconds(2))
+        let retained = try #require(await cache.value(for: key, scope: scope))
+        #expect(retained.fields["name"] == nil)
+        #expect(retained.completeness == .partial)
+        let refreshed = try await cache.refresh(key: key, scope: scope, requiredFields: ["name"], requireComplete: true) {
+            EntitySnapshot(fields: ["name": .string("refreshed")], completeness: .complete)
+        }
+        #expect(refreshed.fields["name"] == .string("refreshed"))
+        #expect(await cache.statistics().refreshStarts == 1)
+        #expect(await cache.retainedIndexCounts().expiry == 1)
+    }
     /// Full-scan reference decisions remain equivalent while arbitrary heap removals and LRU promotions interleave.
     @Test func mixedOperationsMatchScanReference() async throws {
         guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else { return }

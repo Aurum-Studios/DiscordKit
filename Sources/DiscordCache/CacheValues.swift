@@ -103,6 +103,8 @@ public struct CacheObservationOrder: Sendable, Equatable {
 /// Redacted fields are removed, including old values. Nested structures are replaced
 /// as units; adapters must validate nested schemas before constructing observations.
 /// A complete snapshot refers only to this resource, never to all of its children.
+/// When a sparse available observation inherits prior available state, the cache
+/// bounds the merged snapshot by that prior observation's remaining freshness.
 public struct EntitySnapshot: Sendable, Equatable {
     public let fields: [String: JSONValue]
     public let completeness: CacheCompleteness
@@ -132,6 +134,14 @@ public struct EntitySnapshot: Sendable, Equatable {
         self.availability = availability
         self.provenance = provenance
         self.order = order
+    }
+
+    /// Conservatively identifies a sparse merge that may retain prior fields or presence evidence.
+    /// - Parameter previous: Still-fresh snapshot in the same exact entity and visibility scope.
+    /// - Returns: True when the partial observation takes the prior freshness deadline,
+    ///   including when it happens to replace every previously known field.
+    func inheritsAvailableState(from previous: EntitySnapshot?) -> Bool {
+        completeness == .partial && availability == .available && previous?.availability == .available
     }
 }
 

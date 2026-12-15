@@ -31,6 +31,15 @@ This local example starts no loader or network work. It is a partial observation
 ### Preserve sparse, nullable and redacted state
 
 ``EntitySnapshot`` records completeness, nullable keys, redacted keys, availability, provenance and optional shard-local ordering. A partial patch preserves omitted keys; a complete replacement replaces the field set. Nested JSON is replaced as one value, not deep-merged. Explicit null is accepted only for declared nullable keys. Redaction removes old retained content instead of preserving data the current scope can no longer see.
+An available sparse patch after an available snapshot can inherit fields,
+presence metadata or completeness, so the merged entry conservatively keeps
+the earlier of the previous
+deadline and the patch's requested deadline. At equality the old entry is
+expired before merging, so an expired complete snapshot cannot make a new
+sparse observation complete. A full replacement earns a new TTL; deletion and
+unavailability replace old state. Frequent sparse updates therefore cannot
+keep an unobserved field fresh indefinitely. Call `refresh` with the needed
+fields and completeness when a current full resource is required.
 
 Duplicate/stale observations are ignored while their ordering evidence remains retained. Eviction and expiry can remove that evidence. Socket generation and shard sequence belong to their source domain; never compare arbitrary sequences across unrelated clients or shards as one global order.
 

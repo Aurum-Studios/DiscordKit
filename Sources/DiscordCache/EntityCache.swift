@@ -144,7 +144,9 @@ public actor EntityCache<C: Clock> where C.Duration == Duration {
     ///   - timeToLive: Optional freshness duration, capped at policy TTL; nonpositive
     ///     removes any old value and returns `notRetained`. Nil uses the policy TTL.
     /// - Returns: Stored, ignored duplicate/out-of-order, or not retained under finite
-    ///   byte/entry/metadata bounds. Every accepted update fences older refreshes.
+    ///   byte/entry/metadata bounds. An available sparse merge cannot outlive its
+    ///   oldest retained observation; a full replacement receives its own TTL.
+    ///   Every accepted update fences older refreshes.
     /// - Throws: Closed ownership, invalid scope/order, invalid top-level null, or
     ///   bounded JSON serialization errors. Invalid input does not replace old state.
     @discardableResult
@@ -159,7 +161,10 @@ public actor EntityCache<C: Clock> where C.Duration == Duration {
                 DiscordLog.makeLogger("cache.storage").trace("Stale entity observation ignored", metadata: ["dk.event": "cache.write.stale"])
                 return .ignoredStale
             }
-            let merged = merge(snapshot, previous: entries[scoped]?.snapshot)
+            let previous = entries[scoped]
+            let inheritedDeadline = snapshot.inheritsAvailableState(from: previous?.snapshot)
+                ? previous.map { expiry[$0.expiryIndex].deadline } : nil
+            let merged = merge(snapshot, previous: previous?.snapshot)
             let ttl = min(timeToLive ?? limits.maximumTimeToLive, limits.maximumTimeToLive)
             let retainedBytes = try accountedBytes(merged, scope: scope)
             DiscordLog.makeLogger("cache.storage").trace("Entity observation merged and accounted", metadata: ["dk.event": "cache.write.accounted"])
@@ -184,7 +189,9 @@ public actor EntityCache<C: Clock> where C.Duration == Duration {
                 evictions &+= 1
                 DiscordLog.makeLogger("cache.storage").trace("Entity evicted under aggregate budget", metadata: ["dk.event": "cache.entry.evicted", "dk.budget": "aggregate", "dk.entries": .stringConvertible(entries.count)])
             }
-            retain(merged, for: scoped, deadline: clock.now.advanced(by: ttl), bytes: retainedBytes)
+            let requestedDeadline = clock.now.advanced(by: ttl)
+            let deadline = inheritedDeadline.map { min($0, requestedDeadline) } ?? requestedDeadline
+            retain(merged, for: scoped, deadline: deadline, bytes: retainedBytes)
             DiscordLog.makeLogger("cache.storage").trace("Entity snapshot retained", metadata: ["dk.event": "cache.write.stored", "dk.entries": .stringConvertible(entries.count), "dk.bytes": .stringConvertible(bytes)])
             return .stored
         }
@@ -462,8 +469,7 @@ public actor EntityCache<C: Clock> where C.Duration == Duration {
     ///   - previous: Existing resource in the same exact partition, if still fresh.
     /// - Returns: Immutable merged projection; complete or unavailable observations replace fields.
     private func merge(_ new: EntitySnapshot, previous: EntitySnapshot?) -> EntitySnapshot {
-        let preserve = new.completeness == .partial && new.availability == .available
-            && previous?.availability == .available
+        let preserve = new.inheritsAvailableState(from: previous)
         var fields = preserve ? previous?.fields ?? [:] : [:]
         fields.merge(new.fields) { _, incoming in incoming }
         var redacted = preserve ? previous?.redactedFields ?? [] : []

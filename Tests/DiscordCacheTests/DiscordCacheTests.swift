@@ -12,6 +12,124 @@ import DiscordTestSupport
 
 /// Deterministic coverage for bounded projections, source evidence, refresh races and cleanup.
 @Suite struct DiscordCacheTests {
+    /// Sparse topic patches cannot renew an inherited complete name beyond its first TTL.
+    /// - Parameter patches: Zero is the no-patch control; one and 100 exercise short and repeated inheritance.
+    /// - Throws: Unexpected cache, virtual-clock, or injected-loader failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [0, 1, 100])
+    func sparseTopicCannotRenewName(patches: Int) async throws {
+        let clock = ManualClock()
+        let cache = try EntityCache(clock: clock)
+        let key = EntityKey(kind: .channel, id: 7), scope = cacheScope()
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("old")], completeness: .complete),
+            for: key, scope: scope)
+        for patch in 0..<patches {
+            try clock.advance(by: .seconds(29))
+            try await cache.apply(EntitySnapshot(fields: ["topic": .string("topic-\(patch + 1)")]),
+                for: key, scope: scope)
+        }
+        try clock.advance(by: .seconds(patches == 0 ? 31 : 2))
+        let loader = CacheTestLoader()
+        loader.release.open()
+        let returned = try await cache.refresh(key: key, scope: scope, requiredFields: ["name"], requireComplete: true) {
+            try await loader.load(EntitySnapshot(fields: ["name": .string("refreshed")], completeness: .complete))
+        }
+        #expect(await loader.calls == 1)
+        #expect(returned.fields["name"] == .string("refreshed"))
+        #expect(returned.completeness == .complete)
+    }
+
+    /// Inclusive expiry, shorter patch TTLs, and complete replacements retain distinct freshness.
+    /// - Throws: Unexpected cache or virtual-clock failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func sparseFreshnessEqualityAndFullRenewal() async throws {
+        let clock = ManualClock(), scope = cacheScope()
+        let cache = try EntityCache(clock: clock)
+        let key = EntityKey(kind: .channel, id: 8)
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("old")], completeness: .complete),
+            for: key, scope: scope)
+        try clock.advance(by: .milliseconds(29_999))
+        try await cache.apply(EntitySnapshot(fields: ["topic": .string("patch")]), for: key, scope: scope)
+        #expect(await cache.value(for: key, scope: scope)?.fields["name"] == .string("old"))
+        #expect(await cache.value(for: key, scope: scope)?.completeness == .complete)
+        try clock.advance(by: .milliseconds(1))
+        #expect(await cache.value(for: key, scope: scope) == nil)
+
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("replacement")], completeness: .complete),
+            for: key, scope: scope)
+        try clock.advance(by: .seconds(29))
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("renewed")], completeness: .complete),
+            for: key, scope: scope)
+        try clock.advance(by: .seconds(2))
+        #expect(await cache.value(for: key, scope: scope)?.fields["name"] == .string("renewed"))
+        try clock.advance(by: .seconds(28))
+        #expect(await cache.value(for: key, scope: scope) == nil)
+
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("short")], completeness: .complete),
+            for: key, scope: scope)
+        try clock.advance(by: .seconds(10))
+        try await cache.apply(EntitySnapshot(fields: ["topic": .string("short-patch")]),
+            for: key, scope: scope, timeToLive: .seconds(2))
+        try clock.advance(by: .milliseconds(1_999))
+        #expect(await cache.value(for: key, scope: scope)?.fields["name"] == .string("short"))
+        try clock.advance(by: .milliseconds(1))
+        #expect(await cache.value(for: key, scope: scope) == nil)
+        #expect(try await cache.apply(EntitySnapshot(fields: ["topic": .string("not-retained")]),
+            for: key, scope: scope, timeToLive: .zero) == .notRetained)
+        try await cache.apply(EntitySnapshot(fields: ["topic": .string("first-sparse")]), for: key, scope: scope)
+        #expect(await cache.value(for: key, scope: scope)?.completeness == .partial)
+        #expect(await cache.value(for: key, scope: scope)?.fields["name"] == nil)
+    }
+
+    /// Expired inherited completeness admits one joined refresh for competing callers.
+    /// - Throws: Unexpected loader, admission, or virtual-clock failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func expiredInheritedNameJoinsOneRefresh() async throws {
+        let clock = ManualClock(), scope = cacheScope()
+        let cache = try EntityCache(clock: clock)
+        let key = EntityKey(kind: .channel, id: 10)
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("old")], completeness: .complete),
+            for: key, scope: scope)
+        try clock.advance(by: .seconds(29))
+        try await cache.apply(EntitySnapshot(fields: ["topic": .string("new")]), for: key, scope: scope)
+        try clock.advance(by: .seconds(2))
+        let loader = CacheTestLoader()
+        let replacement = EntitySnapshot(fields: ["name": .string("refreshed")], completeness: .complete)
+        let readers = (0..<2).map { _ in Task {
+            try await cache.refresh(key: key, scope: scope, requiredFields: ["name"], requireComplete: true) {
+                try await loader.load(replacement)
+            }
+        } }
+        try await waitForCache(cache, waiters: 2)
+        try await loader.started.wait()
+        #expect(await loader.calls == 1)
+        loader.release.open()
+        for read in readers { #expect(try await read.value.fields["name"] == .string("refreshed")) }
+        #expect(await cache.statistics().refreshStarts == 1)
+        #expect(await cache.statistics().waiters == 0)
+    }
+
+    /// An observed deletion during an expired snapshot's loader prevents stale name publication.
+    /// - Throws: Unexpected loader, Gateway fixture, or cache failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func deletionDuringExpiredSnapshotLoadKeepsTombstone() async throws {
+        let cache = try EntityCache(clock: ManualClock())
+        let scope = cacheScope(), key = EntityKey(kind: .message, id: 7, guildID: .init(rawValue: 1))
+        let loader = CacheTestLoader()
+        let read = Task { try await cache.refresh(key: key, scope: scope, requiredFields: ["content"]) {
+            try await loader.load(EntitySnapshot(fields: ["content": .string("old")], completeness: .complete))
+        } }
+        try await loader.started.wait()
+        try await cache.observeGateway(name: "MESSAGE_DELETE", data: .object([
+            "id": .string("7"), "guild_id": .string("1"), "channel_id": .string("2"),
+        ]), scope: scope, shard: 0, generation: 1, sequence: 1)
+        loader.release.open()
+        await #expect(throws: EntityCacheFailure.superseded) { try await read.value }
+        let current = try #require(await cache.value(for: key, scope: scope))
+        #expect(current.availability == .deleted && current.fields["content"] == nil)
+        #expect(await cache.statistics().refreshes == 0)
+    }
+
     /// Rejects invalid budgets before starting work; zero retention remains a valid policy.
     @Test func policyValidation() throws {
         guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else { return }

@@ -15,6 +15,40 @@ import Testing
 
 /// Tests the optional bridge without coupling the cache product to Gateway or HTTP.
 @Suite struct ClientCacheProjectionTests {
+    /// A sparse projected channel event and RESUMED cannot extend an older complete name.
+    /// - Throws: Unexpected Gateway event, clock, or cache failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func projectedSparseUpdatePreservesOldestFreshness() async throws {
+        let clock = ManualClock()
+        let cache = try EntityCache(clock: clock)
+        let scope = CacheScope(identity: "projection-freshness", intents: 1)
+        let foreign = CacheScope(identity: "other", intents: 1)
+        let bridge = ClientCacheProjection(cache: cache, scope: scope)
+        let shard = try ShardIdentity(botID: .init(rawValue: 1), topologyGeneration: 0, index: 0, count: 1)
+        let key = EntityKey(kind: .channel, id: 9)
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("old")], completeness: .complete),
+            for: key, scope: scope)
+        try clock.advance(by: .seconds(29))
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("foreign")], completeness: .complete),
+            for: key, scope: foreign)
+        try await bridge.observe(GatewayEvent(shard: shard, name: "CHANNEL_UPDATE", sequence: 1,
+            data: .object(["id": .string("9"), "topic": .string("new")]), socketGeneration: 1))
+        try await bridge.observe(GatewayEvent(shard: shard, name: "RESUMED", sequence: 2,
+            data: .object([:]), socketGeneration: 1))
+        #expect(await cache.value(for: key, scope: scope)?.fields["name"] == .string("old"))
+        try clock.advance(by: .seconds(2))
+        #expect(await cache.value(for: key, scope: scope) == nil)
+        #expect(await cache.value(for: key, scope: foreign)?.fields["name"] == .string("foreign"))
+        try await cache.apply(EntitySnapshot(fields: ["name": .string("after-expiry")], completeness: .complete),
+            for: key, scope: scope)
+        try await bridge.observe(GatewayEvent(shard: shard, name: "READY", sequence: 3,
+            data: .object([
+                "guilds": .array([]), "user": .object(["id": .string("1"), "username": .string("bot")]),
+                "session_id": .string("offline"), "resume_gateway_url": .string("wss://offline.invalid"),
+            ]), socketGeneration: 2))
+        #expect(await cache.value(for: key, scope: scope) == nil)
+        #expect(await cache.value(for: key, scope: foreign)?.fields["name"] == .string("foreign"))
+    }
     /// A normal raw EOF drains both committed events after a held projection, including its active byte charge.
     /// - Throws: Unexpected queue, publication or bounded fixture failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

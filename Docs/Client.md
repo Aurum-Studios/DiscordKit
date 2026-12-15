@@ -203,6 +203,12 @@ fields; explicit null is accepted only for declared nullable keys. Nested JSON i
 replaced as a unit. Redaction removes old values. Duplicate/stale observations are
 ignored while bounded ordering evidence remains retained. Eviction/expiry may remove
 that evidence. Child arrays are not silently treated as complete guild state.
+An available sparse patch that may inherit prior fields or completeness retains the
+older snapshot's deadline when it is sooner than the patch's TTL. At inclusive
+expiry the old snapshot cannot confer completeness; a full replacement starts a
+new freshness window. Repeated topic-only updates therefore do not renew an
+unobserved channel name. Applications can request a joined explicit refresh for
+required fields after that deadline.
 
 The Gateway reducer projects selected guild, channel/thread, member, role, user,
 message and interaction observations. Unknown events remain available in broadcast
