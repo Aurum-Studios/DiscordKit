@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · Acceptance and evidence ledger
 
-[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Latest correction](#sixth-phase-1-review-repair)
+[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Latest correction](#sixth-phase-1-review-repair) · [Accepted checkpoint](#accepted-phase-01-checkpoint)
 
 ## Review coverage
 
@@ -1265,3 +1265,20 @@ Linux, hosted CI, Apple devices, strict Foundation pre-return head exclusion,
 external rate-store deployment, seven-day wall-clock soak, MiniCarson
 consumption and release remain unverified. The next gate is an independent
 exact-SHA review of the record-only descendant before Phase 2 entry.
+
+## Accepted Phase 0–1 checkpoint
+
+The fresh independent rate-store/coordinator and REST/transport reviews
+accepted source product `9811f9b1836da0829b070c24fd23be41c01d3bc3`
+against approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+The records review initially required two navigation fixes on `1e1b84d`,
+then accepted exact clean descendant
+`c4431ad8dd796711a3ee8e72ff92701ccda6e9af`. Its parent-to-tip diff
+changes only the top links in this ledger and `STATE.md`; product inputs
+remain those qualified above. The [accepted review receipt](../../../Reviews/LOCAL-2.md#accepted-phase-01-checkpoint-receipt)
+and Git-common `air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-accepted.md`
+record the independent scope, exact trees and open limits. The local Phase 2
+entry gate is satisfied. T05 implementation and all later qualification remain
+open. The final documentation-only receipt has a separate exact-SHA read-only
+verdict in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-final-doc-review.md`.

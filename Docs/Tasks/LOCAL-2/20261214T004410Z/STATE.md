@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [review handoff](#sixth-phase-1-review-repair). Earlier checkpoints below are historical.
+See the latest [review handoff](#phase-2-entry-after-accepted-checkpoint). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -258,3 +258,28 @@ read-only review of the exact tip and the complete approved-base-to-tip diff.
 Preserve `impl/LOCAL2` and its checkout for any confirmed rework or the Phase 2
 handoff. T05 has not started. No tracker, provider, push, publication,
 integration, deployment, consumer or release work is claimed.
+
+## Phase 2 entry after accepted checkpoint
+
+The independent rate and transport reviews accepted exact product
+`9811f9b1836da0829b070c24fd23be41c01d3bc3` against approved `ba8fbca`.
+The records reviewer accepted clean documentation tip
+`c4431ad8dd796711a3ee8e72ff92701ccda6e9af`, tree
+`d454955cbc5e6998f8c3f356ad0895427b6252fe`, after the two top
+navigation links were corrected. Its parent `1e1b84d` and all earlier rejected
+checkpoints remain in the same lineage. The [accepted review record](../../../Reviews/LOCAL-2.md#accepted-phase-01-checkpoint-receipt)
+and Git-common `air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-accepted.md`
+preserve the exact scope and limits. The user requested progression into Phase 2
+after this review. The local T00–T04 checkpoint entry gate is satisfied; T05
+has not started. Keep the existing `impl/LOCAL2` branch and worktree for that
+next implementation task, with the standard `main` checkout preserved at
+approved `ba8fbca`.
+
+The acceptance is local source and documentation review. Foundation's native
+pre-return head interval, external rate-store early fencing, Linux, hosted CI,
+Apple devices, wall-clock soak, MiniCarson adoption and release still need their
+separate qualification. No tracker, provider, publication, push, integration,
+deployment or production write occurred. The final documentation-only receipt
+is subject to an exact-SHA read-only follow-up. Its verdict is recorded outside
+the sealed history in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-final-doc-review.md`.

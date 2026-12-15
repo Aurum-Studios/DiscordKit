@@ -103,10 +103,13 @@ choices below are proposed for review. The requested release base and local plan
 The [sixth correction evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#sixth-phase-1-review-repair)
 records red/green controls, both full local Swift runners and the refreshed DocC archive.
 The earlier D1–D6 and CR1–CR5 products and checks remain in the same run history.
+Independent source and record review [accepted this local checkpoint](../Reviews/LOCAL-2.md#accepted-phase-01-checkpoint-receipt)
+at product `9811f9b` and record tip `c4431ad`. The Phase 2 entry gate is open;
+T05 is the next implementation task.
 The original checkboxes preserve the ordered implementation instructions; they do not mean T00–T04
 have never been attempted. The [run state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md) and
 [evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) identify completed attempts and rejected
-candidates. Independently review the sealed correction before entering Phase 2. T26, hosted qualification
+candidates. T26, hosted qualification
 and release remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**

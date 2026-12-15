@@ -77,7 +77,8 @@ skips; Node passed 38, source preflight and 32 DocC examples passed, and strict
 DocC merged 36 public modules. Foundation's fence begins when its asynchronous
 URLSession response tuple becomes visible; earlier native head receipt and
 external-store pre-completion fencing remain unqualified. Independent exact-SHA
-review and hosted or consumer acceptance remain open.
+source and record review accepted product `9811f9b` and record tip `c4431ad` for
+the local Phase 2 entry gate. Hosted and consumer acceptance remain open.
 
 ## Native TeamCity benchmarks
 

@@ -533,3 +533,37 @@ that NIO can mark its decoder's final head on the event loop, while the
 Foundation `bytes(for:delegate:)` adapter can only mark the first response
 tuple it receives after its async call resumes. Exclusion before that
 Foundation return is not claimed for this checkpoint.
+
+### Accepted Phase 0–1 checkpoint receipt
+
+The fresh independent source reviews **accepted** product
+`9811f9b1836da0829b070c24fd23be41c01d3bc3` (tree
+`a12b6aeae7d708ce02b96acc20ab6e5262ba3431`) against approved base
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The rate-store/coordinator
+and REST/transport reviewers found no remaining source blocker in T00–T04,
+D1–D6 or CR1–CR6. The independent records reviewer confirmed the saved local
+qualification receipts and T00/T04 evidence. Its first inspection of record
+tip `1e1b84d` required two current-entrypoint link fixes; it then **accepted**
+clean `c4431ad8dd796711a3ee8e72ff92701ccda6e9af` (tree
+`d454955cbc5e6998f8c3f356ad0895427b6252fe`) after checking the exact
+two-line descendant. No source, test, manifest or tooling input changed
+between the accepted product and that record tip.
+
+The [run ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#sixth-phase-1-review-repair)
+records the failing controls and corrected behavior. Native and default local
+Swift runners each passed 2,917 tests in 357 suites with the same two opt-in
+MLS skips; Python CI helpers passed 749 tests with eight skips, Node passed 38,
+source preflight and 32 DocC examples passed, and strict DocC merged 36
+public modules. The checked Git-common receipt is
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-accepted.md` outside
+the sealed candidate history. These results accept **local checkpoint 1 for
+Phase 2 entry**. T05 has not started.
+
+NIO's final-head fence begins at the event-loop parser. Foundation's begins
+when `URLSession.bytes(for:delegate:)` returns its asynchronous response tuple;
+the earlier native interval remains unqualified. External rate stores need
+their own shared early-head fence and racing-sibling tests. Linux, hosted CI,
+Apple devices, seven-day wall-clock soak, MiniCarson consumption, release and
+production acceptance remain open. The final documentation-only descendant
+has a separate exact-SHA read-only verdict in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-final-doc-review.md`.
