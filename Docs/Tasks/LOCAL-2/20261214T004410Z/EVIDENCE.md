@@ -2301,3 +2301,103 @@ and rate stores, live Discord, sustained qualification, consumer adoption and
 release remain unverified. The complete Phase 3 local gate and independent
 review against the approved base remain the coordinator's next actions; no
 Phase 4 or external work was performed in T14.
+
+## Phase 3 checkpoint — combined local qualification
+
+T10, T10b and T11–T14 cover AC-R03, AC-Q03, AC-R04, AC-R05, AC-R06,
+AC-Q01 and AC-R12 in the approved plan's order. Their red/green witnesses,
+coherent commits and API/guide changes are recorded in the task sections
+above. The independent checkpoint-2 predecessor was
+`7e914a7e39b205bfaa3d03b6c7be413114d36b1d`; the approved base is
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. T14 product
+`c40c2c9c608d8ed25528641b709bf9eb97314ee3` has tree
+`85736df0bb33d0708138b020df80ec8095cd51c1`. Its records-only
+descendant `c04878fed4c36dd5e419d7c965695233cdebc5b9` has tree
+`330a6bb7e777c6d8b2ea3f0c59613c1b2f59f1c8` and was the **clean
+revision tested by the combined local gate**. The intervening diff changes
+only this run's `STATE.md` and `EVIDENCE.md`; the product sources, tests,
+examples, manifests, pins and DocC inputs are unchanged.
+
+The configured default build and complete test used `--force-resolved-versions
+--jobs 2` and `--scratch-path /private/tmp/local2-t12-default-build`;
+tests used `--no-parallel`. Build passed in 5.99 seconds. The complete test
+reported **3,023 tests in 358 suites**, zero issues, and two opt-in MLS
+interoperability skips (`selectsEitherApplicableCandidate` and
+`initialCandidateAcceptedByMLSpp`). The explicit native sequence used
+`--build-system native --disable-experimental-prebuilts --jobs 2` in
+`/private/tmp/local2-t10-native-green-build`: `swift build --build-tests`
+passed, `swift test list --skip-build` discovered the named Phase 3 controls,
+and complete `swift test --skip-build --no-parallel` reported the same
+**3,023 tests in 358 suites**, zero issues and the same two skips. These
+are two separate macOS arm64 Swift 6.4.2/Xcode 27.2 runners; neither
+establishes Linux, device or hosted execution. The native build emitted
+SwiftPM's existing `--build-system native` deprecation warning.
+
+| Combined gate on `c04878f` | Result | Private log key |
+| --- | --- | --- |
+| Default build and complete test | Passed; 3,023 tests/358 suites, two skips | `default-build`, `default-full` |
+| Native build-tests, discovery and complete test | Passed; 3,023 tests/358 suites, two skips | `native-build-tests`, `native-discovery`, `native-full` |
+| T03 first-write certainty | 97 tests/eight suites, zero issues/skips | `t03` |
+| T07 trusted intake and projection | 34 tests/three suites, zero issues/skips | `t07` |
+| T08 deadline-aware admission | 77 tests/seven suites, zero issues/skips | `t08` |
+| T10 selected NIO dial | 53 tests/five suites, zero issues/skips | `t10` |
+| T10b HTTP accept transfer | 27 tests/two suites, zero issues/skips | `t10b` |
+| T11 first-signal retirement | 95 tests/six suites, zero issues/skips | `t11` |
+| T12 serialized lease | 39 tests/three suites, zero issues/skips | `t12` |
+| T13 Resume/readiness | 58 tests/four suites, zero issues/skips | `t13` |
+| T14 request-key submission | 51 tests/two suites, zero issues/skips | `t14` |
+
+The selectors used the plan's native `check_swift` flags plus `--skip-build`
+after the exact candidate's native test build. They overlap with each other
+and the full runner; the counts must not be added. The `test list` output
+contains the named controls but its line count is not treated as a discovered
+test total. The complete default log's 34 target summaries total 3,023/358;
+the native runner reported one aggregate 3,023/358 summary. Both full logs
+are retained for independent read-back.
+
+The configured Python CI-helper suite passed **749 tests with eight skips**
+using host process visibility and HTTP proxies pointed at a closed loopback
+port; its GitHub/TeamCity-shaped publication lines were mocked test fixtures,
+not provider writes. Node's browser bridge passed **38/38**, with zero
+skips. Source preflight reported **12 components and 34 declared root
+targets**, explicitly not discovered test leaves or evaluated SwiftPM. The
+standalone documentation check verified **32 DocC example listings**.
+Exact-revision offline Knowledge Base verification inspected **30 source
+documents and 40 planned pages** with zero working-copy drift or link
+warnings. Copyright synchronization reported **202 inline and 4,466
+central/independent files** with no drift. Strict DocC built and merged
+**36 public-module archives**; rendered Gateway snapshot navigation
+contained `awaitingReadyFor`, `isReadinessDelayed(after:)` and all four
+request-key count properties. Offline DiscordDSLMacros and
+DiscordDSLExtensions tests passed **34/five** and **six/one** respectively.
+
+The DSLBot example test was **not run**. Automatic approval review rejected
+the attempted command because this task explicitly prohibits consumer work;
+no workaround or indirect consumer execution followed. Tools and release
+qualification beyond the configured and affected Phase 3 gates were not
+performed. No tracker, provider, push, integration, publication, deployment,
+consumer or release mutation was made.
+
+The private Git-common receipt directory
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-receipts/` retains
+23 unfiltered logs as hash-verified gzip files plus seven source-preflight
+files. Its `manifest.json` names every command log, raw byte count and
+SHA-256, gzip byte count and SHA-256, tested revision and approved base.
+The manifest SHA-256 is
+`bee2983215a000bd5c71a1f658d4e1da2581a6829b8d1142376aad135a5bb2f2`.
+The complete default and native test raw-log SHA-256 values are
+`d3b38ac9d8a5aab329d198b56a3988c727dc7ac82312fac354ec2a6a906432f7`
+and `20173f3ddf92ac172d48082e2140ddd4bab116711eef777fdb23eb9525235962`.
+Compressed logs were decompressed and byte-compared before retention. This
+receipt corrects the earlier checkpoint's review limitation where raw payload
+logs were removed after only a manifest summary survived.
+
+These checks are **local scripted, embedded and loopback** qualification.
+External lease and rate stores, DNS/real outage behavior, Linux, Apple devices,
+hosted CI, live Discord, seven-day endurance, consumer adoption and release
+remain unqualified. A stalled or unknown remote lease commit remains a
+fail-closed operational condition until reconciliation or expiry. The selected
+Foundation pre-return 429-head interval, async generation check to physical
+callback write, and Gateway transient wire-cause attribution remain separate
+qualifications from earlier checkpoint reviews. Independent review of the
+sealed Phase 3 candidate against the approved base is the next gate.

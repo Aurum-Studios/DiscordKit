@@ -508,3 +508,27 @@ Retain `impl/LOCAL2` on this one approved-base lineage and the compatible
 SwiftPM scratch for that combined gate. Standard `main` remains untouched.
 No tracker, provider, push, integration, publication, deployment, consumer,
 Phase 4 or release work was performed.
+
+## Phase 3 combined local qualification and review gate
+
+The approved base remains `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+The accepted clean checkpoint-2 predecessor was
+`7e914a7e39b205bfaa3d03b6c7be413114d36b1d`. T10, T10b and T11–T14
+were completed in plan order on the same `impl/LOCAL2` lineage. T14 product
+`c40c2c9c608d8ed25528641b709bf9eb97314ee3` was followed only by the
+T14 task-record commit `c04878fed4c36dd5e419d7c965695233cdebc5b9`
+(tree `330a6bb7e777c6d8b2ea3f0c59613c1b2f59f1c8`). The
+[combined local receipt](EVIDENCE.md#phase-3-checkpoint--combined-local-qualification)
+records both complete Swift runners, the named controls, offline tooling,
+strict documentation, skips, exact logs and remaining limits.
+
+This final status and evidence update is documentation-only over that tested
+revision. Its resulting commit and tree belong in the post-commit Git-common
+handoff outside candidate history. Independent `discordkit-review` of that
+exact sealed tip against the approved base is next. It must inspect the
+complete base-to-candidate diff and this documentation-only descendant;
+no independent Phase 3 acceptance is claimed here. Keep the implementation
+ref/worktree clean and available for read-only review or authorized repair.
+Preserve standard `main` at the approved base. Phase 4, tracker, provider,
+push, integration, publication, deployment, consumer and release work remain
+outside this authorization.

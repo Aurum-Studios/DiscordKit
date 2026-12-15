@@ -118,8 +118,18 @@ by test-only complete-429 control alignment at
 `4a2dd31f71a5f05f0f15dd74090e15b657054026`. The
 [combined local qualification](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-2-checkpoint-2--combined-local-qualification)
 records both full Swift runners, the affected selectors, offline helpers,
-documentation and limits. Independent review of the complete approved-base
-diff is next. Phase 3, hosted qualification and release remain open.
+documentation and limits. At that checkpoint, independent review and Phase 3
+were still open. The later accepted checkpoint-2 candidate is recorded in this
+run's review receipt.
+
+**Phase 3 local candidate.** T10, T10b and T11–T14 now have coherent local
+source, test and documentation commits on `impl/LOCAL2`. The combined
+[Phase 3 qualification](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-checkpoint--combined-local-qualification)
+ran both complete Swift runners and the affected preservation selectors at
+`c04878fed4c36dd5e419d7c965695233cdebc5b9`. Independent review of the
+sealed candidate against approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`
+is next. Hosted, external-store, device, consumer and release qualification
+remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All
