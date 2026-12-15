@@ -57,6 +57,24 @@ struct ActivityClientReviewTests {
         await client.close()
     }
 
+    /// A second READY is a protocol failure after the first frame has been retained and startup completed.
+    @Test func repeatedReadyClosesOnce() async throws {
+        let peer = ActivityPeer()
+        let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
+                                        transport: peer, clock: ContinuousClock())
+        try await client.start()
+        _ = await peer.nextSent()
+        #expect(await client.snapshot().events == 1)
+        let request = Task { try await client.execute(ActivityClientTests.request()) }
+        _ = await peer.nextSent()
+        await peer.push(#"[1,{"cmd":"DISPATCH","evt":"READY","nonce":null,"data":{"v":1,"config":{"api_endpoint":"//discord.com/api","environment":"production"}}}]"#)
+        await #expect(throws: ActivityFailure.invalidFrame) { try await request.value }
+        await client.close()
+        #expect(await peer.closes == 1)
+        let snapshot = await client.snapshot()
+        #expect(snapshot.pending == 0 && snapshot.pendingBytes == 0 && snapshot.events == 0)
+    }
+
     /// A correct nonce and command cannot turn an arbitrary event-bearing frame into successful data.
     /// Ordinary successful RPC replies require outer evt:null; subscription names belong in data.evt.
     @Test func successfulReplyRequiresNullEvent() async throws {

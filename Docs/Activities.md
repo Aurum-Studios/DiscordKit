@@ -63,6 +63,10 @@ have taken effect, so reconcile mutation outcomes before retrying. No automatic
 purchase, authorization or mutation replay is permitted.
 
 Pending operations, frame bytes and event storage have explicit finite limits.
+The frame limit and retained-event byte limit are independent. An authenticated
+READY is charged to the event buffer before startup succeeds; if it does not fit,
+startup fails with overload and closes the transport. Draining events releases
+their charge once, and a repeated READY fails the session.
 User processing does not run inside transport message admission. Overflow and
 malformed matched protocol frames produce explicit failures rather than unbounded
 work. Callers owning multiple clients/bindings must also bound aggregate resources.

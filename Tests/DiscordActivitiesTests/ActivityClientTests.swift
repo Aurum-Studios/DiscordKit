@@ -143,6 +143,34 @@ struct ActivityClientTests {
         await #expect(throws: ActivityFailure.closed) { try await client.start() }
     }
 
+    /// Requires startup success to retain the complete authenticated READY frame within its independent event budget.
+    @Test(arguments: [137, 136])
+    func readyFitsRetainedBudget(maximumEventBytes: Int) async throws {
+        let peer = ActivityPeer()
+        let limits = try ActivityClientLimits(maximumFrameBytes: 1_024, maximumEventBytes: maximumEventBytes)
+        let client = try ActivityClient(applicationID: .init(rawValue: 1), host: Self.host(),
+                                        transport: peer, clock: ContinuousClock(), limits: limits)
+        var startSucceeded = false
+        var startError: ActivityFailure?
+        do {
+            try await client.start()
+            startSucceeded = true
+        } catch let error as ActivityFailure {
+            startError = error
+        }
+        let snapshot = await client.snapshot()
+        if maximumEventBytes == 137 {
+            #expect(startSucceeded && snapshot.eventBytes == 137 && snapshot.events == 1)
+            #expect(await client.drainEvents().map(\.name.rawValue) == ["READY"])
+            await client.close()
+        } else {
+            let transportClosed = await peer.closes == 1
+            #expect(startError == .overloaded && snapshot.events == 0 && transportClosed)
+            #expect(snapshot.pending == 0 && snapshot.pendingBytes == 0)
+            await client.close()
+        }
+    }
+
     /// Ensures nonce replies cannot cross concurrent callers; late cancelled replies are ignored independently.
     @Test func concurrentCorrelationAndCancellation() async throws {
         let peer = ActivityPeer(); let client = try ActivityClient(applicationID: .init(rawValue: 1), host: Self.host(), transport: peer, clock: ContinuousClock())

@@ -32,7 +32,7 @@ func makeActivityClient(
 }
 ```
 
-`start(timeout:)` owns one handshake/READY exchange and starts a reader and ordered writer. READY confirms protocol readiness, not OAuth consent. A failed startup closes the exclusively owned transport. Close is terminal; create a fresh client/transport after host reload rather than trying to restore a stale browser source.
+`start(timeout:)` owns one handshake/READY exchange and starts a reader and ordered writer. READY confirms protocol readiness, not OAuth consent. A validated READY must fit the separately configured retained-event budget before startup succeeds; drain the event when consumed. An invalid or oversized READY fails startup and closes the exclusively owned transport. Close is terminal; create a fresh client/transport after host reload rather than trying to restore a stale browser source.
 
 ### Exchange authorization codes on a backend
 

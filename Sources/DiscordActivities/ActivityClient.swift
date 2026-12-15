@@ -382,16 +382,22 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
         guard fields["nonce"] == nil || fields["nonce"] == .null,
               case .string(let event) = fields["evt"], let data = fields["data"],
               command == "DISPATCH" || event == "ERROR" else { throw ActivityFailure.invalidFrame }
-        if state == .starting {
+        let isStartupReady = state == .starting
+        if isStartupReady {
             guard event == "READY", fields["nonce"] == .null,
                   let ready = try? ActivityReady(value: data), ready.version.rawValue == "1" else {
                 throw ActivityFailure.invalidFrame
             }
             DiscordLog.makeLogger("activities.client").trace("Activity READY envelope validated", metadata: ["dk.event": "activities.handshake.ready.validated"])
-            state = .ready; startup?.resume(); startup = nil
         } else if event == "READY" { throw ActivityFailure.invalidFrame }
         guard events.count < limits.maximumEvents, bytes.count <= limits.maximumEventBytes - eventBytes else { throw ActivityFailure.overloaded }
         events.append((ActivityClientEvent(name: ActivityEventName(rawValue: event), data: data), bytes.count)); eventBytes += bytes.count
+        if isStartupReady {
+            state = .ready
+            let continuation = startup
+            startup = nil
+            continuation?.resume()
+        }
         DiscordLog.makeLogger("activities.client").trace("Activity dispatch buffered", metadata: ["dk.event": "activities.event.buffered",
             "dk.events": .stringConvertible(events.count), "dk.event_bytes": .stringConvertible(eventBytes)])
     }
