@@ -177,6 +177,10 @@ copyright:end -->
   reader and a bounded FIFO control worker. Retry before Select Protocol
   releases partial UDP ownership; Resume retains established media history.
   [Voice session supervision](VoiceSessions.md#session-supervision-and-secure-composition)
+- Keep the same speaker playable after an idle talkspurt by advancing the
+  supervised RTP sample timeline with elapsed 48-kHz media time. PCM, encoded
+  Opus, DTX and termination frames share the timeline; long ambiguous gaps
+  require a fresh session. [Voice media](Voice.md#transport-encryption-and-rtp)
 - Expose the optional message actor in REST messages, Gateway message creation
   and sparse Gateway message updates. For bot joins, it identifies the user who
   added the bot. [Message actor coverage](Parity/changes/2026-12-05-message-actor.md)

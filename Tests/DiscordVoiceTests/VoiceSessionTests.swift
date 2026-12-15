@@ -383,6 +383,7 @@ private actor SessionTestDatagram: DatagramTransport {
     private var waiter: CheckedContinuation<Datagram?, any Error>?
     private var closed = false
     private var cancelledReads = 0
+    private let onAcceptedSend: (@Sendable (Datagram) -> Void)?
     private let beforeSend: (@Sendable (Datagram) async -> Void)?
     private let beforeReceiveCompletion: (@Sendable (Datagram?) async -> Void)?
     private let beforeClose: (@Sendable () async -> Void)?
@@ -391,13 +392,16 @@ private actor SessionTestDatagram: DatagramTransport {
     /// Stores exactly one discovery response with no socket or background task.
     /// - Parameters:
     ///   - initial: Optional discovery response; nil holds discovery until cancellation or close.
+    ///   - onAcceptedSend: Synchronous observation at the exact recorded send instant.
     ///   - beforeSend: Optional gate after one datagram is recorded but before send returns.
     ///   - beforeReceiveCompletion: Optional gate after UDP receive obtains its reply.
     ///   - beforeClose: Optional cancellation-independent physical cleanup gate.
-    init(_ initial: Datagram?, beforeSend: (@Sendable (Datagram) async -> Void)? = nil,
+    init(_ initial: Datagram?, onAcceptedSend: (@Sendable (Datagram) -> Void)? = nil,
+         beforeSend: (@Sendable (Datagram) async -> Void)? = nil,
          beforeReceiveCompletion: (@Sendable (Datagram?) async -> Void)? = nil,
          beforeClose: (@Sendable () async -> Void)? = nil) {
         self.initial = initial
+        self.onAcceptedSend = onAcceptedSend
         self.beforeSend = beforeSend; self.beforeReceiveCompletion = beforeReceiveCompletion
         self.beforeClose = beforeClose
     }
@@ -409,6 +413,7 @@ private actor SessionTestDatagram: DatagramTransport {
     /// - Throws: Cancellation, deadline or explicit closure.
     func sendDatagram<C: Clock>(_ datagram: Datagram, context: TransportContext<C>) async throws where C.Duration == Duration {
         try context.check(); guard !closed else { throw TransportFailure.closed }; sent.append(datagram)
+        onAcceptedSend?(datagram)
         sendCountGates.removeValue(forKey: sent.count)?.open()
         if let beforeSend { await beforeSend(datagram) }
     }
@@ -2113,7 +2118,9 @@ struct VoiceSessionTests {
         try #require(sent.count == 3)
         let beforeResume = try RTPPacket(bytes: sent[1].bytes), afterResume = try RTPPacket(bytes: sent[2].bytes)
         #expect(beforeResume.sequence == 0 && afterResume.sequence == 1)
-        #expect(beforeResume.timestamp == 0 && afterResume.timestamp == 960)
+        #expect(beforeResume.timestamp == 0)
+        // The retained first anchor includes the scripted 50 ms reconnect delay.
+        #expect(afterResume.timestamp == 2_400)
         #expect(sent[1].bytes.suffix(4) == Data([0, 0, 0, 0]))
         #expect(sent[2].bytes.suffix(4) == Data([0, 0, 0, 1]))
         try await clock.secondHeartbeat.wait()
@@ -2164,7 +2171,11 @@ struct VoiceSessionTests {
         let second = SessionTestSocket([try sessionServerFrame(8, .object(["heartbeat_interval": voiceControlNumber(1_000)])),
                                        try sessionServerFrame(9, .null)])
         let connector = SessionTestConnector([first, second]), clock = SessionTestClock()
-        let backend = SessionTestE2EE(tuple.identity), udp = SessionTestDatagram(discovery())
+        let sendInstants = Mutex<[Duration]>([])
+        let backend = SessionTestE2EE(tuple.identity)
+        let udp = SessionTestDatagram(discovery(), onAcceptedSend: { _ in
+            sendInstants.withLock { $0.append(clock.now.offset) }
+        })
         let owner = try VoiceSession(credentials: tuple, webSocket: connector, makeDatagram: { _ in udp },
             e2ee: backend, clock: clock, configuration: VoiceSessionConfiguration(retryDelay: .milliseconds(50)))
         let run = Task { try await owner.run() }
@@ -2204,7 +2215,15 @@ struct VoiceSessionTests {
         let sent = await udp.sentDatagrams()
         let firstPacket = try RTPPacket(bytes: sent[1].bytes), nextPacket = try RTPPacket(bytes: sent[2].bytes)
         #expect(firstPacket.sequence == 0 && nextPacket.sequence == 1)
-        #expect(firstPacket.timestamp == 0 && nextPacket.timestamp == 960)
+        #expect(firstPacket.timestamp == 0)
+        let instants = sendInstants.withLock { $0 }
+        try #require(instants.count == 3)
+        let elapsed = instants[2] - instants[1]
+        let components = elapsed.components
+        let elapsedMilliseconds = components.seconds * 1_000 + components.attoseconds / 1_000_000_000_000_000
+        #expect(elapsed == .milliseconds(elapsedMilliseconds))
+        #expect((20...110).contains(elapsedMilliseconds))
+        #expect(nextPacket.timestamp == UInt32((elapsedMilliseconds * 48 / 120) * 120))
         #expect(sent[1].bytes.suffix(4) == Data([0, 0, 0, 0]))
         #expect(sent[2].bytes.suffix(4) == Data([0, 0, 0, 1]))
         #expect(await udp.lifecycle().cancelledReads == 0)

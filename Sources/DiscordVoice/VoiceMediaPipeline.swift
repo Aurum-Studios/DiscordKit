@@ -140,6 +140,8 @@ struct VoiceMediaPipelineTiming: Sendable {
 /// Outbound pacing starts on first use and restarts after secure/speaking discontinuities.
 /// Sub-frame lateness retains the sample cadence; a whole packet of debt reanchors at the
 /// current instant, preventing idle time or a late wakeup from creating catch-up bursts.
+/// The RTP sample cursor remains tied to the first admitted monotonic instant across
+/// pacing restarts, so a later talkspurt does not reuse media time already played as silence.
 public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
     public let ssrc: UInt32
     public let maximumReceiveStreams: Int
@@ -161,7 +163,18 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
     /// Admitted 48-kHz frame duration remains fixed for this pipeline's lifetime.
     private let encoderFrameSampleCount: Int
     private var nextSequence: UInt16
-    private var nextTimestamp: UInt32
+    /// Wire timestamps add this offset once; extended sample positions never wrap.
+    private let initialTimestamp: UInt32
+    /// First post-pacing, validated frame admission in this owner's monotonic clock.
+    private var sampleAnchor: C.Instant?
+    /// Next 48-kHz sample position, including suppressed DTX and empty talkspurt gaps.
+    private var sampleCursor: UInt64 = 0
+    /// The start reserved most recently; the one active send owns its later wire emission.
+    private var reservedSampleStart: UInt64?
+    /// Last attempted UDP dispatch also covers writes whose delivery is ambiguous.
+    private var lastAttemptedSampleStart: UInt64?
+    /// Set by pacing only when a restarted or late interval must sample elapsed wall time.
+    private var timestampNeedsReanchor = false
     private var authorized = false
     private var sendingAllowed = true
     /// A supervised session exclusively owns these gates after claiming this pipeline.
@@ -232,7 +245,7 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
         self.maximumReceiveStreams = maximumReceiveStreams
         self.maximumBufferedBytes = maximumBufferedBytes
         nextSequence = initialSequence
-        nextTimestamp = initialTimestamp
+        self.initialTimestamp = initialTimestamp
     }
 
     /// Changes secure-session admission and invalidates all work admitted under an older gate.
@@ -370,15 +383,16 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
               pcm.frameCount == encoderFrameSampleCount else { throw VoiceMediaPipelineError.invalidPCM }
         sending = true
         defer { sending = false }
-        try await pace(frameCount: pcm.frameCount, generation: generation,
-                       outboundGeneration: outboundGeneration, context: context)
+        let reanchored = try await pace(frameCount: pcm.frameCount, generation: generation,
+                                        outboundGeneration: outboundGeneration, context: context)
         let encodingClock = ContinuousClock()
         let encodingStarted = encodingClock.now
         let encoded = try encoder.encode(pcm.samples)
         timing.recordEncoding(duration: encodingStarted.duration(to: encodingClock.now), frameCount: pcm.frameCount)
         try validateEncoderOutput(encoded)
-        let timestamp = nextTimestamp
-        nextTimestamp &+= UInt32(pcm.frameCount)
+        try validateSending(generation, outboundGeneration: outboundGeneration)
+        timestampNeedsReanchor = reanchored
+        let timestamp = try reserveTimestamp(frameCount: pcm.frameCount, at: clock.now)
         guard encoded.shouldTransmit else { return false }
         try await transmit(encoded.data, timestamp: timestamp, generation: generation,
                            outboundGeneration: outboundGeneration, context: context)
@@ -403,10 +417,11 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
         let packet = try OpusPacket(opus)
         sending = true
         defer { sending = false }
-        try await pace(frameCount: packet.sampleCount, generation: generation,
-                       outboundGeneration: outboundGeneration, context: context)
-        let timestamp = nextTimestamp
-        nextTimestamp &+= UInt32(packet.sampleCount)
+        let reanchored = try await pace(frameCount: packet.sampleCount, generation: generation,
+                                        outboundGeneration: outboundGeneration, context: context)
+        try validateSending(generation, outboundGeneration: outboundGeneration)
+        timestampNeedsReanchor = reanchored
+        let timestamp = try reserveTimestamp(frameCount: packet.sampleCount, at: clock.now)
         try await transmit(opus, timestamp: timestamp, generation: generation,
                            outboundGeneration: outboundGeneration, context: context)
     }
@@ -424,10 +439,11 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
         sending = true
         defer { sending = false }
         for _ in 0..<5 {
-            try await pace(frameCount: 960, generation: generation,
-                           outboundGeneration: outboundGeneration, context: context)
-            let timestamp = nextTimestamp
-            nextTimestamp &+= 960
+            let reanchored = try await pace(frameCount: 960, generation: generation,
+                                            outboundGeneration: outboundGeneration, context: context)
+            try validateSending(generation, outboundGeneration: outboundGeneration)
+            timestampNeedsReanchor = reanchored
+            let timestamp = try reserveTimestamp(frameCount: 960, at: clock.now)
             try await transmit(Data([0xF8, 0xFF, 0xFE]), timestamp: timestamp,
                                generation: generation, outboundGeneration: outboundGeneration,
                                context: context)
@@ -683,18 +699,20 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
     /// this packet's duration, including after a delayed sleep, moves the origin to now and
     /// reserves a complete next interval. Thus at most one overdue packet starts immediately;
     /// a later packet cannot drain arbitrarily old pacing debt. This is caller-owned scheduling,
-    /// not a realtime guarantee, and it does not invent media time for periods without input.
+    /// not a realtime guarantee. The RTP timeline separately accounts for elapsed idle time.
     /// - Parameters:
     ///   - frameCount: Already validated 48kHz Opus duration, a multiple of 120 in `120...5760`.
     ///   - generation: Secure-session generation captured before sending was reserved.
     ///   - outboundGeneration: Speaking generation captured before sending was reserved.
     ///   - context: Inclusive deadline/cancellation policy governing the sole optional sleep.
+    /// - Returns: True when this interval restarted or moved a full duration to now.
     /// - Throws: Deadline, cancellation, clock or revoked/stale admission errors. Failure
     ///   reserves no pacing interval; RTP, encoder and cryptographic state remain untouched.
     ///   Gate changes during suspension clear the origin and cannot be overwritten by this call.
     private func pace(frameCount: Int, generation: UInt64, outboundGeneration: UInt64,
-                      context: TransportContext<C>) async throws {
+                      context: TransportContext<C>) async throws -> Bool {
         let duration = Duration.nanoseconds(Int64(frameCount) * 1_000_000_000 / 48_000)
+        let restarting = nextSendDeadline == nil
         let scheduled = nextSendDeadline ?? clock.now
         if clock.now < scheduled {
             try await context.run { [clock] in try await clock.sleep(until: scheduled, tolerance: .zero) }
@@ -702,8 +720,50 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
         try context.check()
         try validateSending(generation, outboundGeneration: outboundGeneration)
         let now = clock.now
-        let start = scheduled.duration(to: now) >= duration ? now : scheduled
+        let reanchored = restarting || scheduled.duration(to: now) >= duration
+        let start = reanchored ? now : scheduled
         nextSendDeadline = start.advanced(by: duration)
+        return reanchored
+    }
+
+    /// Reserves actual frame samples on a monotonic 48-kHz timeline after pacing and validation.
+    /// - Parameters:
+    ///   - frameCount: Validated Opus duration in 120-sample quanta, including suppressed DTX.
+    ///   - at: Current instant from this pipeline's clock after the admitted pace interval.
+    /// - Returns: Initial offset plus the low 32 bits of the unwrapped sample start.
+    /// - Throws: `rejoinRequired` if clock movement, arithmetic or a forward jump would make
+    ///   wrapped RTP ordering ambiguous. No sequence or transport nonce is reserved here.
+    private func reserveTimestamp(frameCount: Int, at instant: C.Instant) throws -> UInt32 {
+        guard (120...5_760).contains(frameCount), frameCount.isMultiple(of: 120) else {
+            throw VoiceMediaPipelineError.invalidConfiguration
+        }
+        if sampleAnchor == nil { sampleAnchor = instant }
+        guard let anchor = sampleAnchor, instant >= anchor else { throw VoiceSessionFailure.rejoinRequired }
+        var start = sampleCursor
+        if timestampNeedsReanchor {
+            // 120 samples occupy exactly 2.5 ms. Computing from the first instant
+            // retains fractional time across every idle gap and avoids a nanosecond product.
+            let elapsed = anchor.duration(to: instant).components
+            guard let seconds = UInt64(exactly: elapsed.seconds),
+                  let attoseconds = UInt64(exactly: elapsed.attoseconds) else {
+                throw VoiceSessionFailure.rejoinRequired
+            }
+            let (wholeQuanta, secondsOverflow) = seconds.multipliedReportingOverflow(by: 400)
+            let (quanta, quantaOverflow) = wholeQuanta.addingReportingOverflow(
+                attoseconds / 2_500_000_000_000_000)
+            let (elapsedSamples, samplesOverflow) = quanta.multipliedReportingOverflow(by: 120)
+            guard !secondsOverflow, !quantaOverflow, !samplesOverflow else {
+                throw VoiceSessionFailure.rejoinRequired
+            }
+            start = max(start, elapsedSamples)
+        }
+        guard start - sampleCursor < 0x8000_0000 else { throw VoiceSessionFailure.rejoinRequired }
+        let (end, overflow) = start.addingReportingOverflow(UInt64(frameCount))
+        guard !overflow else { throw VoiceSessionFailure.rejoinRequired }
+        timestampNeedsReanchor = false
+        sampleCursor = end
+        reservedSampleStart = start
+        return initialTimestamp &+ UInt32(truncatingIfNeeded: start)
     }
 
     /// Protects and sends one already paced complete Opus packet, reserving RTP once.
@@ -718,6 +778,11 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
     private func transmit(_ opus: Data, timestamp: UInt32, generation: UInt64,
                           outboundGeneration: UInt64, context: TransportContext<C>) async throws {
         try context.check()
+        guard let reservedSampleStart else { throw VoiceMediaPipelineError.invalidConfiguration }
+        if let lastAttemptedSampleStart,
+           reservedSampleStart - lastAttemptedSampleStart >= 0x8000_0000 {
+            throw VoiceSessionFailure.rejoinRequired
+        }
         let sequence = nextSequence
         nextSequence &+= 1
         let protected = try await transformer.seal(opus, ssrc: ssrc)
@@ -730,6 +795,7 @@ public actor VoiceMediaPipeline<C: Clock> where C.Duration == Duration {
         try validateSending(generation, outboundGeneration: outboundGeneration)
         try context.check()
         let dispatched = clock.now
+        lastAttemptedSampleStart = reservedSampleStart
         try await transport.sendDatagram(Datagram(bytes: header + sealed, peer: peer), context: context)
         if sentPackets < .max { sentPackets += 1 }
         if !closed, authorized, sendingAllowed, authorizationGeneration == generation,

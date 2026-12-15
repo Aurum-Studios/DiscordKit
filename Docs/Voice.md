@@ -326,8 +326,20 @@ Resetting playout never resets replay state. `VoiceDiscovery` validates the
 `OpusRTPPacketizer` validates packet duration, increments sequences and 48 kHz
 timestamps only on success and supports the documented five termination-silence
 frames. It neither encrypts nor transmits. RTP uses payload type 120. Speaking
-state must be announced before actual media; that network orchestration is not
-part of this release.
+state must be announced before actual media; `VoiceSession` publishes it for
+the supervised pipeline, while standalone packetizer callers own their signaling.
+
+The supervised `VoiceMediaPipeline` keeps a separate extended 48-kHz sample
+cursor anchored at its first admitted frame. PCM, complete Opus and each of the
+five termination frames reserve their actual duration; suppressed DTX advances
+sample time without reserving a sequence or nonce. Pacing still sends at most one
+current frame without catching up after an idle period. On a restarted talkspurt
+or a full-period late wake, the next wire timestamp advances to at least elapsed
+monotonic time, rounded down to 120-sample units. A resumed session retains this
+anchor even though its pacing deadline resets. Only the 32-bit RTP field wraps;
+a forward gap reaching half that field's range requires a fresh voice session.
+Receive playout continues to reject genuinely late packets and preserves
+authenticated replay history independently of decoder concealment.
 
 `VoiceTransportCipher` is an actor so copied Swift values cannot duplicate its
 transmit nonce allocator. All producers sharing a session key must share that

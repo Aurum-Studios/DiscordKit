@@ -425,7 +425,178 @@ import Testing
         #expect(packets.map { $0.bytes[3] } == [0, 1, 2, 3])
         #expect(packets.map { Array($0.bytes.suffix(4)) } == [[0, 0, 0, 0], [0, 0, 0, 1],
                                                            [0, 0, 0, 2], [0, 0, 0, 3]])
-        #expect(Array(packets[3].bytes[4..<8]) == [0, 0, 11, 64])
+        // A sixty-second idle gap moves RTP sample time without sending a catch-up burst.
+        #expect(Array(packets[3].bytes[4..<8]) == [0, 43, 249, 128])
+    }
+
+    /// A sender's resumed talkspurt remains due after caller-paced empty playout slots.
+    /// The same authenticated SSRC, transport cipher and decoder survive all idle lengths.
+    /// - Parameter idleSlots: Number of empty 20 ms playout slots after five terminal frames.
+    /// - Throws: Synthetic transport, Opus, RTP, AEAD or playout failures other than the
+    ///   measured late-packet rejection.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [0, 1, 10, 1_000])
+    func sameSourcePlaysAfterIdle(idleSlots: Int) async throws {
+        let events = AsyncStream<PipelinePacingEvent>.makeStream(bufferingPolicy: .bufferingOldest(16))
+        defer { events.continuation.finish() }
+        let clock = ManualClock(onSleepScheduled: { events.continuation.yield(.sleep) })
+        let transport = PipelineDatagrams(onSend: { events.continuation.yield(.sent) })
+        let pipeline = try makePipeline(clock: clock, transport: transport, transformer: PipelineTransform())
+        try await pipeline.registerReceiveStream(ssrc: 7)
+        await pipeline.setAuthorized(true)
+        var observed = events.stream.makeAsyncIterator()
+        let termination = Task { try await pipeline.sendTerminationSilence(context: .init(clock: clock)) }
+        defer { termination.cancel() }
+        for index in 0..<5 {
+            try #require(await observed.next() == .sent)
+            if index < 4 {
+                try #require(await observed.next() == .sleep)
+                try clock.advance(by: .milliseconds(20))
+            }
+        }
+        try await termination.value
+        let terminal = await transport.packets
+        try #require(terminal.count == 5)
+        for (index, packet) in terminal.enumerated() {
+            #expect(try RTPPacket(bytes: packet.bytes).timestamp == UInt32(index * 960))
+            try await pipeline.receive(packet)
+            let played = try #require(try await pipeline.playout(ssrc: 7))
+            #expect(!played.concealed && played.pcm.frameCount == 960)
+        }
+        await pipeline.setSendingAllowed(false)
+        for _ in 0..<idleSlots {
+            try clock.advance(by: .milliseconds(20))
+            let concealed = try #require(try await pipeline.playout(ssrc: 7))
+            #expect(concealed.concealed && concealed.pcm.frameCount == 960)
+        }
+        await pipeline.setSendingAllowed(true)
+        try clock.advance(by: .milliseconds(20))
+        var decodedNextFrames = 0
+        var rejectedAsLate = 0
+        let silence = Data([0xF8, 0xFF, 0xFE])
+        for index in 0..<10 {
+            if index > 0 { try clock.advance(by: .milliseconds(20)) }
+            try await pipeline.sendOpus(silence, context: .init(clock: clock))
+            let datagram = try #require(await transport.packets.last)
+            let packet = try RTPPacket(bytes: datagram.bytes)
+            #expect(packet.sequence == UInt16(5 + index))
+            #expect(packet.timestamp == UInt32(4_800 + (idleSlots + index) * 960))
+            do {
+                try await pipeline.receive(datagram)
+                let played = try #require(try await pipeline.playout(ssrc: 7))
+                #expect(!played.concealed && played.pcm.frameCount == 960)
+                #expect(played.pcm.samples.count == 960)
+                decodedNextFrames += 1
+            } catch VoicePacketError.duplicateOrLate {
+                rejectedAsLate += 1
+            }
+        }
+        #expect(decodedNextFrames == 10 && rejectedAsLate == 0)
+        #expect(clock.pendingSleepCount == 0)
+        await pipeline.close(); await transport.close()
+    }
+
+    /// Repeated 20.1 ms restart gaps eventually carry their fractional 48-kHz sample time.
+    /// Each individual gap rounds to eight 120-sample quanta; the shared first anchor
+    /// preserves the additional quantum after twenty-five such gaps.
+    /// - Throws: Unexpected synthetic pacing, Opus or transport failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func fractionalIdleRemaindersCarryAcrossRestarts() async throws {
+        let clock = ManualClock(), transport = PipelineDatagrams()
+        let pipeline = try makePipeline(clock: clock, transport: transport, transformer: PipelineTransform())
+        await pipeline.setAuthorized(true)
+        for index in 0..<26 {
+            if index > 0 {
+                await pipeline.setSendingAllowed(false)
+                try clock.advance(by: .microseconds(20_100))
+                await pipeline.setSendingAllowed(true)
+            }
+            try await pipeline.sendOpus(Data([0xF8, 0xFF, 0xFE]), context: .init(clock: clock))
+        }
+        let packets = await transport.packets
+        #expect(packets.count == 26)
+        #expect(try RTPPacket(bytes: packets[24].bytes).timestamp == 23_040)
+        #expect(try RTPPacket(bytes: packets[25].bytes).timestamp == 24_120)
+        await pipeline.close(); await transport.close()
+    }
+
+    /// The wire timestamp wraps while the owner's extended cursor and receive order continue.
+    /// - Throws: Unexpected protected RTP, decoder or synthetic transport failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func wireTimestampWrapKeepsOneSampleTimeline() async throws {
+        let clock = ManualClock(), transport = PipelineDatagrams()
+        let pipeline = try makePipeline(clock: clock, transport: transport, transformer: PipelineTransform(),
+                                        initialTimestamp: .max - 959)
+        await pipeline.setAuthorized(true)
+        try await pipeline.registerReceiveStream(ssrc: 7)
+        for index in 0..<2 {
+            if index == 1 { try clock.advance(by: .milliseconds(20)) }
+            try await pipeline.sendOpus(Data([0xF8, 0xFF, 0xFE]), context: .init(clock: clock))
+            let datagram = try #require(await transport.packets.last)
+            let packet = try RTPPacket(bytes: datagram.bytes)
+            #expect(packet.sequence == UInt16(index))
+            #expect(packet.timestamp == (index == 0 ? UInt32.max - 959 : 0))
+            try await pipeline.receive(datagram)
+            let played = try #require(try await pipeline.playout(ssrc: 7))
+            #expect(!played.concealed && played.pcm.frameCount == 960)
+        }
+        await pipeline.close(); await transport.close()
+    }
+
+    /// The last quantized sample below half-range remains orderable; the next quantum
+    /// needs a fresh session before another RTP sequence or transport nonce is reserved.
+    /// Exact 2^31 is not a 120-sample boundary, so 243 and 245 ms straddle it.
+    /// - Parameter millisecondRemainder: Remainder after 44,739 whole seconds of idle time.
+    /// - Throws: Unexpected synthetic clock, Opus or transport failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [243, 245])
+    func halfRangeIdleJumpRequiresFreshSession(millisecondRemainder: Int) async throws {
+        let clock = ManualClock(), transport = PipelineDatagrams(), transform = PipelineTransform()
+        let pipeline = try makePipeline(clock: clock, transport: transport, transformer: transform)
+        await pipeline.setAuthorized(true)
+        let silence = Data([0xF8, 0xFF, 0xFE])
+        try await pipeline.sendOpus(silence, context: .init(clock: clock))
+        try clock.advance(by: .seconds(44_739) + .milliseconds(Int64(millisecondRemainder)))
+        if millisecondRemainder == 245 {
+            await #expect(throws: VoiceSessionFailure.rejoinRequired) {
+                try await pipeline.sendOpus(silence, context: .init(clock: clock))
+            }
+            #expect(await transport.packets.count == 1)
+            #expect(await transform.sealed.count == 1)
+        } else {
+            try await pipeline.sendOpus(silence, context: .init(clock: clock))
+            let packets = await transport.packets
+            try #require(packets.count == 2)
+            let second = try RTPPacket(bytes: packets[1].bytes)
+            #expect(second.sequence == 1 && second.timestamp == 2_147_483_640)
+            #expect(packets[1].bytes.suffix(4) == Data([0, 0, 0, 1]))
+        }
+        await pipeline.close(); await transport.close()
+    }
+
+    /// A failed UDP call may already have sent its packet, so its timestamp still bounds
+    /// the next attempted wire emission after a long idle period.
+    /// - Throws: Unexpected synthetic clock or pre-dispatch transport failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func ambiguousFailedSendStillBoundsHalfRange() async throws {
+        let clock = ManualClock(), transport = PipelineDatagrams(), transform = PipelineTransform()
+        let pipeline = try makePipeline(clock: clock, transport: transport, transformer: transform)
+        await pipeline.setAuthorized(true)
+        await transport.setFailing(true)
+        let silence = Data([0xF8, 0xFF, 0xFE])
+        await #expect(throws: PipelineFixtureError.transport) {
+            try await pipeline.sendOpus(silence, context: .init(clock: clock))
+        }
+        #expect(await transport.attempts == 1)
+        try clock.advance(by: .seconds(44_739) + .milliseconds(245))
+        await transport.setFailing(false)
+        await #expect(throws: VoiceSessionFailure.rejoinRequired) {
+            try await pipeline.sendOpus(silence, context: .init(clock: clock))
+        }
+        #expect(await transport.attempts == 1)
+        #expect(await transport.packets.isEmpty)
+        #expect(await transform.sealed.count == 1)
+        await pipeline.close(); await transport.close()
     }
 
     /// Sub-frame lateness preserves cadence, but a delayed wake reserves a full fresh interval.
@@ -500,6 +671,8 @@ import Testing
         try await next.value
         #expect(await transport.packets.count == 4)
         #expect(await transport.packets.map { $0.bytes[3] } == [0, 1, 2, 3])
+        let sent = await transport.packets
+        #expect(try sent.map { try RTPPacket(bytes: $0.bytes).timestamp } == [0, 960, 1_920, 2_880])
     }
 
     /// Authentication, sender registration and expected-peer checks precede jitter admission.
@@ -575,7 +748,7 @@ import Testing
         #expect(await pipeline.snapshot().encodedFrameCount == 2)
         #expect(await transform.sealed.suffix(5).allSatisfy { $0 == Data([0xF8, 0xFF, 0xFE]) })
         #expect(packets[1].bytes[3] == 1)
-        #expect(Array(packets[1].bytes[4..<8]) == [0, 0, 7, 128])
+        #expect(Array(packets[1].bytes[4..<8]) == [0, 0, 191, 64])
     }
 
     /// An E2EE failure never emits plaintext; an ambiguous UDP failure is never retried.
@@ -599,6 +772,15 @@ import Testing
         }
         #expect(await transport.attempts == 1)
         #expect(await pipeline.snapshot().sentPackets == 0)
+        await transport.setFailing(false)
+        try clock.advance(by: .milliseconds(20))
+        #expect(try await pipeline.send(pcm(), context: .init(clock: clock)))
+        let packet = try #require(await transport.packets.first)
+        let rtp = try RTPPacket(bytes: packet.bytes)
+        // The failed transformer reserved RTP sequence zero; the ambiguous UDP send
+        // reserved sequence one and transport nonce zero. Neither can be reused.
+        #expect(rtp.sequence == 2 && rtp.timestamp == 1_920)
+        #expect(packet.bytes.suffix(4) == Data([0, 0, 0, 1]))
     }
 
     /// Encoded input retains parsed durations, rejects malformed audio and honors speaking gates.
