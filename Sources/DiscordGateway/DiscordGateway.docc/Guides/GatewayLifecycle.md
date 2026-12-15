@@ -35,6 +35,19 @@ All workers for a bot credential share startup admission and opcode authority. I
 
 Use one lease authority to prevent duplicate shard ownership. Distributed workers need a common atomic, fail-closed store with expiry and fencing. Before changing shard count/topology, drain old owners explicitly; assigning another generation label alone does not stop an old socket.
 
+The shard renews by half of the issued ticket's actual remaining lifetime when
+that is shorter than the configured half-life. While a renewal is in progress,
+local frame, heartbeat and application fences wait for its replacement and
+validate it before work continues. A late old-ticket validation retries only
+after that run's exact replacement. Inclusive old-ticket expiry withdraws
+READY and wakes waiters even when a store has committed N+1 but has not yet
+returned it. Stop joins that store call and releases the committed ticket;
+an unresolved remote commit remains a visible handoff failure. Injected
+``ShardLeaseStore`` implementations must return a committed replacement after
+cancellation or compensate it before throwing. The in-process store and
+scripted peers establish local behavior; external coordinators need separate
+qualification.
+
 ### Keep control work independent
 
 The shard bounds received envelopes, queued bytes, pending requests and sends. Heartbeats, acknowledgements and connection supervision do not run through user handlers or cache I/O. Missing heartbeat acknowledgement, invalid sessions, reconnect requests and close codes select documented bounded recovery rather than an infinite retry loop.

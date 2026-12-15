@@ -135,6 +135,65 @@ struct ShardOwnershipTests {
         #expect(await store.retainedLeaseCount() == 0)
     }
 
+    /// Exercises four real-store virtual weeks with distinct renewal schedules.
+    /// Every arm advances 20,160 thirty-second ticks; no background time or network is used.
+    /// - Parameter pattern: One staggered pair or coincident cohorts of two, four and eight.
+    /// - Throws: Any unexpected acquisition, renewal, validation or virtual-time failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: LeaseWeekPattern.allCases)
+    private func directStoreVirtualWeek(_ pattern: LeaseWeekPattern) async throws {
+        let clock = ManualClock()
+        let store = try InProcessShardLeaseStore(clock: clock, maximumLeases: pattern.count)
+        let owner = UUID()
+        var tickets: [ShardLease<ManualClock>] = []
+        for index in 0..<pattern.count {
+            if pattern == .staggered, index == 1 { try clock.advance(by: .seconds(15)) }
+            tickets.append(try await store.acquire(key(index: index, count: pattern.count),
+                                                   owner: owner, lifetime: .seconds(60)))
+        }
+        for tick in 0..<20_160 {
+            if pattern == .staggered {
+                try clock.advance(by: .seconds(15))
+                let oldFirst = tickets[0]
+                tickets[0] = try await store.renew(oldFirst, lifetime: .seconds(60))
+                try await store.validate(tickets[0])
+                try clock.advance(by: .seconds(15))
+                let oldSecond = tickets[1]
+                tickets[1] = try await store.renew(oldSecond, lifetime: .seconds(60))
+                try await store.validate(tickets[1])
+                if tick % 1_440 == 0 {
+                    await #expect(throws: ShardOwnershipFailure.staleLease) { try await store.validate(oldFirst) }
+                    await #expect(throws: ShardOwnershipFailure.staleLease) { try await store.validate(oldSecond) }
+                }
+            } else {
+                try clock.advance(by: .seconds(30))
+                let old = tickets
+                tickets = try await withThrowingTaskGroup(of: (Int, ShardLease<ManualClock>).self) { group in
+                    for index in old.indices {
+                        group.addTask { (index, try await store.renew(old[index], lifetime: .seconds(60))) }
+                    }
+                    var replacements = old
+                    for try await (index, replacement) in group { replacements[index] = replacement }
+                    return replacements
+                }
+                for index in tickets.indices { try await store.validate(tickets[index]) }
+                if tick % 1_440 == 0 {
+                    for index in old.indices {
+                        await #expect(throws: ShardOwnershipFailure.staleLease) { try await store.validate(old[index]) }
+                    }
+                    await store.release(old[0])
+                    try await store.validate(tickets[0])
+                }
+            }
+        }
+        #expect(Set(tickets.map(\.generation)).count == pattern.count)
+        #expect(tickets.map(\.generation).max() == UInt64(pattern.count * 20_161))
+        #expect(await store.retainedLeaseCount() == pattern.count)
+        for ticket in tickets { await store.release(ticket) }
+        #expect(await store.retainedLeaseCount() == 0)
+        #expect(clock.pendingSleepCount == 0)
+    }
+
     /// Builds a small valid assignment shared by deterministic ownership scenarios.
     /// - Parameters:
     ///   - index: Zero-based index, default zero.
@@ -143,5 +202,19 @@ struct ShardOwnershipTests {
     /// - Throws: Assignment validation errors for invalid test inputs.
     private func key(index: Int = 0, count: Int = 1) throws -> ShardIdentity {
         try ShardIdentity(botID: UserID(rawValue: 1), topologyGeneration: 0, index: index, count: count)
+    }
+}
+
+/// Direct-store virtual-week schedules with bounded simultaneous ownership.
+private enum LeaseWeekPattern: CaseIterable, Sendable {
+    case staggered, coincidentTwo, coincidentFour, coincidentEight
+
+    /// Number of separately fenced shards sharing one real store.
+    var count: Int {
+        switch self {
+        case .staggered, .coincidentTwo: 2
+        case .coincidentFour: 4
+        case .coincidentEight: 8
+        }
     }
 }

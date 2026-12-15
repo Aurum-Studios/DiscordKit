@@ -157,11 +157,28 @@ behavior, not a newly documented upstream reset contract.
 
 `GatewayStartupCoordinator` is injectable for cross-process atomic admission.
 `ShardLeaseStore` supplies ownership, expiry and monotonic generation fencing.
-Checks around suspension points reject stale generations; loss of authority stops
-new sends and closes the session. Cleanup awaits local children/socket/queue release
-and reports remote lease-release failures. External fencing cannot recall a write
-already in flight. Coordinators must fail closed on outage, never invent independent
-startup budgets. No distributed storage adapter is shipped or certified.
+The shard starts renewal by the earlier of half its configured lifetime or half
+the actual remaining duration on the issued ticket. This includes shorter
+lifetimes imposed by an external store. One run-owned renewal is visible before
+the store call suspends. Frame, heartbeat and application fences wait for its
+result, then validate the replacement before admitting work. An old validation
+that returns late can retry only when its exact ticket was replaced by that run.
+At the old ticket's inclusive expiry, READY and waiting fences retire before a
+held store return finishes. Stop joins that return and releases the exact
+committed replacement once; a caller canceling its own fence does not cancel
+the shared renewal.
+
+External stores must use the shard's injected clock domain, preserve shard and
+owner identity, issue a strictly newer generation and return a committed ticket
+even if cancellation races its return, or compensate that commit internally.
+An unknown remote outcome stays a visible authority/release failure until
+reconciliation or expiry; releasing the stale old ticket cannot establish
+handoff. Checks around suspension points reject stale generations; loss of
+authority stops new sends and closes the session. Cleanup awaits local
+children/socket/queue release and reports remote lease-release failures.
+External fencing cannot recall a write already in flight. Coordinators must
+fail closed on outage and never invent independent startup budgets. No
+distributed storage adapter is shipped or certified.
 Stop also wakes an in-progress dial or finite retry sleep, cancels its losing
 child and waits for adapter ownership to settle. A renewal failure blocks new
 generations immediately even if a socket sibling returns first. A fatal peer or

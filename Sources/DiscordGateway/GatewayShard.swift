@@ -36,8 +36,9 @@ public struct GatewayShardConfiguration: Sendable {
     ///     only the original connection attempt under every policy.
     ///   - helloTimeout: Positive timeout for connection/Hello, default 15 seconds.
     ///   - writeTimeout: Positive bound on one control write, default ten seconds.
-    ///   - leaseLifetime: Lease duration of at least two milliseconds, renewed halfway through;
-    ///     default 60 seconds.
+    ///   - leaseLifetime: Requested lease duration of at least two milliseconds, default 60 seconds.
+    ///     Renewal starts by the earlier of its configured half-life or half the actual issued
+    ///     remaining duration when an external store caps the ticket.
     ///   - retryBase: Positive exponential reconnect base, default one second.
     ///   - retryMaximum: Maximum retry delay at least the base, default 30 seconds.
     ///   - maximumPendingRequests: Concurrent request/write admission cap, default 16.
@@ -149,6 +150,41 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// An original renewal failure takes precedence over a derivative closed-socket sibling.
     private var terminalOwnershipFailure: (any Error)?
     private var lease: ShardLease<C>?
+    /// One actor-owned renewal per issued ticket; its task is joined before release.
+    private var renewal: LeaseRenewal?
+    /// A coordinator failure during renew may hide a remote commit; old release cannot clear it.
+    private var uncertainRenewalFailure: (any Error)?
+    /// Exact predecessor proof remains only while a validation of that ticket is suspended.
+    private var settledRenewals: [UInt64: SettledRenewal] = [:]
+    private var validatingLeases: [UInt64: Int] = [:]
+    /// Fences wait on actor-local signals, never on the store's potentially held return.
+    private var renewalWaiters: [UUID: AsyncStream<Void>.Continuation] = [:]
+    /// A single shard actor runs once, so this private identity also fences late renewal callbacks.
+    private let leaseRun = UUID()
+    /// A replacement is retained even when validation, expiry or Stop prevents publication.
+    private struct LeaseRenewalResult: Sendable {
+        let ticket: ShardLease<C>?
+        let failure: (any Error)?
+        let uncertainCommit: Bool
+    }
+    /// Independent store and old-expiry outcomes; both children join before the result is observed.
+    private enum LeaseRenewalEvent: Sendable {
+        case completed(LeaseRenewalResult)
+        case expired
+        case timerCancelled
+    }
+    /// Shared result keyed by this run and the exact ticket being replaced.
+    private struct LeaseRenewal: Sendable {
+        let run: UUID
+        let old: ShardLease<C>
+        let task: Task<LeaseRenewalResult, Never>
+    }
+    /// Allows an old validation to retry only after its own proven replacement.
+    private struct SettledRenewal: Sendable {
+        let run: UUID
+        let old: ShardLease<C>
+        let replacementGeneration: UInt64
+    }
     private var sessionID: String?
     private var resumeURL: URL?
     private var sequence: Int64?
@@ -225,7 +261,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// - Throws: Cancellation, ownership/coordinator failures, fatal close, malformed control,
     ///   overflow or bounded retry exhaustion. Unknown injected errors become the fixed
     ///   `coordinatorUnavailable` category so dependency text cannot expose credentials.
-    ///   Remote release failure takes precedence over a prior run error so uncertain handoff is visible.
+    ///   Remote release failure or an unreconciled renewal commit takes precedence over a
+    ///   prior run error so uncertain handoff remains visible.
     public func run() async throws {
         guard !running, state.phase == .disconnected else { throw GatewayFailure.alreadyRunning }
         try Task.checkCancellation()
@@ -869,6 +906,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             retirementOrigin = draining ? .stop : cancelled ? .cancellation : .failure
             recoveryHealth?.end(at: instant)
             requests.reset()
+            wakeRenewalWaiters()
             heartbeatPending = false
             heartbeatInterval?.end(draining ? .cancelled : .failed)
             heartbeatInterval = nil
@@ -886,6 +924,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         }
         if draining || terminal {
             running = false
+            renewal?.task.cancel()
+            wakeRenewalWaiters()
             eventSignal.continuation.finish()
             signalRunStop()
             if draining, state.phase != .stopped, state.phase != .draining { _ = try? state.apply(.drain) }
@@ -972,6 +1012,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     }
 
     /// Fails closed before sends and before accepting any asynchronous completion.
+    /// A matching in-progress renewal is shared by all waiters; no old ticket is
+    /// accepted after its replacement has committed but not yet returned.
     /// - Parameter generation: Captured socket generation; replacement work is always rejected.
     /// - Throws: Cancellation, stale generation, expired/replaced lease or coordinator failure.
     private func fence(_ active: UInt64) async throws {
@@ -979,6 +1021,12 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             try Task.checkCancellation()
             guard running, generation == active, retiredGeneration != active,
                   let ticket = lease else { throw GatewayFailure.staleGeneration }
+            if let renewal, matches(renewal, ticket: ticket) {
+                try await waitForRenewal(renewal)
+                continue
+            }
+            validatingLeases[ticket.generation, default: 0] += 1
+            defer { finishValidation(of: ticket) }
             let validation = intervals?.begin(.gatewaySession, stage: .leaseValidation, parent: sessionContext)
             do {
                 try await leases.validate(ticket)
@@ -989,29 +1037,250 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                 guard running, generation == active, retiredGeneration != active else {
                     throw GatewayFailure.staleGeneration
                 }
-                if lease?.generation != ticket.generation { continue }
-                throw safeGatewayFailure(error)
+                if error as? ShardOwnershipFailure == .staleLease {
+                    if let renewal, matches(renewal, ticket: ticket) {
+                        try await waitForRenewal(renewal)
+                        continue
+                    }
+                    if wasReplaced(ticket) { continue }
+                }
+                let failure = safeGatewayFailure(error)
+                if !(failure is CancellationError && Task.isCancelled) {
+                    terminalOwnershipFailure = failure
+                    retire(generation: active, at: clock.now, terminal: true)
+                }
+                throw failure
             }
             guard running, generation == active, retiredGeneration != active else { throw GatewayFailure.staleGeneration }
-            if lease?.generation == ticket.generation { return }
+            if let renewal, matches(renewal, ticket: ticket) {
+                try await waitForRenewal(renewal)
+                continue
+            }
+            if lease?.generation == ticket.generation {
+                guard clock.now < ticket.expiresAt else {
+                    terminalOwnershipFailure = ShardOwnershipFailure.staleLease
+                    retire(generation: active, at: clock.now, terminal: true)
+                    throw ShardOwnershipFailure.staleLease
+                }
+                return
+            }
+            guard wasReplaced(ticket) else {
+                terminalOwnershipFailure = ShardOwnershipFailure.staleLease
+                retire(generation: active, at: clock.now, terminal: true)
+                throw ShardOwnershipFailure.staleLease
+            }
         }
     }
 
-    /// Renews ownership halfway through each lease; failures terminate supervised socket work.
+    /// Suspends one fence until the owner publishes N+1 or retirement withdraws authority.
+    /// Caller cancellation removes only this waiter and never cancels the run's renewal.
+    /// - Parameter pending: Matching in-progress renewal observed by the caller.
+    /// - Throws: Cancellation of this caller; a normal wake rechecks the current owner.
+    private func waitForRenewal(_ pending: LeaseRenewal) async throws {
+        let id = UUID()
+        let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        renewalWaiters[id] = pair.continuation
+        defer { renewalWaiters.removeValue(forKey: id)?.finish() }
+        if !running || renewal.map({ !matches($0, ticket: pending.old) }) ?? true {
+            pair.continuation.finish()
+        }
+        var iterator = pair.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        try Task.checkCancellation()
+    }
+
+    /// Wakes every local fence after publication or terminal retirement.
+    private func wakeRenewalWaiters() {
+        let waiters = Array(renewalWaiters.values)
+        renewalWaiters.removeAll()
+        for waiter in waiters { waiter.finish() }
+    }
+
+    /// Removes a settled predecessor receipt after its final old validation returns.
+    /// - Parameter ticket: Exact old ticket whose external validation has completed.
+    private func finishValidation(of ticket: ShardLease<C>) {
+        let count = validatingLeases[ticket.generation, default: 0]
+        if count <= 1 {
+            validatingLeases.removeValue(forKey: ticket.generation)
+            settledRenewals.removeValue(forKey: ticket.generation)
+        } else { validatingLeases[ticket.generation] = count - 1 }
+    }
+
+    /// Requires this run's exact old ticket and a known newer local replacement.
+    /// - Parameter ticket: Suspended validation's original ticket.
+    /// - Returns: Whether its own completed renewal authorizes rechecking the current ticket.
+    private func wasReplaced(_ ticket: ShardLease<C>) -> Bool {
+        guard let receipt = settledRenewals[ticket.generation], receipt.run == leaseRun,
+              sameOwner(receipt.old, as: ticket), receipt.old.generation == ticket.generation,
+              receipt.old.expiresAt == ticket.expiresAt,
+              let current = lease, sameOwner(current, as: ticket),
+              current.generation >= receipt.replacementGeneration else { return false }
+        return true
+    }
+
+    /// Checks whether a shared renewal belongs to this run and the observed old ticket.
+    /// - Parameters:
+    ///   - renewal: In-progress result visible to all local authority fences.
+    ///   - ticket: Ticket captured before an external validation suspended.
+    /// - Returns: True only for this run's exact old owner, shard, generation and expiry.
+    private func matches(_ renewal: LeaseRenewal, ticket: ShardLease<C>) -> Bool {
+        renewal.run == leaseRun && sameOwner(renewal.old, as: ticket)
+            && renewal.old.generation == ticket.generation && renewal.old.expiresAt == ticket.expiresAt
+    }
+
+    /// Compares the nonsecret ownership key without assuming any generation remains valid.
+    /// - Parameters:
+    ///   - lhs: Current or replacement ticket.
+    ///   - rhs: Ticket originally issued to this run.
+    /// - Returns: Whether both tickets belong to this shard and worker.
+    private func sameOwner(_ lhs: ShardLease<C>, as rhs: ShardLease<C>) -> Bool {
+        lhs.shard == rhs.shard && lhs.owner == rhs.owner && lhs.owner == owner
+    }
+
+    /// Joins one renewal and installs a committed ticket even when work can no longer be admitted.
+    /// The first settler owns publication; later waiters observe its result or retired state.
+    /// - Parameter pending: Run-owned result indexed by its old ticket.
+    /// - Returns: Original bounded authority failure, or nil for a validated live replacement.
+    private func settle(_ pending: LeaseRenewal) async -> (any Error)? {
+        let result = await pending.task.value
+        guard let current = renewal, matches(current, ticket: pending.old) else {
+            return terminalOwnershipFailure
+        }
+        if let ticket = result.ticket { lease = ticket }
+        if result.uncertainCommit {
+            uncertainRenewalFailure = safeGatewayFailure(result.failure ?? ShardOwnershipFailure.coordinatorUnavailable)
+        }
+        renewal = nil
+        wakeRenewalWaiters()
+        let expiryFailure: (any Error)? = clock.now >= pending.old.expiresAt
+            || (result.ticket?.expiresAt ?? pending.old.expiresAt) <= clock.now
+            ? ShardOwnershipFailure.staleLease : nil
+        if let error = result.failure ?? expiryFailure {
+            let failure = safeGatewayFailure(error)
+            if !(failure is CancellationError && !running) {
+                terminalOwnershipFailure = failure
+                retire(generation: generation, at: clock.now, terminal: true,
+                       cancelled: failure is CancellationError)
+            }
+            return failure
+        }
+        if let ticket = result.ticket, validatingLeases[pending.old.generation, default: 0] > 0 {
+            settledRenewals[pending.old.generation] = SettledRenewal(
+                run: pending.run, old: pending.old, replacementGeneration: ticket.generation)
+        }
+        DiscordLog.makeLogger("gateway.ownership").trace("Gateway ownership renewed", metadata: ["dk.event": "gateway.lease.renewed"])
+        return nil
+    }
+
+    /// Withdraws readiness at inclusive old-ticket expiry before a held store return joins.
+    /// A stale timer from a settled renewal or an already stopped run cannot retire a successor.
+    /// - Parameters:
+    ///   - run: Identity of the one run that started this renewal.
+    ///   - old: Exact authority ticket whose expiry was reached.
+    private func renewalExpired(run: UUID, old: ShardLease<C>) {
+        guard running, retiredGeneration != generation, let current = renewal,
+              current.run == run, matches(current, ticket: old),
+              clock.now >= old.expiresAt else { return }
+        terminalOwnershipFailure = ShardOwnershipFailure.staleLease
+        retire(generation: generation, at: clock.now, terminal: true)
+    }
+
+    /// Starts one run-owned renewal before suspension, racing old expiry without
+    /// discarding a ticket returned after timeout or cancellation.
+    /// - Parameter ticket: Current live ticket that will become stale on replacement.
+    /// - Returns: Shared operation keyed to this run and the exact old ticket.
+    private func startRenewal(_ ticket: ShardLease<C>) -> LeaseRenewal {
+        let leases = self.leases, clock = self.clock, lifetime = configuration.leaseLifetime
+        let run = leaseRun
+        let task = Task<LeaseRenewalResult, Never> { [weak self] in
+            await withTaskGroup(of: LeaseRenewalEvent.self) { group in
+                group.addTask {
+                    do {
+                        let next = try await leases.renew(ticket, lifetime: lifetime)
+                        // A malformed replacement is never released on somebody else's behalf.
+                        guard next.shard == ticket.shard, next.owner == ticket.owner,
+                              next.generation > ticket.generation else {
+                            return .completed(.init(ticket: nil, failure: ShardOwnershipFailure.staleLease,
+                                                    uncertainCommit: true))
+                        }
+                        guard next.expiresAt > clock.now else {
+                            return .completed(.init(ticket: next, failure: ShardOwnershipFailure.staleLease,
+                                                    uncertainCommit: false))
+                        }
+                        do {
+                            try await leases.validate(next)
+                            return .completed(.init(ticket: next, failure: nil, uncertainCommit: false))
+                        } catch { return .completed(.init(ticket: next, failure: error, uncertainCommit: false)) }
+                    } catch {
+                        // No ticket was returned; only a closed local refusal proves the store
+                        // did not commit. An outage or unknown error may conceal remote authority.
+                        let knownUncommitted = error is CancellationError
+                            || (error as? ShardOwnershipFailure).map {
+                                $0 == .staleLease || $0 == .invalidLimit || $0 == .generationExhausted
+                            } == true
+                        return .completed(.init(ticket: nil, failure: error,
+                                                uncertainCommit: !knownUncommitted))
+                    }
+                }
+                group.addTask { [weak self] in
+                    do {
+                        try await clock.sleep(until: ticket.expiresAt, tolerance: nil)
+                        await self?.renewalExpired(run: run, old: ticket)
+                        return .expired
+                    } catch { return .timerCancelled }
+                }
+                var completed: LeaseRenewalResult?
+                var expired = false
+                for await event in group {
+                    switch event {
+                    case .completed(let result): completed = result
+                    case .expired: expired = true
+                    case .timerCancelled: break
+                    }
+                    if completed != nil || expired { group.cancelAll() }
+                }
+                if expired {
+                    return .init(ticket: completed?.ticket, failure: ShardOwnershipFailure.staleLease,
+                                 uncertainCommit: completed?.uncertainCommit ?? false)
+                }
+                if Task.isCancelled {
+                    return .init(ticket: completed?.ticket, failure: CancellationError(),
+                                 uncertainCommit: completed?.uncertainCommit ?? false)
+                }
+                return completed ?? .init(ticket: nil, failure: CancellationError(), uncertainCommit: false)
+            }
+        }
+        let pending = LeaseRenewal(run: leaseRun, old: ticket, task: task)
+        renewal = pending
+        return pending
+    }
+
+    /// Renews at the earlier configured or actual issued half-life; failures retire
+    /// the session before the old ticket's expiry can admit more work.
     /// - Throws: Cancellation or lease-store errors; the public run boundary preserves known
     ///   closed errors and sanitizes arbitrary dependency failures to coordinator unavailability.
     private func ownershipLoop() async throws {
         do {
             while running {
-                try await clock.sleep(for: configuration.leaseLifetime / 2)
+                guard let ticket = lease else { return }
+                let remaining = clock.now.duration(to: ticket.expiresAt)
+                guard remaining > .zero else { throw ShardOwnershipFailure.staleLease }
+                let delay = min(configuration.leaseLifetime / 2, remaining / 2)
+                guard delay > .zero else { throw ShardOwnershipFailure.staleLease }
+                try await clock.sleep(for: delay)
                 try Task.checkCancellation()
-                guard running, let ticket = lease else { return }
-                let renewed = try await leases.renew(ticket, lifetime: configuration.leaseLifetime)
-                guard running else { try await leases.release(renewed); return }
-                lease = renewed
-                DiscordLog.makeLogger("gateway.ownership").trace("Gateway ownership renewed", metadata: ["dk.event": "gateway.lease.renewed"])
+                guard running else { return }
+                guard let current = lease, current.generation == ticket.generation,
+                      sameOwner(current, as: ticket), current.expiresAt == ticket.expiresAt else { continue }
+                guard clock.now < ticket.expiresAt else { throw ShardOwnershipFailure.staleLease }
+                let pending = startRenewal(ticket)
+                let failure = await withTaskCancellationHandler {
+                    await settle(pending)
+                } onCancel: { pending.task.cancel() }
+                if let failure { throw failure }
             }
         } catch {
+            if error is CancellationError, !running, retirementOrigin == .stop { return }
             if !(error is CancellationError && Task.isCancelled) {
                 terminalOwnershipFailure = safeGatewayFailure(error)
             }
@@ -1066,12 +1335,15 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     }
 
     /// Completes stop/error cleanup after all structured children have exited.
-    /// Socket ownership is cleared before suspension; the latest lease is released once.
+    /// Socket ownership is cleared before suspension; a pending renewal joins before
+    /// the latest committed same-owner ticket is released once.
     /// - Parameter interruptedOutcome: Actual terminal run failure for unfinished reconnect work;
     ///   controlled stop without a run failure supplies cancellation for that interrupted interval.
     /// - Throws: Known closed release failure, or fixed coordinator unavailability for unknown
     ///   errors, after local cleanup; callers must wait for lease
     ///   expiry or repair coordination before assuming handoff authority became available.
+    ///   A failed renewal with unknown remote commit remains a failed release even when
+    ///   the old ticket's release returned normally.
     private func finish(interruptedOutcome: DiscordIntervalOutcome) async throws {
         DiscordLog.makeLogger("gateway.session").trace("Gateway shard cleanup started", metadata: ["dk.event": "gateway.cleanup.started", "dk.queued": .stringConvertible(events.count), "dk.pending_requests": .stringConvertible(requests.pending.count)])
         running = false
@@ -1081,11 +1353,24 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         if let closingConnection { await closingConnection.value }
         else { await socket?.close() }
         closingConnection = nil
+        // An externally committed replacement can return after Stop or expiry.
+        // Join the run-owned operation before choosing the one ticket to release.
+        if let renewal {
+            renewal.task.cancel()
+            _ = await settle(renewal)
+        }
         var releaseFailure: (any Error)?
         if let ticket = lease {
             lease = nil
             do { try await leases.release(ticket) } catch { releaseFailure = safeGatewayFailure(error) }
         }
+        if let uncertainRenewalFailure, releaseFailure == nil {
+            // A successful old-ticket release does not prove a hidden N+1 commit was removed.
+            releaseFailure = uncertainRenewalFailure
+        }
+        wakeRenewalWaiters()
+        settledRenewals.removeAll()
+        validatingLeases.removeAll()
         for entry in events { entry.interval?.end(.cancelled) }
         heartbeatInterval?.end(.cancelled); heartbeatInterval = nil
         reconnectInterval?.end(interruptedOutcome); reconnectInterval = nil

@@ -89,7 +89,11 @@ public struct ShardLease<C: Clock>: Sendable where C.Duration == Duration {
 /// External implementations must reject stale generations and fail closed during
 /// outages. Consumers stop new sends and drain/close sessions on validation failure.
 /// Different topology generations are distinct keys; deployment orchestration must
-/// drain the old topology before activating the replacement.
+/// drain the old topology before activating the replacement. Renewal is an atomic
+/// replacement: once committed, cancellation must still return its ticket or the
+/// store must compensate by releasing that exact ticket before throwing. A store
+/// that cannot determine whether a remote commit happened must report uncertainty;
+/// callers cannot assume an old-ticket release removed the replacement.
 public protocol ShardLeaseStore: Sendable {
     associatedtype LeaseClock: Clock where LeaseClock.Duration == Duration
 
@@ -112,9 +116,13 @@ public protocol ShardLeaseStore: Sendable {
     /// - Parameters:
     ///   - lease: Current ticket; a previously renewed expiry is stale.
     ///   - lifetime: Strictly positive duration from the renewal instant.
-    /// - Returns: Replacement ticket; callers must discard the previous ticket.
+    /// - Returns: Replacement ticket in the same clock domain with the same shard
+    ///   and owner and a strictly newer generation. Callers must discard the old ticket.
     /// - Throws: Cancellation, invalid lifetime, exhausted generations, stale lease
-    ///   or unavailable coordinator.
+    ///   or unavailable coordinator. A failed return proves no retained replacement
+    ///   only if the store rolled back or compensated a completed commit. Otherwise
+    ///   report uncertain remote ownership until reconciliation or expiry; releasing
+    ///   the old ticket cannot prove a hidden replacement was removed.
     func renew(_ lease: ShardLease<LeaseClock>, lifetime: Duration) async throws -> ShardLease<LeaseClock>
 
     /// Releases matching ownership without affecting a newer owner or renewal.

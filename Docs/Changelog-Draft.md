@@ -9,6 +9,13 @@ copyright:end -->
 
 ## Unreleased
 
+- Serialize Gateway lease renewal with frame, heartbeat and application
+  validation. Capped external leases renew against their issued expiry;
+  old-ticket expiry retires readiness and wakes waiters before a held return.
+  Stop joins renewal and releases the exact committed ticket, while unknown
+  remote outcomes remain visible for reconciliation.
+  [Shard ownership](Gateway.md#coordination-and-budgets)
+
 - Withdraw Gateway shard readiness and trusted interaction admission at the first
   terminal signal, before peer inspection or socket cleanup. Partial requests
   disconnect promptly, Stop wakes held dials and retry sleeps, and a generation

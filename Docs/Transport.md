@@ -251,10 +251,17 @@ simulator success cannot override physical-device policy.
 defines injectable atomic ownership with inclusive expiry and fencing generations;
 `InProcessShardLeaseStore` supplies a bounded actor implementation with an injected
 clock, no background timers and fail-closed stale-ticket validation. Renewal
-replaces the fence. External fleet stores must persist issuance, reject stale
-owners and fail closed on coordinator loss. The process-local actor cannot
-coordinate other processes or preserve fencing across its own restart. Separate
-topology generations require an orchestrated old-topology drain; keys alone do
+replaces the fence. The Gateway owner schedules against the actual ticket expiry
+when a store caps the requested lifetime, blocks local fences during renewal,
+validates the strictly newer returned ticket and retires readiness at the old
+ticket's inclusive expiry. A store that commits N+1 must return N+1 despite
+cancellation or compensate its own commit before throwing. Unknown remote
+commit outcomes remain unreconciled release failures; old-ticket release does
+not remove a hidden replacement. External fleet stores must persist issuance,
+reject stale owners and fail closed on coordinator loss. The process-local
+actor cannot coordinate other processes or preserve fencing across its own
+restart. Separate topology generations require an orchestrated old-topology
+drain; keys alone do
 not stop overlapping deployments. These contracts do not implement Identify,
 Gateway discovery, heartbeat/session lifecycle or distributed infrastructure.
 
