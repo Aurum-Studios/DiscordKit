@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [review handoff](#phase-2-entry-after-accepted-checkpoint). Earlier checkpoints below are historical.
+See the latest [Phase 3 review repair](#phase-3-independent-review-repair). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -532,3 +532,34 @@ ref/worktree clean and available for read-only review or authorized repair.
 Preserve standard `main` at the approved base. Phase 4, tracker, provider,
 push, integration, publication, deployment, consumer and release work remain
 outside this authorization.
+
+## Phase 3 independent-review repair
+
+The user supplied two independent-review findings against the clean sealed
+`81252f5c0d4549b05201d6b5546f4017179df562` candidate and unchanged
+approved base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`:
+P1 selected dial closure across the loser Stop-waiter join (AC-R04/AC-R03),
+and P3 inaccurate selector provenance in `Docs/Verification.md`. The existing
+`impl/LOCAL2` worktree, branch, index, ancestry, task records and standard
+`main` checkout were verified clean before editing; no competing LOCAL-2
+writer or compiler process was visible. The implementation coordinator was
+the sole writer. No tracker or provider operation was performed.
+
+The coherent repair source/test/guide commit is
+`1d538f77fac0fe66a1c01e8668437834aa7d2eaf`, tree
+`1581fe1f9043493845f432c9ae9d14be9e3f4d04`, directly after the reviewed
+candidate. Its [repair evidence](EVIDENCE.md#phase-3-review-repair--selected-dial-handoff-and-provenance)
+records the deterministic red/green handoff, exact-commit complete default
+and native suites, named preservation controls, offline documentation and
+helper checks, skips, limits and private log receipts. The P3 wording now
+states that the prior combined selectors tested `c04878f`, while reviewed
+`81252f5` was its five-file documentation/status descendant.
+
+This final record update is a documentation-only descendant of the tested
+repair. Its resulting exact tip and tree belong in the post-commit Git-common
+handoff. Request a fresh read-only `discordkit-review` of that sealed tip
+against `ba8fbca7`, including the complete base-to-candidate diff, this P1/P3
+repair and final documentation-only descendant. Keep `impl/LOCAL2` clean for
+review or authorized rework. No independent acceptance or Phase 4 gate is
+claimed. Preserve standard `main`; perform no tracker, provider, push,
+integration, publication, deployment, consumer or release work.

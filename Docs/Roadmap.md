@@ -8,10 +8,11 @@ copyright:end -->
 # Roadmap
 
 - The [2.0.0 plan](Plans/LOCAL-2.md) has accepted local Phase 0–1 and Phase 2
-  checkpoints. Phase 3 has a complete local candidate and combined qualification.
-  Independent Phase 3 review, later phases, hosted and sustained qualification,
+  checkpoints. Phase 3 review returned changes required; its selected-dial
+  handoff and provenance repair has a locally qualified candidate awaiting
+  fresh independent review. Later phases, hosted and sustained qualification,
   consumer adoption and release remain open.
-  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-checkpoint--combined-local-qualification)
+  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-review-repair--selected-dial-handoff-and-provenance)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

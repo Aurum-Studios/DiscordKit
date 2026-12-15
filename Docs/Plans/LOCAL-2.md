@@ -126,10 +126,12 @@ run's review receipt.
 source, test and documentation commits on `impl/LOCAL2`. The combined
 [Phase 3 qualification](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-checkpoint--combined-local-qualification)
 ran both complete Swift runners and the affected preservation selectors at
-`c04878fed4c36dd5e419d7c965695233cdebc5b9`. Independent review of the
-sealed candidate against approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`
-is next. Hosted, external-store, device, consumer and release qualification
-remain open.
+`c04878fed4c36dd5e419d7c965695233cdebc5b9`. Independent review of
+sealed `81252f5` then required selected-dial handoff and provenance repairs.
+The [local repair](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-review-repair--selected-dial-handoff-and-provenance)
+is tested at `1d538f77fac0fe66a1c01e8668437834aa7d2eaf` against the same
+approved base. Fresh independent review is next. Hosted, external-store,
+device, consumer and release qualification remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All

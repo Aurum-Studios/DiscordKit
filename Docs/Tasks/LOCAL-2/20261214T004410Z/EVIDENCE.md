@@ -2401,3 +2401,151 @@ Foundation pre-return 429-head interval, async generation check to physical
 callback write, and Gateway transient wire-cause attribution remain separate
 qualifications from earlier checkpoint reviews. Independent review of the
 sealed Phase 3 candidate against the approved base is the next gate.
+
+## Phase 3 review repair — selected dial handoff and provenance
+
+The user-provided independent review returned **changes required** on sealed
+Phase 3 candidate `81252f5c0d4549b05201d6b5546f4017179df562` against
+approved base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. P1 / AC-R04
+and AC-R03 identified a live socket selected by `connectUntilStopped` but not
+closed when run cancellation arrived during the losing Stop-waiter join. P3
+identified the `Docs/Verification.md` claim that T08 and T10–T14 selectors
+had run on `81252f5`; their retained combined logs actually tested
+`c04878fed4c36dd5e419d7c965695233cdebc5b9`, and `81252f5` was its
+five-file documentation/status descendant.
+
+A mechanical extraction of the production dial/Stop task-group race into an
+internal `GatewayDialSelection` helper preserved the reviewed post-join
+cancellation check. Test-only cancellation-insensitive gates then forced a
+selected dial winner, held the losing Stop waiter through group cancellation,
+cancelled the run before that join returned, and released it. The native red
+filter `selectedDialHandoffClosesWinner|stopFirstJoinsLateDialSocket` ran two
+test functions in one suite with **one expected issue**: the selected-first
+cancellation arm returned `CancellationError` while its socket stayed open.
+The selected-first Stop and Stop-first late-socket arms passed. The red test
+closed its deliberately leaked socket after asserting the failure and left no
+test-owned waiter behind. Red log key: `handoff-red`.
+
+Repair product commit `1d538f77fac0fe66a1c01e8668437834aa7d2eaf`, tree
+`1581fe1f9043493845f432c9ae9d14be9e3f4d04`, changes six owned files:
+`GatewayShard.swift`, `GatewayRuntimeTests.swift`, the Gateway DocC lifecycle
+guide, `Docs/Gateway.md`, the changelog draft and `Docs/Verification.md`.
+The selected socket remains locally owned through loser join and the live
+shard-generation check. If cancellation wins before adoption, the helper
+awaits the selected socket's close before throwing. If Stop invalidates the
+shard during that handoff, it also closes before returning nil. A late dial
+result after Stop is closed during joined loser cleanup; the caller retains
+its post-return live-generation guard for any later Stop. A separate
+cancellation-insensitive physical-close gate proves cancellation cannot
+return while close completion is held. The deterministic Stop controls cover
+selected-first and Stop-first order. No dependency pin, manifest, Identify
+budget, lease contract, request-key boundary or public API changed.
+
+The P3 repair replaces “exact review tip” with the actual prior tested
+`c04878f` revision and names `81252f5` as its five-file descendant. The
+Gateway API comments and guides describe the selected dial's local ownership
+and joined cancellation/Stop cleanup. On the repaired source before commit,
+the focused red witness became green (three test functions in one suite,
+zero issues), including the held physical-close completion control.
+
+| Exact `1d538f7` local check | Outcome | Private log key |
+| --- | --- | --- |
+| Default build and complete test | Passed; 3,026 tests/358 suites, two opt-in MLS skips, zero issues | `default-build`, `default-full` |
+| Native build-tests, discovery and complete test | Passed; 3,026 tests/358 suites, same two skips, zero issues | `native-build-tests`, `native-discovery`, `native-full` |
+| Selected dial handoff control | Three tests/one suite, zero issues/skips | `exact-handoff` |
+| T03 first-write certainty | 97 tests/eight suites, zero issues/skips | `exact-t03` |
+| T07 trusted intake/projection | 34 tests/three suites, zero issues/skips | `exact-t07` |
+| T08 deadline-aware admission | 77 tests/seven suites, zero issues/skips | `exact-t08` |
+| T10 NIO dial ownership | 53 tests/five suites, zero issues/skips | `exact-t10` |
+| T10b HTTP accept transfer | 27 tests/two suites, zero issues/skips | `exact-t10b` |
+| T11 retirement/client/admission | 98 tests/six suites, zero issues/skips | `exact-t11` |
+| T12 lease renewal | 39 tests/three suites, zero issues/skips | `exact-t12` |
+| T13 Resume/readiness | 61 tests/four suites, zero issues/skips | `exact-t13` |
+| T14 request keys | 51 tests/two suites, zero issues/skips | `exact-t14` |
+
+Exact commands for the tested `1d538f7` product were:
+
+```bash
+swift build --force-resolved-versions --jobs 2 --scratch-path /private/tmp/local2-t12-default-build
+swift test --force-resolved-versions --jobs 2 --no-parallel --scratch-path /private/tmp/local2-t12-default-build
+swift build --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --build-tests --scratch-path /private/tmp/local2-t10-native-green-build
+swift test list --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build --scratch-path /private/tmp/local2-t10-native-green-build
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build --no-parallel --scratch-path /private/tmp/local2-t10-native-green-build
+```
+
+The native red witness on the reviewed source plus the mechanical helper/test
+fixture ran the same native `swift test` flags **without** `--skip-build`,
+filtering `selectedDialHandoffClosesWinner|stopFirstJoinsLateDialSocket`.
+After the fix, the green control added
+`selectedDialCancellationJoinsWinnerClose` to that filter. The exact-product
+named selectors used the native test command above with `--filter` set to:
+
+| Log key | Exact `--filter` value |
+| --- | --- |
+| `exact-handoff` | `selectedDialHandoffClosesWinner|selectedDialCancellationJoinsWinnerClose|stopFirstJoinsLateDialSocket` |
+| `exact-t03` | `AdmissionAuthorityRaceTests|RESTClientTests|MC29RateAccountingTests|HTTPAdapterTests|SharedHTTPConformanceTests|FoundationTransportTests` |
+| `exact-t07` | `ClientRegressionTests|ClientCacheProjectionTests|BridgeTests` |
+| `exact-t08` | `GatewayDeadlineTests|GatewayBusyResponseTests|RecoveryTests|MC29GatewayTimingTests|EventHandlerOverloadTests|CommandRouterTests|CommandPolicyTests` |
+| `exact-t10` | `ConnectionAttemptTests|WebSocketAdapterTests|HTTPAdapterTests` |
+| `exact-t10b` | `IngressAdapterTests|TransportContractTests` |
+| `exact-t11` | `GatewayReconnectBudgetTests|GatewayRuntimeTests|GatewayRequestTests|ClientRegressionTests|GatewayDeadlineTests` |
+| `exact-t12` | `LeaseReceiptControlTests|GatewayReconnectBudgetTests|ShardOwnershipTests` |
+| `exact-t13` | `GatewayRuntimeTests|GatewayStartupTests|GatewayReconnectBudgetTests` |
+| `exact-t14` | `GatewayRequestTests|GatewayCommandTests` |
+
+The non-Swift commands were `python3 -m unittest discover -s Tools/ci -v`
+with `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and lowercase equivalents set
+to `http://127.0.0.1:9`, and `NO_PROXY`/`no_proxy` set to
+`localhost,127.0.0.1,::1`; `node --test Browser/DiscordActivityBridge/*.test.mjs`;
+`python3 Tools/ci/preflight.py source --output /private/tmp/local2-phase3-repair-source-preflight`;
+`python3 Tools/ci/documentation_examples.py`;
+`python3 Scripts/youtrack_knowledge_base.py verify --root . --revision 1d538f77fac0fe66a1c01e8668437834aa7d2eaf`;
+`python3 Scripts/sync_copyright.py`; and
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2 --output /private/tmp/local2-phase3-repair.doccarchive`.
+`git diff --exit-code 81252f5c0d4549b05201d6b5546f4017179df562..HEAD -- Package.swift Package.resolved`
+verified the unchanged pins, and `git diff --check` checked the patch.
+Log redirection to the private receipt keys did not change these checks.
+
+The exact default runner reported 34 target summaries totalling 3,026/358;
+the native runner reported one aggregate 3,026/358. Both skipped only
+`selectsEitherApplicableCandidate` and `initialCandidateAcceptedByMLSpp`,
+which require opt-in MLS interoperability setup. All selectors overlap the
+full suite; their counts are not additive. Native SwiftPM emitted its known
+`--build-system native` deprecation warning. No new compiler or test issue
+was observed. Source preflight passed 12 components and 34 declared root
+targets (not discovered test leaves); `Package.swift` and `Package.resolved`
+were unchanged from the reviewed candidate.
+
+The configured Python CI-helper suite passed **749 tests with eight skips**
+using host process visibility and closed loopback HTTP proxies; its
+release-looking output lines are mocked fixture text, not provider writes.
+Node passed **38/38**, standalone DocC examples **32 listings**, offline
+Knowledge Base verification **30 sources/40 pages** with no drift or link
+warnings, and copyright coverage **202 inline/4,466 central or independent**.
+Strict native DocC merged **36 public-module archives**; rendered Gateway
+lifecycle guidance includes the selected-dial joined handoff. `git diff
+--check`, source preflight, documentation examples and copyright checks
+passed on the repair. The private Git-common receipt directory
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-repair-receipts/`
+contains **26** hash-verified gzip logs plus seven preflight files.
+`manifest.json` has SHA-256
+`4b1dada07a7baed37d7b53205189d48f40de9991f7d64c2593625a7f7350e57a`;
+it records raw/gzip byte counts and digests, the approved base, reviewed
+candidate, exact tested repair and tree. Complete default/native raw-log
+SHA-256 values are
+`08ccd12d6d78896c220fd3132fa59f9f93e6e24211bb8126da36df3aaabf8fa0`
+and `b386bed5d029326b0a3f966c16d87e327caaa733de78e2e24e3928bb3eaf815f`.
+The red raw-log SHA-256 is
+`78d5545dda5266629cf3e6042261a9637bcae6e0a56f905b2d3bf44cf4431a8e`.
+Each compressed log was decompressed and byte-compared before retention.
+
+This is local macOS arm64, Apple Swift 6.4.2/Xcode 27.2,
+scripted/embedded/loopback qualification only. The helper tests the exact
+selected-winner cancellation and modeled Stop decision; existing shard Stop
+controls cover live actor Stop in other orders. Hosted CI, Linux, Apple
+devices, external lease/rate stores, real DNS/outage behavior, live Discord,
+seven-day endurance and release remain unqualified. The pre-existing
+Foundation pre-return 429-head interval, async generation check to physical
+callback write, and Gateway transient wire-cause attribution remain separate
+qualifications. A fresh independent review of the sealed repair against the
+same approved base is next; this local result does not claim acceptance.

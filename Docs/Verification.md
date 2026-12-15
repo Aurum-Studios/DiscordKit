@@ -9,6 +9,22 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+The independent Phase 3 review of `81252f5c0d4549b05201d6b5546f4017179df562`
+returned changes required for a selected Gateway dial socket lost during
+cancellation and for the test-provenance sentence below. Repair product
+`1d538f77fac0fe66a1c01e8668437834aa7d2eaf` closes and joins the
+selected socket before cancellation can escape; deterministic selected-first
+cancellation and Stop-order controls passed. Its complete default and native
+macOS Swift runners each reported **3,026 tests in 358 suites**, zero issues
+and the same two opt-in MLS skips. T03, T07/T08 and T10–T14 preservation
+selectors, Python CI helpers, Node, preflight, offline links, copyright and
+strict 36-module DocC also passed locally. The exact source-tested SHA and
+readable red/green logs are in the
+[repair evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-review-repair--selected-dial-handoff-and-provenance).
+A fresh independent review of the sealed repair against approved `ba8fbca7`
+is next; hosted, other-platform, external-store, live and release qualification
+remain open.
+
 Phase 3 T10, T10b and T11–T14 have a clean locally qualified candidate
 on `impl/LOCAL2`; the combined checks tested records tip
 `c04878fed4c36dd5e419d7c965695233cdebc5b9`, which differs from T14
@@ -19,14 +35,13 @@ preservation selectors passed 97/8 and 34/3; T08 and T10–T14 selectors
 passed on the tested `c04878fed4c36dd5e419d7c965695233cdebc5b9`
 revision. The reviewed `81252f5c0d4549b05201d6b5546f4017179df562`
 tip is its five-file documentation/status descendant. Python CI helpers
-passed 749 tests with
-eight skips, Node 38/38, source preflight 12 components/34 declared targets,
+passed 749 tests with eight skips, Node 38/38, source preflight 12 components/34 declared targets,
 32 DocC example listings, offline KB 30 sources/40 pages with no link warnings,
 and strict DocC merged 36 public modules. Macros and extensions passed their
 offline package tests. Automatic approval review rejected a DSLBot example
 test because this task explicitly excludes consumer work; it was not run.
-Independent Phase 3 review and other-platform, hosted, external-store, live,
-consumer, sustained and release qualification remain open.
+Fresh independent Phase 3 review of the repair and other-platform, hosted,
+external-store, live, consumer, sustained and release qualification remain open.
 [Combined Phase 3 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-3-checkpoint--combined-local-qualification)
 
 Phase 3 T12 product `29dfa257b429859217005f3b6a2edc5f1a0b7df4`
