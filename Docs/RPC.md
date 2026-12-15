@@ -35,6 +35,24 @@ At most one incomplete frame and one bounded read batch are retained. Ordinary
 WebSockets use JSON messages without IPC headers; the WebSocket adapter owns
 RFC 6455 fragmentation/control traffic.
 
+The RPC payload limit and the Unix adapter's raw write limit have different
+units. A 4,096-byte payload writes 4,104 bytes including the header; the default
+1,048,576-byte payload writes 1,048,584 bytes, exceeding
+`UnixIPCTransport.connect`'s default 1,048,576-byte raw write cap. Configure the
+adapter explicitly for the intended RPC payload limit:
+
+```swift
+let payloadLimit = 1_048_576
+let wireLimit = try RPCFrame.requiredWriteBytes(maximumPayloadBytes: payloadLimit)
+let stream = try await UnixIPCTransport.connect(
+    path: path, maximumWriteBytes: wireLimit, context: context)
+let connection = try RPCIPCConnection(transport: stream, maximumPayloadBytes: payloadLimit)
+```
+
+The helper rejects invalid or overflowing limits. A deliberately smaller raw
+IPC cap remains valid for callers that intentionally restrict their frames;
+it rejects a larger complete frame before writing.
+
 `RPCClient` explicitly connects, validates the READY envelope/version and starts one reader plus
 a demand-driven single writer. The application must await `close` before dropping
 ownership. Close cancels/awaits startup, reader and writer work and closes the
@@ -42,6 +60,18 @@ transport even when cancellation happens during native open or READY. Repeated
 close is safe. A fresh explicit connect/reconnect creates a fenced generation;
 old replies/errors cannot cross it. Authentication/subscriptions are explicitly
 restored by the application. No request is automatically replayed.
+
+Each physical send, including startup handshake and pong controls, has a separate
+30-second default progress limit. Supply `maximumWriteDuration` to the explicit
+initializer to choose another positive budget. An individual caller's deadline
+releases that caller's correlation and unsent queue entry; it does not terminate
+an already admitted physical send. If that send reaches the session limit, the
+client withdraws admission, closes the connection to unblock it, and joins the
+owned startup or writer task before a later reconnect. The timed-out bytes are
+never replayed. The explicit budget must be positive and at most one day.
+Startup cancellation or its shorter caller deadline also closes an already
+published connection before awaiting a blocked handshake or pre-READY control
+write. The connector remains responsible for cleanup before it publishes a wire.
 
 READY admission checks DISPATCH/READY, absent-or-null nonce, object data and the
 exact v1 integer marker. Nested config/user data remains raw; consumers requiring

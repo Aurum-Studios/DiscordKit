@@ -4,6 +4,7 @@
 // https://aurum-studios.com
 
 import DiscordCore
+import DiscordLogging
 import DiscordTransport
 import DiscordTestSupport
 import Foundation
@@ -49,40 +50,206 @@ private final class ActivitySleepBarrier: Sendable {
     }
 }
 
+/// Counts command admissions even when cancellation returns the pending count to one.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private final class ActivityAdmissionSequence: Sendable {
+    private let count = Mutex(0)
+    /// Opens after the second command reserves both pending and queue state.
+    let second = TestBarrier(maximumWaiters: 1)
+
+    /// Opens only after the second command has reserved pending and queued ownership.
+    func signal() {
+        let reached = count.withLock { value in value += 1; return value >= 2 }
+        if reached { second.open() }
+    }
+}
+
+/// Observes existing command-admission diagnostics without exposing host payloads or identities.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private struct ActivityAdmissionHandler: LogHandler {
+    let sequence: ActivityAdmissionSequence?
+    let sharedSubscription: TestBarrier?
+    var logLevel: Logger.Level = .trace
+    var metadata: Logger.Metadata = [:]
+    var metadataProvider: Logger.MetadataProvider?
+
+    /// Shares admission and duplicate-subscription gates with this synthetic logger.
+    /// - Parameters:
+    ///   - sequence: Optional second command-admission signal.
+    ///   - sharedSubscription: Optional duplicate token-admission signal.
+    init(sequence: ActivityAdmissionSequence? = nil, sharedSubscription: TestBarrier? = nil) {
+        self.sequence = sequence
+        self.sharedSubscription = sharedSubscription
+    }
+
+    /// Reads and stores value-semantic metadata for this synthetic logger.
+    subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        get { metadata[key] }
+        set { metadata[key] = newValue }
+    }
+
+    /// Signals only after the runtime records actual bounded command admission.
+    /// - Parameter event: Redacted structured diagnostic entry.
+    func log(event: LogEvent) {
+        if event.metadata?["dk.event"] == "activities.command.admitted" { sequence?.signal() }
+        if event.metadata?["dk.event"] == "activities.subscription.shared" { sharedSubscription?.open() }
+    }
+}
+
 /// Additional deterministic coverage for cancellation sharing, migration fallback and bounded API admission.
 @Suite("Activity additional lifecycle coverage")
 struct ActivityClientExtraTests {
+    /// The session watchdog closes a held command before its longer caller deadline expires.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func writerDeadlineClosesHeldPhysicalWrite() async throws {
+        let sleeps = ActivitySleepBarrier()
+        let clock = ManualClock(onSleepScheduled: { sleeps.signal() })
+        let peer = ActivityPeer()
+        let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
+            transport: peer, clock: clock, maximumWriteDuration: .seconds(3))
+        try await client.start(timeout: .seconds(20))
+        _ = await peer.nextSent()
+        let baseline = sleeps.count
+        await peer.holdWrites()
+        let request = Task { try await client.execute(ActivityClientTests.request(), timeout: .seconds(20)) }
+        _ = await peer.nextSent()
+        await sleeps.wait(until: baseline + 2)
+        #expect(await peer.heldWriteBytes > 0)
+        try clock.advance(by: .seconds(3))
+        await #expect(throws: ActivityFailure.closed) { try await request.value }
+        await client.close()
+        let held = await peer.heldWriteBytes
+        let completed = await peer.completedWrites
+        let entered = await peer.enteredWrites
+        let closes = await peer.closes
+        #expect(held == 0 && completed == 1 && entered == 2 && closes == 1)
+        let after = await client.snapshot()
+        #expect(after.pending == 0 && after.pendingBytes == 0 && clock.pendingSleepCount == 0)
+    }
+
+    /// The initial handshake is a control write and shares the finite writer budget.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func blockedHandshakeWriteClosesStartup() async throws {
+        let sleeps = ActivitySleepBarrier()
+        let clock = ManualClock(onSleepScheduled: { sleeps.signal() })
+        let peer = ActivityPeer()
+        await peer.holdWrites()
+        let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
+            transport: peer, clock: clock, maximumWriteDuration: .seconds(3))
+        let startup = Task { try await client.start(timeout: .seconds(20)) }
+        _ = await peer.nextSent()
+        await sleeps.wait(until: 2)
+        try clock.advance(by: .seconds(3))
+        await #expect(throws: ActivityFailure.closed) { try await startup.value }
+        await client.close()
+        #expect(await peer.closes == 1)
+        #expect(await peer.heldWriteBytes == 0 && clock.pendingSleepCount == 0)
+    }
+
+    /// A timed-out command may finish physically before its session deadline and permit the next command.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func physicalProgressAfterCallerTimeoutPermitsNextCommand() async throws {
+        let sleeps = ActivitySleepBarrier()
+        let clock = ManualClock(onSleepScheduled: { sleeps.signal() })
+        let peer = ActivityPeer()
+        let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
+            transport: peer, clock: clock, maximumWriteDuration: .seconds(10))
+        try await client.start()
+        _ = await peer.nextSent()
+        let baseline = sleeps.count
+        await peer.holdWrites()
+        let first = Task { try await client.execute(ActivityClientTests.request(), timeout: .seconds(2)) }
+        let firstFrame = await peer.nextSent()
+        await sleeps.wait(until: baseline + 2)
+        try clock.advance(by: .seconds(3))
+        await #expect(throws: TransportFailure.deadlineExceeded) { try await first.value }
+        await peer.releaseWrites()
+        try await peer.reply(firstFrame, value: .string("late"))
+        let second = Task { try await client.execute(ActivityClientTests.request(), timeout: .seconds(10)) }
+        let secondFrame = await peer.nextSent()
+        try await peer.reply(secondFrame, value: .string("current"))
+        #expect(try await second.value == .string("current"))
+        await client.close()
+        let entered = await peer.enteredWrites
+        // The fourth send is the bounded normal CLOSE notice, after the handshake and two commands.
+        #expect(entered == 4 && clock.pendingSleepCount == 0)
+    }
+
+    /// A timed-out caller releases its waiter while one physical write stays held until close.
+    /// A second admitted command stays queued, and neither write is replayed during cleanup.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func callerTimeoutDoesNotReplayOwnedWrite() async throws {
+        let sequence = ActivityAdmissionSequence()
+        try await DiscordLog.$loggerFactory.withValue({ label in
+            Logger(label: label, factory: { _ in ActivityAdmissionHandler(sequence: sequence) })
+        }) {
+            let clock = ManualClock()
+            let peer = ActivityPeer()
+            let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
+                                            transport: peer, clock: clock)
+            try await client.start()
+            _ = await peer.nextSent()
+            await peer.holdWrites()
+            let first = Task { try await client.execute(ActivityClientTests.request(), timeout: .seconds(2)) }
+            _ = await peer.nextSent()
+            #expect(await peer.heldWriteBytes > 0)
+            try clock.advance(by: .seconds(3))
+            await #expect(throws: TransportFailure.deadlineExceeded) { try await first.value }
+            let second = Task { try await client.execute(ActivityClientTests.request(), timeout: .seconds(20)) }
+            try await sequence.second.wait()
+            let pending = await client.snapshot()
+            #expect(pending.pending == 1 && pending.pendingBytes > 0)
+            let heldBytes = await peer.heldWriteBytes
+            let entered = await peer.enteredWrites
+            #expect(heldBytes > 0 && entered == 2)
+            #expect(clock.now.offset >= .seconds(3))
+            await client.close()
+            await #expect(throws: ActivityFailure.closed) { try await second.value }
+            let remainingBytes = await peer.heldWriteBytes
+            let completed = await peer.completedWrites
+            let closes = await peer.closes
+            #expect(remainingBytes == 0 && completed == 1 && closes == 1)
+            let after = await client.snapshot()
+            #expect(after.pending == 0 && after.pendingBytes == 0 && clock.pendingSleepCount == 0)
+        }
+    }
+
     /// Validates shared in-flight admission before cancelling one duplicate, proving the other retains ownership.
     /// Clock-registration barriers prove both local deadline owners and the upstream command are admitted.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func duplicatePendingSubscriptionCancellationIsIndependent() async throws {
-        let barrier = ActivitySleepBarrier()
-        let clock = ManualClock(onSleepScheduled: { barrier.signal() })
-        let peer = ActivityPeer()
-        let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(), transport: peer, clock: clock)
-        try await client.start()
-        _ = await peer.nextSent()
-        let baseline = barrier.count
-        let first = Task { try await client.subscribe(.init(rawValue: "SPEAKING_START"), arguments: ["channel_id": .string("1")]) }
-        let subscriptionFrame = await peer.nextSent()
-        await barrier.wait(until: baseline + 2)
-        let second = Task { try await client.subscribe(.init(rawValue: "SPEAKING_START"), arguments: ["channel_id": .string("1")]) }
-        await barrier.wait(until: baseline + 3)
-        #expect(await client.snapshot().subscriptions == 2)
-        first.cancel()
-        await #expect(throws: CancellationError.self) { try await first.value }
-        #expect(await client.snapshot().subscriptions == 1)
-        try await peer.reply(subscriptionFrame)
-        let remaining = try await second.value
-        #expect(await client.snapshot().subscriptions == 1)
-        let release = Task { try await client.unsubscribe(remaining) }
-        let removal = await peer.nextSent()
-        #expect(try Self.fields(removal)["cmd"] == .string("UNSUBSCRIBE"))
-        try await peer.reply(removal)
-        try await release.value
-        #expect(await client.snapshot().subscriptions == 0)
-        await client.close()
-        #expect(clock.pendingSleepCount == 0)
+        let shared = TestBarrier(maximumWaiters: 1)
+        try await DiscordLog.$loggerFactory.withValue({ label in
+            Logger(label: label, factory: { _ in ActivityAdmissionHandler(sharedSubscription: shared) })
+        }) {
+            let barrier = ActivitySleepBarrier()
+            let clock = ManualClock(onSleepScheduled: { barrier.signal() })
+            let peer = ActivityPeer()
+            let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(), transport: peer, clock: clock)
+            try await client.start()
+            _ = await peer.nextSent()
+            let baseline = barrier.count
+            let first = Task { try await client.subscribe(.init(rawValue: "SPEAKING_START"), arguments: ["channel_id": .string("1")]) }
+            let subscriptionFrame = await peer.nextSent()
+            await barrier.wait(until: baseline + 2)
+            let second = Task { try await client.subscribe(.init(rawValue: "SPEAKING_START"), arguments: ["channel_id": .string("1")]) }
+            try await shared.wait()
+            #expect(await client.snapshot().subscriptions == 2)
+            first.cancel()
+            await #expect(throws: CancellationError.self) { try await first.value }
+            #expect(await client.snapshot().subscriptions == 1)
+            try await peer.reply(subscriptionFrame)
+            let remaining = try await second.value
+            #expect(await client.snapshot().subscriptions == 1)
+            let release = Task { try await client.unsubscribe(remaining) }
+            let removal = await peer.nextSent()
+            #expect(try Self.fields(removal)["cmd"] == .string("UNSUBSCRIBE"))
+            try await peer.reply(removal)
+            try await release.value
+            #expect(await client.snapshot().subscriptions == 0)
+            await client.close()
+            #expect(clock.pendingSleepCount == 0)
+        }
     }
 
     /// A subscription acknowledgement for another event fails closed and rejects the original waiter.
@@ -170,6 +337,14 @@ struct ActivityClientExtraTests {
     @Test func operationValidationAndSubscriptionTokenLimit() async throws {
         let peer = ActivityPeer()
         let limits = try ActivityClientLimits(maximumSubscriptions: 1)
+        for duration in [Duration.zero, .seconds(-1), .seconds(86_401)] {
+            #expect(throws: ActivityFailure.invalidConfiguration) {
+                try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
+                    transport: peer, clock: ContinuousClock(), maximumWriteDuration: duration)
+            }
+        }
+        _ = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
+            transport: peer, clock: ContinuousClock(), maximumWriteDuration: .seconds(86_400))
         let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(), transport: peer, clock: ContinuousClock(), limits: limits)
         await #expect(throws: ActivityFailure.invalidConfiguration) { try await client.start(timeout: .zero) }
         try await client.start()

@@ -20,6 +20,12 @@ actor ActivityPeer: ActivityTransport {
     private var ended = false
     private var holdingWrites = false
     private var heldWrite: CheckedContinuation<Void, Never>?
+    /// Complete tuple bytes retained by the one parked send rather than a command waiter.
+    private(set) var heldWriteBytes = 0
+    /// All physical send entries, including a send later released by close.
+    private(set) var enteredWrites = 0
+    /// Sends that returned before adapter closure.
+    private(set) var completedWrites = 0
     private let autoReady: Bool
     private let failSend: Bool
     private(set) var closes = 0
@@ -35,6 +41,7 @@ actor ActivityPeer: ActivityTransport {
     /// - Throws: Configured failure, closure, or malformed fixture tuple.
     func send(_ data: Data) async throws {
         guard !ended, !failSend else { throw ActivityFailure.closed }
+        enteredWrites += 1
         let kind: String
         if case .array(let tuple) = try? JSONValue.parse(data), tuple.first == .number(try JSONNumber(rawValue: "1")) {
             kind = "command"
@@ -42,7 +49,13 @@ actor ActivityPeer: ActivityTransport {
         DiscordLog.makeLogger("activities.test_transport").trace("Synthetic transport send entered", metadata: [
             "dk.event": "test.activities.transport.send", "test.kind": .string(kind)])
         if let observer { self.observer = nil; observer.resume(returning: data) } else { sent.append(data) }
-        if holdingWrites { await withCheckedContinuation { heldWrite = $0 } }
+        if holdingWrites {
+            heldWriteBytes = data.count
+            await withCheckedContinuation { heldWrite = $0 }
+            heldWriteBytes = 0
+        }
+        guard !ended else { throw ActivityFailure.closed }
+        completedWrites += 1
         if autoReady, case .array(let tuple) = try JSONValue.parse(data), tuple[0] == .number(try JSONNumber(rawValue: "0")) {
             push("[1,{\"cmd\":\"DISPATCH\",\"evt\":\"READY\",\"nonce\":null,\"data\":{\"v\":1,\"config\":{\"api_endpoint\":\"//discord.com/api\",\"environment\":\"production\"}}}]")
         }
@@ -92,9 +105,10 @@ actor ActivityPeer: ActivityTransport {
         push(String(decoding: bytes, as: UTF8.self))
     }
 
-    /// Releases read ownership exactly once and records cleanup for repeated-close assertions.
+    /// Releases held send and read ownership exactly once and records repeated-close cleanup.
     func close() async {
         guard !ended else { return }; ended = true; closes += 1
+        heldWrite?.resume(); heldWrite = nil
         received?.resume(returning: nil); received = nil; incoming.removeAll()
     }
 }

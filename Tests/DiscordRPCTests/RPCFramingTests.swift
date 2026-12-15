@@ -12,6 +12,52 @@ import Testing
 
 /// Synthetic frame tests exercise byte boundaries without a running desktop client.
 @Suite struct RPCFramingTests {
+    /// Characterizes the eight-byte IPC header against raw write caps before caller-side sizing.
+    /// The default maximum payload cannot pass the Unix adapter's default raw 1 MiB write cap.
+    @Test func unixWriteIncludesFrameHeader() async throws {
+        let context = TransportContext(clock: ContinuousClock())
+        let frame = RPCFrame(opcode: .frame, payload: Data(repeating: 7, count: 4_096))
+        let encoded = try frame.encoded(maximumPayloadBytes: 4_096)
+        #expect(encoded.count == 4_104)
+        #expect(Array(encoded.prefix(8)) == [1, 0, 0, 0, 0, 16, 0, 0])
+        #expect(throws: RPCFailure.frameTooLarge) { try frame.encoded(maximumPayloadBytes: 4_095) }
+        let short = try ScriptedIPCTransport(incoming: Data(), maximumWrittenBytes: 4_103)
+        let shortWire = try RPCIPCConnection(transport: short, maximumPayloadBytes: 4_096)
+        await #expect(throws: TestSupportFailure.capacityExceeded) { try await shortWire.send(frame, context: context) }
+        #expect(await short.written.isEmpty)
+        await shortWire.close()
+        let exact = try ScriptedIPCTransport(incoming: Data(), maximumWrittenBytes: 4_104)
+        let exactWire = try RPCIPCConnection(transport: exact, maximumPayloadBytes: 4_096)
+        try await exactWire.send(frame, context: context)
+        #expect(await exact.written == encoded)
+        await exactWire.close()
+
+        let defaultFrame = RPCFrame(opcode: .frame, payload: Data(repeating: 3, count: 1_048_576))
+        #expect(try defaultFrame.encoded().count == 1_048_584)
+        let defaultRawCap = try ScriptedIPCTransport(incoming: Data(), maximumWrittenBytes: 1_048_576)
+        let defaultWire = try RPCIPCConnection(transport: defaultRawCap)
+        await #expect(throws: TestSupportFailure.capacityExceeded) {
+            try await defaultWire.send(defaultFrame, context: context)
+        }
+        #expect(await defaultRawCap.written.isEmpty)
+        await defaultWire.close()
+    }
+
+    /// The helper includes framing once, rejects unsafe bounds and preserves one-over-payload refusal.
+    @Test func requiredWriteBytesMatchesRPCFrameBounds() throws {
+        #expect(try RPCFrame.requiredWriteBytes(maximumPayloadBytes: 4_096) == 4_104)
+        #expect(try RPCFrame.requiredWriteBytes(maximumPayloadBytes: 1_048_576) == 1_048_584)
+        #expect(try RPCFrame.requiredWriteBytes(maximumPayloadBytes: Int(UInt32.max - 8)) == Int(UInt32.max))
+        for invalid in [0, -1, Int.max, Int(UInt32.max - 7)] {
+            #expect(throws: RPCFailure.invalidConfiguration) {
+                try RPCFrame.requiredWriteBytes(maximumPayloadBytes: invalid)
+            }
+        }
+        #expect(throws: RPCFailure.frameTooLarge) {
+            try RPCFrame(opcode: .frame, payload: Data(count: 4_097)).encoded(maximumPayloadBytes: 4_096)
+        }
+    }
+
     /// Round trips every opcode with opaque bytes under every possible two-fragment split.
     /// - Parameter opcode: Each documented opcode; ping/pong deliberately contain non-JSON data.
     /// - Throws: Unexpected valid-frame encoding or incremental parsing failure.

@@ -16,6 +16,10 @@
 - ``DiscordRPC/RPCFrame/opcode``
 - ``DiscordRPC/RPCFrame/payload``
 
+### Type methods
+
+- ``DiscordRPC/RPCFrame/requiredWriteBytes(maximumPayloadBytes:)``
+
 ### Instance methods
 
 - ``DiscordRPC/RPCFrame/encoded(maximumPayloadBytes:)``

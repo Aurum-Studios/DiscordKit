@@ -8,8 +8,23 @@ import DiscordCore
 import DiscordTransport
 import DiscordTestSupport
 import Foundation
+import Synchronization
 import Testing
 @testable import DiscordRPC
+
+/// Signals when both the caller startup deadline and physical-send watchdog are registered.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private final class RPCStartupSleeps: Sendable {
+    private let count = Mutex(0)
+    /// Gate for both the startup caller deadline and the current physical write timer.
+    let both = TestBarrier(maximumWaiters: 1)
+
+    /// Opens after the second monotonic sleeper is registered, independent of task scheduling.
+    func signal() {
+        let ready = count.withLock { value in value += 1; return value >= 2 }
+        if ready { both.open() }
+    }
+}
 
 /// Deterministic local RPC peer; barriers synchronize on actual reads/writes, never sleeps.
 actor RPCPeer: RPCConnection {
@@ -21,6 +36,20 @@ actor RPCPeer: RPCConnection {
     private var closed = false
     private var holdingWrites = false
     private var heldWrite: CheckedContinuation<Void, Never>?
+    /// Whether the next startup handshake should park after actual entry.
+    private var holdingHandshake = false
+    /// Physical handshake held until peer close in startup cancellation tests.
+    private var heldHandshake: CheckedContinuation<Void, Never>?
+    /// Observer resolved when the held handshake enters the peer.
+    private var handshakeEntered: CheckedContinuation<Void, Never>?
+    /// Guards the arrival-before-observer order for the handshake barrier.
+    private var handshakeWaiting = false
+    /// Payload bytes retained by the single parked physical send, excluding queued correlation.
+    private(set) var heldWriteBytes = 0
+    /// Total physical send entries, including writes later interrupted by close.
+    private(set) var enteredWrites = 0
+    /// Sends that actually returned while the peer was open.
+    private(set) var completedWrites = 0
     private var readEntered: CheckedContinuation<Void, Never>?
     private var isReading = false
     private(set) var closeCount = 0
@@ -39,6 +68,22 @@ actor RPCPeer: RPCConnection {
     /// - Throws: Cancellation/deadline or closed peer.
     func handshake<C: Clock>(applicationID: ApplicationID, context: TransportContext<C>) async throws where C.Duration == Duration {
         try context.check(); guard !closed else { throw RPCFailure.closed }; handshakes += 1
+        if holdingHandshake {
+            handshakeWaiting = true
+            handshakeEntered?.resume(); handshakeEntered = nil
+            await withCheckedContinuation { heldHandshake = $0 }
+            handshakeWaiting = false
+            guard !closed else { throw RPCFailure.closed }
+        }
+    }
+
+    /// Holds an admitted startup handshake until physical close or explicit release.
+    func holdHandshake() { holdingHandshake = true }
+
+    /// Observes actual handshake entry without a clock or polling delay.
+    func waitForHandshake() async {
+        if handshakeWaiting { return }
+        await withCheckedContinuation { handshakeEntered = $0 }
     }
 
     /// Records one write and wakes an awaiting test observer atomically.
@@ -48,6 +93,7 @@ actor RPCPeer: RPCConnection {
     /// - Throws: Cancellation/deadline or closed peer.
     func send<C: Clock>(_ frame: RPCFrame, context: TransportContext<C>) async throws where C.Duration == Duration {
         try context.check(); guard !closed else { throw RPCFailure.closed }
+        enteredWrites += 1
         DiscordLog.makeLogger("rpc.test_transport").trace("Synthetic transport send entered", metadata: ["dk.event": "test.rpc.transport.send"])
         if let waiter = boundedSentWaiter {
             boundedSentWaiter = nil
@@ -58,7 +104,13 @@ actor RPCPeer: RPCConnection {
         } else {
             sent.append(frame)
         }
-        if holdingWrites { await withCheckedContinuation { heldWrite = $0 } }
+        if holdingWrites {
+            heldWriteBytes = frame.payload.count
+            await withCheckedContinuation { heldWrite = $0 }
+            heldWriteBytes = 0
+        }
+        guard !closed else { throw RPCFailure.closed }
+        completedWrites += 1
     }
 
     /// Parks subsequent writes after observation so concurrent callers share the same client writer.
@@ -165,9 +217,11 @@ actor RPCPeer: RPCConnection {
         push(.init(opcode: .frame, payload: try JSONValue.object(response).serialized()))
     }
 
-    /// Releases the reader and bounded write observer exactly once.
+    /// Physically closes the peer, releasing its held send, reader and observer exactly once.
     func close() async {
         guard !closed else { return }; closed = true; closeCount += 1
+        heldHandshake?.resume(); heldHandshake = nil
+        heldWrite?.resume(); heldWrite = nil
         receiveWaiter?.resume(returning: nil); receiveWaiter = nil; isReading = false
         let observer = boundedSentWaiter
         boundedSentWaiter = nil
@@ -208,6 +262,87 @@ actor RPCPeerConnector: RPCConnector {
     /// Supplies a real monotonic context with no timing assumptions or real-time sleeps.
     /// - Returns: Nonexpiring test context; synchronization is through explicit peer barriers.
     private func context() -> TransportContext<ContinuousClock> { .init(clock: ContinuousClock()) }
+
+    /// A session-owned timer physically closes a blocked handshake before joining startup.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func blockedHandshakeUsesSessionWriteBudget() async throws {
+        let sleeps = RPCStartupSleeps()
+        let clock = ManualClock(onSleepScheduled: { sleeps.signal() })
+        let peer = RPCPeer(), replacement = RPCPeer()
+        await peer.holdHandshake()
+        let rpc = try RPCClient(applicationID: .init(rawValue: 1), clock: clock,
+            connector: RPCPeerConnector([peer, replacement]), maximumWriteDuration: .seconds(3))
+        let startup = Task { try await rpc.connect(context: .init(clock: clock,
+            deadline: clock.now.advanced(by: .seconds(20)))) }
+        await peer.waitForHandshake()
+        try await sleeps.both.wait()
+        try clock.advance(by: .seconds(3))
+        await #expect(throws: RPCFailure.connectionLost) { try await startup.value }
+        _ = try await rpc.connect(context: .init(clock: clock))
+        await rpc.close()
+        #expect(await peer.closeCount == 1 && clock.pendingSleepCount == 0)
+        #expect(await replacement.closeCount == 1)
+    }
+
+    /// A shorter caller deadline closes the published wire before awaiting blocked startup completion.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func startupCallerDeadlineClosesBlockedHandshake() async throws {
+        let sleeps = RPCStartupSleeps()
+        let clock = ManualClock(onSleepScheduled: { sleeps.signal() })
+        let peer = RPCPeer()
+        await peer.holdHandshake()
+        let rpc = try RPCClient(applicationID: .init(rawValue: 1), clock: clock,
+            connector: RPCPeerConnector([peer]), maximumWriteDuration: .seconds(10))
+        let startup = Task { try await rpc.connect(context: .init(clock: clock,
+            deadline: clock.now.advanced(by: .seconds(2)))) }
+        await peer.waitForHandshake()
+        try await sleeps.both.wait()
+        try clock.advance(by: .seconds(2))
+        await #expect(throws: (any Error).self) { try await startup.value }
+        await rpc.close()
+        #expect(await peer.closeCount == 1 && clock.pendingSleepCount == 0)
+    }
+
+    /// Caller cancellation closes the physical handshake before its session timer has expired.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func startupCallerCancellationClosesBlockedHandshake() async throws {
+        let armed = TestBarrier(maximumWaiters: 1)
+        let clock = ManualClock(onSleepScheduled: { armed.open() })
+        let peer = RPCPeer()
+        await peer.holdHandshake()
+        let rpc = try RPCClient(applicationID: .init(rawValue: 1), clock: clock,
+            connector: RPCPeerConnector([peer]), maximumWriteDuration: .seconds(10))
+        let startup = Task { try await rpc.connect(context: .init(clock: clock)) }
+        await peer.waitForHandshake()
+        try await armed.wait()
+        startup.cancel()
+        await #expect(throws: CancellationError.self) { try await startup.value }
+        await rpc.close()
+        #expect(await peer.closeCount == 1 && clock.pendingSleepCount == 0)
+    }
+
+    /// A pre-READY PING response has the same bounded physical-write ownership as ordinary PONGs.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func preReadyPongUsesSessionWriteBudget() async throws {
+        let sleeps = RPCStartupSleeps()
+        let clock = ManualClock(onSleepScheduled: { sleeps.signal() })
+        let peer = RPCPeer(startup: [
+            .init(opcode: .ping, payload: Data([0, 255])),
+            .init(opcode: .frame, payload: Data("{\"cmd\":\"DISPATCH\",\"evt\":\"READY\",\"data\":{\"v\":1}}".utf8)),
+        ])
+        await peer.holdWrites()
+        let rpc = try RPCClient(applicationID: .init(rawValue: 1), clock: clock,
+            connector: RPCPeerConnector([peer]), maximumWriteDuration: .seconds(3))
+        let startup = Task { try await rpc.connect(context: .init(clock: clock,
+            deadline: clock.now.advanced(by: .seconds(20)))) }
+        let pong = await peer.nextSent()
+        #expect(pong.opcode == .pong && pong.payload == Data([0, 255]))
+        try await sleeps.both.wait()
+        try clock.advance(by: .seconds(3))
+        await #expect(throws: RPCFailure.connectionLost) { try await startup.value }
+        await rpc.close()
+        #expect(await peer.closeCount == 1 && clock.pendingSleepCount == 0)
+    }
 
     /// Two reversed replies resolve their exact callers and ERROR retains only numeric code.
     /// - Throws: Unexpected connection or request behavior.
@@ -594,6 +729,14 @@ actor RPCPeerConnector: RPCConnector {
         }
         #expect(throws: RPCFailure.invalidConfiguration) { try RPCClient(applicationID: ApplicationID(rawValue: 1), clock: clock, connector: connector, maximumPendingBytes: 0) }
         #expect(throws: RPCFailure.invalidConfiguration) { try RPCClient(applicationID: ApplicationID(rawValue: 1), clock: clock, connector: connector, maximumEventBytes: 0) }
+        for duration in [Duration.zero, .seconds(-1), .seconds(86_401)] {
+            #expect(throws: RPCFailure.invalidConfiguration) {
+                try RPCClient(applicationID: ApplicationID(rawValue: 1), clock: clock, connector: connector,
+                    maximumWriteDuration: duration)
+            }
+        }
+        _ = try RPCClient(applicationID: ApplicationID(rawValue: 1), clock: clock, connector: connector,
+            maximumWriteDuration: .seconds(86_400))
         let peer = RPCPeer()
         let rpc = try RPCClient(applicationID: ApplicationID(rawValue: 1), clock: clock, connector: RPCPeerConnector([peer]), maximumPendingBytes: 1)
         try await rpc.connect(context: context())

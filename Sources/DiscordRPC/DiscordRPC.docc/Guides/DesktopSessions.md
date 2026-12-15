@@ -10,6 +10,13 @@ Keep desktop discovery, application identity and user authorization separate.
 
 ``RPCClient`` takes an ``RPCConnector`` and a monotonic clock. ``RPCIPCConnector`` supports bounded candidate selection through an injected opener; ``RPCWebSocketConnector`` takes an explicit approved loopback port and origin. A connector creates a fresh connection for each session generation. No remote Gateway connection substitutes for this local host.
 
+For a native Unix opener, pass a raw write allowance that includes the eight-byte
+IPC header. `try RPCFrame.requiredWriteBytes(maximumPayloadBytes: 1_048_576)`
+returns 1,048,584; the Unix adapter's default one-megabyte write cap is too small
+for a maximum-sized RPC payload. Set `maximumWriteBytes` on
+`UnixIPCTransport.connect` to that returned value when the full default payload
+is required. A smaller explicit raw cap still rejects a complete oversized write.
+
 ```swift
 import DiscordCore
 import DiscordRPC
@@ -153,6 +160,14 @@ or invalid PKCE pairs.
 ### Own reconnect and shutdown
 
 After connecting, the client owns one reader and a demand-driven ordered writer. It bounds pending requests and queued events by both count and bytes. `close()` cancels owned runtime work, resolves waiters and awaits connection cleanup. Call it on every exit, including startup failure in a surrounding application owner.
+
+Each physical send, including handshake and pre-READY PONG, also has a
+session-owned 30-second progress limit, independent of a request's context
+deadline. The explicit `maximumWriteDuration` initializer
+sets another positive limit. Expiry closes the physical connection before the
+startup or writer task is joined; no ambiguous command is replayed. A new
+generation starts only after the previous session is joined. The configured
+duration must be strictly positive and at most one day.
 
 `reconnect(context:)` creates a fresh generation. Authenticate and subscribe again; neither subscriptions nor ambiguous mutations are silently restored or replayed. A canceled request can have already executed in Discord, so refresh authoritative state before deciding whether to submit a replacement mutation.
 

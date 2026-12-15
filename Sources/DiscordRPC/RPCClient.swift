@@ -35,6 +35,8 @@ public struct RPCDispatch: Sendable, CustomStringConvertible, CustomDebugStringC
 /// automatic mutation replay, authorization exchange or subscription restoration.
 /// Reconnect starts a new generation; callers must authenticate and subscribe again.
 /// The application owns this actor and must await `close` before releasing it.
+/// Every physical send, including startup handshake and controls, has an independent
+/// positive progress limit, default 30 seconds.
 public actor RPCClient<C: Clock> where C.Duration == Duration {
     private struct Pending {
         let command: String
@@ -51,12 +53,20 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
     private let maximumEvents: Int
     private let maximumEventBytes: Int
     private let maximumPayloadBytes: Int
+    /// Session-owned cap for one physical send, independent of request contexts.
+    private let maximumWriteDuration: Duration
     private var connection: (any RPCConnection)?
     private var connecting = false
     private var startup: Task<(any RPCConnection, JSONValue), any Error>?
     private var generation = UUID()
     private var reader: Task<Void, Never>?
     private var writer: Task<Void, Never>?
+    /// Sole active writer sleeper, joined after progress or terminal cleanup.
+    private var writeTimer: Task<Void, Never>?
+    /// Exact in-flight send fenced against obsolete timer completions.
+    private var activeWriteID: UUID?
+    /// External owner that closes physical I/O before joining a failed writer/reader.
+    private var failedCleanup: Task<Void, Never>?
     private var pending: [String: Pending] = [:]
     private var outgoing: [String] = []
     private var controls: [RPCFrame] = []
@@ -82,13 +92,39 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
                 maximumPendingRequests: Int = 128, maximumPendingBytes: Int = 4_194_304,
                 maximumEvents: Int = 128, maximumEventBytes: Int = 4_194_304,
                 maximumPayloadBytes: Int = 1_048_576) throws {
+        try self.init(applicationID: applicationID, clock: clock, connector: connector,
+            maximumPendingRequests: maximumPendingRequests, maximumPendingBytes: maximumPendingBytes,
+            maximumEvents: maximumEvents, maximumEventBytes: maximumEventBytes,
+            maximumPayloadBytes: maximumPayloadBytes, maximumWriteDuration: .seconds(30))
+    }
+
+    /// Configures an independent physical-write budget without changing per-request deadlines.
+    /// - Parameters:
+    ///   - applicationID: Registered local RPC application ID; bot credentials are never accepted.
+    ///   - clock: Shared monotonic clock for reader, writer and watchdog I/O.
+    ///   - connector: Fresh-connection factory for native IPC or approved legacy WebSockets.
+    ///   - maximumPendingRequests: Positive request/continuation cap, default 128, at most 65,536.
+    ///   - maximumPendingBytes: Positive retained request payload budget, default 4 MiB.
+    ///   - maximumEvents: Positive buffered dispatch cap, default 128, at most 65,536.
+    ///   - maximumEventBytes: Positive retained dispatch byte budget, default 4 MiB.
+    ///   - maximumPayloadBytes: Positive JSON frame cap, default 1 MiB.
+    ///   - maximumWriteDuration: Session-owned limit for each physical send, positive through one day.
+    /// - Throws: Invalid or unsafe local budgets before any transport ownership is acquired.
+    public init(applicationID: ApplicationID, clock: C, connector: any RPCConnector,
+                maximumPendingRequests: Int = 128, maximumPendingBytes: Int = 4_194_304,
+                maximumEvents: Int = 128, maximumEventBytes: Int = 4_194_304,
+                maximumPayloadBytes: Int = 1_048_576, maximumWriteDuration: Duration) throws {
         guard applicationID.rawValue != 0, (1...65_536).contains(maximumPendingRequests), (1...65_536).contains(maximumEvents),
-              maximumPendingBytes > 0, maximumEventBytes > 0 else { throw RPCFailure.invalidConfiguration }
+              maximumPendingBytes > 0, maximumEventBytes > 0,
+              maximumWriteDuration > .zero, maximumWriteDuration <= .seconds(86_400) else {
+            throw RPCFailure.invalidConfiguration
+        }
         _ = try RPCFrameDecoder(maximumPayloadBytes: maximumPayloadBytes)
         self.applicationID = applicationID; self.clock = clock; self.connector = connector
         self.maximumPendingRequests = maximumPendingRequests; self.maximumPendingBytes = maximumPendingBytes
         self.maximumEvents = maximumEvents; self.maximumEventBytes = maximumEventBytes
         self.maximumPayloadBytes = maximumPayloadBytes
+        self.maximumWriteDuration = maximumWriteDuration
     }
 
     /// Opens a session, handshakes at RPC v1 and validates the READY envelope/version before commands.
@@ -96,7 +132,8 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
     /// - Returns: READY data, preserving server config/user/unknown fields; not proof of authentication.
     ///   Nested config/user schemas remain raw; use `RPCReady(value:)` when projection validation is required.
     /// - Throws: Already connected/connecting, cancellation, deadline, malformed READY or redacted I/O errors.
-    ///   A failed/canceled startup closes its transport and starts no reader task.
+    ///   A failed/canceled startup closes its published transport before joining a blocked send
+    ///   and starts no reader task.
     @discardableResult public func connect(context: TransportContext<C>) async throws -> JSONValue {
         return try await DiscordLog.withOperation("rpc.client", event: "rpc.connection.operation") {
             try await connectOwned(context: context)
@@ -110,7 +147,7 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
     private func connectOwned(context: TransportContext<C>) async throws -> JSONValue {
         try context.check()
         guard connection == nil, !connecting, closing == nil else { throw RPCFailure.alreadyConnected }
-        if reader != nil || writer != nil {
+        if reader != nil || writer != nil || failedCleanup != nil {
             await close()
             try context.check()
             guard connection == nil, !connecting, closing == nil else { throw RPCFailure.alreadyConnected }
@@ -121,9 +158,14 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
         let task = Task { try await self.startSession(session: session, context: context) }
         startup = task
         do {
-            let (wire, ready) = try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: { task.cancel() }
+            let (wire, ready) = try await context.run {
+                try await withTaskCancellationHandler {
+                    try await task.value
+                } onCancel: {
+                    task.cancel()
+                    Task { await self.closeStartupWire(session: session) }
+                }
+            }
             try context.check()
             guard connecting, generation == session else { throw RPCFailure.closed }
             connecting = false; startup = nil; terminal = .connectionLost
@@ -137,10 +179,20 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
                 logger.error("RPC connection failed", metadata: ["dk.event": "rpc.connection.failed"])
             }
             task.cancel()
+            let opened = generation == session ? connection : nil
+            await opened?.close()
             if case .success(let (wire, _)) = await task.result { await wire.close() }
             if generation == session { connecting = false; startup = nil; connection = nil; terminal = .connectionLost }
             throw sanitized(error)
         }
+    }
+
+    /// Closes an already published startup connection before waiting for its possibly blocked send.
+    /// - Parameter session: Exact startup generation; obsolete cancellation cannot close a replacement.
+    private func closeStartupWire(session: UUID) async {
+        guard generation == session else { return }
+        let wire = connection
+        await wire?.close()
     }
 
     /// Owns the complete startup operation so close can cancel and await late connection cleanup.
@@ -162,13 +214,20 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
             guard connecting, generation == session else { throw RPCFailure.closed }
             connection = wire
             logger.debug("RPC handshake starting", metadata: ["dk.event": "rpc.handshake.started"])
-            try await wire.handshake(applicationID: applicationID, context: context)
+            try await performWrite(session: session) {
+                try await wire.handshake(applicationID: applicationID, context: context)
+            }
             logger.trace("RPC handshake sent awaiting READY", metadata: ["dk.event": "rpc.handshake.sent"])
             while true {
                 guard let frame = try await wire.receive(context: context) else { throw RPCFailure.connectionLost }
                 try context.check()
                 guard frame.payload.count <= maximumPayloadBytes else { throw RPCFailure.frameTooLarge }
-                if frame.opcode == .ping { try await wire.send(.init(opcode: .pong, payload: frame.payload), context: context); continue }
+                if frame.opcode == .ping {
+                    try await performWrite(session: session) {
+                        try await wire.send(.init(opcode: .pong, payload: frame.payload), context: context)
+                    }
+                    continue
+                }
                 guard frame.opcode == .frame else { throw RPCFailure.malformedFrame }
                 let envelope = try decode(frame.payload)
                 if envelope["evt"] == .string("ERROR") { throw serverFailure(envelope) }
@@ -203,7 +262,7 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
     ///   cancellation/deadline or connection loss. After admission a canceled or lost mutation
     ///   may already have executed; callers must reconcile, never blindly replay it.
     ///   Cancellation removes this caller's waiter/queued write. An already admitted
-    ///   native write remains session-owned until completion or explicit client close.
+    ///   native write remains session-owned until completion, physical-write expiry or explicit close.
     public func request(_ request: RPCRequest, context: TransportContext<C>) async throws -> JSONValue {
         return try await DiscordLog.withOperation("rpc.client", event: "rpc.request.operation") {
             try await requestOwned(request, context: context)
@@ -272,16 +331,19 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
         logger.info("RPC client closing", metadata: ["dk.event": "rpc.client.closing",
             "dk.pending": .stringConvertible(pending.count)])
         let oldReader = reader; let oldWriter = writer; let oldConnection = connection; let oldStartup = startup
+        let oldTimer = writeTimer; let oldFailureCleanup = failedCleanup
         generation = UUID(); connecting = false; connection = nil; reader = nil; writer = nil; startup = nil
+        writeTimer = nil; activeWriteID = nil; failedCleanup = nil
         terminal = .closed; rejectPending(.closed)
         events.removeAll(); eventBytes = 0
         eventWaiter?.1.resume(returning: nil); eventWaiter = nil
-        oldReader?.cancel(); oldWriter?.cancel(); oldStartup?.cancel()
+        oldReader?.cancel(); oldWriter?.cancel(); oldStartup?.cancel(); oldTimer?.cancel()
         let cleanup = Task {
             logger.trace("RPC transport cleanup starting", metadata: ["dk.event": "rpc.client.cleanup.transport"])
             await oldConnection?.close()
+            await oldFailureCleanup?.value
             if let oldStartup, case .success(let (wire, _)) = await oldStartup.result { await wire.close() }
-            await oldReader?.value; await oldWriter?.value
+            await oldReader?.value; await oldWriter?.value; await oldTimer?.value
             logger.trace("RPC reader writer and startup joined", metadata: ["dk.event": "rpc.client.cleanup.joined"])
         }
         closing = cleanup
@@ -343,16 +405,53 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
                 frame = item.frame; correlation = item.correlation
             }
             do {
-                try await Self.withCorrelation(correlation) {
-                    DiscordLog.makeLogger("rpc.client").trace("RPC ordered write starting", metadata: ["dk.event": "rpc.write.started",
-                        "dk.queued": .stringConvertible(outgoing.count)])
-                    try await wire.send(frame, context: .init(clock: clock))
-                    DiscordLog.makeLogger("rpc.client").trace("RPC ordered write completed", metadata: ["dk.event": "rpc.write.completed"])
+                try await performWrite(session: session) {
+                    try await Self.withCorrelation(correlation) {
+                        DiscordLog.makeLogger("rpc.client").trace("RPC ordered write starting", metadata: ["dk.event": "rpc.write.started",
+                            "dk.queued": .stringConvertible(outgoing.count)])
+                        try await wire.send(frame, context: .init(clock: clock))
+                        DiscordLog.makeLogger("rpc.client").trace("RPC ordered write completed", metadata: ["dk.event": "rpc.write.completed"])
+                    }
                 }
             }
-            catch { await fail(session: session, error: .connectionLost); return }
+            catch { fail(session: session, error: .connectionLost); return }
         }
         if generation == session { writer = nil }
+    }
+
+    /// Arms and joins one session-owned timer around an exact physical startup, control or request send.
+    /// - Parameters:
+    ///   - session: Connection generation that owns the connection and timer.
+    ///   - operation: One physical send invoked once; no ambiguous bytes are replayed.
+    /// - Throws: Send failure or connection loss after terminal expiry or replacement.
+    private func performWrite(session: UUID, operation: () async throws -> Void) async throws {
+        guard generation == session, activeWriteID == nil else { throw RPCFailure.connectionLost }
+        let writeID = UUID()
+        activeWriteID = writeID
+        let deadline = clock.now.advanced(by: maximumWriteDuration)
+        let timer = Task {
+            do { try await sleepForTransportDeadline(clock: clock, until: deadline) }
+            catch is CancellationError { if !Task.isCancelled { self.writeExpired(session: session, id: writeID) }; return }
+            catch { self.writeExpired(session: session, id: writeID); return }
+            self.writeExpired(session: session, id: writeID)
+        }
+        writeTimer = timer
+        var failure: (any Error)?
+        do { try await operation() } catch { failure = error }
+        timer.cancel(); await timer.value
+        if activeWriteID == writeID { activeWriteID = nil; writeTimer = nil }
+        guard generation == session else { throw RPCFailure.connectionLost }
+        if let failure { throw failure }
+    }
+
+    /// Fences a still-current physical send and starts close-before-join cleanup outside its writer.
+    /// - Parameters:
+    ///   - session: Connection generation that started this one send.
+    ///   - id: Exact active write; completed and replaced writes are ignored.
+    private func writeExpired(session: UUID, id: UUID) {
+        guard generation == session, activeWriteID == id else { return }
+        DiscordLog.makeLogger("rpc.client").error("RPC physical write timed out", metadata: ["dk.event": "rpc.write.timeout"])
+        fail(session: session, error: .connectionLost)
     }
 
     /// Receives messages independently of command callers and user event processing.
@@ -374,8 +473,8 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
                 guard frame.opcode == .frame else { throw RPCFailure.connectionLost }
                 try accept(frame.payload)
             }
-            await fail(session: session, error: .connectionLost)
-        } catch { await fail(session: session, error: (error as? RPCFailure) ?? .connectionLost) }
+            fail(session: session, error: .connectionLost)
+        } catch { fail(session: session, error: (error as? RPCFailure) ?? .connectionLost) }
     }
 
     /// Parses a bounded JSON object with fixed failures that never expand peer bytes.
@@ -447,19 +546,26 @@ public actor RPCClient<C: Clock> where C.Duration == Duration {
     }
 
     /// Terminates one generation after EOF, malformed data, overflow or a failed write.
+    /// The external cleanup task closes the physical connection before joining startup, reader and writer.
     /// - Parameters:
     ///   - session: Fence; stale task failures are ignored.
     ///   - error: Safe terminal reason without peer-controlled descriptions.
-    private func fail(session: UUID, error: RPCFailure) async {
+    private func fail(session: UUID, error: RPCFailure) {
         guard generation == session else { return }
         DiscordLog.makeLogger("rpc.client").error("RPC session terminated", metadata: ["dk.event": "rpc.session.failed",
             "dk.pending": .stringConvertible(pending.count), "dk.failure": .string(failureCategory(error))])
         generation = UUID(); terminal = error
         let wire = connection; connection = nil
-        reader?.cancel(); writer?.cancel()
+        let oldReader = reader, oldWriter = writer, oldTimer = writeTimer, oldStartup = startup
+        connecting = false; startup = nil; reader = nil; writer = nil; writeTimer = nil; activeWriteID = nil
+        oldReader?.cancel(); oldWriter?.cancel(); oldTimer?.cancel()
         rejectPending(error); events.removeAll(); eventBytes = 0
         eventWaiter?.1.resume(throwing: error); eventWaiter = nil
-        await wire?.close()
+        failedCleanup = Task {
+            await wire?.close()
+            await oldReader?.value; await oldWriter?.value; await oldTimer?.value
+            if let oldStartup, case .success(let (opened, _)) = await oldStartup.result { await opened.close() }
+        }
     }
 
     /// Takes a queued event or installs the single cancellable consumer continuation.

@@ -7,6 +7,7 @@
 ### Creating a value
 
 - ``DiscordRPC/RPCClient/init(applicationID:clock:connector:maximumPendingRequests:maximumPendingBytes:maximumEvents:maximumEventBytes:maximumPayloadBytes:)``
+- ``DiscordRPC/RPCClient/init(applicationID:clock:connector:maximumPendingRequests:maximumPendingBytes:maximumEvents:maximumEventBytes:maximumPayloadBytes:maximumWriteDuration:)``
 
 ### Instance methods
 

@@ -88,7 +88,7 @@ private actor UnixRPCNativeOpening: RPCIPCOpening {
     func open<C: Clock>(path: String, context: TransportContext<C>) async throws -> any IPCTransport where C.Duration == Duration {
         openCount += 1
         return try await UnixIPCTransport.connect(path: path, maximumBufferedBytes: 8_192,
-            maximumWriteBytes: 4_104, context: context)
+            maximumWriteBytes: RPCFrame.requiredWriteBytes(maximumPayloadBytes: 4_096), context: context)
     }
 }
 

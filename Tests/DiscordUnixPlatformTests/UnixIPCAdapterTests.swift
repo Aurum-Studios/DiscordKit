@@ -5,6 +5,7 @@
 
 #if !os(Windows) && !os(WASI)
 import DiscordLogging
+import DiscordRPC
 import DiscordTransport
 import DiscordTestSupport
 import Foundation
@@ -86,6 +87,55 @@ private final class UnixIPCEchoHandler: ChannelInboundHandler {
 
 /// Native Unix client contract conformance, using unique local socket paths.
 @Suite struct UnixIPCAdapterTests {
+    /// Raw Unix write caps include the complete RPC header; the caller chooses the larger allowance.
+    /// A smaller explicit raw cap still rejects a valid RPC payload before any socket write.
+    @Test func rpcFrameWriteCapIncludesHeader() async throws {
+        let peer = try await UnixIPCTestPeer.open()
+        do {
+            let frame = RPCFrame(opcode: .frame, payload: Data(repeating: 7, count: 4_096))
+            let short = try await UnixIPCTransport.connect(path: peer.path, maximumWriteBytes: 4_103,
+                context: context())
+            let shortWire = try RPCIPCConnection(transport: short, maximumPayloadBytes: 4_096)
+            await #expect(throws: TransportFailure.chunkTooLarge(limit: 4_103, actual: 4_104)) {
+                try await shortWire.send(frame, context: context())
+            }
+            await shortWire.close()
+
+            let exact = try await UnixIPCTransport.connect(path: peer.path,
+                maximumWriteBytes: RPCFrame.requiredWriteBytes(maximumPayloadBytes: 4_096), context: context())
+            let exactWire = try RPCIPCConnection(transport: exact, maximumPayloadBytes: 4_096)
+            try await exactWire.send(frame, context: context())
+            #expect(try await exactWire.receive(context: context()) == frame)
+            await exactWire.close()
+
+            let full = RPCFrame(opcode: .frame, payload: Data(repeating: 3, count: 1_048_576))
+            let defaultCap = try await UnixIPCTransport.connect(path: peer.path, context: context())
+            let defaultWire = try RPCIPCConnection(transport: defaultCap)
+            await #expect(throws: TransportFailure.chunkTooLarge(limit: 1_048_576, actual: 1_048_584)) {
+                try await defaultWire.send(full, context: context())
+            }
+            await defaultWire.close()
+
+            let allowance = try RPCFrame.requiredWriteBytes(maximumPayloadBytes: 1_048_576)
+            let large = try await UnixIPCTransport.connect(path: peer.path,
+                maximumBufferedBytes: allowance, maximumWriteBytes: allowance, context: context())
+            let largeWire = try RPCIPCConnection(transport: large)
+            let sendContext = context(), receiveContext = context()
+            async let send: Void = largeWire.send(full, context: sendContext)
+            do {
+                let echoed = try await largeWire.receive(context: receiveContext)
+                try await send
+                #expect(echoed == full)
+            } catch {
+                await largeWire.close()
+                _ = try? await send
+                throw error
+            }
+            await largeWire.close()
+        } catch { await peer.close(); throw error }
+        await peer.close()
+    }
+
     /// Creates a failure-bounded context; successful tests synchronize through I/O.
     /// - Returns: Monotonic context expiring ten seconds from creation.
     private func context() -> TransportContext<ContinuousClock> {

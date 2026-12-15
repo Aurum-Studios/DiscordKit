@@ -147,6 +147,19 @@ copyright:end -->
   types and values.
   [Desktop RPC authorization](RPC.md#catalog-authorization-and-compatibility)
 
+- Bound each Desktop RPC physical send, including startup handshake and PONG,
+  with a session progress deadline independent of callers. Closing the socket
+  unblocks and joins a stalled writer before reconnect. The additive initializer
+  configures the deadline, and `RPCFrame.requiredWriteBytes` sizes a Unix raw
+  write cap for the eight-byte IPC header.
+  [Desktop RPC ownership](RPC.md#connection-and-ownership)
+
+- Bound Activity startup and command sends with an independent session writer
+  deadline. A stalled send closes the transport before joined cleanup, while a
+  caller timeout leaves an admitted send owned without replay. The additive
+  initializer configures this budget.
+  [Activity ownership](Activities.md#protocol-and-resource-ownership)
+
 - Select incoming Discord voice streams through `VoiceSession.setMediaSinkWants(_:)`.
   Send a complete replacement map after Voice Gateway Ready. After Resumed,
   reapply it with current SSRCs when needed. Fresh sessions receive all

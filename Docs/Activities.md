@@ -62,6 +62,17 @@ and deadlines affect individual operations; a command already transmitted may
 have taken effect, so reconcile mutation outcomes before retrying. No automatic
 purchase, authorization or mutation replay is permitted.
 
+The ordered Swift writer separately limits each physical send to 30 seconds by
+default, including the startup handshake. The initializer with an explicit
+`maximumWriteDuration` changes that session budget without changing individual
+command deadlines. The duration must be strictly positive and at most one day.
+A caller timeout releases its waiter and any unsent command, while a send
+already in progress remains session-owned. If it
+stalls through the session limit, the client closes its transport before joining
+the writer, rejects queued work and never replays the ambiguous send. The
+injected transport's `close()` must unblock a suspended `send()`; explicit close
+keeps its existing bounded attempt to send one final CLOSE notice.
+
 Pending operations, frame bytes and event storage have explicit finite limits.
 The frame limit and retained-event byte limit are independent. An authenticated
 READY is charged to the event buffer before startup succeeds; if it does not fit,

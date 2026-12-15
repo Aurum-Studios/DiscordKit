@@ -45,6 +45,19 @@ public struct RPCFrame: Sendable, Equatable, CustomStringConvertible, CustomDebu
     /// Prevents automatic diagnostic expansion of secret-bearing payloads.
     public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
 
+    /// Computes the raw IPC write allowance for a payload cap, including its eight-byte header.
+    /// - Parameter maximumPayloadBytes: Positive RPC payload limit also accepted by `RPCFrameDecoder`.
+    /// - Returns: Complete wire-frame allowance for an adapter's raw per-write byte cap.
+    /// - Throws: `RPCFailure.invalidConfiguration` for a nonpositive or overflowing limit.
+    public static func requiredWriteBytes(maximumPayloadBytes: Int) throws -> Int {
+        guard maximumPayloadBytes > 0, maximumPayloadBytes <= UInt32.max - 8 else {
+            throw RPCFailure.invalidConfiguration
+        }
+        let (bytes, overflow) = maximumPayloadBytes.addingReportingOverflow(8)
+        guard !overflow else { throw RPCFailure.invalidConfiguration }
+        return bytes
+    }
+
     /// Encodes the 8-byte little-endian opcode/length header followed by payload.
     /// - Parameter maximumPayloadBytes: Positive local cap, default 1 MiB; at most UInt32.max.
     /// - Returns: Complete IPC wire frame, including an empty payload when supplied.

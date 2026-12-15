@@ -7,6 +7,7 @@
 ### Creating a value
 
 - ``DiscordActivities/ActivityClient/init(applicationID:host:transport:clock:limits:)``
+- ``DiscordActivities/ActivityClient/init(applicationID:host:transport:clock:limits:maximumWriteDuration:)``
 
 ### Instance methods
 

@@ -13,6 +13,7 @@ import Foundation
 /// ordinary bot credentials, automatic reconnect or implicit browser host creation are provided. Commands are
 /// never replayed after ambiguous delivery; orientation has one explicit INVALID_PAYLOAD compatibility fallback.
 /// Close is terminal; create a new client/transport after host reload. All public suspension points are reentrant.
+/// One session-owned timer bounds each physical writer send independently of callers.
 public actor ActivityClient<C: Clock> where C.Duration == Duration {
     private enum State { case idle, starting, ready, closed }
     private struct Pending {
@@ -41,10 +42,16 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
     private let applicationID: ApplicationID
     private let host: ActivityHostParameters
     private let limits: ActivityClientLimits
+    /// Positive physical-send limit, default 30 seconds, separate from operation deadlines.
+    private let maximumWriteDuration: Duration
     private let owner = UUID()
     private var state = State.idle
     private var reader: Task<Void, Never>?
     private var writer: Task<Void, Never>?
+    /// Sole sleeper for the active ordered send, joined after progress or shutdown.
+    private var writeTimer: Task<Void, Never>?
+    /// Identity that rejects late timer effects from a completed send.
+    private var activeWriteID: UUID?
     private var cleanup: Task<Void, Never>?
     private var startup: CheckedContinuation<Void, any Error>?
     private var pending: [String: Pending] = [:]
@@ -67,9 +74,26 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
     /// - Throws: `ActivityFailure.invalidConfiguration` for a zero application identifier; ownership remains caller's.
     public init(applicationID: ApplicationID, host: ActivityHostParameters, transport: any ActivityTransport,
                 clock: C, limits: ActivityClientLimits = try! ActivityClientLimits()) throws {
-        guard applicationID.rawValue != 0 else { throw ActivityFailure.invalidConfiguration }
+        try self.init(applicationID: applicationID, host: host, transport: transport, clock: clock,
+            limits: limits, maximumWriteDuration: .seconds(30))
+    }
+
+    /// Transfers exclusive transport ownership with a finite budget for each physical send.
+    /// - Parameters:
+    ///   - applicationID: Nonzero registered Activity application ID.
+    ///   - host: Validated iframe context, independent of transport authentication.
+    ///   - transport: Exclusively owned adapter whose close unblocks active sends and reads.
+    ///   - clock: Injected monotonic clock shared by caller and writer deadlines.
+    ///   - limits: Independent validated frame, event and operation capacities.
+    ///   - maximumWriteDuration: Physical-send limit, positive through one day and independent of caller deadlines.
+    /// - Throws: `ActivityFailure.invalidConfiguration` for invalid identifiers or write duration.
+    public init(applicationID: ApplicationID, host: ActivityHostParameters, transport: any ActivityTransport,
+                clock: C, limits: ActivityClientLimits = try! ActivityClientLimits(),
+                maximumWriteDuration: Duration) throws {
+        guard applicationID.rawValue != 0, maximumWriteDuration > .zero,
+              maximumWriteDuration <= .seconds(86_400) else { throw ActivityFailure.invalidConfiguration }
         self.applicationID = applicationID; self.host = host; self.transport = transport
-        self.clock = clock; self.limits = limits
+        self.clock = clock; self.limits = limits; self.maximumWriteDuration = maximumWriteDuration
     }
 
     /// Performs the explicit v1 JSON handshake and waits for authenticated DISPATCH/READY with version 1.
@@ -109,7 +133,8 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
     ///   - timeout: Positive monotonic admission/write/reply budget, default 15 seconds.
     /// - Returns: Decoded response data with unknown fields preserved by catalog models.
     /// - Throws: Cancellation/deadline, closure, overload, host ERROR, correlation/protocol or codec failure.
-    /// Cancellation removes an unsent tuple; a sent command is never replayed or undone. Late replies are ignored.
+    /// Cancellation removes an unsent tuple; a sent command is never replayed or undone. The physical send
+    /// remains session-owned until completion, write-budget expiry or explicit close. Late replies are ignored.
     public func execute<Response: Sendable>(_ request: ActivityRequest<Response>, timeout: Duration = .seconds(15)) async throws -> Response {
         return try await DiscordLog.withOperation("activities.client", event: "activities.command.operation") {
             try await executeOwned(request, timeout: timeout)
@@ -307,6 +332,17 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
     private func writeLoop() async {
         while state != .closed, !writes.isEmpty {
             let write = writes.removeFirst()
+            let writeID = UUID()
+            activeWriteID = writeID
+            let deadline = clock.now.advanced(by: maximumWriteDuration)
+            let timer = Task {
+                do { try await sleepForTransportDeadline(clock: clock, until: deadline) }
+                catch is CancellationError { if !Task.isCancelled { self.writeExpired(id: writeID) }; return }
+                catch { self.writeExpired(id: writeID); return }
+                self.writeExpired(id: writeID)
+            }
+            writeTimer = timer
+            var writeFailed = false
             do {
                 try await Self.withCorrelation(write.correlation) {
                     DiscordLog.makeLogger("activities.client").trace("Activity ordered write starting", metadata: ["dk.event": "activities.write.started",
@@ -315,12 +351,20 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
                     DiscordLog.makeLogger("activities.client").trace("Activity ordered write completed", metadata: ["dk.event": "activities.write.completed"])
                 }
             }
-            catch {
-                if state != .closed { await fail(ActivityFailure.closed) }
-                return
-            }
+            catch { writeFailed = true }
+            timer.cancel(); await timer.value
+            if activeWriteID == writeID { activeWriteID = nil; writeTimer = nil }
+            if writeFailed { if state != .closed { beginFail(ActivityFailure.closed) }; return }
         }
         writer = nil
+    }
+
+    /// Fails the current physical send without joining the timer's own task.
+    /// - Parameter id: Exact active send; completed and obsolete timers are ignored.
+    private func writeExpired(id: UUID) {
+        guard state != .closed, activeWriteID == id else { return }
+        DiscordLog.makeLogger("activities.client").error("Activity physical write timed out", metadata: ["dk.event": "activities.write.timeout"])
+        beginFail(ActivityFailure.closed)
     }
 
     /// Owns the only transport reader. Parsing/protocol errors fail closed without echoing untrusted data.
@@ -329,8 +373,8 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
             while !Task.isCancelled, let data = try await transport.receive() {
                 try accept(data)
             }
-            await fail(ActivityFailure.closed)
-        } catch { await fail(error is ActivityFailure ? error : ActivityFailure.invalidFrame) }
+            beginFail(ActivityFailure.closed)
+        } catch { beginFail(error is ActivityFailure ? error : ActivityFailure.invalidFrame) }
     }
 
     /// Validates complete bounded tuple envelopes, correlates replies and queues ordered dispatches.
@@ -442,7 +486,7 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
                 subscriptionCount -= current.tokens.count
                 for waiter in current.waiters.values { waiter.resume(throwing: error) }
             }
-            await fail(error)
+            beginFail(error)
         }
         subscriptionTasks.removeValue(forKey: key)
     }
@@ -516,6 +560,15 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
     ///   - notifyHost: Whether explicit user close should attempt ordered opcode-2 notification before disposal.
     ///     Failures/remote close dispose immediately; all paths reserve terminal state before suspending.
     private func fail(_ error: any Error, notifyHost: Bool = false) async {
+        beginFail(error, notifyHost: notifyHost)
+        await cleanup?.value
+    }
+
+    /// Reserves terminal state and starts close-before-join cleanup without awaiting the invoking I/O task.
+    /// - Parameters:
+    ///   - error: Sanitized terminal reason used to settle pending callers exactly once.
+    ///   - notifyHost: Whether a bounded ordered CLOSE notice is useful before physical disposal.
+    private func beginFail(_ error: any Error, notifyHost: Bool = false) {
         if state != .closed {
             let logger = DiscordLog.makeLogger("activities.client")
             if notifyHost || error as? ActivityFailure == .closed {
@@ -535,9 +588,12 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
             for operation in operations { operation.continuation.resume(throwing: error) }
             for group in groups.values { for waiter in group.waiters.values { waiter.resume(throwing: error) } }
             groups.removeAll(); subscriptionCount = 0; events.removeAll(); eventBytes = 0
-            let previousWriter = writer
-            reader?.cancel(); writer?.cancel(); reader = nil; writer = nil
-            for task in subscriptionTasks.values { task.cancel() }; subscriptionTasks.removeAll()
+            let previousReader = reader, previousWriter = writer, previousTimer = writeTimer
+            reader?.cancel(); writer?.cancel(); writeTimer?.cancel()
+            reader = nil; writer = nil; writeTimer = nil; activeWriteID = nil
+            let previousSubscriptionTasks = Array(subscriptionTasks.values)
+            for task in previousSubscriptionTasks { task.cancel() }
+            subscriptionTasks.removeAll()
             let transport = transport
             let notice = notifyHost ? try? tuple(2, .object(["code": .number(JSONNumber(rawValue: "1000")), "message": .string("")])) : nil
             cleanup = Task {
@@ -555,9 +611,10 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
                         await transport.close()
                     }
                 } else { await transport.close() }
+                await previousReader?.value; await previousWriter?.value; await previousTimer?.value
+                for task in previousSubscriptionTasks { await task.value }
                 logger.info("Activity client resources released", metadata: ["dk.event": "activities.client.closed"])
             }
         }
-        await cleanup?.value
     }
 }

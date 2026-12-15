@@ -18,7 +18,7 @@
 ///   - clock: Operation's monotonic clock, never converted through wall/uptime clocks.
 ///   - deadline: Inclusive deadline in exactly the supplied clock's instant domain.
 /// - Throws: Cancellation or an injected clock's original sleep error.
-func sleepForTransportDeadline<C: Clock>(clock: C, until deadline: C.Instant) async throws
+package func sleepForTransportDeadline<C: Clock>(clock: C, until deadline: C.Instant) async throws
 where C.Duration == Duration {
     if clock is ContinuousClock, let continuousDeadline = deadline as? ContinuousClock.Instant {
         let continuous = ContinuousClock()
