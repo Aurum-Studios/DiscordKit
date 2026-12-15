@@ -65,6 +65,20 @@ and 32 DocC examples passed, and strict DocC conversion merged 36 public
 modules. This is local Mac qualification; exact-candidate independent review,
 Linux, hosted, device, external store, wall-clock soak and consumer checks remain open.
 
+The [sixth Phase 1 review repair](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#sixth-phase-1-review-repair)
+at product `9811f9b` closes built-in shared rate admission when a final 429
+body is unresolved, retains permanent closure after unreadable evidence and
+revokes affected pregranted first writes after a complete restrictive 429.
+The gate rechecks its inclusive deadline at the shared claim. On the final
+source tree the native runner passed 2,917 tests in 357 suites; the default
+runner's 34 runs totaled the same 2,917 tests and 357 suites. Each skipped the
+same two opt-in MLS tests. Offline Python helpers passed 749 tests with eight
+skips; Node passed 38, source preflight and 32 DocC examples passed, and strict
+DocC merged 36 public modules. Foundation's fence begins when its asynchronous
+URLSession response tuple becomes visible; earlier native head receipt and
+external-store pre-completion fencing remain unqualified. Independent exact-SHA
+review and hosted or consumer acceptance remain open.
+
 ## Native TeamCity benchmarks
 
 Independent source review accepted DKIT-14 candidate

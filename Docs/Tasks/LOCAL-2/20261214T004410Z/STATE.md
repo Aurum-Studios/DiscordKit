@@ -229,3 +229,32 @@ approved-base-to-tip diff. Keep `impl/LOCAL2` and all historical refs for
 rework if needed. T05 and the rest of Phase 2 have not started. No tracker,
 provider, push, publication, integration, deployment, consumer or release
 activity occurred in this local correction.
+
+## Sixth Phase 1 review repair
+
+Fresh read-only review of clean `796ff83b325c704f1892c86b8088b69e1ec33ae5`
+against approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de` returned
+**changes required** for CR6. Rate-state and T00/T04/documentation reviewers
+found no additional blocker in their scopes; the transport reviewer identified
+the unreadable body-only global 429, and patch checks exposed its pending-head,
+pregranted-owner and claim-time deadline edges. The user already authorized
+in-place correction and progression toward Phase 2 after acceptance. No
+reviewer wrote the candidate under review.
+
+The implementation coordinator sealed the corrected product at
+`9811f9b1836da0829b070c24fd23be41c01d3bc3`, tree
+`a12b6aeae7d708ce02b96acc20ab6e5262ba3431`, directly after rejected
+`796ff83`. The 24-file commit contains source, deterministic regressions and
+same-phase documentation. The [sixth correction ledger](EVIDENCE.md#sixth-phase-1-review-repair)
+records red controls, both full local Swift runners, strict DocC and offline
+checks. The verified compact receipts are in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-cr6-receipts`.
+The implementation checkout and index were clean after the product commit;
+standard `main` remains clean at approved `ba8fbca`. Earlier rejected commits
+and receipts remain on the same lineage.
+
+**Next gate** — Seal this record-only descendant, then obtain fresh independent
+read-only review of the exact tip and the complete approved-base-to-tip diff.
+Preserve `impl/LOCAL2` and its checkout for any confirmed rework or the Phase 2
+handoff. T05 has not started. No tracker, provider, push, publication,
+integration, deployment, consumer or release work is claimed.

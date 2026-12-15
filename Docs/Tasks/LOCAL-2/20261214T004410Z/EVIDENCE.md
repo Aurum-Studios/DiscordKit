@@ -1192,3 +1192,76 @@ Linux, hosted CI, Apple devices, external rate-store deployment, seven-day
 wall-clock soak, MiniCarson consumption and release remain unverified.
 The next gate is fresh independent review of the exact record-only descendant
 of this product before Phase 2 entry.
+
+## Sixth Phase 1 review repair
+
+The read-only re-review rejected `796ff83b325c704f1892c86b8088b69e1ec33ae5`
+against approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de` for
+[CR6](../../../Reviews/LOCAL-2.md#independent-re-review-of-the-sealed-checkpoint):
+a known final 429 head with an unreadable body could hide body-only global
+fields. Product repair `9811f9b1836da0829b070c24fd23be41c01d3bc3`, tree
+`a12b6aeae7d708ce02b96acc20ab6e5262ba3431`, follows that rejected tip.
+No manifest, pin, runtime dependency or public `RateLimitStore` requirement
+changed. The standard `main` checkout stayed clean at `ba8fbca`.
+
+### Red controls and corrected contract
+
+| Control | Rejected or intermediate behavior | Corrected observation |
+| --- | --- | --- |
+| `incompleteBodyOnlyGlobalClosesAuthority` and `cancelledIncomplete429ClosesAuthority` | Four real NIO/Foundation missing-end or failed-head-handoff cases and one pre-EOF cancellation left shared admission available at virtual second 2. The red selector had nine issues in two suites. | The unsafe POST stays uncertain, executes once and cannot retry. A known unreadable 429 head adds a conservative 30-day global hold and latches the shared built-in authority unavailable before a sibling grant. |
+| `pending429HeadBlocksSiblingBeforeBodyEOF` | Both complete and incomplete held-body arms granted another route while the first 429 body was still unresolved. The red selector had two issues. | A synchronous final-head marker blocks shared reserve and grant publication until actual completion or the failure latch. A complete body applies its 30-second global field and recovers at equality; the incomplete arm remains unavailable. |
+| `unavailableAuthorityKeepsPregrantedWireClosed` | After the last temporary marker cleared, an already granted second gate could begin despite permanent authority loss. The red selector had two issues. | The shared fence retains an irreversible unavailable bit across marker removal and rejects a later first-write claim. |
+| `completedResponseInvalidatesPregrantedWrite` | After a complete restrictive 429, a previously granted, unspent second gate could begin inside the committed global delay. The red selector had two issues. | The completed 429 revokes affected active reservation IDs before clearing its head hold; an unrelated identity's pregranted gate remains usable. Revocations retire with their exact owners. |
+| `submissionAuthorityRechecksDeadlineAtClaim` | The gate checked time before a synchronous shared-authority operation, then began at the inclusive cutoff. The red selector had two issues. | The shared claim checks cancellation and time again immediately before beginning the first write; a proven local refusal retains caller cancellation when it wins. |
+
+The final NIO and Foundation head test
+holds a real loopback 429 body while probing the shared store. NIO installs
+its marker at the event-loop final head. Foundation installs it at the first
+response tuple returned by `URLSession.bytes(for:delegate:)`; the platform API
+does not expose a synchronous pre-return head callback in this adapter. The
+pre-return interval is an explicit unqualified limit, not a proven exclusion.
+An injected external `RateLimitStore` has no pre-completion head hook in the
+current compatible protocol; it needs a separate shared fence or out-of-band
+integration and a racing-sibling qualification before claiming parity.
+Already begun writes cannot be recalled. A complete body beyond bounded JSON
+parser resources still proves rejection; post-EOF cancellation commits actual
+rate fields before returning. Existing complete-response, header, D1–D6 and
+CR1–CR5 controls remain in the final suites.
+
+### Exact local qualification
+
+The widened native affected gate passed **117 tests in ten suites**, covering
+the response, authority, adapter, turnover and prior corrective controls.
+On macOS 27.2.1 arm64 with Xcode 27.2 (27B52), Apple Swift 6.4.2 and committed
+pins, the complete native runner passed **2,917 tests in 357 suites** using
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel --skip-build
+--scratch-path /private/tmp/local2-review-build`. The separate default
+runner's 34 test runs totaled **2,917 tests in 357 suites** using
+`swift test --force-resolved-versions --jobs 2 --no-parallel --skip-build
+--scratch-path /private/tmp/local2-review-default-build` after building its
+own test products. Both runners reported zero failures and the same two opt-in
+MLS interoperability skips. Nonfinal full runs interrupted during patch review
+were not counted as qualification.
+
+The configured offline Python CI helper suite passed **749 tests with eight
+skips**, and Node's browser bridge passed **38/38**. Source preflight validated
+12 components and 34 root targets without claiming discovered test leaves;
+32 DocC example snapshots, copyright coverage, offline Knowledge Base source
+and link verification (zero warnings), and `git diff --check` passed. Strict
+DocC conversion merged **36 public-module archives**. The rendered REST,
+Foundation, NIO and transport guide routes were inspected. The final navigator
+index SHA-256 is
+`141c8bf9fb0013201a1b4847d3536ae5878f660d265899a37b3a6665ecb87c6c`.
+
+Git-common `air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-cr6-receipts`
+holds 21 compressed red, intermediate and green logs plus seven source
+preflight receipts. Each compressed/raw digest was read back; the checked
+`manifest.json` SHA-256 is
+`92cec8ae443473fa7acd011515e00517aec4cf8f373f6d53705375db3dd2985a`.
+The final DocC archive is retained outside Git through independent review;
+generated output is not staged. These are local mocked and loopback checks.
+Linux, hosted CI, Apple devices, strict Foundation pre-return head exclusion,
+external rate-store deployment, seven-day wall-clock soak, MiniCarson
+consumption and release remain unverified. The next gate is an independent
+exact-SHA review of the record-only descendant before Phase 2 entry.

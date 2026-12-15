@@ -97,12 +97,12 @@ For a direct jump from a finding to its tests, open the
 [finding-by-finding ledger](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#review-coverage). All implementation
 choices below are proposed for review. The requested release base and local planning destination are fixed.
 
-**Current checkpoint.** The local T00–T04 review repair is sealed at
-`6db3c3833437d113e773e3daa0421755418eb4a9` on `impl/LOCAL2`, after the
-[rejected checkpoint review](../Reviews/LOCAL-2.md#phase-1-checkpoint-review--14-december-2026).
-The [fifth correction evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#fifth-phase-1-review-repair)
+**Current checkpoint.** The local T00–T04 CR6 repair is sealed at
+`9811f9b1836da0829b070c24fd23be41c01d3bc3` on `impl/LOCAL2`, after the
+[rejected checkpoint re-review](../Reviews/LOCAL-2.md#independent-re-review-of-the-sealed-checkpoint).
+The [sixth correction evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#sixth-phase-1-review-repair)
 records red/green controls, both full local Swift runners and the refreshed DocC archive.
-The earlier D1–D6 product and its checks remain in the same run history.
+The earlier D1–D6 and CR1–CR5 products and checks remain in the same run history.
 The original checkboxes preserve the ordered implementation instructions; they do not mean T00–T04
 have never been attempted. The [run state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md) and
 [evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) identify completed attempts and rejected
