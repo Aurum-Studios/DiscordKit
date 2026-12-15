@@ -1706,3 +1706,24 @@ before conversion. Final exact-candidate and full-root local runners and
 independent checkpoint review remain separate gates. Linux,
 hosted, devices, external stores, wall-clock soak, MiniCarson adoption and
 release remain unverified.
+
+## Phase 2 full-gate D6 control alignment
+
+The first full default Swift test run on clean T09 product
+`63a32e1e889c8120912ac551f2b3a3f68cdb220b` exited with one issue in
+`ResponseCompletionRegressionTests.cancellationAfterEOFStillCommitsBodyRestriction`.
+The identical old test also failed in focused default and native runs. It
+expected an unknown mutation and `.possiblySubmitted` after a complete 429
+body reached natural EOF, the owner cancelled during held body cleanup, and
+the rate store committed the 30-second global restriction. T05 intentionally
+records `.rateRejected` before propagating that cancellation: a complete 429
+proves rejection even when the caller sees `CancellationError`. The prior
+expectation was stale; no REST or rate-owner source change was needed.
+
+The control now asserts `.possiblySubmitted` while cleanup is held, then
+`CancellationError` and `.rateRejected` after the operation joins. It retains
+the original one-attempt, 30-second global restriction and zero-resource
+checks. Focused default and native rebuilds each passed **one test in one
+suite, zero issues** on the corrected working tree. The pre-fix full-run
+failure is not counted as a passing gate; both complete Swift runners remain
+to be repeated on the committed correction before checkpoint review.

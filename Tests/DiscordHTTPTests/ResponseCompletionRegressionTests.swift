@@ -67,7 +67,7 @@ struct ResponseCompletionRegressionTests {
     }
 
     /// Cancellation while joining cleanup cannot discard a completed body's global delay.
-    /// The original mutation still reports cancellation and is never replayed.
+    /// The original mutation reports cancellation with definite 429 rejection evidence and is never replayed.
     /// - Throws: Fixture, completion or rate-accounting failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func cancellationAfterEOFStillCommitsBodyRestriction() async throws {
@@ -93,14 +93,15 @@ struct ResponseCompletionRegressionTests {
                 guard cleanup.waitingCount == 1 else { return false }
                 return await stream.reachedEOF
             }
+            #expect(evidence.snapshot() == .possiblySubmitted)
             operation.cancel()
             cleanup.open()
             switch await operation.result {
-            case .failure(DiscordError.unknownMutationOutcome(.cancelledAfterSubmission)): break
+            case .failure(let error) where error is CancellationError: break
             case .failure(let error): throw error
             case .success: Issue.record("Cancelled mutation reported a definite rejection")
             }
-            #expect(evidence.snapshot() == .possiblySubmitted)
+            #expect(evidence.snapshot() == .rateRejected)
             #expect(await peer.executionCount == 1)
             let other = RateLimitRequest(identity: identity, route: "GET /other")
             switch try await store.reserve(other, now: .init(offset: .seconds(2))) {

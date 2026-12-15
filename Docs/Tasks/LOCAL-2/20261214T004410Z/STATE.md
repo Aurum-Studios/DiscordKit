@@ -364,3 +364,10 @@ independent checkpoint review against the complete approved-base-to-candidate
 diff. Preserve the implementation ref/worktree for that review. No Phase 3,
 tracker, provider, push, integration, publication, deployment, consumer or
 release work is authorized or claimed by this checkpoint.
+
+The first complete default Swift runner exposed a stale D6 test expectation
+after T05's definite complete-429 evidence change. Its
+[control alignment](EVIDENCE.md#phase-2-full-gate-d6-control-alignment)
+changes only that offline regression assertion and the run record. Both
+focused runner variants pass; complete default and native reruns remain the
+next local gate before the independent checkpoint handoff.
