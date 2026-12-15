@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [Phase 4 checkpoint](#phase-4-t15-local-implementation). Earlier checkpoints below are historical.
+See the latest [Phase 4 checkpoint](#phase-4-t16-local-implementation). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -592,3 +592,18 @@ limits. The next authorized task is **T16 / AC-R13**, beginning with its
 deterministic red control on this clean lineage. Retain the same implementation
 ref/worktree and sole writer; no Phase 5, tracker, provider, push, integration,
 publication, deployment, consumer or release work is authorized.
+
+## Phase 4 T16 local implementation
+
+T16 / AC-R13 followed clean T15 records tip
+`659cf9f517942279406507d54d718d57e48f3b33` on the same sole-writer
+`impl/LOCAL2` lineage. Its coherent source, tests and documentation commit is
+`8a656e922d87b784ab5c64b688dd91a4e6f13795`, tree
+`9d61a0952327b4305c80d6d7289a5d317dda16f1`. The
+[T16 receipt](EVIDENCE.md#phase-4-t16--oldest-observation-freshness) records
+the one- and 100-patch red controls, exact-commit 83-test selector, TTL and
+projection boundaries, scripted hit-rate effect and qualification limits.
+T17 / AC-R14 is next, beginning with its deterministic red control. Preserve
+the same implementation ref and checkout; Phase 5 and all tracker, provider,
+push, integration, publication, deployment, consumer and release work remain
+outside this authorization.

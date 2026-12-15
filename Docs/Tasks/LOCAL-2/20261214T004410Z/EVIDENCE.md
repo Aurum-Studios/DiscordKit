@@ -2605,3 +2605,50 @@ it is local scratch,
 not hosted evidence. This is macOS arm64 scripted/embedded qualification only.
 The complete Phase 4 gate, independent review, Linux/devices, hosted CI,
 external stores, live Discord and sustained qualification remain pending.
+
+## Phase 4 T16 — oldest observation freshness
+
+T16 began from clean T15 records tip
+`659cf9f517942279406507d54d718d57e48f3b33` with the unchanged approved
+base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. On that source plus the
+uncommitted deterministic `sparseTopicCannotRenewName` fixture, the native
+red selector ran **78 tests/six suites** and produced four expected issues:
+after one patch at t=29 seconds and after 100 patches through t=2,900 seconds,
+the inherited name was returned at t=31/t=2,902 without a loader. The
+no-patch control loaded once. Red log SHA-256:
+`c6fe5b59a6e1de1b444a5bf75f656bfe11003fc30ba9712f2e30e9011ef098a0`.
+
+The coherent implementation commit
+`8a656e922d87b784ab5c64b688dd91a4e6f13795`, tree
+`9d61a0952327b4305c80d6d7289a5d317dda16f1`, captures a still-fresh
+previous entry after pruning and order validation. Available sparse merges
+conservatively retain the earlier indexed prior deadline or requested TTL;
+full replacements, deletion and unavailability receive their own deadline.
+At equality pruning prevents expired completeness from being inherited.
+The existing global revision, stale-sequence rule, redaction/null semantics,
+LRU and byte/index accounting remain in force. No per-field clock was added.
+
+The exact committed SHA passed the native selector: **83 tests/six suites,
+zero issues and zero skips**. Cases cover one and 100 sparse patches, t=29.999
+seconds and equality, a shorter patch TTL, a full replacement before expiry,
+zero TTL, sparse first observation, one joined refresh for two expired misses,
+deletion during a held loader, bounded expiry and identity indices, scoped
+projection isolation, RESUMED without renewal and fresh READY invalidation.
+The existing selected suites also cover null, redaction, unavailable/deleted
+state, stale sequence rejection and conservative refresh fences.
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'DiscordCacheTests|EntityCacheScalingTests|ClientCacheProjectionTests' --scratch-path /private/tmp/local2-t10-native-green-build
+python3 Tools/ci/documentation_examples.py
+git diff --check
+git diff --exit-code 659cf9f517942279406507d54d718d57e48f3b33 -- Package.swift Package.resolved
+```
+
+Documentation examples passed 32 listings; the diff and unchanged pins checks
+passed before commit. The scripted red witness changes two formerly cached
+stale-name hits into one loader call each. That is the measured local hit-rate
+effect; no production hit-rate sample was taken or inferred. The exact-commit
+selector log is `/private/tmp/local2-phase4-t16-exact.log`. This is local
+macOS arm64 virtual-time qualification. The complete Phase 4 gate,
+independent review, hosted CI, Linux/devices, external stores, live Discord
+and sustained qualification remain pending.
