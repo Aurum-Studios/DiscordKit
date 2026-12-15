@@ -23,6 +23,7 @@ struct ActivityClientReviewTests {
         #"[1,{"cmd":"DISPATCH","evt":"READY","nonce":null,"data":{"v":1,"config":{"api_endpoint":1,"environment":"production"}}}]"#,
         #"[1,{"cmd":"DISPATCH","evt":"READY","nonce":null,"data":{"v":1,"config":{"api_endpoint":"//discord.com/api","environment":null}}}]"#,
         #"[1,{"cmd":"DISPATCH","evt":"READY","data":{"v":1,"config":{"api_endpoint":"//discord.com/api","environment":"production"}}}]"#,
+        #"[1,{"cmd":"DISPATCH","evt":"READY","nonce":"forged","data":{"v":1,"config":{"api_endpoint":"//discord.com/api","environment":"production"}}}]"#,
     ])
     func incompleteReadyFails(json: String) async throws {
         let peer = ActivityPeer(autoReady: false)
@@ -57,8 +58,13 @@ struct ActivityClientReviewTests {
         await client.close()
     }
 
-    /// A second READY is a protocol failure after the first frame has been retained and startup completed.
-    @Test func repeatedReadyClosesOnce() async throws {
+    /// A second READY is a protocol failure even when its nonce tries to mimic a late reply.
+    /// - Parameter json: Duplicate authenticated READY with null or forged string nonce.
+    @Test(arguments: [
+        #"[1,{"cmd":"DISPATCH","evt":"READY","nonce":null,"data":{"v":1,"config":{"api_endpoint":"//discord.com/api","environment":"production"}}}]"#,
+        #"[1,{"cmd":"DISPATCH","evt":"READY","nonce":"forged","data":{"v":1,"config":{"api_endpoint":"//discord.com/api","environment":"production"}}}]"#,
+    ])
+    func repeatedReadyClosesOnce(json: String) async throws {
         let peer = ActivityPeer()
         let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
                                         transport: peer, clock: ContinuousClock())
@@ -67,12 +73,39 @@ struct ActivityClientReviewTests {
         #expect(await client.snapshot().events == 1)
         let request = Task { try await client.execute(ActivityClientTests.request()) }
         _ = await peer.nextSent()
-        await peer.push(#"[1,{"cmd":"DISPATCH","evt":"READY","nonce":null,"data":{"v":1,"config":{"api_endpoint":"//discord.com/api","environment":"production"}}}]"#)
+        await peer.push(json)
         await #expect(throws: ActivityFailure.invalidFrame) { try await request.value }
         await client.close()
         #expect(await peer.closes == 1)
         let snapshot = await client.snapshot()
         #expect(snapshot.pending == 0 && snapshot.pendingBytes == 0 && snapshot.events == 0)
+    }
+
+    /// Cancellation after authenticated READY acceptance leaves one settled startup and exact owned cleanup.
+    /// The second transport receive can occur only after READY was charged and the startup waiter resumed.
+    @Test func cancellationAfterReadyAcceptanceSettlesOnce() async throws {
+        let peer = ActivityPeer(autoReady: false)
+        let client = try ActivityClient(applicationID: .init(rawValue: 1), host: ActivityClientTests.host(),
+                                        transport: peer, clock: ContinuousClock())
+        let startup = Task { try await client.start() }
+        _ = await peer.nextSent()
+        await peer.push(#"[1,{"cmd":"DISPATCH","evt":"READY","nonce":null,"data":{"v":1,"config":{"api_endpoint":"//discord.com/api","environment":"production"}}}]"#)
+        try await peer.waitForSecondReceive()
+        startup.cancel()
+        switch await startup.result {
+        case .success:
+            let retained = await client.snapshot()
+            #expect(retained.events == 1 && retained.eventBytes == 137 && retained.pending == 0)
+            #expect(await peer.closes == 0)
+        case .failure(let error):
+            #expect(error is CancellationError || (error as? ActivityFailure) == .closed)
+            let released = await client.snapshot()
+            #expect(released.events == 0 && released.eventBytes == 0 && released.pending == 0)
+            #expect(await peer.closes == 1)
+        }
+        await client.close()
+        await client.close()
+        #expect(await peer.closes == 1)
     }
 
     /// A correct nonce and command cannot turn an arbitrary event-bearing frame into successful data.

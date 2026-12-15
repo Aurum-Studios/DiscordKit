@@ -15,6 +15,8 @@ import Testing
 actor ActivityPeer: ActivityTransport {
     private var incoming: [Data] = []
     private var received: CheckedContinuation<Data?, Never>?
+    private var receiveEntries = 0
+    private var secondReceiveWaiter: CheckedContinuation<Void, any Error>?
     private var sent: [Data] = []
     private var observer: CheckedContinuation<Data, Never>?
     private var ended = false
@@ -70,8 +72,13 @@ actor ActivityPeer: ActivityTransport {
     /// Returns one scripted tuple or waits for explicit input/close; the client owns the sole reader.
     /// - Returns: Scripted data, or nil on terminal close.
     func receive() async throws -> Data? {
-        if !incoming.isEmpty { return incoming.removeFirst() }
         if ended { return nil }
+        receiveEntries += 1
+        if receiveEntries == 2 {
+            secondReceiveWaiter?.resume()
+            secondReceiveWaiter = nil
+        }
+        if !incoming.isEmpty { return incoming.removeFirst() }
         return await withCheckedContinuation { received = $0 }
     }
 
@@ -87,6 +94,14 @@ actor ActivityPeer: ActivityTransport {
     func nextSent() async -> Data {
         if !sent.isEmpty { return sent.removeFirst() }
         return await withCheckedContinuation { observer = $0 }
+    }
+
+    /// Waits for the second reader entry after the one queued READY has been accepted.
+    /// - Throws: Closure before the acceptance witness is observed.
+    func waitForSecondReceive() async throws {
+        if receiveEntries >= 2 { return }
+        guard !ended else { throw ActivityFailure.closed }
+        try await withCheckedThrowingContinuation { secondReceiveWaiter = $0 }
     }
 
     /// Echoes one request's nonce/command with explicit data or an optional malicious mismatch/error.
@@ -109,6 +124,7 @@ actor ActivityPeer: ActivityTransport {
     func close() async {
         guard !ended else { return }; ended = true; closes += 1
         heldWrite?.resume(); heldWrite = nil
+        secondReceiveWaiter?.resume(throwing: ActivityFailure.closed); secondReceiveWaiter = nil
         received?.resume(returning: nil); received = nil; incoming.removeAll()
     }
 }

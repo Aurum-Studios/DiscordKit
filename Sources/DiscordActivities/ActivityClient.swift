@@ -388,6 +388,10 @@ public actor ActivityClient<C: Clock> where C.Duration == Duration {
         if opcode == 3 || opcode == 0 { return }
         if opcode == 2 { throw ActivityFailure.closed }
         guard opcode == 1, case .string(let command) = fields["cmd"] else { throw ActivityFailure.invalidFrame }
+        // READY is a lifecycle dispatch, never a late correlated reply, even with a forged nonce.
+        if fields["evt"] == .string("READY") {
+            guard command == "DISPATCH", fields["nonce"] == .null else { throw ActivityFailure.invalidFrame }
+        }
         if case .string(let nonce) = fields["nonce"] {
             guard let operation = pending[nonce] else {
                 DiscordLog.makeLogger("activities.client").trace("Activity late reply ignored", metadata: ["dk.event": "activities.reply.late"])
