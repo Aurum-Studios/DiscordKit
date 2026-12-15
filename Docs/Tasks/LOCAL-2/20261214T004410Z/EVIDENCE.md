@@ -2549,3 +2549,59 @@ Foundation pre-return 429-head interval, async generation check to physical
 callback write, and Gateway transient wire-cause attribution remain separate
 qualifications. A fresh independent review of the sealed repair against the
 same approved base is next; this local result does not claim acceptance.
+
+## Phase 4 T15 — tagged read supersession
+
+Entry was clean `impl/LOCAL2` at user-identified, independently accepted
+read-only Phase 3 candidate `a17b644ad110f0c019f56cf69183f2d7b2e82743`.
+The approved base `ba8fbca7a5ce75215bca20a478b6f4aba99275de` was its
+merge base; standard `main` stayed there. The repository has no stored Phase 3
+acceptance verdict for this tip, so the acceptance provenance is the user's
+Phase 4 instruction. The implementation coordinator was the sole writer after
+the previous handoff released its ownership.
+
+The native red selector on the `a17b644` source plus the new uncommitted
+`messageDeleteDoesNotCancelCurrentUser` test fixture failed as intended:
+91 tests/nine suites, one issue, `CancellationError` from the shared user GET
+after unrelated DELETE 204. The initial restricted-shell Swift attempt could
+not compile its manifest because nested sandboxing blocked the compiler cache;
+the authorized native runner supplied the actual red result. Red log SHA-256:
+`cfc836f057532d57b8e3bc7ee959bb8e558e87d66be8593fa26b1ec4abfbf414`.
+
+Commit `ec8ecbfd949788c2248b36126363e05b4bc5c332`, tree
+`f10e0b687202ffd533287892f78b318da208924e`, forwards bounded read tags
+to flights and cache, marks superseded generations before cancellation, detaches
+waiters once and joins retired physical work while retaining its capacity.
+Same-key dependencies union up to 128 tags/65,536 UTF-8 bytes, then become
+conservatively unknown. The cache retains its global revision fence; a second
+scoped invalidation after the flight join closes the actor handoff insertion
+window. Empty read tags are unknown in both completed and in-flight state.
+`HTTPReadFailure.superseded` has one fixed safe diagnostic and remains local to
+a matched invocation only under `.continueInvocations`; true cancellation,
+closed owner and `.failFast` remain terminal. Unsafe mutations are not replayed.
+
+The exact committed SHA passed this native selector: **100 tests/nine suites,
+zero issues and zero skips**. It includes the acknowledged two-subscriber
+current-user GET held through message DELETE, two successful read results, one
+DELETE, a running runtime, and the next command on the same ready connection.
+Other controls cover same/disjoint tags and identities, broad invalidation,
+legacy unknown and over-budget tags, 65,536-byte equality, caller cancellation,
+late held completion, capacity accounting, no stale completed cache entry,
+close, owner loss, and fail-fast routing. The integrated fixture gates physical
+GET transport entry before DELETE so scripted slots cannot overtake.
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'ReadReuseTests|ReadSafetyTests|RecoveryTests|LifecycleTests|DiagnosticTests' --scratch-path /private/tmp/local2-t10-native-green-build
+python3 Tools/ci/documentation_examples.py
+git diff --check
+git diff --exit-code a17b644ad110f0c019f56cf69183f2d7b2e82743 -- Package.swift Package.resolved
+```
+
+The documentation example check passed 32 listings; `git diff --check` and
+unchanged package pins passed before the coherent commit. The exact-commit
+selector log is `/private/tmp/local2-phase4-t15-exact.log` (SHA-256
+`3cc2e2f08664c1f5e0533d6fa9ea51d4060f0cb5486385d14c2497db41e9b151`);
+it is local scratch,
+not hosted evidence. This is macOS arm64 scripted/embedded qualification only.
+The complete Phase 4 gate, independent review, Linux/devices, hosted CI,
+external stores, live Discord and sustained qualification remain pending.

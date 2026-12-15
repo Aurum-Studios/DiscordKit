@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [Phase 3 review repair](#phase-3-independent-review-repair). Earlier checkpoints below are historical.
+See the latest [Phase 4 checkpoint](#phase-4-t15-local-implementation). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -563,3 +563,32 @@ repair and final documentation-only descendant. Keep `impl/LOCAL2` clean for
 review or authorized rework. No independent acceptance or Phase 4 gate is
 claimed. Preserve standard `main`; perform no tracker, provider, push,
 integration, publication, deployment, consumer or release work.
+
+## Phase 4 T15 local implementation
+
+The user identified clean `a17b644ad110f0c019f56cf69183f2d7b2e82743` as the
+independently accepted, read-only Phase 3 candidate and authorized **Phase 4
+T15–T17 only**. No separate Phase 3 acceptance receipt was found in committed
+`Docs/Reviews/LOCAL-2.md` or the existing Git-common handoffs; this entry records
+the user's acceptance statement and does not claim an independently verified
+stored receipt. The approved base remains
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+
+Before editing, the implementation coordinator verified `impl/LOCAL2` clean at
+that exact tip, its ancestry to the approved base, clean standard `main` at the
+base, no ongoing Git operation or lock, and the previous handoff's release of
+sole writer ownership. Bounded research workers were read-only. Process listing
+was denied by the initial sandbox, so no cross-process ownership assertion is
+made. The coordinator took sole checkout writing. The host showed 269 GiB
+available, with 2.0 GiB of existing checkout `.build`; the compatible prior
+native Swift scratch was reused. No tracker or provider operation occurred.
+
+T15 / AC-R07 is the coherent product, tests and documentation commit
+`ec8ecbfd949788c2248b36126363e05b4bc5c332`, tree
+`f10e0b687202ffd533287892f78b318da208924e`. The
+[T15 receipt](EVIDENCE.md#phase-4-t15--tagged-read-supersession) records the
+deterministic red witness, exact-commit 100-test selector, boundaries and local
+limits. The next authorized task is **T16 / AC-R13**, beginning with its
+deterministic red control on this clean lineage. Retain the same implementation
+ref/worktree and sole writer; no Phase 5, tracker, provider, push, integration,
+publication, deployment, consumer or release work is authorized.
