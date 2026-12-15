@@ -26,12 +26,15 @@ product `60201b3`. Both complete suites and the nine T03, T07/T08, T10/T10b
 and T11–T14 preservation selectors ran at `60201b3`. Python CI helpers passed
 749 tests with eight skips; Node passed 38 tests. Source preflight, 32 DocC
 examples, offline Knowledge Base links and copyright checks passed. Strict
-DocC merged **36 public modules** after a
-documentation-only symbol-navigation and link correction at `5e3982b`.
+DocC merged **36 public modules** after a documentation-only symbol-navigation
+and link correction at `5e3982b`. Repair `0c0229600a095fcddabbfbe421e10c91077c8037`
+then passed a fresh strict 36-module DocC build with rendered abstracts for
+`httpReadClosed` and `httpReadCapacityExceeded`.
 The [Phase 4 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
 names exact commands, receipts, scope and limits. Independent review of sealed
 `bcb8832` required three documentation repairs; the repaired candidate awaits
-fresh exact-SHA review. Hosted, Linux/device, external-store, live
+fresh exact-SHA review. The [repair evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-review-repair--documentation-and-provenance)
+records the new local checks. Hosted, Linux/device, external-store, live
 Discord, sustained, consumer and release qualification remain open.
 
 The independent Phase 3 review of `81252f5c0d4549b05201d6b5546f4017179df562`

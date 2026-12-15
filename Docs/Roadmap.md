@@ -10,10 +10,12 @@ copyright:end -->
 - The [2.0.0 plan](Plans/LOCAL-2.md) has accepted local Phase 0–1 and Phase 2
   checkpoints. The user supplied read-only acceptance of the Phase 3 repair
   candidate `a17b644`; no separate stored acceptance receipt was found in this
-  checkout. Phase 4 T15–T17 is locally qualified on `impl/LOCAL2` and awaits
-  independent review of its sealed candidate. Later phases, hosted and
+  checkout. Phase 4 T15–T17 is locally qualified on `impl/LOCAL2`. Independent
+  review required documentation repair of sealed `bcb8832`; repair commit
+  `0c0229600a095fcddabbfbe421e10c91077c8037` passed local documentation
+  checks and awaits fresh exact-SHA review. Later phases, hosted and
   sustained qualification, consumer adoption and release remain open.
-  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
+  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-review-repair--documentation-and-provenance)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

@@ -2821,3 +2821,66 @@ release. Downstream consumer, tracker, provider, push, integration,
 publication, deployment, Phase 5 and release commands were excluded by the
 user's scope. The next gate is fresh independent read-only review of the
 final documentation-only descendant against the full approved-base diff.
+
+## Phase 4 review repair — documentation and provenance
+
+The user reported that independent read-only review of sealed
+`bcb8832c8f1af859422dcf01c2d34142275ee699` against approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de` returned **changes
+required**. The [Phase 4 review record](../../../Reviews/LOCAL-2.md#phase-4-checkpoint-review--15-december-2026)
+lists P4-D1 through P4-D3. Repair commit
+`0c0229600a095fcddabbfbe421e10c91077c8037` has tree
+`531f3264366d5cf83764e7cb64a6b4b9da9c30fe` and parent `bcb8832`.
+It corrects the [verification overview](../../../Verification.md#local-200-work),
+[changelog](../../../Changelog-Draft.md#unreleased), public Swift documentation
+comments and review record. The new sealed records descendant's exact SHA
+belongs in the post-commit Git-common handoff.
+
+The T15 native selector passed **100 tests/nine suites** at its exact source
+commit `ec8ecbfd949788c2248b36126363e05b4bc5c332`; the T16 selector
+passed **83 tests/six suites** at `8a656e922d87b784ab5c64b688dd91a4e6f13795`.
+T17 passed **40 tests/three suites** at product
+`60201b32ccc68bd355c9ae21328494d69aa7651f`. The full default/native
+suites and nine T03, T07/T08, T10/T10b and T11–T14 preservation selectors
+ran at that product as recorded in the [combined gate](#phase-4-checkpoint--combined-local-qualification).
+The default suite's missing shell wrapper exit line remains a stated limit.
+No selector pass is reattributed to the repaired documentation descendant.
+
+`ReadSafetyTests.supersededLateCompletionCannotReplaceNewFlight` starts a
+replacement while the old gate is held, then releases the old gate before
+invalidation returns. The same test checks that a one-flight coalescer
+rejects new work while a retired exchange is still charged. The changelog
+now says the replacement can begin during old work, which stays charged and
+is joined before invalidation returns.
+
+The complete `60201b3..0c02296` name/status and Swift diffs were inspected.
+They contain only Markdown/DocC changes and three added `///` lines in
+`BotFailureDiagnostic.swift`; no executable Swift, test, package manifest or
+resolved dependency changed. `git diff --check` on the repair and full
+intervening diff, `git diff --exit-code 60201b3 -- Package.swift
+Package.resolved`, and `git show --check` on the repair commit passed. This
+supports retaining the earlier exact-product tests without rerunning them;
+it does not turn those tests into tests of the later commit.
+
+| Repair documentation check | Local outcome |
+| --- | --- |
+| `python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2 --output /private/tmp/local2-phase4-repair.doccarchive` | Passed with freshly emitted root, macro and extension symbol graphs, checked curation, strict DocC conversion and merge of **36 public modules**. The archive is a local artifact, not a published site. |
+| Rendered `data/documentation/discordbotdsl/botfailurecategory/httpreadclosed.json` | Nonempty abstract: “An eligible shared read was refused because its coalescer had closed.” |
+| Rendered `data/documentation/discordbotdsl/botfailurecategory/httpreadcapacityexceeded.json` | Nonempty abstract describing a bound reached, including representation size, subscriber count and active exchange limits. |
+| `python3 Tools/ci/documentation_examples.py` | Passed **32 DocC example listings**. |
+| `python3 Scripts/youtrack_knowledge_base.py verify --root . --revision 0c0229600a095fcddabbfbe421e10c91077c8037` | Offline verification passed **30 source documents/40 planned pages**, zero working-copy sources or configuration and zero link warnings; no provider call. |
+| `python3 Scripts/sync_copyright.py` | Passed **202 inline/4,466 central or independent** notices. |
+
+The fresh DocC log is `/private/tmp/local2-phase4-repair-docc.log`, SHA-256
+`0c3c100a559b295243ce18652c8b4f05a8ef62c99933159975a15cc1568f6a5e`.
+The first exact-SHA offline Knowledge Base source digest is
+`5a63384dcc6d88977b13f4781738b305108587920d7e85ee9b52b7a9c2753753`.
+The earlier Phase 4 private receipt manifest and its 32 logs/seven preflight
+files are unchanged. The old and new local DocC archives each occupy about
+254 MiB and remain available to the independent reviewer; the new text log
+occupies under 1 MiB. Their owner is the implementation coordinator, with
+cleanup after independent acceptance or the next authorized phase transition
+once ownership is rechecked. No new product, hosted, Linux/device, live
+provider, consumer or release qualification is claimed. Fresh independent
+read-only review of the new exact sealed candidate is the remaining Phase 4
+gate; Phase 5 stays unopened.

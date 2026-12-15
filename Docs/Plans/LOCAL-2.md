@@ -139,8 +139,14 @@ stored acceptance verdict was found in the run or Git-common records. T15–T17
 now have ordered source/test/documentation commits and exact local receipts on
 the same `impl/LOCAL2` lineage. The complete [Phase 4 qualification](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
 tested product `60201b32ccc68bd355c9ae21328494d69aa7651f` against approved
-base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Independent review of
-the final documentation-only descendant is next. Phase 5 remains unopened.
+base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The user-reported
+independent [Phase 4 review](../Reviews/LOCAL-2.md#phase-4-checkpoint-review--15-december-2026)
+required three documentation repairs to sealed `bcb8832`. Repair commit
+`0c0229600a095fcddabbfbe421e10c91077c8037` corrects the selector
+provenance, supersession lifecycle wording and public diagnostic abstracts.
+Its complete intervening diff from `60201b3` changes no executable behavior;
+fresh strict DocC and offline documentation checks passed. A new exact-SHA
+independent review is next. Phase 5 remains unopened.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All

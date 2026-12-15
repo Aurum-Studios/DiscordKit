@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [Phase 4 checkpoint](#phase-4-t17-and-combined-local-gate). Earlier checkpoints below are historical.
+See the latest [Phase 4 review repair](#phase-4-review-repair). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -630,8 +630,10 @@ generated enum navigation and one cross-module guide link, committed as
 `5e3982bd7358e0d1ab1d9ebe906e5b9ba5c600c9`. Fresh exact-product
 symbol graphs were reused for the final passing archive. The
 [combined qualification](EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
-records commands, counts, log hashes, skips and limits. No product source,
-tests, package manifest or resolved dependency changed after `60201b3`.
+records commands, counts, log hashes, skips and limits. Through sealed
+`bcb8832`, no product source, tests, package manifest or resolved dependency
+changed after `60201b3`. Repair `0c02296` later added Swift documentation
+comments only; executable behavior and those other inputs remain unchanged.
 
 This final status update is a documentation-only descendant of the tested
 product and DocC correction. Its sealed SHA/tree belong in the post-commit
@@ -643,3 +645,44 @@ descendant. Retain `impl/LOCAL2` clean for review or authorized repair;
 standard `main` remains untouched at the approved base. No Phase 5, tracker,
 provider, push, integration, publication, deployment, consumer or release
 work was performed or authorized.
+
+## Phase 4 review repair
+
+The user reported an independent **changes required** verdict for sealed
+`bcb8832c8f1af859422dcf01c2d34142275ee699` against approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The three documentation
+findings and their evidence are in the [Phase 4 review](../../../Reviews/LOCAL-2.md#phase-4-checkpoint-review--15-december-2026).
+The prior Git-common `20261214T004410Z-phase4.md` handoff released the
+implementation writer, and process inspection found no active LOCAL-2, Swift
+or DocC process before this repair. The implementation coordinator resumed
+sole writing on the clean `impl/LOCAL2` worktree at the rejected tip. Standard
+`main` remained clean at the approved base.
+
+Repair commit `0c0229600a095fcddabbfbe421e10c91077c8037`, tree
+`531f3264366d5cf83764e7cb64a6b4b9da9c30fe`, corrects the T15/T16
+selector provenance, the superseded read lifecycle claim and public
+`BotFailureCategory` case descriptions. The complete `60201b3..0c02296`
+diff changes Markdown, DocC pages and only three `///` Swift lines; it has no
+executable Swift, test, manifest or dependency-pin change. The earlier full
+default/native and nine preservation-selector product evidence remains scoped
+to `60201b3`, while T15/T16 selectors remain scoped to `ec8ecbf` and
+`8a656e9`. No product test rerun was required for this comments-only repair.
+
+Fresh symbol graphs and strict DocC produced a 36 public-module archive with
+nonempty rendered abstracts for both repaired cases. Documentation examples
+passed 32 listings, offline Knowledge Base verification at full repair SHA
+passed 30 sources/40 pages without link warnings, copyright coverage passed,
+and Git whitespace and pin checks passed. Exact commands, rendered text and
+the DocC log hash are in the [repair evidence](EVIDENCE.md#phase-4-review-repair--documentation-and-provenance).
+
+This status-record commit is a documentation-only descendant of the repair.
+Its exact sealed SHA/tree and the next independent `discordkit-review` request
+belong in the new post-commit Git-common handoff. Retain `impl/LOCAL2` for
+that read-only review and any required rework. The original private Phase 4
+receipts and earlier tested product evidence remain intact; prior compatible
+build scratch and the old and new DocC archives remain owned by the
+implementation coordinator for review inspection, with cleanup due after
+independent acceptance or the next authorized phase transition. Phase 4 is
+open pending independent acceptance of the new exact candidate. No Phase 5,
+tracker, provider, push, integration, publication, deployment, consumer or
+release work is included.
