@@ -36,20 +36,25 @@ private actor ManagedVoiceTestSession: VoiceManagedSession {
     private let finished = TestBarrier()
     private var stops = 0
     private let failRun: Bool
+    private let runGate: TestBarrier?
     private let stopGate: TestBarrier?
     private var cleanupCompleted = false
     private var cleanupTask: Task<Void, Never>?
 
-    /// Creates an inert fake whose optional terminal failure is observed through diagnostics.
+    /// Creates an inert fake whose optional gated terminal failure is observed through diagnostics.
     /// - Parameters:
     ///   - failRun: Whether `run` throws after announcing its start.
+    ///   - runGate: Optional barrier separating installation from a terminal run failure.
     ///   - stopGate: Optional cancellation-independent physical-cleanup suspension.
-    init(failRun: Bool = false, stopGate: TestBarrier? = nil) { self.failRun = failRun; self.stopGate = stopGate }
+    init(failRun: Bool = false, runGate: TestBarrier? = nil, stopGate: TestBarrier? = nil) {
+        self.failRun = failRun; self.runGate = runGate; self.stopGate = stopGate
+    }
 
-    /// Announces admission and waits for explicit stop or cancellation without wall time.
+    /// Announces admission, optionally gates failure, then waits for stop without wall time.
     /// - Throws: The configured terminal failure or cooperative cancellation.
     func run() async throws {
         started.open()
+        if let runGate { try await runGate.wait() }
         if failRun { throw VoiceManagerFailure.disconnected }
         try await finished.wait()
     }
@@ -94,6 +99,8 @@ private actor VoiceManagerHarness {
     private let failCommand: Bool
     private let failFactory: Bool
     private let failRun: Bool
+    private let failFirstRunOnly: Bool
+    private let runGate: TestBarrier?
     private let factoryGate: TestBarrier?
     private let factoryGateAfter: Int
     private let factoryHoldsThroughCancellation: Bool
@@ -106,6 +113,8 @@ private actor VoiceManagerHarness {
     ///   - failCommand: Reject non-leave commands after recording them.
     ///   - failFactory: Reject creation before returning an owner.
     ///   - failRun: Return an owner that fails its runtime.
+    ///   - failFirstRunOnly: Apply the run failure only to the first created session.
+    ///   - runGate: Optional independent release for a post-install runtime failure.
     ///   - factoryGate: Optional gate delaying factory completion; cancellation is deliberately
     ///     ignored there to verify that the manager closes a late returned owner.
     ///   - factoryGateAfter: Number of initial creations allowed through without waiting,
@@ -116,10 +125,12 @@ private actor VoiceManagerHarness {
     ///   - leaveGate: Optional gate holding the once-only Gateway leave sender after admission.
     ///   - failLeave: Whether the admitted leave fails after its optional gate is released.
     init(failCommand: Bool = false, failFactory: Bool = false, failRun: Bool = false,
+         failFirstRunOnly: Bool = false, runGate: TestBarrier? = nil,
          factoryGate: TestBarrier? = nil, factoryGateAfter: Int = 0, stopGate: TestBarrier? = nil,
          leaveGate: TestBarrier? = nil, failLeave: Bool = false, factoryHoldsThroughCancellation: Bool = false) {
         self.failCommand = failCommand; self.failFactory = failFactory
-        self.failRun = failRun; self.factoryGate = factoryGate; self.stopGate = stopGate
+        self.failRun = failRun; self.failFirstRunOnly = failFirstRunOnly
+        self.runGate = runGate; self.factoryGate = factoryGate; self.stopGate = stopGate
         self.factoryGateAfter = factoryGateAfter
         self.leaveGate = leaveGate; self.failLeave = failLeave
         self.factoryHoldsThroughCancellation = factoryHoldsThroughCancellation
@@ -143,7 +154,9 @@ private actor VoiceManagerHarness {
     /// - Throws: Configured factory failure; never records a real credential or opens I/O.
     func make(_ credentials: VoiceConnectionCredentials) async throws -> any VoiceManagedSession {
         if failFactory { throw VoiceManagerFailure.disconnected }
-        let session = ManagedVoiceTestSession(failRun: failRun, stopGate: stopGate)
+        let failing = failRun && (!failFirstRunOnly || sessions.isEmpty)
+        let session = ManagedVoiceTestSession(failRun: failing,
+            runGate: failing ? runGate : nil, stopGate: stopGate)
         self.credentials.append(credentials); sessions.append(session)
         creationWaiters.removeValue(forKey: sessions.count)?.open()
         if let factoryGate, sessions.count > factoryGateAfter {
@@ -477,7 +490,8 @@ struct VoiceManagerTests {
         let join = Task { try await owner.join(guildID: GuildID(rawValue: 1), channelID: ChannelID(rawValue: 3)) }
         try await harness.waitForCommand(1)
         _ = try await complete(owner)
-        _ = try await join.value
+        let admission = await join.result
+        if case .failure(let error) = admission { #expect(error as? VoiceManagerFailure == .disconnected) }
         let session = await harness.session(0)
         try await session.started.wait()
         await owner.stop()
@@ -485,6 +499,42 @@ struct VoiceManagerTests {
         #expect(snapshot.completedSessionCount == 1 && snapshot.failedSessionCount == 1)
         #expect(await session.stopCount() == 1)
         #expect(await harness.recorded().1.count == 1)
+    }
+
+    /// A post-install runtime failure retires its guild before global Stop and admits another guild.
+    /// The run gate proves the first join installed before failure; the second guild has no spare slot.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(.timeLimit(.minutes(1))) func failedSessionFreesGuildBeforeStop() async throws {
+        let runGate = TestBarrier()
+        let harness = VoiceManagerHarness(failRun: true, failFirstRunOnly: true, runGate: runGate)
+        let owner = try manager(harness, maximumGuilds: 1)
+        let first = Task { try await owner.join(guildID: GuildID(rawValue: 1), channelID: ChannelID(rawValue: 3)) }
+        try await harness.waitForCommand(1)
+        _ = try await complete(owner)
+        _ = try await first.value
+        let failed = await harness.session(0)
+        try await failed.started.wait()
+        #expect(await owner.snapshot().retainedGuildCount == 1)
+        runGate.open()
+        try await failed.stopEntered.wait()
+        for _ in 0..<10_000 {
+            if await owner.generation(guildID: GuildID(rawValue: 1)) == nil { break }
+            await Task.yield()
+        }
+        let snapshot = await owner.snapshot()
+        let generationA = await owner.generation(guildID: GuildID(rawValue: 1))
+        #expect(snapshot.retainedGuildCount == 0 && snapshot.retainedOperationCount == 0 && generationA == nil)
+        #expect(snapshot.completedSessionCount == 1 && snapshot.failedSessionCount == 1)
+        #expect(await failed.stopCount() == 1)
+        if generationA != nil { await owner.stop(); return }
+
+        let second = Task { try await owner.join(guildID: GuildID(rawValue: 2), channelID: ChannelID(rawValue: 5)) }
+        try await harness.waitForCommand(3)
+        _ = try await complete(owner, guild: 2, channel: 5)
+        _ = try await second.value
+        #expect(await owner.snapshot().runningSessionCount == 1)
+        await owner.stop()
+        #expect(await owner.snapshot().retainedGuildCount == 0)
     }
 
     /// Stop/leave await a pending factory and close its late owner before returning.

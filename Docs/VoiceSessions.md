@@ -32,6 +32,11 @@ cannot be authenticated as responses to a particular local request. Return means
 the fresh session is owned and running; check its readiness separately before
 using media. `leave` closes local ownership and sends one explicit leave command.
 `stop` cancels and joins all owned runtime tasks and prevents further joins.
+If a managed run ends without an explicit leave, its exact credential owner
+reserves one close. That close joins physical cleanup, attempts one main-Gateway
+leave and releases the guild slot even when the sender fails. A caller's explicit
+`leave` still awaits its sender result and reports a failure to that caller.
+Old run completions cannot remove a newer credential generation.
 
 Every changed session ID, token, endpoint, null endpoint, self leave or unsolicited
 move suspends/disposes the old owner. Fresh matching event halves are required.

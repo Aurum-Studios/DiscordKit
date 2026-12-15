@@ -488,12 +488,14 @@ public actor VoiceManager<C: Clock> where C.Duration == Duration {
         return session
     }
 
-    /// Retires only the completed task's exact credential generation and finite counters.
+    /// Reserves one close for the completed task's exact credential generation.
     /// - Parameters:
     ///   - guildID: Owning guild.
     ///   - generation: Routing generation captured when the task started.
     ///   - connectionGeneration: Unique credential identity, fencing server replacement.
     ///   - failed: Whether run threw a terminal error other than cooperative cancellation.
+    /// The finishing child cannot await its own close owner; that owner joins the child
+    /// after this method returns, releases admission and sends at most one leave.
     private func sessionFinished(guildID: GuildID, generation: UInt64, connectionGeneration: UInt64, failed: Bool) {
         if completedSessions < UInt64.max { completedSessions += 1 }
         if failed, failedSessions < UInt64.max { failedSessions += 1 }
@@ -502,7 +504,8 @@ public actor VoiceManager<C: Clock> where C.Duration == Duration {
               entries[guildID]?.closing == false else { return }
         DiscordLog.makeLogger("voice.manager").debug("Managed voice session finished", metadata: ["dk.event": "voice.manager.session.finished",
             "dk.failed": .stringConvertible(failed)])
-        entries[guildID]?.session = nil; entries[guildID]?.task = nil
+        _ = beginClose(guildID: guildID, generation: generation,
+            sendLeave: true, waiterFailure: .disconnected)
     }
 
     /// Stops old media immediately while retaining rendezvous halves for a fresh pair.
@@ -577,6 +580,8 @@ public actor VoiceManager<C: Clock> where C.Duration == Duration {
         do {
             if sendLeave { try await sendCommand(VoiceManagerCommand(guildID: guildID, channelID: nil)) }
         } catch {
+            DiscordLog.makeLogger("voice.manager").error("Voice leave command failed", metadata: [
+                "dk.event": "voice.manager.leave.failed"])
             if entries[guildID]?.generation == entry.generation { entries.removeValue(forKey: guildID) }
             throw error
         }

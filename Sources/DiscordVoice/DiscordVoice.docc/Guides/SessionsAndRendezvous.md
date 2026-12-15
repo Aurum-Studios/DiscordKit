@@ -42,6 +42,13 @@ Changed session IDs, tokens, endpoints, null endpoints, self leave or unsolicite
 
 The returned managed session is running under the manager's task, not necessarily network/E2EE ready. Do not call `run()` on it yourself. `leave` closes local ownership and sends an explicit leave. `stop` cancels and joins all owned work and prevents new joins.
 
+A managed run that finishes on its own reserves the guild's shared close before
+returning from its task. The close joins its physical cleanup, sends at most one
+main-Gateway leave and releases admission even if that command fails. An explicit
+``VoiceManager/leave(guildID:)`` caller observes the shared sender failure; a
+terminal run reports the failure through a bounded diagnostic. A stale run cannot
+close a newer credential generation.
+
 ### Construct one supervised connection
 
 ``VoiceSession`` takes fresh ``VoiceConnectionCredentials``, a TLS WebSocket adapter, an owned UDP factory, real E2EE readiness, finite configuration and a monotonic clock. Initialization opens no socket or device. A direct caller owns and awaits `run()`; terminal return means acquired network/media/E2EE resources have closed. `stop()` is idempotent and unblocks owned work.
