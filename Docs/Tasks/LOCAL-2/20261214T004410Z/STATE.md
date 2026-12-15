@@ -894,3 +894,54 @@ receive-cipher history and propagate authenticated history exhaustion as a
 fresh-key rejoin. Then run the full Phase 5 exit gate and request independent
 read-only review of the exact sealed candidate against approved base
 `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+
+## Phase 5 T22 local implementation
+
+The sole T22 writer entered clean `impl/LOCAL2` at T21 records tip
+`63a7628e514148c669a82bdf17c11ff973bf3897`, tree
+`9aaf8375d24aa2a9684f57387974b7f89f2ec847`, with standard `main`
+untouched at approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+The named [AC-R19 red](EVIDENCE.md#phase-5-t22--live-decoder-capacity-and-lifetime-receive-history)
+failed behaviorally on the old product: B could not play after A departed and
+authenticated C exhaustion did not require a rejoin. The exact broad red
+selector compiled the fixture but stalled in an earlier native helper test;
+sandbox-denied attempts were excluded from behavioral evidence.
+
+Coherent T22 source/test/Docs/DocC commit
+`ca0ee64a02f425e074a0218f2deedb45afee7bf1`, tree
+`ec67f453961eeb2e39fbeaa17086d879fdb9c678`, directly follows the T21
+records tip. One live decoder budget is now independent of a bounded lifetime
+receive-history budget. Authenticated exhaustion fences media, logs a fixed
+reason and terminates with `rejoinRequired`; it cannot silently evict replay
+history or automatically Resume the same key. The cipher implementation,
+Voice → injected command sender, DAVE → Voice, codec, provider, manifest and
+dependency pins were unchanged.
+
+The final native focused selector passed **11 tests/four suites**, including
+real-AEAD turnover, Resume preservation, and manager-to-media failure followed
+by a second guild with distinct key material. The exact combined T22 native
+selector remains **incomplete** after a bounded test-helper stall without a
+failed assertion. Fresh strict DocC merged **36 public modules** and rendered
+the new configuration reference and guide. Examples passed 32 listings;
+copyright, whitespace, unchanged pins and offline Knowledge Base verification
+at the full product SHA passed. The [evidence](EVIDENCE.md#phase-5-t22--live-decoder-capacity-and-lifetime-receive-history)
+records commands, outcomes, log fingerprints and local qualification limits.
+Device, real audio, interoperability, hosted and live-provider qualification
+remain open.
+
+The implementation checkout is clean at the product commit before this
+records-only commit. The compatible 4.5 GiB `.build` remains for the final
+Phase 5 gate; 268 GiB remained free after task-owned DocC archives and sandbox
+cache were released. Standard `main`, earlier receipts and unrelated work
+remain untouched. No tracker, provider, push, branch integration, publication,
+deployment, consumer, release or Phase 6 work occurred.
+
+**Next: Phase 5 exit gate.** Run and reconcile all T18–T22 suites, the
+manager-to-media failure/next-guild test, complete appropriate default/native
+regressions, preservation checks, strict documentation, examples, offline
+links and complete diff. If a monolithic Swift helper parks again, retain its
+incomplete log and use a sealed-build leaf inventory with disjoint local
+selectors and structured event reconciliation; do not count a partial run as
+green. Seal the exact Phase 5 candidate and request fresh independent
+read-only `discordkit-review` against approved `ba8fbca7` without
+self-acceptance. Stop there; do not begin Phase 6.

@@ -3368,3 +3368,127 @@ remains owned by the implementation coordinator within a 264 GiB free shared
 filesystem budget. The two task-owned 254 MiB DocC archives were released
 after the rendered guide/index and passing logs were checked. No tracker,
 provider, push, integration, publication, deployment or Phase 6 work occurred.
+
+## Phase 5 T22 — live decoder capacity and lifetime receive history
+
+**Entry and AC-R19 red.** The sole T22 writer entered clean `impl/LOCAL2` at
+`63a7628e514148c669a82bdf17c11ff973bf3897`, tree
+`9aaf8375d24aa2a9684f57387974b7f89f2ec847`. Standard `main` remained
+at approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The named
+`speakerTurnoverRequiresFreshKeyAtHistoryLimit` fixture and scripted UDP read
+barriers were first added with production source unchanged. It used real
+XChaCha20-Poly1305 transport AEAD over complete synthetic RTP/E2EE Opus frames:
+A authenticated, departed, B registered, then C arrived. The old configuration
+could express one live stream but no separate two-window history budget.
+
+The exact red plan selector was:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceSessionTests|VoiceMediaPipelineTests|VoiceTransportCipherTests'
+```
+
+The first sandboxed attempt failed manifest/Clang-cache access before a valid
+build. A task-local cache retry still reported a read-only `.build/build.db`
+and ran a stale bundle; neither is test evidence. With authorized access to the
+owned build cache, the exact selector compiled `VoiceSessionTests.swift` and
+reached tests but parked in the existing
+`idlePacingReanchorsWithoutCatchUp(false)` native helper case before the named
+fixture. It was stopped after a bounded wait (shell exit **130**), log
+`/private/tmp/local2-p5-t22-red-selector-escalated.log`, SHA-256
+`99c566b63be616f12e181e844e74a99377381ea102b1b3ddcccb0a0f12ef8c59`.
+The compiled bundle then ran:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --skip-build --filter 'speakerTurnoverRequiresFreshKeyAtHistoryLimit'
+```
+
+It exited **1, one test/one behavioral issue**: the required B-playable,
+C-rejoin and no-ready-after-exhaustion assertion was false. The unchanged
+session passed its live-stream cap to the cipher and swallowed the authenticated
+history-limit error as a routine packet rejection. Log
+`/private/tmp/local2-p5-t22-red-named-escalated.log`, SHA-256
+`cd0f9917a67d674922492418fd32f1a642d9d7c6ada9d1f656a104576f1c16c2`.
+
+**Repair and focused green.** `VoiceSessionConfiguration` retains its
+`maximumReceiveStreams` live limit of 1...1,024 (default 64). Its old
+initializer now delegates with `max(256, maximumReceiveStreams)` retained
+history windows. A new initializer validates
+`maximumReceiveHistoryStreams` from the live limit through 65,536; only that
+value goes to `VoiceTransportCipher`. The pipeline and membership retain the
+live decoder bound. The cipher implementation and no-eviction rule were not
+edited. After real transport authentication proves a new SSRC exceeds history,
+`receiveMedia` synchronously fences the session, revokes its pipeline gates,
+logs exactly one fixed safe reason and throws
+`VoiceSessionFailure.rejoinRequired`. Stop retains precedence if it completed
+during the gate await. Authorization and attempt effects cannot reopen the
+exhausted key; no Resume loop or key reuse is introduced.
+
+The named green selector passed **one test/zero issues** after the fixture
+adopted the new explicit one-live/two-history initializer. The additional
+`receiveHistoryExhaustionSurvivesResume` selector passed **two session tests**
+with the named turnover case; its log is
+`/private/tmp/local2-p5-t22-session-resume.log`, SHA-256
+`6bea01a427857639230672a6d948b83f638a16cc2ac00d32a5ec7cd3b0508fc3`.
+The isolated `mediaHistoryFailureFreesManagerSlotForFreshKey` selector passed
+**one test**: a real supervised session failed from authenticated history
+exhaustion, the manager released its `maximumGuilds: 1` slot before Stop, and
+guild B rejected an old-key packet then played a distinct-key packet. Log
+`/private/tmp/local2-p5-t22-manager-integration.log`, SHA-256
+`e0ed12496b1b6114b45aa96931bb3aba6ffe306fd1a52900581a14265066307e`.
+
+The final focused command compiled the source/test tree subsequently committed
+without Swift changes as product `ca0ee64a02f425e074a0218f2deedb45afee7bf1`
+(tree `ec67f453961eeb2e39fbeaa17086d879fdb9c678`):
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'speakerTurnoverRequiresFreshKeyAtHistoryLimit|receiveHistoryExhaustionSurvivesResume|mediaHistoryFailureFreesManagerSlotForFreshKey|liveDecoderTurnoverRetainsCipherHistory|receiveHistoryCapEqualityAndFreshKey|endpointConfigurationAndClosePolicy|bufferedResumeKeepsMatchedIdentity|failedSessionFreesGuildBeforeStop|replayOrderingAndStreamCapacity|independentReceiveStreamsAndReorder|authenticatedRoundTripAndLoss'
+```
+
+It exited **0, 11 tests/four suites, zero issues**; the parameterized cases
+included both transport AEAD modes and all four retained Resume variants.
+`/private/tmp/local2-p5-t22-focused-sealed-source.log` is SHA-256
+`aca94cdd41222951baf1148e6e76633ce1207f3abdecc55541672d884c4b60ca`.
+The controls cover invalid live/history bounds and cap equality, registration
+and bad tags not charging history, replay by returned A, B playout and
+departure, C exhaustion, retained history through true Resume, and fresh-key
+manager recovery. `VoiceTransportCipherTests` completed within the partial
+combined selector before its later helper stall. The exact green plan selector
+compiled an intermediate T22 tree but parked after
+`VoiceMediaPipelineTests.admissionCancellationAndClose` without a failed
+assertion; it was stopped (exit **130**), log
+`/private/tmp/local2-p5-t22-green-selector.log`, SHA-256
+`db2dd406c4c0a6a27ed2d26045ce7cabacb9af15f64595728a18deafe470898e`.
+It is **incomplete**, not a passing combined suite. The final Phase 5 gate must
+reconcile full native and default leaf coverage at the sealed candidate.
+
+**Documentation and hygiene.** The product commit updates `Docs/Voice.md`,
+`Docs/VoiceVerification.md`, the MediaAndPlayout DocC guide, curated
+`VoiceSessionConfiguration` overload/property reference, roadmap and draft
+changelog. At the full product SHA,
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2
+--output /private/tmp/local2-p5-t22-sealed.doccarchive` refreshed symbol graphs,
+converted and merged **36 public modules** with strict DocC diagnostics. The
+rendered new property, initializer and guide text were checked. Log
+`/private/tmp/local2-p5-t22-docc-sealed.log` is SHA-256
+`b311edc817d9e3a9b6b9d09eab0c2d4764fe90a34d50011c0bcab692eaa28ab6`.
+`python3 Tools/ci/documentation_examples.py` passed **32 listings**.
+`python3 Scripts/sync_copyright.py --apply` and its check passed **202 inline,
+4,468 central/independent** notices. `git diff --check`, staged whitespace,
+complete staged inventory/diff, `git show --check`, unchanged manifest/pins and
+clean product worktree passed. Offline
+`python3 Scripts/youtrack_knowledge_base.py verify --root . --revision
+ca0ee64a02f425e074a0218f2deedb45afee7bf1` passed **30 sources/40 pages**,
+zero working-copy sources and zero link warnings; log
+`/private/tmp/local2-p5-t22-kb.log` is SHA-256
+`cc7668327787e70006230262126fbe685286c8d71dd1b081a049c04d8b9c9d00`.
+
+This is **local offline** AC-R19 and manager-to-media test evidence, not a
+completed default/native Phase 5 regression gate. Device, real audio,
+independent interoperability, hosted CI, live-provider, consumer and release
+qualification remain unverified. The compatible 4.5 GiB `.build` remains
+owned for the final Phase 5 gate within the measured shared disk budget
+(268 GiB free after cleanup). Both task-owned 254 MiB DocC archives and the
+task-local sandbox cache were released after rendered evidence was checked;
+compact logs remain. Standard `main`, earlier receipts and unrelated work were
+untouched. No tracker, provider, push, branch integration, publication,
+deployment, consumer, release or Phase 6 work occurred.
