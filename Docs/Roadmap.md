@@ -10,8 +10,9 @@ copyright:end -->
 - The [2.0.0 plan](Plans/LOCAL-2.md) has an independently accepted Phase 4
   candidate at `dbaf225b69c097a782389501034c8ab083990e55` against the
   approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Phase 5
-  has local T18 and T19 implementation evidence on `impl/LOCAL2`; T19b–T22,
-  the complete Phase 5 gate and fresh independent review remain open. Phase 6
+  has local T18, T19 and T19b evidence and a T20 control-intake repair on
+  `impl/LOCAL2`; T21–T22, the complete Phase 5 gate and fresh independent
+  review remain open. Phase 6
   and later work, hosted and sustained qualification, consumer adoption and
   release remain open.
   [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-5-t18--failed-voice-guild-retirement)

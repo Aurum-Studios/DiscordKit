@@ -142,10 +142,13 @@ public struct VoiceGatewaySessionState: Sendable, CustomStringConvertible, Custo
     }
 
     /// Applies the same atomic receive contract with a bounded Hello version rejection for the session owner.
-    /// - Parameter frame: Server frame in socket order.
+    /// - Parameters:
+    ///   - frame: Server frame in socket order.
+    ///   - commitSequence: False while a session worker still owns the frame's awaited effect.
     /// - Returns: The accepted frame's single owner effect.
     /// - Throws: A fixed Hello version rejection or the same other control failures as `receive(_:)`.
-    mutating func receiveReportingHelloVersionRejection(_ frame: VoiceGatewayFrame) throws -> VoiceGatewayEffect {
+    mutating func receiveReportingHelloVersionRejection(_ frame: VoiceGatewayFrame,
+                                                        commitSequence: Bool = true) throws -> VoiceGatewayEffect {
         guard phase != .closed else { throw VoiceControlFailure.closed }
         if let opcode = VoiceGatewayOpcode(rawValue: frame.opcode), !opcode.isServerSent {
             throw VoiceControlFailure.invalidPayload
@@ -158,10 +161,24 @@ public struct VoiceGatewaySessionState: Sendable, CustomStringConvertible, Custo
             if (21...31).contains(frame.opcode) { close() }
             throw error
         }
-        if let sequence = frame.sequence { next.lastSequence = sequence }
+        if commitSequence, let sequence = frame.sequence { next.lastSequence = sequence }
         self = next
         return result
     }
+
+    /// Validates and clears one heartbeat ACK without advancing queued sequence history.
+    /// - Parameter frame: Once-parsed server opcode 6 with an exact pending nonce.
+    /// - Throws: Invalid opcode, phase, JSON body or nonce; failure changes no live state.
+    mutating func acknowledgeHeartbeat(_ frame: VoiceGatewayFrame) throws {
+        guard phase != .closed, frame.opcode == 6 else { throw VoiceControlFailure.invalidHeartbeatACK }
+        var next = self
+        guard try next.consume(frame) == .none else { throw VoiceControlFailure.invalidHeartbeatACK }
+        self = next
+    }
+
+    /// Commits one already applied arrival-prefix sequence, including UInt16 wrap.
+    /// - Parameter sequence: Validated server sequence whose preceding effects have completed.
+    mutating func commitAppliedSequence(_ sequence: UInt16) { lastSequence = sequence }
 
     /// Selects an implemented current transport mode once after injected UDP discovery completes.
     /// Successful resume preserves this selection and must not send another opcode 1.

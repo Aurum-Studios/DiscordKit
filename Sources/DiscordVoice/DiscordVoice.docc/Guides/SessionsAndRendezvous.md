@@ -84,6 +84,14 @@ After accepting Hello, the supervisor schedules heartbeats using its interval,
 discovers UDP only from the negotiated peer and installs the accepted RTP-size
 transport key. Handshake, control writes and reconnect policy have finite
 bounds. Heartbeat and control tasks run independently of application PCM handling.
+One Voice Gateway socket reader admits at most 32 active/pending controls and
+four complete-frame byte budgets to a joined FIFO worker. Valid heartbeat ACKs
+clear debt while UDP setup waits, but `seq_ack` follows only the contiguous
+applied arrival prefix, including sequence wrap. Queue overflow ends the
+attempt with ``VoiceControlFailure/controlQueueCapacityExceeded``. A retry
+before Select Protocol closes partial UDP and starts fresh Identify after the
+old reader and worker join; a selected but incomplete handshake still needs
+fresh main-Gateway credentials. True Resume retains its UDP and media owners.
 
 Resumable socket replacement preserves the exact transport nonce authority and reauthorizes E2EE before media resumes. Authentication/session-invalidating/terminal closures require fresh main-Gateway credentials. A retry budget does not become an unbounded reconnect storm, and ambiguous main-Gateway mutations are not replayed.
 

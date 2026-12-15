@@ -195,6 +195,8 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     private var confirmedSpeaking = false
     /// Fences writes to the exact acquired socket even though the transport protocol is value-typed.
     private var socketGeneration: UInt64 = 0
+    /// Marks the attempt whose heartbeat failed before any sibling can apply a late control.
+    private var missedHeartbeatAttempt: UInt64?
     /// Changes only when media authority is revoked, so later authorization work has one epoch.
     private var authorizationEpoch: UInt64 = 0
     /// The one absolute authorization deadline for initial, resumed or later pending work.
@@ -218,6 +220,8 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     private var suspendingMedia = false
     private var pendingMembership: [VoiceGatewayFrame] = []
     private var pendingControlBytes = 0
+    /// Active and pending control ownership for the exact socket attempt only.
+    private var controlQueue: VoiceControlQueue?
     private var cleanup: Task<Void, Never>?
     private var diagnosticContext: Logger.Metadata?
     private let udpSignal = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -329,8 +333,10 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                 endMediaSinkWantsAttempt()
                 if stopped { break }
                 await disarmAuthorizationDeadline()
+                if stopped { break }
                 suspendingMedia = true
                 await revokeMediaAuthorization()
+                if stopped { break }
                 try Task.checkCancellation()
                 // Only actual socket loss or heartbeat failure permits a resume. Malformed
                 // signaling, crypto, discovery, timeout and capacity failures preserve their
@@ -343,6 +349,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                     throw error
                 }
                 let code = await (connection as? any WebSocketSessionConnection)?.peerCloseCode()
+                if stopped { break }
                 if let code, !Self.canResume(closeCode: code) {
                     if lost { throw VoiceSessionFailure.peerClosed(code) }
                     throw error
@@ -351,19 +358,38 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                     throw VoiceSessionFailure.rejoinRequired
                 }
                 // A selected handshake without Session Description needs a fresh join, not a retry.
+                let needsFreshIdentify = state.selectedMode == nil
                 state.connectionLost()
                 suspendingMedia = false
                 guard state.phase != .closed else { throw VoiceSessionFailure.rejoinRequired }
                 guard attempts < configuration.maximumReconnectAttempts else {
                     throw VoiceSessionFailure.retryExhausted
                 }
+                if needsFreshIdentify { await resetPartialDiscovery() }
+                if stopped { break }
+                try Task.checkCancellation()
                 attempts += 1
                 DiscordLog.makeLogger("voice.session").notice("Voice connection resuming", metadata: ["dk.event": "voice.connection.resuming",
                     "dk.attempt": .stringConvertible(attempts)])
                 await resumable.closeForReconnect(); connection = nil
+                if stopped { break }
+                try Task.checkCancellation()
                 try await clock.sleep(until: clock.now.advanced(by: configuration.retryDelay), tolerance: nil)
             }
         }
+    }
+
+    /// Releases only pre-selection UDP and early control ownership before fresh Identify.
+    /// The attempt task group has already joined its reader and worker; a genuine Resume
+    /// never calls this path and keeps the lifetime UDP reader and packet histories.
+    private func resetPartialDiscovery() async {
+        let oldUDP = datagram
+        datagram = nil; peer = nil; localSSRC = nil; discoveryComplete = false
+        pendingMembership.removeAll(); pendingControlBytes = 0
+        let attemptedUsers = Array(sources.keys)
+        sources.removeAll()
+        await oldUDP?.close()
+        for user in attemptedUsers { await e2ee.removeParticipant(user) }
     }
 
     /// Stops all owned resources idempotently, including in-flight reads and playback gates.
@@ -585,6 +611,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         guard !stopped else { await socket.close(); throw VoiceControlFailure.closed }
         connection = socket
         socketGeneration &+= 1
+        missedHeartbeatAttempt = nil
         confirmedSpeaking = false
         if mediaSinkWantsAdmission != .closed { mediaSinkWantsAdmission = .awaitingHandshake }
         logger.debug("Voice WebSocket acquired", metadata: ["dk.event": "voice.connection.opened"])
@@ -602,8 +629,16 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         authorizationExpiry = expiry.continuation
         defer { authorizationExpiry?.finish(); authorizationExpiry = nil }
         armAuthorizationDeadline()
+        let generation = socketGeneration
+        controlQueue = try VoiceControlQueue(maximumFrameBytes: configuration.maximumFrameBytes)
+        let controlWake = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        defer {
+            controlWake.continuation.finish()
+            if socketGeneration == generation { controlQueue?.close(); controlQueue = nil }
+        }
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { try await self.receiveControls(socket) }
+            group.addTask { try await self.receiveControls(socket, generation: generation, wake: controlWake.continuation) }
+            group.addTask { try await self.applyQueuedControls(generation: generation, wake: controlWake.stream) }
             group.addTask { try await self.heartbeat(interval: .milliseconds(Int64(interval))) }
             group.addTask { try await self.watchAuthorizationExpiry(expiry.stream) }
             defer { group.cancelAll() }
@@ -611,10 +646,15 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         }
     }
 
-    /// Reads controls serially without executing caller media sources or sinks.
-    /// - Parameter socket: Exact attempt's socket; old generations never mutate the new reducer.
-    /// - Throws: EOF/loss, frame/protocol/backend failures, cancellation or transport errors.
-    private func receiveControls(_ socket: any WebSocketConnection) async throws {
+    /// Reads one socket serially, admitting ordinary frames to the bounded FIFO worker.
+    /// Validated ACKs clear heartbeat debt immediately without bypassing sequence order.
+    /// - Parameters:
+    ///   - socket: Exact attempt's socket; old generations never mutate the new reducer.
+    ///   - generation: Logical attempt fence checked after each suspended receive.
+    ///   - wake: One-slot worker notification; queue storage remains separately bounded.
+    /// - Throws: EOF/loss, frame/protocol/queue failures, cancellation or transport errors.
+    private func receiveControls(_ socket: any WebSocketConnection, generation: UInt64,
+                                 wake: AsyncStream<Void>.Continuation) async throws {
         defer { endMediaSinkWantsAttempt() }
         while !stopped {
             let message: WebSocketMessage
@@ -623,10 +663,57 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                     throw VoiceSessionFailure.connectionLost
                 }
                 message = received
-            } catch is CancellationError { throw CancellationError() }
-            catch let failure as TransportFailure where failure != .closed { throw failure }
-            catch { throw VoiceSessionFailure.connectionLost }
-            try await consume(VoiceGatewayFrame(message, limits: limits()))
+            } catch is CancellationError {
+                if missedHeartbeatAttempt == generation { throw VoiceControlFailure.missedHeartbeatACK }
+                throw CancellationError()
+            }
+            catch let failure as TransportFailure where failure != .closed {
+                if missedHeartbeatAttempt == generation { throw VoiceControlFailure.missedHeartbeatACK }
+                throw failure
+            }
+            catch {
+                if missedHeartbeatAttempt == generation { throw VoiceControlFailure.missedHeartbeatACK }
+                throw VoiceSessionFailure.connectionLost
+            }
+            try ensureCurrentAttempt(generation)
+            let bytes: Int
+            switch message {
+            case .text(let value): bytes = value.utf8.count
+            case .binary(let value): bytes = value.count
+            }
+            let frame = try VoiceGatewayFrame(message, limits: limits())
+            guard controlQueue != nil else { throw VoiceControlFailure.staleGeneration }
+            let applied: [UInt16]
+            if frame.opcode == 6 {
+                var candidate = state
+                try candidate.acknowledgeHeartbeat(frame)
+                applied = try controlQueue!.enqueue(frame, byteCount: bytes, acknowledged: true)
+                state = candidate
+                DiscordLog.makeLogger("voice.session").trace("Voice heartbeat ACK processed", metadata: [
+                    "dk.event": "voice.heartbeat.ack"])
+            } else {
+                applied = try controlQueue!.enqueue(frame, byteCount: bytes)
+                wake.yield(())
+            }
+            for sequence in applied { state.commitAppliedSequence(sequence) }
+        }
+    }
+
+    /// Applies dependent controls in wire order while the sole reader continues admitting ACKs.
+    /// - Parameters:
+    ///   - generation: Exact socket attempt whose queue and reducer this worker owns.
+    ///   - wake: Bounded signal emitted when at least one ordinary control is admitted.
+    /// - Throws: The first effect, cancellation, queue or stale-attempt failure.
+    private func applyQueuedControls(generation: UInt64, wake: AsyncStream<Void>) async throws {
+        for await _ in wake {
+            try ensureCurrentAttempt(generation)
+            while let work = controlQueue?.claimNext() {
+                try await consume(work.frame, commitSequence: false, attempt: generation)
+                try ensureCurrentAttempt(generation)
+                guard controlQueue != nil else { throw VoiceControlFailure.staleGeneration }
+                let applied = try controlQueue!.complete(work.id)
+                for sequence in applied { state.commitAppliedSequence(sequence) }
+            }
         }
     }
 
@@ -641,7 +728,10 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             guard !stopped else { return }
             do { try state.heartbeatDeadlineElapsed() }
             catch {
-                await revokeMediaAuthorization()
+                missedHeartbeatAttempt = socketGeneration
+                suspendingMedia = true
+                DiscordLog.makeLogger("voice.session").trace("Voice heartbeat ACK missed", metadata: [
+                    "dk.event": "voice.heartbeat.missed"])
                 throw error
             }
             guard heartbeatNonce < UInt64.max else { throw VoiceControlFailure.invalidConfiguration }
@@ -699,9 +789,13 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     }
 
     /// Reduces one control and executes its bounded ownership effects.
-    /// - Parameter frame: Complete authenticated socket frame.
+    /// - Parameters:
+    ///   - frame: Complete authenticated socket frame.
+    ///   - commitSequence: False until a queued frame's awaited effect finishes.
+    ///   - attempt: Exact socket generation for queued work, nil for the initial Hello.
     /// - Throws: Protocol, discovery, crypto, bounds or send failures; no command is retried.
-    private func consume(_ frame: VoiceGatewayFrame) async throws {
+    private func consume(_ frame: VoiceGatewayFrame, commitSequence: Bool = true,
+                         attempt: UInt64? = nil) async throws {
         let logger = DiscordLog.makeLogger("voice.session")
         let suspendsAuthorizedMedia = state.phase == .ready && (21...31).contains(frame.opcode)
         if suspendsAuthorizedMedia {
@@ -714,7 +808,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             "dk.opcode": .stringConvertible(frame.opcode), "dk.phase": .string(Self.phaseCategory(state.phase))])
         let effect: VoiceGatewayEffect
         do {
-            effect = try state.receiveReportingHelloVersionRejection(frame)
+            effect = try state.receiveReportingHelloVersionRejection(frame, commitSequence: commitSequence)
         } catch let rejection as VoiceGatewayHelloVersionRejection {
             logger.warning("Voice Hello version rejected", metadata: [
                 "dk.event": "voice.session.hello.version_rejected",
@@ -730,25 +824,34 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         logger.trace("Voice control reduced", metadata: ["dk.event": "voice.control.reduced",
             "dk.opcode": .stringConvertible(frame.opcode), "dk.phase": .string(Self.phaseCategory(state.phase))])
         guard !stopped else { throw VoiceControlFailure.closed }
+        if let attempt { try ensureCurrentAttempt(attempt) }
         switch effect {
         case .send(let frame): try await send(frame)
         case .discoverUDP(let server):
             logger.debug("Voice datagram discovery starting", metadata: ["dk.event": "voice.discovery.started"])
+            guard let attempt else { throw VoiceControlFailure.invalidTransition }
+            try ensureDiscoveryAttempt(attempt)
             guard datagram == nil else { throw VoiceControlFailure.invalidTransition }
             let udp = try await makeDatagram(context())
-            guard !stopped else { await udp.close(); throw VoiceControlFailure.closed }
+            do { try ensureDiscoveryAttempt(attempt) }
+            catch { await udp.close(); throw error }
             datagram = udp; localSSRC = server.ssrc
             logger.trace("Voice datagram transport acquired", metadata: ["dk.event": "voice.discovery.transport.acquired"])
             let destination = DatagramAddress(host: server.ip, port: server.port); peer = destination
             try await udp.sendDatagram(Datagram(bytes: VoiceDiscovery.request(ssrc: server.ssrc), peer: destination), context: context())
-            guard let response = try await udp.receiveDatagram(context: context()), response.peer == destination else {
+            try ensureDiscoveryAttempt(attempt)
+            let response = try await udp.receiveDatagram(context: context())
+            try ensureDiscoveryAttempt(attempt)
+            guard let response, response.peer == destination else {
                 throw VoiceControlFailure.invalidPayload
             }
             logger.trace("Voice datagram discovery reply received", metadata: ["dk.event": "voice.discovery.reply.received"])
             let external = try VoiceDiscovery.response(response.bytes, ssrc: server.ssrc)
+            try ensureDiscoveryAttempt(attempt)
             logger.trace("Voice datagram discovery reply validated", metadata: ["dk.event": "voice.discovery.reply.validated"])
-            try await e2ee.bindSSRC(server.ssrc, userID: identity.userID)
             try await send(state.selectProtocol(address: external.host, port: external.port))
+            try ensureCurrentAttempt(attempt)
+            guard state.phase == .awaitingSessionDescription else { throw VoiceControlFailure.staleGeneration }
             logger.trace("Voice transport protocol selected", metadata: ["dk.event": "voice.discovery.protocol.selected"])
             discoveryComplete = true
             DiscordLog.makeLogger("voice.session").debug("Voice datagram discovery completed", metadata: ["dk.event": "voice.discovery.completed"])
@@ -757,6 +860,9 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             logger.debug("Voice media configuration starting", metadata: ["dk.event": "voice.media.configuring"])
             guard let datagram, let peer, let localSSRC,
                   let mode = VoiceEncryptionMode(rawValue: description.mode) else { throw VoiceControlFailure.invalidTransition }
+            if let attempt { try ensureCurrentAttempt(attempt) }
+            try await e2ee.bindSSRC(localSSRC, userID: identity.userID)
+            if let attempt { try ensureCurrentAttempt(attempt) }
             let keyOwner = try VoiceTransportCipher(mode: mode, key: description.secretKey,
                 maximumReceiveStreams: configuration.maximumReceiveStreams)
             cipher = keyOwner
@@ -764,41 +870,56 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                 transformer: e2ee, ssrc: localSSRC, encoder: makeEncoder(),
                 maximumReceiveStreams: configuration.maximumReceiveStreams, maximumBufferedBytes: configuration.maximumMediaBytes)
             await pipeline.claimSessionGateAuthority()
+            if let attempt {
+                do { try ensureCurrentAttempt(attempt) }
+                catch { await pipeline.close(); throw error }
+            }
             guard !stopped else { await pipeline.close(); throw VoiceControlFailure.closed }
             media = pipeline
             await pipeline.setSessionGates(authorized: false, sendingAllowed: false,
                 revision: mediaGateRevision)
+            if let attempt { try ensureCurrentAttempt(attempt) }
             for (user, source) in sources {
                 try await e2ee.bindSSRC(source, userID: user)
+                if let attempt { try ensureCurrentAttempt(attempt) }
                 try await pipeline.registerReceiveStream(ssrc: source,
                     maximumBytes: min(262_144, configuration.maximumMediaBytes))
+                if let attempt { try ensureCurrentAttempt(attempt) }
             }
             logger.trace("Voice E2EE establishment starting", metadata: ["dk.event": "voice.e2ee.starting"])
             let commands = try await e2ee.start(protocolVersion: description.daveProtocolVersion)
+            if let attempt { try ensureCurrentAttempt(attempt) }
             logger.trace("Voice E2EE establishment commands prepared", metadata: ["dk.event": "voice.e2ee.commands.prepared",
                 "dk.commands": .stringConvertible(commands.count)])
-            for command in commands { try await send(command) }
+            for command in commands {
+                if let attempt { try ensureCurrentAttempt(attempt) }
+                try await send(command)
+            }
+            if let attempt { try ensureCurrentAttempt(attempt) }
             guard !stopped else { throw VoiceControlFailure.closed }
             e2eeStarted = true
             DiscordLog.makeLogger("voice.session").debug("Voice media configured", metadata: ["dk.event": "voice.media.configured"])
             logger.trace("Voice early controls draining", metadata: ["dk.event": "voice.control.early.draining",
                 "dk.pending": .stringConvertible(pendingMembership.count), "dk.pending_bytes": .stringConvertible(pendingControlBytes)])
             let pending = pendingMembership; pendingMembership.removeAll(); pendingControlBytes = 0
-            for event in pending { try await processE2EE(event) }
+            for event in pending { try await processE2EE(event, attempt: attempt) }
             try await authorizeIfAvailable()
         case .processE2EE(let frame):
-            if e2eeStarted { try await processE2EE(frame) } else { try retainEarlyControl(frame) }
-        case .event(let frame): try await membership(frame)
+            if e2eeStarted { try await processE2EE(frame, attempt: attempt) } else { try retainEarlyControl(frame) }
+        case .event(let frame): try await membership(frame, attempt: attempt)
         case .none:
             if frame.opcode == 9 { try await authorizeIfAvailable() }
         }
         guard !stopped else { throw VoiceControlFailure.closed }
+        if let attempt { try ensureCurrentAttempt(attempt) }
     }
 
     /// Applies DAVE signaling once and keeps media suspended until the actual epoch is available.
-    /// - Parameter frame: DAVE/member server control.
+    /// - Parameters:
+    ///   - frame: DAVE/member server control.
+    ///   - attempt: Exact socket owner whose returned commands may be sent.
     /// - Throws: Backend or transport errors; all returned commands are sent once in order.
-    private func processE2EE(_ frame: VoiceGatewayFrame) async throws {
+    private func processE2EE(_ frame: VoiceGatewayFrame, attempt: UInt64? = nil) async throws {
         let logger = DiscordLog.makeLogger("voice.session")
         logger.trace("Voice E2EE control processing", metadata: ["dk.event": "voice.e2ee.control.started",
             "dk.opcode": .stringConvertible(frame.opcode)])
@@ -810,9 +931,14 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         } else {
             commands = try await e2ee.receive(frame, now: receivedAt)
         }
+        if let attempt { try ensureCurrentAttempt(attempt) }
         logger.trace("Voice E2EE control processed", metadata: ["dk.event": "voice.e2ee.control.completed",
             "dk.commands": .stringConvertible(commands.count)])
-        for command in commands { try await send(command) }
+        for command in commands {
+            if let attempt { try ensureCurrentAttempt(attempt) }
+            try await send(command)
+        }
+        if let attempt { try ensureCurrentAttempt(attempt) }
         try await authorizeIfAvailable()
     }
 
@@ -843,7 +969,9 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
         guard isCurrentAuthorization(epoch: epoch, socketGeneration: generation, pipeline: pipeline) else { return }
         guard try await requireAuthorizationDeadline(epoch: epoch, socketGeneration: generation,
             pipeline: pipeline) else { return }
-        writingSpeaking = true; defer { releaseSpeakingWriter() }
+        writingSpeaking = true
+        var ownsSpeakingWriter = true
+        defer { if ownsSpeakingWriter { releaseSpeakingWriter() } }
         // Encoded-pipeline clients start with explicit on intent. Each newly authorized
         // outbound phase repeats that signal on the captured socket before any send gate opens.
         if desiredSpeaking {
@@ -871,7 +999,13 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                 pipeline: pipeline) else { return }
             guard revision == mediaGateRevision, intent == desiredSpeaking else { continue }
             try state.acceptAuthorization(from: authorized)
+            suspendingMedia = false
+            // Readiness is public now; release its writer before joining the old timer.
+            ownsSpeakingWriter = false
+            releaseSpeakingWriter()
             await disarmAuthorizationDeadline()
+            guard !stopped, state.phase == .ready, authorizationEpoch == epoch,
+                  socketGeneration == generation else { return }
             logger.info("Voice media authorized", metadata: ["dk.event": "voice.media.authorized"])
             return
         }
@@ -994,11 +1128,13 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     }
 
     /// Routes authenticated speaking/member events into bounded source and DAVE state.
-    /// - Parameter frame: Server event; unknown future events require no retained queue.
+    /// - Parameters:
+    ///   - frame: Server event; unknown future events require no retained queue.
+    ///   - attempt: Exact socket generation that may publish binding effects.
     /// - Throws: Malformed mappings, source-capacity, cryptographic or write errors.
     /// Closure is rechecked after binding/stream suspension so admitted backend work cannot
     /// restore session source metadata after terminal cleanup has cleared it.
-    private func membership(_ frame: VoiceGatewayFrame) async throws {
+    private func membership(_ frame: VoiceGatewayFrame, attempt: UInt64? = nil) async throws {
         if frame.opcode == 5 {
             guard case .json(.object(let data)) = frame.payload, case .string(let value) = data["user_id"],
                   let rawID = UInt64(value), rawID > 0, case .number(let number) = data["ssrc"],
@@ -1008,13 +1144,19 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                 throw VoiceSessionFailure.participantCapacity
             }
             try await e2ee.bindSSRC(ssrc, userID: user)
+            if let attempt {
+                do { try ensureCurrentAttempt(attempt) }
+                catch { await e2ee.removeParticipant(user); throw error }
+            }
             guard !stopped, state.phase != .closed else { throw VoiceControlFailure.closed }
             if let previous = sources[user], previous != ssrc { await media?.removeReceiveStream(ssrc: previous) }
+            if let attempt { try ensureCurrentAttempt(attempt) }
             guard !stopped, state.phase != .closed else { throw VoiceControlFailure.closed }
             if sources[user] != ssrc {
                 try await media?.registerReceiveStream(ssrc: ssrc,
                     maximumBytes: min(262_144, configuration.maximumMediaBytes))
             }
+            if let attempt { try ensureCurrentAttempt(attempt) }
             guard !stopped, state.phase != .closed else { throw VoiceControlFailure.closed }
             sources[user] = ssrc
             DiscordLog.makeLogger("voice.session").trace("Voice authenticated source mapping installed", metadata: ["dk.event": "voice.membership.source.installed",
@@ -1024,6 +1166,7 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
             if wasReady {
                 suspendingMedia = true
                 await revokeMediaAuthorization(armDeadline: true)
+                if let attempt { try ensureCurrentAttempt(attempt) }
                 guard !stopped else { throw VoiceControlFailure.closed }
             }
             defer { if wasReady { suspendingMedia = false } }
@@ -1035,8 +1178,9 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
                 let user = UserID(rawValue: rawID)
                 if let source = sources.removeValue(forKey: user) { await media?.removeReceiveStream(ssrc: source) }
                 await e2ee.removeParticipant(user)
+                if let attempt { try ensureCurrentAttempt(attempt) }
             }
-            if e2eeStarted { try await processE2EE(frame) }
+            if e2eeStarted { try await processE2EE(frame, attempt: attempt) }
             else {
                 try retainEarlyControl(frame)
             }
@@ -1066,6 +1210,24 @@ public actor VoiceSession<C: Clock>: VoiceManagedSession where C.Duration == Dur
     /// Builds a fresh operation deadline so long playback does not inherit an expired one.
     /// - Returns: Session clock with operationTimeout from the current instant.
     private func context() -> TransportContext<C> { .init(clock: clock, deadline: clock.now.advanced(by: configuration.operationTimeout)) }
+
+    /// Rejects a canceled, stopped or replaced socket after an awaited adapter call.
+    /// - Parameter generation: Logical socket generation captured before suspension.
+    /// - Throws: Cancellation, `closed` or `staleGeneration` before stale publication.
+    private func ensureCurrentAttempt(_ generation: UInt64) throws {
+        if missedHeartbeatAttempt == generation { throw VoiceControlFailure.missedHeartbeatACK }
+        try Task.checkCancellation()
+        guard !stopped else { throw VoiceControlFailure.closed }
+        guard socketGeneration == generation else { throw VoiceControlFailure.staleGeneration }
+    }
+
+    /// Keeps every suspended UDP discovery stage inside the same pre-selection attempt.
+    /// - Parameter generation: Exact socket generation whose Ready requested discovery.
+    /// - Throws: Cancellation or stale ownership before local state or Select Protocol changes.
+    private func ensureDiscoveryAttempt(_ generation: UInt64) throws {
+        try ensureCurrentAttempt(generation)
+        guard state.phase == .awaitingProtocolSelection else { throw VoiceControlFailure.staleGeneration }
+    }
 
     /// Bounds every JSON and binary control before state mutation.
     /// - Returns: Whole-frame cap with finite depth/node limits.

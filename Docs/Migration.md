@@ -15,6 +15,11 @@ audio with other media. The previous serialized Gateway adapter initializer rema
 [Local comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1) covers these two
 source shapes. Release qualification remains pending.
 
+An exhaustive switch over `VoiceControlFailure` must handle the new
+`controlQueueCapacityExceeded` case. It reports a local Voice control queue
+limit before more frames are retained; obtain fresh voice credentials after
+the closed attempt instead of replaying its controls.
+
 Existing rate stores and HTTP transports retain their original call shapes. Qualify any injected store
 against the new [completion and turnover requirements](HTTP.md#shared-authority-and-ordering).
 The [legacy transport fallback](Transport.md#http-submission-and-completion) can tighten response deadlines.

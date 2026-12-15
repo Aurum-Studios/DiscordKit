@@ -13,6 +13,8 @@ public enum VoiceControlFailure: Error, Equatable, Sendable {
     case invalidConfiguration, invalidPayload, unsupportedEncoding, invalidTransition
     case staleGeneration, heartbeatPending, invalidHeartbeatACK, missedHeartbeatACK
     case unsupportedEncryption, e2eeRequired, e2eeUnavailable, closed
+    /// The active and queued Voice controls exceeded the finite count or byte budget.
+    case controlQueueCapacityExceeded
 }
 
 /// Voice Gateway v8 opcodes recognized by the typed frame catalog.

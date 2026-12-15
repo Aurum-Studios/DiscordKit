@@ -29,6 +29,26 @@ private struct SyntheticVoiceReadiness: VoiceE2EEReadiness {
 /// Exercises protocol transitions with synthetic complete frames and no sockets, clocks, or tasks.
 @Suite("Voice protocol state")
 struct VoiceStateMachineTests {
+    /// A fast ACK clears debt while its sequence waits behind an unapplied control.
+    /// Committing the arrival prefix later accepts wrap to zero without numeric-max logic.
+    @Test func acknowledgedHeartbeatDoesNotSkipAppliedSequence() throws {
+        var state = try negotiated(includeDescription: false)
+        _ = try state.heartbeat(nonce: 7)
+        let wrong = try frame(6, .object(["t": voiceControlNumber(8)]), sequence: 0)
+        #expect(throws: VoiceControlFailure.invalidHeartbeatACK) { try state.acknowledgeHeartbeat(wrong) }
+        #expect(state.pendingHeartbeatNonce == 7 && state.lastSequence == 65_535)
+        let ack = try frame(6, .object(["t": voiceControlNumber(7)]), sequence: 0)
+        try state.acknowledgeHeartbeat(ack)
+        #expect(state.pendingHeartbeatNonce == nil && state.lastSequence == 65_535)
+        let future = try frame(240, .null, sequence: 1)
+        #expect(try state.receiveReportingHelloVersionRejection(future, commitSequence: false) == .event(future))
+        #expect(state.lastSequence == 65_535)
+        state.commitAppliedSequence(0)
+        #expect(state.lastSequence == 0)
+        let heartbeat = try state.heartbeat(nonce: 9)
+        #expect(heartbeat.payload == .json(.object(["t": voiceControlNumber(9), "seq_ack": voiceControlNumber(0)])))
+    }
+
     /// Constructs a standard server JSON envelope through the public lossless parser.
     /// - Parameters:
     ///   - opcode: Server opcode, including future values.

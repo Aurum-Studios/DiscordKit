@@ -173,6 +173,10 @@ copyright:end -->
   and media gates complete. Explicit Speaking off survives membership renewal
   and Resume; premature playback returns `unavailable` without closing a
   healthy session. [Supervised media](VoiceSessions.md#sending-receiving-and-recording)
+- Keep Voice heartbeat ACKs responsive during UDP discovery with one socket
+  reader and a bounded FIFO control worker. Retry before Select Protocol
+  releases partial UDP ownership; Resume retains established media history.
+  [Voice session supervision](VoiceSessions.md#session-supervision-and-secure-composition)
 - Expose the optional message actor in REST messages, Gateway message creation
   and sparse Gateway message updates. For bot joins, it identifies the user who
   added the bot. [Message actor coverage](Parity/changes/2026-12-05-message-actor.md)

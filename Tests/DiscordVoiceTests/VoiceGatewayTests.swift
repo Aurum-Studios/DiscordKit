@@ -12,6 +12,51 @@ import Testing
 /// Exact framing, direction, bound, and redaction coverage using local synthetic v8 messages.
 @Suite("Voice Gateway framing")
 struct VoiceGatewayTests {
+    /// Active work and bypassed ACKs remain charged until their arrival prefix is applied.
+    /// Count, bytes, wraparound, failed admission and closure stay finite and observable.
+    @Test func boundedControlQueueTracksAppliedPrefix() throws {
+        let readyText = #"{"op":240,"seq":65535,"d":null}"#
+        let ackText = #"{"op":6,"seq":0,"d":{"t":1}}"#
+        let ready = try VoiceGatewayFrame(.text(readyText))
+        let ack = try VoiceGatewayFrame(.text(ackText))
+        var queue = try VoiceControlQueue(maximumFrameBytes: 256)
+        #expect(try queue.enqueue(ready, byteCount: readyText.utf8.count).isEmpty)
+        let claimed = queue.claimNext()
+        let active = try #require(claimed)
+        #expect(active.frame == ready)
+        #expect(try queue.enqueue(ack, byteCount: ackText.utf8.count, acknowledged: true).isEmpty)
+        #expect(queue.retainedCount == 2)
+        #expect(queue.retainedByteCount == readyText.utf8.count + ackText.utf8.count)
+        #expect(try queue.complete(active.id) == [65535, 0])
+        #expect(queue.retainedCount == 0 && queue.retainedByteCount == 0)
+        #expect(throws: VoiceControlFailure.staleGeneration) { try queue.complete(active.id) }
+
+        let smallText = #"{"op":240,"d":null}"#
+        let small = try VoiceGatewayFrame(.text(smallText))
+        for _ in 0..<32 { #expect(try queue.enqueue(small, byteCount: smallText.utf8.count).isEmpty) }
+        #expect(queue.retainedCount == 32)
+        #expect(throws: VoiceControlFailure.controlQueueCapacityExceeded) {
+            try queue.enqueue(small, byteCount: smallText.utf8.count)
+        }
+        queue.close()
+        #expect(queue.retainedCount == 0 && queue.retainedByteCount == 0)
+        #expect(throws: VoiceControlFailure.controlQueueCapacityExceeded) {
+            try queue.enqueue(small, byteCount: smallText.utf8.count)
+        }
+
+        let prefix = #"{"op":240,"d":""#
+        let suffix = #""}"#
+        let exact = prefix + String(repeating: "x", count: 256 - prefix.utf8.count - suffix.utf8.count) + suffix
+        let large = try VoiceGatewayFrame(.text(exact), limits: JSONLimits(maximumBytes: 256))
+        var byteQueue = try VoiceControlQueue(maximumFrameBytes: 256)
+        for _ in 0..<4 { #expect(try byteQueue.enqueue(large, byteCount: exact.utf8.count).isEmpty) }
+        #expect(byteQueue.retainedByteCount == 1_024 && byteQueue.retainedCount == 4)
+        #expect(throws: VoiceControlFailure.controlQueueCapacityExceeded) {
+            try byteQueue.enqueue(large, byteCount: exact.utf8.count)
+        }
+        #expect(throws: VoiceControlFailure.invalidConfiguration) { try VoiceControlQueue(maximumFrameBytes: Int.max) }
+    }
+
     /// Exercises every documented opcode's declared encoding and sender, including all DAVE opcodes.
     /// - Parameter opcode: Each public catalog case; symmetric Speaking is valid in both directions.
     @Test(arguments: VoiceGatewayOpcode.allCases)

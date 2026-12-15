@@ -7,6 +7,7 @@
 ### Cases
 
 - ``DiscordVoice/VoiceControlFailure/closed``
+- ``DiscordVoice/VoiceControlFailure/controlQueueCapacityExceeded``
 - ``DiscordVoice/VoiceControlFailure/e2eeRequired``
 - ``DiscordVoice/VoiceControlFailure/e2eeUnavailable``
 - ``DiscordVoice/VoiceControlFailure/heartbeatPending``

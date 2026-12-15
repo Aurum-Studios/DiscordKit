@@ -72,6 +72,19 @@ discovers the external UDP address only from the negotiated peer and installs
 the selected RTP-size AEAD key. Initial and resume negotiation and each control
 write have finite deadlines. ACK debt, resume sequence acknowledgements and
 protocol closure have independent ownership.
+After Hello, one socket reader admits controls to a FIFO effect worker. The
+active frame and pending controls together are limited to 32 entries and four
+times `maximumFrameBytes` in complete wire bytes; overflow throws
+`VoiceControlFailure.controlQueueCapacityExceeded` and closes the attempt.
+The reader validates heartbeat ACKs while the worker awaits UDP discovery or
+backend effects. An ACK clears heartbeat debt immediately, but its sequence
+cannot advance `seq_ack` past any earlier unapplied frame. Applied sequences
+follow wire order through `UInt16` wrap rather than numeric maximum.
+On a retry before Select Protocol, the supervisor joins the old reader and
+worker, closes partial UDP discovery, releases early controls and attempted
+source bindings, then sends a fresh Identify. An expired or late ACK cannot
+revive that old attempt. A genuine Resume retains the established UDP reader,
+transport cipher, media pipeline and packet histories.
 Resumable socket replacement preserves transport/DAVE nonce authorities and
 reauthorizes actual E2EE before enabling media. The selected protocol is retained;
 Select Protocol is sent only once. Socket loss after selection but before Session
