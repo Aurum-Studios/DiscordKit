@@ -54,11 +54,11 @@ Every incoming frame must match both exact event.source identity and the configu
 | createWindowTransport(activityWindow, trustedSource) | Creates an injected listen/post adapter for the selected source |
 | ActivityBridge constructor | Validates client ID, source, origin, transport and positive resource/time bounds; starts no work |
 | bridge.context / bridge.clientId | Validated read-only session configuration |
-| bridge.state / bridge.diagnostics | Lifecycle and bounded count/byte diagnostics without token or payload values |
+| bridge.state / bridge.diagnostics | Lifecycle and bounded count/byte diagnostics without token or payload values, including `releaseObligations` (at most one per subscription group) |
 | bridge.start(options) | Sends one handshake and awaits authenticated READY; initial startup owns its deadline/signal |
 | bridge.request(cmd, args, options) | Correlates both command and nonce; returns the complete matching response frame |
 | bridge.subscribe(event, args, listener, options) | Reference-counts canonical event/argument subscriptions; each handle owns its own listener |
-| handle.unsubscribe() | Removes the listener immediately and awaits upstream unsubscribe for the final owner |
+| handle.unsubscribe() | Removes the listener immediately; the final handle's stable promise awaits serialized upstream reconciliation |
 | bridge.takeEvents() | Drains the bounded event/native handoff queue; drain even when listeners are installed |
 | bridge.close() | Ends the lifecycle, detaches listeners and rejects pending owned work |
 | createActivityTransport(options) | Raw authenticated byte adapter with start(receive, onClose), send(bytes) and close() |
@@ -67,6 +67,15 @@ Every incoming frame must match both exact event.source identity and the configu
 | createActivityWebSocket(mapper, WebSocketType) | Produces an explicit mapped socket factory; caller owns socket backpressure and close |
 
 Request/start/subscription options accept AbortSignal and positive millisecond timeouts. Cancellation does not reverse a host mutation and never triggers an automatic replay. Synchronous listener exceptions are isolated; returned listener promises are not awaited. Enqueue heavy work into your own bounded pipeline.
+
+An aborted subscription drops its listener and AbortSignal registration immediately
+without keeping an upstream release promise. If SUBSCRIBE later acknowledges with
+no listeners, the bridge sends one UNSUBSCRIBE. Explicit final `unsubscribe()`
+keeps one completion per group until the latest desired membership is stable;
+repeated calls on a handle return that handle's same promise. Failure, timeout
+and close reject the completion and clear its `diagnostics.releaseObligations`
+count. This behavior is covered by scripted Node host tests; real browser-host
+embedding remains a separate qualification.
 
 Default bounds are 1 MiB per frame, 64 pending commands, 4 MiB pending command bytes, 64 subscription groups, 128 listeners, 128 queued events and 4 MiB queued event bytes. The default deadline is 15 seconds. Positive integer overrides must fit the native timer range. Queue overflow and malformed authenticated frames terminate the lifecycle rather than retaining unbounded state.
 

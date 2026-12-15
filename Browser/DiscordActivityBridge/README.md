@@ -80,8 +80,13 @@ requests, and subscription ownership. Cancellation never retries or reverses
 a remote mutation: its result can be indeterminate. Duplicate event+argument
 subscriptions share one upstream subscription, using canonical structural
 argument identity. Each caller owns an independent listener/handle, even for
-the same function. Release removes its listener immediately; the last release
-awaits upstream unsubscribe. Races serialize subscribe/unsubscribe transitions.
+the same function. Aborting a subscriber removes its local listener immediately
+without retaining a promise for upstream release. If that abort happens while
+SUBSCRIBE is pending, a later acknowledgement triggers one UNSUBSCRIBE when no
+listeners remain. Explicit `unsubscribe()` also removes its listener immediately;
+the final handle returns one promise that settles when the serialized upstream
+membership reaches its latest desired state. Repeating `unsubscribe()` on a
+handle returns the same promise. Races serialize subscribe/unsubscribe transitions.
 A transition that fails or never acknowledges closes the session to prevent
 ambiguous remote subscription state from accumulating. Listeners run in receive
 order without awaiting returned promises; synchronous listener exceptions are
@@ -94,6 +99,9 @@ be positive integers; deadlines cannot exceed the native timer range. Context
 query text is limited to 16 KiB and duplicate known parameters are rejected.
 Known parameter values have a 4096-byte UTF-8 bound and reject ASCII controls.
 `diagnostics` contains counts/bytes only, without credentials or payloads.
+`releaseObligations` counts explicit upstream release completions, at most one
+per subscription group and zero after a terminal close. Aborted listeners do
+not increase this count.
 
 ## Swift/native raw transport
 

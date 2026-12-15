@@ -5,6 +5,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHook } from "node:async_hooks";
 import { ActivityBridge, ActivityBridgeError, createActivityTransport, createWindowTransport, parseActivityHostParameters } from "./ActivityBridge.mjs";
 
 const ORIGIN = "https://discord.com";
@@ -285,7 +286,7 @@ test("teardown rejects concurrent commands, clears all resources, and remains id
     f.bridge.close(1000, "Finished");
     f.bridge.close();
     await Promise.all([first, second, subscription]); await settle();
-    assert.deepEqual(f.bridge.diagnostics, { state: "closed", pending: 0, pendingBytes: 0, subscriptions: 0, listeners: 0, queuedEvents: 0, queuedEventBytes: 0 });
+    assert.deepEqual(f.bridge.diagnostics, { state: "closed", pending: 0, pendingBytes: 0, subscriptions: 0, listeners: 0, releaseObligations: 0, queuedEvents: 0, queuedEventBytes: 0 });
     assert.equal(f.cleanups, 1);
     assert.equal(f.timers.values.size, 0);
     await assert.rejects(f.bridge.request("THREE"), category("closed"));
@@ -346,6 +347,127 @@ test("cancel final subscriber during SUBSCRIBE waits for ack and then sends exac
     assert.equal(f.bridge.diagnostics.subscriptions, 0);
     assert.equal(f.bridge.diagnostics.listeners, 0);
     f.bridge.close();
+});
+
+/** Repeated local aborts must not retain one unresolved release promise per former listener. */
+test("abort churn keeps one upstream completion", async () => {
+    const f = fixture(); await ready(f);
+    const unsettled = new Set();
+    const hook = createHook({
+        /** Tracks promises created during this fixture's subscription churn. */
+        init(id, type) { if (type === "PROMISE") unsettled.add(id); },
+        /** Removes a promise when its resolve or reject is observed. */
+        promiseResolve(id) { unsettled.delete(id); },
+    });
+    hook.enable();
+    try {
+        await settle();
+        const baseline = unsettled.size;
+        const counts = [];
+        let cycles = 0;
+        for (const target of [1, 8, 64, 512]) {
+            while (cycles < target) {
+                const controller = new AbortController();
+                const subscriber = f.bridge.subscribe("EVENT", {}, () => {}, { signal: controller.signal });
+                const rejected = assert.rejects(subscriber, category("cancelled"));
+                controller.abort();
+                await rejected;
+                cycles++;
+            }
+            await settle();
+            counts.push(unsettled.size - baseline);
+            assert.equal(f.bridge.diagnostics.pending, 1);
+            assert.equal(f.bridge.diagnostics.subscriptions, 1);
+            assert.equal(f.bridge.diagnostics.listeners, 0);
+            assert.ok(f.bridge.diagnostics.releaseObligations <= 1);
+            assert.equal(f.sent.filter((item) => item.tuple[1].cmd === "SUBSCRIBE").length, 1);
+        }
+        assert.ok(Math.max(...counts) - Math.min(...counts) <= 6, `Unsettled promises grew with aborts: ${counts}`);
+        acknowledge(f); await settle();
+        assert.equal(f.sent.at(-1).tuple[1].cmd, "UNSUBSCRIBE");
+        acknowledge(f); await settle();
+        assert.equal(f.bridge.diagnostics.pending, 0);
+        assert.equal(f.bridge.diagnostics.subscriptions, 0);
+        assert.equal(f.bridge.diagnostics.listeners, 0);
+        assert.equal(f.bridge.diagnostics.releaseObligations, 0);
+    } finally { hook.disable(); f.bridge.close(); }
+});
+
+/** A final explicit release owns one stable promise while the host's reply is withheld. */
+test("repeated explicit unsubscribe reuses one completion and a later subscription starts fresh", async () => {
+    const f = fixture(); await ready(f);
+    const subscribed = f.bridge.subscribe("EVENT", {}, () => {});
+    acknowledge(f); const handle = await subscribed; await settle();
+    const release = handle.unsubscribe();
+    assert.equal(handle.unsubscribe(), release);
+    assert.equal(f.bridge.diagnostics.releaseObligations, 1);
+    assert.equal(f.bridge.diagnostics.pending, 1);
+    assert.equal(f.bridge.diagnostics.listeners, 0);
+    assert.equal(f.sent.at(-1).tuple[1].cmd, "UNSUBSCRIBE");
+    acknowledge(f); await release;
+    assert.equal(handle.unsubscribe(), release);
+    assert.equal(f.bridge.diagnostics.releaseObligations, 0);
+    assert.equal(f.bridge.diagnostics.subscriptions, 0);
+    const replacement = f.bridge.subscribe("EVENT", {}, () => {});
+    assert.equal(f.sent.at(-1).tuple[1].cmd, "SUBSCRIBE");
+    acknowledge(f); const next = await replacement; await settle();
+    const finalRelease = next.unsubscribe(); acknowledge(f); await finalRelease;
+    assert.deepEqual(f.sent.filter((item) => item.tuple[0] === 1).map((item) => item.tuple[1].cmd),
+        ["SUBSCRIBE", "UNSUBSCRIBE", "SUBSCRIBE", "UNSUBSCRIBE"]);
+    assert.equal(f.bridge.diagnostics.releaseObligations, 0);
+    assert.equal(f.bridge.diagnostics.pending, 0);
+    f.bridge.close();
+});
+
+/** Abort after acknowledgement needs no release promise, even if the caller later uses its handle. */
+test("active handle abort removes its listener without a release obligation", async () => {
+    const f = fixture(); await ready(f);
+    const controller = new AbortController();
+    const subscribed = f.bridge.subscribe("EVENT", {}, () => {}, { signal: controller.signal });
+    acknowledge(f); const handle = await subscribed; await settle();
+    controller.abort();
+    assert.equal(f.bridge.diagnostics.listeners, 0);
+    assert.equal(f.bridge.diagnostics.releaseObligations, 0);
+    assert.equal(f.bridge.diagnostics.pending, 1);
+    const release = handle.unsubscribe();
+    assert.equal(handle.unsubscribe(), release);
+    await release;
+    assert.equal(f.sent.at(-1).tuple[1].cmd, "UNSUBSCRIBE");
+    acknowledge(f); await settle();
+    assert.equal(f.bridge.diagnostics.subscriptions, 0);
+    assert.equal(f.bridge.diagnostics.pending, 0);
+    assert.equal(f.bridge.diagnostics.releaseObligations, 0);
+    f.bridge.close();
+});
+
+/** Failure, timeout and close must reject the one release and discard all host ownership. */
+test("release terminal paths clear obligations, requests, registrations and late frames", async () => {
+    for (const mode of ["timeout", "hostError", "close"]) {
+        const f = fixture(); await ready(f);
+        const subscribed = f.bridge.subscribe("EVENT", {}, () => {}, { timeoutMs: 5 });
+        acknowledge(f); const handle = await subscribed; await settle();
+        const release = handle.unsubscribe();
+        const rejected = assert.rejects(release, category(mode === "timeout" ? "timeout" : mode === "hostError" ? "rpc" : "closed"));
+        const wire = f.sent.at(-1).tuple[1];
+        assert.equal(wire.cmd, "UNSUBSCRIBE");
+        assert.equal(f.bridge.diagnostics.releaseObligations, 1);
+        if (mode === "timeout") f.timers.advance(5);
+        else if (mode === "hostError") f.receive([1, { cmd: wire.cmd, evt: "ERROR", nonce: wire.nonce, data: { code: 4000, message: "Rejected" } }]);
+        else f.bridge.close();
+        await rejected; await settle();
+        assert.equal(f.bridge.state, "closed");
+        assert.equal(f.bridge.diagnostics.releaseObligations, 0);
+        assert.equal(f.bridge.diagnostics.pending, 0);
+        assert.equal(f.bridge.diagnostics.subscriptions, 0);
+        assert.equal(f.bridge.diagnostics.listeners, 0);
+        assert.equal(f.timers.values.size, 0);
+        assert.equal(f.listening, false);
+        assert.equal(f.cleanups, 1);
+        f.receive([1, { cmd: wire.cmd, evt: null, nonce: wire.nonce, data: { evt: "EVENT" } }]);
+        assert.equal(f.bridge.diagnostics.pending, 0);
+        assert.equal(f.bridge.diagnostics.releaseObligations, 0);
+        f.bridge.close();
+    }
 });
 
 test("subscribe during final UNSUBSCRIBE serializes a replacement without returning a stale active handle", async () => {

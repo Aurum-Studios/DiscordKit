@@ -234,12 +234,14 @@ export class ActivityBridge {
 
     /**
      * Returns bounded diagnostic counts without payloads, user IDs, tokens, or listener references.
-     * @returns {Readonly<object>} Current pending, subscription, listener, and event accounting.
+     * @returns {Readonly<object>} Current pending, subscription, listener, release, and event accounting.
      */
     get diagnostics() {
+        let releaseObligations = 0;
+        for (const group of this.#subscriptions.values()) if (group.release) releaseObligations++;
         return Object.freeze({ state: this.#state, pending: this.#pending.size, pendingBytes: this.#pendingBytes,
             subscriptions: this.#subscriptions.size, listeners: this.#listenerCount,
-            queuedEvents: this.#events.length, queuedEventBytes: this.#eventBytes });
+            releaseObligations, queuedEvents: this.#events.length, queuedEventBytes: this.#eventBytes });
     }
 
     /**
@@ -340,11 +342,11 @@ export class ActivityBridge {
             let group = this.#subscriptions.get(key);
             if (!group) {
                 if (this.#subscriptions.size >= this.#limits.maxSubscriptions) throw failure("capacity", "Subscription capacity exhausted");
-                group = { key, event, args: copied, tokens: new Set(), active: false, running: false, timeoutMs, releases: [] };
+                group = { key, event, args: copied, tokens: new Set(), active: false, running: false, timeoutMs, release: undefined };
                 this.#subscriptions.set(key, group);
             }
             const token = { listener, signal, ...deferred(), released: false };
-            token.abort = () => { this.#release(group, token, aborted()).catch(() => {}); };
+            token.abort = () => { this.#release(group, token, aborted()); };
             group.tokens.add(token);
             this.#listenerCount++;
             signal?.addEventListener("abort", token.abort, { once: true });
@@ -472,25 +474,50 @@ export class ActivityBridge {
         waiter.signal?.removeEventListener("abort", waiter.abort);
     }
 
-    /** Creates an idempotent release capability without exposing mutable group internals. */
+    /** Creates an idempotent explicit release capability without exposing mutable group internals. */
     #handle(group, token) {
-        return Object.freeze({ unsubscribe: () => this.#release(group, token) });
+        return Object.freeze({ unsubscribe: () => this.#release(group, token, undefined, true) });
     }
 
-    /** Removes one listener immediately and awaits any necessary serialized final upstream transition. */
-    #release(group, token, error) {
-        if (token.released) return token.releasePromise ?? Promise.resolve();
+    /**
+     * Removes one listener synchronously. Abort retains no release waiter; an explicit final unsubscribe
+     * owns the group's sole completion until serialized upstream membership reaches its desired state.
+     * @param {object} group Canonical subscription group that owns the token and transition.
+     * @param {object} token Exact local listener ownership, detached at most once.
+     * @param {ActivityBridgeError|undefined} error Optional cancellation reason for a pending subscriber.
+     * @param {boolean} explicit Whether a handle requested an awaitable, idempotent release.
+     * @returns {Promise<void>|undefined} Stable handle promise for explicit calls; abort retains none.
+     */
+    #release(group, token, error, explicit = false) {
+        if (token.released) {
+            if (!explicit) return;
+            token.releasePromise ??= Promise.resolve();
+            return token.releasePromise;
+        }
         token.released = true;
         group.tokens.delete(token);
         this.#listenerCount--;
         token.signal?.removeEventListener("abort", token.abort);
         token.reject(error ?? failure("cancelled", "Subscription released"));
-        if (this.#state === "closed" || group.tokens.size > 0) return Promise.resolve();
-        const release = deferred();
-        group.releases.push(release);
-        token.releasePromise = release.promise;
+        if (explicit) {
+            if (this.#state === "ready" && group.tokens.size === 0 && (group.active || group.running)) {
+                group.release ??= deferred();
+                token.releasePromise = group.release.promise;
+            } else token.releasePromise = Promise.resolve();
+        }
         this.#reconcile(group);
-        return release.promise;
+        return token.releasePromise;
+    }
+
+    /**
+     * Settles and clears a group's one optional explicit release completion exactly once.
+     * @param {object} group Group whose upstream transition has reached stability or terminated.
+     * @param {ActivityBridgeError|undefined} error Failure to deliver to its awaiting handle, if any.
+     */
+    #settleRelease(group, error) {
+        const release = group.release;
+        group.release = undefined;
+        if (error) release?.reject(error); else release?.resolve();
     }
 
     /** Drives one group through bounded subscribe/unsubscribe transitions, with no concurrent wire commands. */
@@ -506,7 +533,7 @@ export class ActivityBridge {
                 if (subscribing) for (const token of group.tokens) token.resolve(this.#handle(group, token));
             }
             if (group.tokens.size === 0 && !group.active) this.#subscriptions.delete(group.key);
-            for (const release of group.releases.splice(0)) release.resolve();
+            this.#settleRelease(group);
         } catch (error) { this.#terminate(normalizeError(error)); }
         finally { group.running = false; }
     }
@@ -527,7 +554,7 @@ export class ActivityBridge {
                 token.signal?.removeEventListener("abort", token.abort);
                 token.reject(error);
             }
-            for (const release of group.releases) release.reject(error);
+            this.#settleRelease(group, error);
         }
         this.#subscriptions.clear();
         this.#listenerCount = 0;
