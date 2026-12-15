@@ -3245,3 +3245,126 @@ archive 254 MiB and the shared filesystem had 264 GiB free. The build cache
 remains owned for T21–T22 and the final Phase 5 gate; the DocC archive is
 disposable after its rendered symbol/log evidence is recorded. No tracker,
 provider, push, integration, publication, deployment or Phase 6 work occurred.
+
+## Phase 5 T21 — RTP sample time across idle talkspurts
+
+**Entry and AC-R18 red.** The sole T21 writer entered clean `impl/LOCAL2` at
+`59fbf876c6b2561f8a80afce876846c10d928cd3`, tree
+`1af12ac1baf93b6398c92060b68b59f8357743a0`, after T20's coherent
+product and records. The standard `main` checkout remained at approved base
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de` and was not edited.
+With only `sameSourcePlaysAfterIdle` added to
+`Tests/DiscordVoiceTests/VoiceMediaPipelineTests.swift`, the exact plan
+selector was:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceMediaPipelineTests|VoiceSessionTests|VoicePacketTests'
+```
+
+The new sender/receiver fixture sent five protected termination frames, then
+advanced **0, 1, 10 and 1,000** empty 20 ms playout slots before ten packets
+at cadence from the same SSRC. Zero idle slots passed. The 1, 10 and 1,000
+cases each recorded the required red decoded-frame-count failure against the
+unchanged product; the resumed old RTP timestamp was late to the receiver.
+The broad selector later parked in `interruptedProtocolSelectionRequiresFreshJoin`
+after its expected `voice.session.failed` diagnostic and was interrupted
+(shell exit **130**); it is
+**not** a completed red suite. The retained log
+`/private/tmp/local2-p5-t21-red-selector-authorized.log` is SHA-256
+`5ca185d36ebc1e9f6629f7d451e44898ba94c4c9ec593c0fce0a81602ff79a22`.
+An earlier sandboxed attempt could not write SwiftPM's build database/Clang
+cache and ran an old bundle, so it supplies no red evidence.
+
+**Repair and coverage.** The one shared private
+`reserveTimestamp(frameCount:at:)` now reserves actual 48-kHz PCM, parsed
+Opus, DTX and termination-frame durations after pacing and validation. Its
+first-admitted monotonic anchor and checked `UInt64` sample cursor survive
+Speaking off, authorization loss and Resume independently of the pacing
+deadline. Elapsed time is computed from that same anchor in 400 exact
+120-sample quanta per second, preserving fractional remainders. Only restart
+or full-period lateness advances to the larger elapsed position; sub-frame
+lateness retains scheduled cadence. Initial offset is added once on the wire,
+whose 32-bit timestamp alone wraps. A forward gap at the first quantum beyond
+half the RTP range requires `VoiceSessionFailure.rejoinRequired` before a
+new RTP sequence or transport nonce. The guard also accounts for an ambiguous
+prior UDP attempt. Generation checks after paced waits, one-send admission,
+real codec/transport protection, receive reorder and genuine late rejection
+remain in place. No codec, crypto primitive, provider, manifest, pin or
+dependency changed.
+
+The coherent seven-path source/test/Docs/DocC commit is
+`71c215a2ffae29793896f6b5eec2df3cc547e090`, tree
+`5b3727a10c51e646f221be8759bfa6b51377269b`, directly after the T20
+records tip. The final native media/packet suite was run on the same product
+and test tree before that commit; the staged diff was inspected and contained
+no later Swift changes. Its exact command was:
+
+```bash
+swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceMediaPipelineTests|VoicePacketTests'
+```
+
+It exited **0 with 43 tests/two suites and zero issues**. All four named idle
+cases decoded exactly ten resumed 960-frame PCM packets without late rejection
+and asserted each RTP timestamp. Other controls exercised variable 120/960
+sample packets, PCM DTX and five silence frames, 20.1 ms fractional restart
+carry, 32-bit wire wrap with successful playout, the permitted and first
+ambiguous 120-sample quanta around half-range, a failed UDP attempt, stale
+paced wake, authorization revocation, reorder, duplicates and genuine late
+packets. `/private/tmp/local2-p5-t21-media-packet-final.log` is SHA-256
+`51abd7f534cd82b30a93617151d71cfd216ecca25cd7b7c2cf1611177cae04cf`.
+After sealing, the same compiled native bundle ran
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel --skip-build --filter
+'bufferedResumeKeepsMatchedIdentity'`: **0, one parameterized test/four
+cases**, with preserved pipeline identity, sequence and nonce and a measured
+2,400-sample timestamp after its scripted 50 ms reconnect. Its log
+`/private/tmp/local2-p5-t21-buffered-resume-final.log` is SHA-256
+`45bedf13b4292a16d78ac203997a02edcae7985a5848858fd49a8d34a60ee773`.
+
+**Incomplete selectors.** The exact native green selector above compiled at
+the final source/test tree but emitted no test events after the build and was
+interrupted after a bounded wait (exit **130**, log
+`/private/tmp/local2-p5-t21-green-selector.log`, SHA-256
+`75c2861a1a2746c109c79859ac2861cc57d874c95196ad76a1e063f5c223a00c`).
+The isolated native `pcmPlaybackSurvivesMediaReauthorization` build compiled
+the updated accepted-UDP-send clock observer but likewise emitted no test
+events before interruption (exit **130**, log
+`/private/tmp/local2-p5-t21-pcm-timeline-control.log`, SHA-256
+`f6d118e7608c39ee5496b0edcca0ec22e6581bc01dbaed9820b138639362a35c`).
+A bounded default-build-system invocation with `--filter
+'pcmPlaybackSurvivesMediaReauthorization'` also compiled but emitted no test
+events before interruption (exit **130**, log
+`/private/tmp/local2-p5-t21-pcm-default.log`, SHA-256
+`8acac907f4896778ecf6096cae40d532c4b0ddfa9b8d7b81842147efb5e314c0`).
+The PCM assertion now derives 120-sample-quantized elapsed time from the
+scripted peer's actual accepted send instants; its execution remains
+**unverified**, and none of these incomplete runs is counted as a pass.
+
+**Documentation and hygiene.** At the full product SHA,
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2
+--output /private/tmp/local2-p5-t21-final.doccarchive` emitted fresh root,
+macro and extension symbol graphs, checked curation, and merged **36 public
+modules** under strict DocC diagnostics. The rendered DiscordVoice
+`MediaAndPlayout` guide contained the new timeline text and appeared in the
+archive index. `/private/tmp/local2-p5-t21-docc-final.log` is 817,769 bytes,
+SHA-256 `f3505ed3226edb7b1e265c000ccb7d6087e8fed6b282fc4611cea7e9d03bafab`.
+`python3 Tools/ci/documentation_examples.py` passed **32 listings**.
+`python3 Scripts/sync_copyright.py --apply` and the exact-commit check
+passed **202 inline/4,468 central or independent** notices. `git diff
+--check`, staged whitespace, complete staged inventory/diff, `git show
+--check`, unchanged `Package.swift`/`Package.resolved` and clean product
+worktree passed. Offline `python3 Scripts/youtrack_knowledge_base.py verify
+--root . --revision 71c215a2ffae29793896f6b5eec2df3cc547e090`
+passed **30 sources/40 pages**, zero working-copy inputs and zero link
+warnings; log `/private/tmp/local2-p5-t21-kb.log` is SHA-256
+`929670bf45f9876cba8820315e92dd018918ac239f56396bdf93d4e98d565633`.
+
+This is **local offline** AC-R18 evidence. It does not establish the complete
+Phase 5 native/default suites or the manager-to-media failure/next-guild
+integration test, which remain for the exit gate after T22. Device, real
+audio, independent interoperability, hosted CI, live-provider, consumer and
+release qualification remain unverified. The compatible 4.5 GiB `.build`
+remains owned by the implementation coordinator within a 264 GiB free shared
+filesystem budget. The two task-owned 254 MiB DocC archives were released
+after the rendered guide/index and passing logs were checked. No tracker,
+provider, push, integration, publication, deployment or Phase 6 work occurred.

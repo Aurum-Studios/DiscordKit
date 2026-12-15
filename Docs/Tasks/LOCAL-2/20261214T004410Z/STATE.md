@@ -846,3 +846,51 @@ actual sender/receiver and decoded PCM after idle playout slots, then repair
 RTP sample-time continuity without changing the crypto owner. T22 and the
 complete Phase 5 gate follow in plan order. Release this T20 sole-writer
 checkout to the next bounded owner only after the records commit is clean.
+
+## Phase 5 T21 local implementation
+
+The sole T21 writer entered clean `impl/LOCAL2` at T20 records tip
+`59fbf876c6b2561f8a80afce876846c10d928cd3`, tree
+`1af12ac1baf93b6398c92060b68b59f8357743a0`, with standard `main`
+untouched at approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+The named sender/receiver red fixture passed its zero-idle control and failed
+after 1, 10 and 1,000 empty 20 ms playout slots on the unchanged product.
+The [AC-R18 evidence](EVIDENCE.md#phase-5-t21--rtp-sample-time-across-idle-talkspurts)
+records the exact command, observed failures and interrupted broad selector.
+
+Coherent T21 source/test/Docs/DocC commit
+`71c215a2ffae29793896f6b5eec2df3cc547e090`, tree
+`5b3727a10c51e646f221be8759bfa6b51377269b`, directly follows that
+entry. One checked extended sample cursor preserves elapsed 48-kHz time
+across idle talkspurts, DTX, Speaking restarts, authorization renewal and
+Resume. The outbound pacing deadline remains independent; timestamp wrap
+does not reset RTP sequence or the transport nonce. A jump at or beyond the
+half-range wire ordering limit requires a fresh session. No codec, crypto,
+provider, manifest, pin or package dependency changed.
+
+The final native media/packet suites passed **43 tests/two suites** on the
+sealed source/test tree, and the retained Resume selector passed four cases
+after the commit. Fresh strict DocC merged 36 public modules; the rendered
+timeline guide and navigation were inspected; examples passed 32 listings,
+copyright passed, and offline Knowledge Base verification at the full product
+SHA passed 30 sources/40 pages with zero link warnings. Staged diff and
+Git whitespace/pin checks passed. The exact combined native T21 selector,
+the isolated native/default PCM playback selector, the complete Phase 5
+native/default regression suites and manager-to-media failure/next-guild
+integration test remain **incomplete**. The first three compiled but their
+test helpers emitted no events and were interrupted after bounded waits;
+they are not represented as passes. Device, real audio, interoperability,
+hosted and live-provider qualification remain open.
+
+The implementation coordinator retains the clean `impl/LOCAL2` checkout and
+compatible 4.5 GiB `.build` for T22 and the final Phase 5 gate. The two
+task-owned 254 MiB DocC archives are released after final rendered evidence
+was read; compact logs are retained. Standard `main` and unrelated staging
+remain untouched. No tracker, provider, push, integration, publication,
+deployment, consumer, release or Phase 6 work occurred.
+
+**Next: T22 / AC-R19.** Separate live decoder capacity from lifetime
+receive-cipher history and propagate authenticated history exhaustion as a
+fresh-key rejoin. Then run the full Phase 5 exit gate and request independent
+read-only review of the exact sealed candidate against approved base
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
