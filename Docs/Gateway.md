@@ -37,6 +37,20 @@ operation supervises socket receive, authentication, heartbeat and lease renewal
 `GatewayBot.run` supervises the finite selected subset in a task group; failure
 cancels and awaits sibling cleanup. Construction launches no tasks or socket work.
 
+At the first failed receive, heartbeat, authentication or ownership signal, the
+shard freezes that generation's recovery health, withdraws READY, disconnects
+correlated request waiters with their bounded partial responses, and invalidates
+private interaction admission before querying a peer close code or joining
+transport cleanup. Stop drains immediately. One physical close begins for the
+selected socket; the owner joins it and every control child before attempting a
+replacement. A queued interaction from a retired generation can remain a raw
+observation but cannot enter new trusted business work. An application command
+rechecks live readiness immediately before its adapter write. A write already
+submitted to the adapter retains its existing uncertainty; retirement does not
+claim to recall it.
+`DiscordClient.snapshot().ready` rechecks each collected shard generation in
+sequence; it is a sampled observation and can change again while sampling.
+
 DiscordKit provides [consumer composition, broadcast and handlers](Client.md). Existing raw
 consumers can keep `drainEvents`; the client instead owns `nextEvents`, a bounded
 single-consumer wake-up API. Public `GatewayEvent` construction supports bounded
@@ -148,6 +162,11 @@ new sends and closes the session. Cleanup awaits local children/socket/queue rel
 and reports remote lease-release failures. External fencing cannot recall a write
 already in flight. Coordinators must fail closed on outage, never invent independent
 startup budgets. No distributed storage adapter is shipped or certified.
+Stop also wakes an in-progress dial or finite retry sleep, cancels its losing
+child and waits for adapter ownership to settle. A renewal failure blocks new
+generations immediately even if a socket sibling returns first. A fatal peer or
+terminal protocol cause observed before Stop remains the run's failure; a
+Stop-first local close completes as a controlled drain.
 Known closed failures remain typed; arbitrary injected error descriptions are replaced
 with fixed coordinator-unavailability errors before leaving the public runtime.
 

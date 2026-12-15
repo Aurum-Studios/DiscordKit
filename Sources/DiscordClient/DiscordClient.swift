@@ -17,6 +17,9 @@ public enum ClientPhase: String, Sendable { case idle, discovering, running, sto
 public struct ClientSnapshot: Sendable {
     public let phase: ClientPhase
     public let shards: [GatewayShardSnapshot]
+    /// True only when each collected shard generation was still live at its
+    /// individual recheck. Shard observations are sequential, so this is a
+    /// sampled readiness value rather than an atomic multi-shard instant.
     public let ready: Bool
 }
 
@@ -226,13 +229,21 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
         DiscordLog.makeLogger("client.lifecycle").trace("Client shutdown joined owner completion", metadata: ["dk.event": "client.shutdown.joined"])
     }
 
-    /// Reads bounded nonsecret shard/session diagnostics; readiness can change after return.
-    /// - Returns: Current client phase, selected shard snapshots and all-shards-ready flag.
+    /// Reads bounded nonsecret shard/session diagnostics and rechecks each collected
+    /// generation before reporting aggregate readiness. Checks are sequential;
+    /// readiness can change during collection, recheck or after return.
+    /// - Returns: Current client phase, selected shard snapshots and sampled all-shards-ready flag.
     public func snapshot() async -> ClientSnapshot {
         var values: [GatewayShardSnapshot] = []
         for shard in shards { values.append(await shard.snapshot()) }
+        var ready = phase == .running && !values.isEmpty && values.allSatisfy { $0.phase == .ready }
+        if ready {
+            for (shard, value) in zip(shards, values) {
+                if !(await shard.isReadyGeneration(value.socketGeneration)) { ready = false; break }
+            }
+        }
         return ClientSnapshot(phase: phase, shards: values,
-            ready: phase == .running && !values.isEmpty && values.allSatisfy { $0.phase == .ready })
+            ready: ready && phase == .running)
     }
 
     /// Sends a validated typed command through an explicitly selected local shard.

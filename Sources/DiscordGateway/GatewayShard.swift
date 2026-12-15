@@ -85,6 +85,36 @@ public struct GatewayShardSnapshot: Sendable {
     public let applicationWrites: Int
 }
 
+/// First terminal origin fixes whether a later Stop may replace a peer or owner failure.
+private enum GatewayRetirementOrigin {
+    /// Explicit caller Stop happened before a socket failure.
+    case stop
+    /// Run or control-child cancellation happened first and must still escape the run.
+    case cancellation
+    /// Peer, protocol or authority failure happened first and keeps its classification.
+    case failure
+}
+
+/// First completed candidate dial or Stop observation; the losing child is always joined.
+private enum GatewayDialRaceResult: Sendable {
+    /// This live socket transferred to the shard before Stop won.
+    case connected(any WebSocketConnection)
+    /// The adapter returned its original failure before Stop won.
+    case failed(any Error)
+    /// Stop won; a late connector result is closed during joined loser cleanup.
+    case stopped
+}
+
+/// First completed finite retry sleep or Stop observation.
+private enum GatewayRetryRaceResult: Sendable {
+    /// The fixed retry delay elapsed while the run was live.
+    case elapsed
+    /// The clock supplied its original failure before Stop won.
+    case failed(any Error)
+    /// Stop won and the losing timer was cancelled and joined.
+    case stopped
+}
+
 /// Owns one fenced shard's socket/session and bounded raw ingestion queue.
 ///
 /// `run` supervises receive, heartbeat, authentication and lease renewal as structured
@@ -109,7 +139,15 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     private var state = GatewaySessionState()
     private var running = false
     private var generation: UInt64 = 0
+    /// First terminal signal for the current socket; old callbacks cannot restore readiness.
+    private var retiredGeneration: UInt64?
+    /// Distinguishes a Stop-first or cancellation-first close from a later Stop after failure.
+    private var retirementOrigin: GatewayRetirementOrigin?
     private var connection: (any WebSocketConnection)?
+    /// Physical close begins at retirement and is joined before a replacement can start.
+    private var closingConnection: Task<Void, Never>?
+    /// An original renewal failure takes precedence over a derivative closed-socket sibling.
+    private var terminalOwnershipFailure: (any Error)?
     private var lease: ShardLease<C>?
     private var sessionID: String?
     private var resumeURL: URL?
@@ -128,6 +166,10 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     private var reconnectInterval: DiscordInterval?
     private var bufferedBytes = 0
     private let eventSignal = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    /// Each connect/retry race owns one independent Stop stream; normal loser cancellation
+    /// cannot terminate a later race's stream.
+    private var stopWaiters: [UUID: AsyncStream<Void>.Continuation] = [:]
+    private var stopLatched = false
     private var waitingForEvents = false
     private let identifyConfiguration: GatewayIdentifyConfiguration
     private var commandCoordinator: (any GatewayCommandCoordinator)?
@@ -173,7 +215,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
 
     /// Runs until explicit stop, cancellation, exhausted retries or a terminal failure.
     ///
-    /// A single run is allowed per instance. Cleanup closes the active socket, awaits
+    /// A single run is allowed per instance. First terminal signals withdraw readiness
+    /// and disconnect request waiters before cleanup closes the active socket and awaits
     /// all children, discards queued events/session state and releases the latest lease.
     /// Trace diagnostics correlate ownership, protocol, authentication, heartbeat and cleanup
     /// under one ephemeral operation scope; payloads and persistent identities are excluded.
@@ -214,9 +257,30 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                     group.addTask { try await self.connectionLoop() }
                     group.addTask { try await self.ownershipLoop() }
                     defer { group.cancelAll() }
-                    _ = try await group.next()
+                    var firstFailure: (any Error)?
+                    do { _ = try await group.next() }
+                    catch { firstFailure = error }
+                    group.cancelAll()
+                    // A terminal lease failure may retire the socket just as the connection
+                    // child returns. Drain both results before choosing the original cause.
+                    while !group.isEmpty {
+                        do { _ = try await group.next() }
+                        catch { if firstFailure == nil || firstFailure is CancellationError { firstFailure = error } }
+                    }
+                    if let terminalOwnershipFailure { throw terminalOwnershipFailure }
+                    if let firstFailure {
+                        if firstFailure is CancellationError, state.phase == .draining, !Task.isCancelled { return }
+                        throw firstFailure
+                    }
                 }
-            } catch { runFailure = safeGatewayFailure(error) }
+            } catch {
+                if generation > 0 {
+                    let cancelling = retiredGeneration != generation && (Task.isCancelled || error is CancellationError)
+                    retire(generation: generation, at: clock.now,
+                           terminal: cancelling, cancelled: cancelling)
+                }
+                runFailure = safeGatewayFailure(error)
+            }
             // A failed remote release is observable even when the original run also failed.
             // Until expiry, an external coordinator may still retain the ownership record.
             let shutdown = intervals?.begin(.gatewaySession, stage: .shutdown, parent: sessionContext)
@@ -234,17 +298,15 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         }
     }
 
-    /// Requests controlled drain/handoff; closing unblocks receive before `run` finishes cleanup.
+    /// Requests controlled drain/handoff; closing unblocks receive, connect and
+    /// retry waits before `run` finishes joined cleanup.
     /// Repeated stops are harmless. The caller should await its run task before handing off topology.
     /// Stopping a never-started instance permanently transitions it to stopped without acquiring a lease.
     public func stop() async {
         DiscordLog.makeLogger("gateway.session").debug("Gateway shard stop requested", metadata: ["dk.event": "gateway.shard.stop_requested"])
         let neverStarted = !running && state.phase == .disconnected
-        running = false
-        eventSignal.continuation.finish()
-        requests.reset()
-        if state.phase != .stopped, state.phase != .draining { _ = try? state.apply(.drain) }
-        await connection?.close()
+        retire(generation: generation, at: clock.now, draining: true)
+        await closingConnection?.value
         if neverStarted { _ = try? state.apply(.closed) }
     }
 
@@ -257,11 +319,11 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             pendingRequests: requests.pending.count, applicationWrites: applicationWrites)
     }
 
-    /// Checks that an offered interaction still belongs to this ready socket generation.
+    /// Checks that an offered interaction still belongs to a live ready socket generation.
     /// - Parameter expected: Socket generation carried by the original raw event.
     /// - Returns: False after Stop, reconnect or any readiness loss.
     package func isReadyGeneration(_ expected: UInt64) -> Bool {
-        running && generation == expected && state.phase == .ready
+        running && generation == expected && retiredGeneration != expected && state.phase == .ready
     }
 
     /// Removes the oldest bounded batch in shard ingestion order without waiting for new events.
@@ -457,6 +519,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             try Task.checkCancellation()
             guard generation < UInt64.max else { throw GatewayFailure.staleGeneration }
             generation += 1
+            retiredGeneration = nil
+            retirementOrigin = nil
             DiscordLog.makeLogger("gateway.session").debug("Gateway connection attempt started", metadata: ["dk.event": "gateway.connection.started"])
             requests.reset(); sentAt.removeAll(); presenceSentAt.removeAll()
             let active = generation
@@ -465,8 +529,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             do {
                 try await fence(active)
                 let request = HTTPRequest(method: "GET", url: resumeURL ?? initialURL)
-                let socket = try await transport.connectWebSocket(request, context:
-                    TransportContext(clock: clock, deadline: clock.now.advanced(by: configuration.helloTimeout)))
+                guard let socket = try await connectUntilStopped(request) else { return }
                 guard running, generation == active else { await socket.close(); return }
                 connection = socket
                 DiscordLog.makeLogger("gateway.session").trace("Gateway socket connected", metadata: ["dk.event": "gateway.connection.connected"])
@@ -475,39 +538,43 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                 try await supervise(socket, generation: active)
                 throw GatewayFailure.disconnected
             } catch {
-                // Capture before any peer-close query or socket cleanup can advance monotonic time.
+                // Freeze the first failure before peer inspection or joined socket cleanup can advance time.
+                let cancelling = retiredGeneration != active && (Task.isCancelled || error is CancellationError)
+                retire(generation: active, at: clock.now, terminal: cancelling, cancelled: cancelling)
+                let firstOrigin = retirementOrigin
                 let healthySession = recoveryHealth?.permitsReset(at: clock.now) ?? false
                 let socket = connection
                 let code = await (socket as? any WebSocketSessionConnection)?.peerCloseCode()
-                if let resumable = socket as? any WebSocketSessionConnection {
-                    await resumable.closeForReconnect()
-                } else {
-                    await socket?.close()
-                    clearSession()
-                }
+                await closingConnection?.value
+                closingConnection = nil
+                if !(socket is any WebSocketSessionConnection) { clearSession() }
                 connection = nil
                 DiscordLog.makeLogger("gateway.session").trace("Gateway connection generation cleaned up", metadata: ["dk.event": "gateway.connection.cleaned", "dk.resumable": .stringConvertible(sessionID != nil && sequence != nil && resumeURL != nil)])
-                requests.reset()
-                heartbeatPending = false
-                heartbeatInterval?.end(Self.intervalOutcome(error)); heartbeatInterval = nil
-                if !running { return }
-                try Task.checkCancellation()
-                if GatewayCloseDisposition.classify(code) == .fatal { throw GatewayFailure.fatalClose(code!) }
-                if GatewayCloseDisposition.classify(code) == .identify { clearSession() }
-                if error is ShardOwnershipFailure || error is JSONValueError { throw error }
-                if let failure = error as? GatewayFailure {
-                    switch failure {
-                    case .invalidConfiguration, .invalidPayload, .unsupportedEncoding, .eventCapacityExceeded,
-                         .startupRefreshRequired, .coordinatorUnavailable, .fatalClose, .staleGeneration: throw failure
-                    default: break
+                if firstOrigin == .failure {
+                    if GatewayCloseDisposition.classify(code) == .fatal { throw GatewayFailure.fatalClose(code!) }
+                    if GatewayCloseDisposition.classify(code) == .identify { clearSession() }
+                    if error is ShardOwnershipFailure || error is JSONValueError { throw error }
+                    if let failure = error as? GatewayFailure {
+                        switch failure {
+                        case .invalidConfiguration, .invalidPayload, .unsupportedEncoding, .eventCapacityExceeded,
+                             .startupRefreshRequired, .coordinatorUnavailable, .fatalClose, .staleGeneration: throw failure
+                        default: break
+                        }
                     }
                 }
+                if !running {
+                    if firstOrigin == .stop && !Task.isCancelled { return }
+                    if Task.isCancelled || firstOrigin == .cancellation || error is CancellationError {
+                        throw CancellationError()
+                    }
+                    return
+                }
+                try Task.checkCancellation()
                 if healthySession { retries = 0 }
                 guard retries < configuration.maximumReconnectAttempts else { throw GatewayFailure.retryLimitExceeded }
                 if reconnectInterval == nil {
                     reconnectInterval = intervals?.begin(.gatewaySession, stage: .reconnect, parent: sessionContext)
                 }
-                _ = try state.apply(.reconnect)
                 var cap = configuration.retryBase
                 for _ in 0..<retries {
                     if cap >= configuration.retryMaximum / 2 { cap = configuration.retryMaximum; break }
@@ -515,9 +582,102 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                 }
                 retries += 1
                 DiscordLog.makeLogger("gateway.session").warning("Gateway connection retry scheduled", metadata: ["dk.event": "gateway.connection.retry", "dk.attempt": .stringConvertible(retries)])
-                try await clock.sleep(for: cap * jitter())
+                try await waitForRetryOrStop(cap * jitter())
             }
         }
+    }
+
+    /// Races a candidate dial with run termination, then joins the losing child.
+    /// A late socket returned after cancellation remains adapter-owned until closed here.
+    /// - Parameter request: Trusted initial or validated Resume upgrade request.
+    /// - Returns: Transferred live connection, or nil after Stop or terminal ownership loss.
+    /// - Throws: Original dial, deadline or cancellation failure after child cleanup.
+    private func connectUntilStopped(_ request: HTTPRequest) async throws -> (any WebSocketConnection)? {
+        let transport = self.transport
+        let context = TransportContext(clock: clock, deadline: clock.now.advanced(by: configuration.helloTimeout))
+        let (waiterID, stopping) = registerStopWaiter()
+        defer { releaseStopWaiter(waiterID) }
+        let selected = await withTaskGroup(of: GatewayDialRaceResult.self) { group in
+            group.addTask {
+                do {
+                    let socket = try await transport.connectWebSocket(request, context: context)
+                    if Task.isCancelled { await socket.close(); return .failed(CancellationError()) }
+                    return .connected(socket)
+                } catch { return .failed(error) }
+            }
+            group.addTask {
+                var iterator = stopping.makeAsyncIterator()
+                _ = await iterator.next()
+                return .stopped
+            }
+            let first = await group.next()!
+            group.cancelAll()
+            while let later = await group.next() {
+                if case .connected(let socket) = later { await socket.close() }
+            }
+            return first
+        }
+        switch selected {
+        case .connected(let socket):
+            try Task.checkCancellation()
+            return socket
+        case .failed(let error): throw error
+        case .stopped:
+            try Task.checkCancellation()
+            return nil
+        }
+    }
+
+    /// Waits for one finite retry deadline or the run's terminal stop signal, joining both racers.
+    /// - Parameter delay: Existing capped jittered retry delay.
+    /// - Throws: Cancellation or injected-clock failure; Stop itself returns normally.
+    private func waitForRetryOrStop(_ delay: Duration) async throws {
+        let clock = self.clock
+        let (waiterID, stopping) = registerStopWaiter()
+        defer { releaseStopWaiter(waiterID) }
+        let selected = await withTaskGroup(of: GatewayRetryRaceResult.self) { group in
+            group.addTask {
+                do { try await clock.sleep(for: delay); return .elapsed }
+                catch { return .failed(error) }
+            }
+            group.addTask {
+                var iterator = stopping.makeAsyncIterator()
+                _ = await iterator.next()
+                return .stopped
+            }
+            let first = await group.next()!
+            group.cancelAll()
+            while await group.next() != nil { /* join the losing timer or waiter */ }
+            return first
+        }
+        switch selected {
+        case .elapsed, .stopped: try Task.checkCancellation()
+        case .failed(let error): throw error
+        }
+    }
+
+    /// Registers one independent, already-finished stream if run termination won earlier.
+    /// - Returns: Local registration ID and a single-iterator stop stream.
+    private func registerStopWaiter() -> (UUID, AsyncStream<Void>) {
+        let id = UUID()
+        let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        if stopLatched { pair.continuation.finish() }
+        else { stopWaiters[id] = pair.continuation }
+        return (id, pair.stream)
+    }
+
+    /// Releases a joined race's own continuation without affecting later registrations.
+    /// - Parameter id: Local stop-wait registration to forget after task-group exit.
+    private func releaseStopWaiter(_ id: UUID) {
+        stopWaiters.removeValue(forKey: id)?.finish()
+    }
+
+    /// Ends every live connect/retry waiter and latches future registrations as stopped.
+    private func signalRunStop() {
+        stopLatched = true
+        let waiters = Array(stopWaiters.values)
+        stopWaiters.removeAll()
+        for waiter in waiters { waiter.finish() }
     }
 
     /// Reads Hello before supervising independent receive, heartbeat and authentication children.
@@ -543,7 +703,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             group.addTask { try await self.heartbeatLoop(interval: interval, generation: active); return true }
             group.addTask {
                 do { try await self.authenticate(resuming: resume, generation: active); return false }
-                catch { await self.endRecoveryHealth(generation: active); throw error }
+                catch { await self.retireFailedChild(generation: active, error: error); throw error }
             }
             defer { group.cancelAll() }
             // Authentication is finite; a stopped control loop cancels its sleeping sibling immediately.
@@ -562,22 +722,26 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     ///   or adapter errors. Known control opcodes execute on this owner without entering handler queues;
     ///   duplicate sequences are discarded, while admitted events retain complete-shard ordering.
     private func receiveLoop(_ socket: any WebSocketConnection, generation active: UInt64) async throws {
-        defer { endRecoveryHealth(generation: active) }
-        while running {
-            guard let message = try await socket.receive(context: TransportContext(clock: clock)) else {
-                throw GatewayFailure.disconnected
+        do {
+            while running {
+                guard let message = try await socket.receive(context: TransportContext(clock: clock)) else {
+                    throw GatewayFailure.disconnected
+                }
+                let receivedAt = clock.now
+                let readyAtReceipt = isReadyGeneration(active)
+                let receipt = intervals?.begin(.gatewayFrame, stage: .socketReceipt, parent: sessionContext)
+                do {
+                    try await processFrame(message, receivedAt: receivedAt, readyAtReceipt: readyAtReceipt,
+                                           generation: active, parent: receipt?.context)
+                    receipt?.end()
+                } catch {
+                    receipt?.end(Self.intervalOutcome(error))
+                    throw error
+                }
             }
-            let receivedAt = clock.now
-            let readyAtReceipt = running && generation == active && state.phase == .ready
-            let receipt = intervals?.begin(.gatewayFrame, stage: .socketReceipt, parent: sessionContext)
-            do {
-                try await processFrame(message, receivedAt: receivedAt, readyAtReceipt: readyAtReceipt,
-                                       generation: active, parent: receipt?.context)
-                receipt?.end()
-            } catch {
-                receipt?.end(Self.intervalOutcome(error))
-                throw error
-            }
+        } catch {
+            retireFailedChild(generation: active, error: error)
+            throw error
         }
     }
 
@@ -651,13 +815,17 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     ///   - generation: Socket fence protecting all timer completions.
     /// - Throws: Missing ACK before the next scheduled beat, cancellation or send/ownership failures.
     private func heartbeatLoop(interval: Duration, generation active: UInt64) async throws {
-        defer { endRecoveryHealth(generation: active) }
-        var deadline = clock.now.advanced(by: interval * jitter())
-        while running {
-            DiscordLog.makeLogger("gateway.heartbeat").trace("Gateway heartbeat waiting for schedule", metadata: ["dk.event": "gateway.heartbeat.wait"])
-            try await clock.sleep(until: deadline, tolerance: nil)
-            try await sendHeartbeat(generation: active, scheduled: true)
-            deadline = clock.now.advanced(by: interval)
+        do {
+            var deadline = clock.now.advanced(by: interval * jitter())
+            while running {
+                DiscordLog.makeLogger("gateway.heartbeat").trace("Gateway heartbeat waiting for schedule", metadata: ["dk.event": "gateway.heartbeat.wait"])
+                try await clock.sleep(until: deadline, tolerance: nil)
+                try await sendHeartbeat(generation: active, scheduled: true)
+                deadline = clock.now.advanced(by: interval)
+            }
+        } catch {
+            retireFailedChild(generation: active, error: error)
+            throw error
         }
     }
 
@@ -683,11 +851,55 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         recoveryHealth?.completeHeartbeat(scheduled: scheduled)
     }
 
-    /// Freezes the current optional certificate at a child ending before siblings or transports join.
-    /// - Parameter generation: Original socket generation; retired child completions cannot affect a replacement.
-    private func endRecoveryHealth(generation active: UInt64) {
+    /// Withdraws one current generation before any peer query, physical close or child join.
+    /// Its first terminal instant freezes recovery credit and disconnects registrations with
+    /// their bounded partial evidence. A later Stop can drain the same generation without
+    /// starting another close. The stored close task is joined by the owning run or Stop.
+    /// - Parameters:
+    ///   - active: Socket generation receiving the terminal signal.
+    ///   - instant: Injected monotonic instant of that signal, excluding cleanup time.
+    ///   - draining: True for explicit Stop or run cancellation; false for recovery.
+    ///   - terminal: True when lost ownership or cancellation prevents replacement.
+    ///   - cancelled: True only for a first cancellation signal, distinct from explicit Stop.
+    private func retire(generation active: UInt64, at instant: C.Instant,
+                        draining: Bool = false, terminal: Bool = false, cancelled: Bool = false) {
         guard generation == active else { return }
-        recoveryHealth?.end(at: clock.now)
+        if retiredGeneration != active {
+            retiredGeneration = active
+            retirementOrigin = draining ? .stop : cancelled ? .cancellation : .failure
+            recoveryHealth?.end(at: instant)
+            requests.reset()
+            heartbeatPending = false
+            heartbeatInterval?.end(draining ? .cancelled : .failed)
+            heartbeatInterval = nil
+            if let socket = connection {
+                closingConnection = Task {
+                    if draining { await socket.close() }
+                    else if let session = socket as? any WebSocketSessionConnection {
+                        await session.closeForReconnect()
+                    } else { await socket.close() }
+                }
+            }
+            if !draining, state.phase != .draining, state.phase != .stopped {
+                _ = try? state.apply(.reconnect)
+            }
+        }
+        if draining || terminal {
+            running = false
+            eventSignal.continuation.finish()
+            signalRunStop()
+            if draining, state.phase != .stopped, state.phase != .draining { _ = try? state.apply(.drain) }
+        }
+    }
+
+    /// Makes an independent cancelled control child terminal only if it emitted the first signal.
+    /// Sibling cancellation after another recoverable failure cannot cancel that recovery.
+    /// - Parameters:
+    ///   - active: Generation owned by the failing control child.
+    ///   - error: Original failure; only a first CancellationError stops the whole run.
+    private func retireFailedChild(generation active: UInt64, error: any Error) {
+        let cancelling = retiredGeneration != active && (Task.isCancelled || error is CancellationError)
+        retire(generation: active, at: clock.now, terminal: cancelling, cancelled: cancelling)
     }
 
     /// Obtains shared Identify allowance, or resumes without consuming startup quota.
@@ -746,6 +958,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             let retry = sentAt.first.map { now.duration(to: $0.advanced(by: .seconds(60))) } ?? .seconds(60)
             throw GatewayFailure.commandRateLimited(retryAfter: retry)
         }
+        if !control { guard isReadyGeneration(active) else { throw GatewayFailure.notReady } }
         sentAt.append(now)
         try await socket.send(.text(String(decoding: bytes, as: UTF8.self)), context:
             TransportContext(clock: clock, deadline: clock.now.advanced(by: configuration.writeTimeout)))
@@ -764,7 +977,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     private func fence(_ active: UInt64) async throws {
         while true {
             try Task.checkCancellation()
-            guard running, generation == active, let ticket = lease else { throw GatewayFailure.staleGeneration }
+            guard running, generation == active, retiredGeneration != active,
+                  let ticket = lease else { throw GatewayFailure.staleGeneration }
             let validation = intervals?.begin(.gatewaySession, stage: .leaseValidation, parent: sessionContext)
             do {
                 try await leases.validate(ticket)
@@ -772,10 +986,13 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             }
             catch {
                 validation?.end(error is CancellationError ? .cancelled : .failed)
+                guard running, generation == active, retiredGeneration != active else {
+                    throw GatewayFailure.staleGeneration
+                }
                 if lease?.generation != ticket.generation { continue }
                 throw safeGatewayFailure(error)
             }
-            guard running, generation == active else { throw GatewayFailure.staleGeneration }
+            guard running, generation == active, retiredGeneration != active else { throw GatewayFailure.staleGeneration }
             if lease?.generation == ticket.generation { return }
         }
     }
@@ -784,14 +1001,23 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// - Throws: Cancellation or lease-store errors; the public run boundary preserves known
     ///   closed errors and sanitizes arbitrary dependency failures to coordinator unavailability.
     private func ownershipLoop() async throws {
-        while running {
-            try await clock.sleep(for: configuration.leaseLifetime / 2)
-            try Task.checkCancellation()
-            guard running, let ticket = lease else { return }
-            let renewed = try await leases.renew(ticket, lifetime: configuration.leaseLifetime)
-            guard running else { try await leases.release(renewed); return }
-            lease = renewed
-            DiscordLog.makeLogger("gateway.ownership").trace("Gateway ownership renewed", metadata: ["dk.event": "gateway.lease.renewed"])
+        do {
+            while running {
+                try await clock.sleep(for: configuration.leaseLifetime / 2)
+                try Task.checkCancellation()
+                guard running, let ticket = lease else { return }
+                let renewed = try await leases.renew(ticket, lifetime: configuration.leaseLifetime)
+                guard running else { try await leases.release(renewed); return }
+                lease = renewed
+                DiscordLog.makeLogger("gateway.ownership").trace("Gateway ownership renewed", metadata: ["dk.event": "gateway.lease.renewed"])
+            }
+        } catch {
+            if !(error is CancellationError && Task.isCancelled) {
+                terminalOwnershipFailure = safeGatewayFailure(error)
+            }
+            retire(generation: generation, at: clock.now, terminal: true,
+                   cancelled: retiredGeneration != generation && (Task.isCancelled || error is CancellationError))
+            throw error
         }
     }
 
@@ -852,7 +1078,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         eventSignal.continuation.finish()
         requests.reset()
         let socket = connection; connection = nil
-        await socket?.close()
+        if let closingConnection { await closingConnection.value }
+        else { await socket?.close() }
+        closingConnection = nil
         var releaseFailure: (any Error)?
         if let ticket = lease {
             lease = nil
@@ -862,6 +1090,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         heartbeatInterval?.end(.cancelled); heartbeatInterval = nil
         reconnectInterval?.end(interruptedOutcome); reconnectInterval = nil
         events.removeAll(); bufferedBytes = 0; heartbeatPending = false; recoveryHealth = nil; clearSession()
+        terminalOwnershipFailure = nil
         if state.phase == .draining { _ = try? state.apply(.closed) }
         else if state.phase != .stopped { _ = try? state.apply(.fatal) }
         DiscordLog.makeLogger("gateway.session").trace("Gateway local shard cleanup completed", metadata: ["dk.event": "gateway.cleanup.completed", "dk.queued": .stringConvertible(events.count), "dk.bytes": .stringConvertible(bufferedBytes), "dk.release_failed": .stringConvertible(releaseFailure != nil)])

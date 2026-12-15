@@ -19,7 +19,8 @@ public enum GatewayReconnectBudgetPolicy: Sendable, Equatable {
     /// Only an unambiguous outstanding scheduled beat confirmed by the adapter can qualify;
     /// requested, pre-ready, unsolicited, overlapping and pre-confirmation ACKs cannot.
     /// Discord ACKs have no nonce, so these observations do not prove protocol-level pairing.
-    /// Failure freezes elapsed health before child/socket cleanup. No timer or history is added.
+    /// The first terminal child/owner signal freezes elapsed health before peer
+    /// inspection and child/socket cleanup. No timer or history is added.
     /// Zero reconnect attempts still deny every replacement, including after a healthy session.
     /// - Parameters:
     ///   - minimumDuration: Strictly positive minimum session uptime after READY/RESUMED.

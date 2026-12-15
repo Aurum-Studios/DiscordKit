@@ -52,9 +52,11 @@ ambiguous observations can disable further health observations
 for that generation. Discord's ACK contains no nonce: the classifier records
 conservative observations, without claiming exact heartbeat/ACK pairing.
 
-The owner freezes the healthy interval at session failure before joining child and
-socket cleanup. Cleanup, retry waits and disconnected time cannot complete an
-otherwise short interval. No extra timer or retained history is introduced.
+The owner freezes the healthy interval at the first terminal signal, before
+peer-code inspection or joining child and socket cleanup. It withdraws READY
+and disconnects request waiters at that boundary. Cleanup, retry waits and
+disconnected time cannot complete an otherwise short interval. No extra
+health timer or retained history is introduced.
 
 ### Preserve failure and ownership boundaries
 

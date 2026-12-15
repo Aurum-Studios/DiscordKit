@@ -39,6 +39,14 @@ Use one lease authority to prevent duplicate shard ownership. Distributed worker
 
 The shard bounds received envelopes, queued bytes, pending requests and sends. Heartbeats, acknowledgements and connection supervision do not run through user handlers or cache I/O. Missing heartbeat acknowledgement, invalid sessions, reconnect requests and close codes select documented bounded recovery rather than an infinite retry loop.
 
+At the first terminal signal, the current shard generation withdraws READY and
+invalidates trusted interaction admission before awaiting a peer-code lookup,
+socket close or child join. Correlated waiters receive disconnection with any
+bounded partial observations. A queued raw event remains available for
+inspection, but it cannot authorize new business work after retirement.
+Stop wakes a held dial or retry sleep and joins the losing child. An already
+submitted application write retains its existing uncertain delivery status.
+
 ``GatewayCloseDisposition`` classifies authentication/configuration errors as fatal, invalid-session/normal closures as requiring Identify and other recoverable closures as candidates for Resume when retained state permits it. Do not restart a fatal configuration unchanged or reset shared quotas by constructing new authorities.
 
 ### Choose a reconnect budget explicitly
@@ -66,8 +74,10 @@ An independent `DiscordLogging.DiscordIntervalTiming` can also be supplied to th
 shard and event hub. It observes actual supported-JSON receipt/decode, retained
 ingestion and per-subscription residence, confirmed-write heartbeat ACK,
 reconnect-ready and joined cleanup. Direct waiter delivery has no retained queue
-interval. Reconnect begins after the previous generation has joined and passed
-retry eligibility, immediately before the reconnect transition and bounded retry
-wait; it ends at accepted READY/RESUMED. It excludes the previous generation's
-shutdown. Frame timing cannot establish earlier kernel/network arrival. These
+interval. The reconnect interval begins after the previous generation has joined
+and passed retry eligibility, immediately before the bounded retry wait. The
+shard's reconnecting phase begins earlier, at the first terminal signal, so
+readiness is already withdrawn while cleanup joins. The interval ends at
+accepted READY/RESUMED and excludes the previous generation's shutdown. Frame
+timing cannot establish earlier kernel/network arrival. These
 hooks preserve control-lane independence and private interaction receipt trust.

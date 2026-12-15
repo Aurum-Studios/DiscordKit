@@ -4,6 +4,7 @@
 // https://aurum-studios.com
 
 import DiscordCore
+import DiscordLogging
 import DiscordTransport
 import DiscordTestSupport
 import Foundation
@@ -339,6 +340,173 @@ struct GatewayReconnectBudgetTests {
         #expect(closeGate.waitingCount == 0)
     }
 
+    /// Withdraws readiness and disconnects a partial request before peer inspection or close can join.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func retirementPrecedesCloseAndJoin() async throws {
+        let peerGate = TestBarrier(), closeGate = TestBarrier()
+        let socket = BudgetSocket(peerCodeGate: peerGate, reconnectGate: closeGate)
+        let fixture = try BudgetFixture(sockets: [socket], retries: 0)
+        try await fixture.withRun { run in
+            try await fixture.ready(0)
+            let command = try GatewayCommand.requestGuildMembers(guildID: GuildID(rawValue: 1),
+                userIDs: [UserID(rawValue: 1)], nonce: "retiring-request")
+            let request = Task { try await fixture.shard.request(command) }
+            try await fixture.waitUntil { await socket.count(opcode: 8) == 1 }
+            await socket.enqueue(.text(#"{"op":0,"s":2,"t":"GUILD_MEMBERS_CHUNK","d":{"guild_id":"1","nonce":"retiring-request","chunk_index":0,"chunk_count":2,"members":[]}}"#))
+            try await fixture.waitUntil { await fixture.shard.snapshot().bufferedEvents == 1 }
+            #expect(await fixture.shard.drainEvents().map(\.name) == ["GUILD_MEMBERS_CHUNK"])
+            await socket.enqueue(.text(#"{"op":7,"d":null}"#))
+            try await fixture.waitUntil { peerGate.waitingCount == 1 }
+            let atPeerQuery = await fixture.shard.snapshot()
+            #expect(atPeerQuery.phase == .reconnecting)
+            #expect(atPeerQuery.pendingRequests == 0)
+            #expect(!(await fixture.shard.isReadyGeneration(atPeerQuery.socketGeneration)))
+            await #expect(throws: GatewayFailure.notReady) {
+                try await fixture.shard.send(GatewayCommand.updatePresence(GatewayPresence()))
+            }
+            #expect(await socket.count(opcode: 3) == 0)
+            if atPeerQuery.pendingRequests == 0 {
+                do {
+                    _ = try await request.value
+                    Issue.record("Partial request unexpectedly succeeded after retirement")
+                } catch let failure as GatewayRequestFailure {
+                    #expect(failure.reason == .disconnected)
+                    #expect(failure.partialEvents.map(\.sequence) == [2])
+                }
+            }
+            #expect(await fixture.transport.connectionCount == 1)
+            peerGate.open()
+            try await fixture.waitUntil { closeGate.waitingCount == 1 }
+            #expect(await fixture.shard.snapshot().phase == .reconnecting)
+            #expect(await fixture.shard.snapshot().pendingRequests == 0)
+            #expect(await socket.closed)
+            #expect(await fixture.transport.connectionCount == 1)
+            closeGate.open()
+            try await fixture.expectFailure(.retryLimitExceeded, run: run)
+            do {
+                _ = try await request.value
+                Issue.record("Partial request unexpectedly succeeded")
+            } catch let failure as GatewayRequestFailure {
+                #expect(failure.reason == .disconnected)
+                #expect(failure.partialEvents.map(\.sequence) == [2])
+            }
+        }
+    }
+
+    /// A missed scheduled ACK retires a ready shard while its sole reader is still blocked.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func heartbeatLossUnblocksSiblingReceive() async throws {
+        let peerGate = TestBarrier(), closeGate = TestBarrier()
+        let socket = BudgetSocket(peerCodeGate: peerGate, reconnectGate: closeGate)
+        let fixture = try BudgetFixture(sockets: [socket], retries: 0)
+        try await fixture.withRun { run in
+            try await fixture.ready(0)
+            try await fixture.waitUntil { await socket.receiveWaiters == 1 }
+            try await fixture.scheduledWrite(0)
+            try fixture.clock.advance(by: .seconds(1))
+            try await fixture.waitUntil { peerGate.waitingCount == 1 && closeGate.waitingCount == 1 }
+            let snapshot = await fixture.shard.snapshot()
+            #expect(snapshot.phase == .reconnecting)
+            #expect(!(await fixture.shard.isReadyGeneration(snapshot.socketGeneration)))
+            #expect(await socket.closed)
+            #expect(await socket.receiveWaiters == 0)
+            #expect(await fixture.transport.connectionCount == 1)
+            closeGate.open(); peerGate.open()
+            try await fixture.expectFailure(.retryLimitExceeded, run: run)
+        }
+    }
+
+    /// Concurrent Stop callers share the first physical close and remain joined until it finishes.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func stopDuringCloseRetiresOnce() async throws {
+        let closeGate = TestBarrier()
+        let socket = BudgetSocket(stopCloseGate: closeGate)
+        let fixture = try BudgetFixture(sockets: [socket], retries: 0)
+        try await fixture.withRun { run in
+            try await fixture.ready(0)
+            let first = Task { await fixture.shard.stop() }
+            try await fixture.waitUntil { closeGate.waitingCount == 1 }
+            let second = Task { await fixture.shard.stop() }
+            #expect(await fixture.shard.snapshot().phase == .draining)
+            #expect(await socket.closed)
+            #expect(await socket.closeCalls == 1)
+            #expect(await fixture.transport.connectionCount == 1)
+            closeGate.open()
+            await first.value; await second.value
+            try await run.value
+            #expect(await socket.closeCalls == 1)
+        }
+    }
+
+    /// Stop cancels and joins the actual retry sleeper without advancing the injected clock.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func stopDuringRetryBackoffJoinsSleep() async throws {
+        let sockets = [BudgetSocket(), BudgetSocket()]
+        let fixture = try BudgetFixture(sockets: sockets, retries: 1)
+        try await fixture.withRun { run in
+            try await fixture.ready(0)
+            await sockets[0].enqueue(.text(#"{"op":7,"d":null}"#))
+            try await fixture.waitForRetry(after: 0)
+            await fixture.shard.stop()
+            try await run.value
+            #expect(await fixture.transport.connectionCount == 1)
+            #expect(fixture.clock.pendingSleepCount == 0)
+        }
+    }
+
+    /// Stop cancels an adapter-owned partial dial and joins it without a peer or clock advance.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func stopDuringHeldConnectJoinsDial() async throws {
+        let connectGate = TestBarrier()
+        let socket = BudgetSocket()
+        let fixture = try BudgetFixture(sockets: [socket], retries: 0, connectGate: connectGate)
+        try await fixture.withRun { run in
+            try await fixture.waitUntil { connectGate.waitingCount == 1 }
+            await fixture.shard.stop()
+            try await run.value
+            #expect(await socket.closed)
+            #expect(await fixture.transport.connectionCount == 1)
+            #expect(connectGate.waitingCount == 0)
+        }
+    }
+
+    /// A fatal peer frame observed before Stop retains its cause through held inspection.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func fatalCauseSurvivesStopDuringPeerInspection() async throws {
+        let peerGate = TestBarrier()
+        let socket = BudgetSocket(peerCode: 4014, peerCodeGate: peerGate)
+        let fixture = try BudgetFixture(sockets: [socket], retries: 1)
+        try await fixture.withRun { run in
+            try await fixture.ready(0)
+            await socket.enqueue(.end)
+            try await fixture.waitUntil { peerGate.waitingCount == 1 }
+            await fixture.shard.stop()
+            peerGate.open()
+            try await fixture.expectFailure(.fatalClose(4014), run: run)
+            #expect(await fixture.transport.connectionCount == 1)
+        }
+    }
+
+    /// A failing renewal ends run authority before held physical cleanup can open another dial.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func renewalFailureStopsReplacementBeforeOuterJoin() async throws {
+        let closeGate = TestBarrier()
+        let socket = BudgetSocket(heartbeatMilliseconds: 3_600_000, reconnectGate: closeGate)
+        let fixture = try BudgetFixture(sockets: [socket], retries: 1)
+        try await fixture.withRun { run in
+            try await fixture.ready(0)
+            await fixture.leases.failRenewal()
+            try fixture.clock.advance(by: .seconds(43_200))
+            try await fixture.waitUntil { closeGate.waitingCount == 1 }
+            #expect(await fixture.shard.snapshot().phase == .reconnecting)
+            #expect(!(await fixture.shard.isReadyGeneration(1)))
+            #expect(await fixture.transport.connectionCount == 1)
+            closeGate.open()
+            try await fixture.expectFailure(ShardOwnershipFailure.coordinatorUnavailable, run: run)
+            #expect(await fixture.transport.connectionCount == 1)
+        }
+    }
+
     /// Cancelling upgrade, retry delay or shared Identify admission joins all owners and releases the lease.
     /// - Parameter boundary: Cooperative suspension to cancel without advancing its virtual deadline.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -449,6 +617,22 @@ private final class BudgetCompletion: Sendable {
     func finish() { storage.withLock { $0 = true } }
 }
 
+/// Counts actual post-cleanup retry interval starts; early readiness retirement is not a retry sleep.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private final class BudgetRetryObservations: Sendable {
+    private let count = Mutex(0)
+
+    /// Retains one numeric begin count without storing interval IDs or timing payloads.
+    /// - Parameter event: Synchronous production lifecycle observation.
+    func record(_ event: DiscordIntervalEvent) {
+        guard event.operation == .gatewaySession, event.stage == .reconnect, event.kind == .began else { return }
+        count.withLock { $0 += 1 }
+    }
+
+    /// Returns the number of actual eligible retry episodes begun after joined cleanup.
+    var begins: Int { count.withLock { $0 } }
+}
+
 /// Isolated ownership, startup, clock and finite sockets for one single-use shard run.
 @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
 private struct BudgetFixture: Sendable {
@@ -464,6 +648,8 @@ private struct BudgetFixture: Sendable {
     let transport: BudgetTransport
     /// All scripted peers, including unused alternatives that must not be connected.
     let sockets: [BudgetSocket]
+    /// Observes only actual post-cleanup retry admission, independent of early phase retirement.
+    private let retries: BudgetRetryObservations
     /// Joined termination receipt used by observable-state polling.
     private let completion = BudgetCompletion()
 
@@ -481,6 +667,7 @@ private struct BudgetFixture: Sendable {
          startupLimit: GatewaySessionStartLimit? = nil, connectGate: TestBarrier? = nil,
          policy: GatewayReconnectBudgetPolicy = .totalRun) throws {
         let clock = ManualClock()
+        let retryObservations = BudgetRetryObservations()
         let leases = try BudgetLeases(clock: clock)
         let discovery = try makeDiscovery()
         let limit = try startupLimit ?? GatewaySessionStartLimit(total: 100, remaining: 100,
@@ -498,9 +685,13 @@ private struct BudgetFixture: Sendable {
         shard = GatewayShard(identity: try ShardIdentity(botID: UserID(rawValue: 1), topologyGeneration: 0,
             index: 0, count: 2), token: try BotToken("offline-budget-fixture"), intents: 1,
             discovery: discovery, transport: transport, clock: clock, leases: leases,
-            startup: startup, configuration: configuration, random: { jitter })
+            startup: startup, configuration: configuration,
+            intervals: DiscordIntervalTiming(clockDomain: 6_304, sink: retryObservations.record,
+                now: { clock.now.offset }),
+            random: { jitter })
         self.clock = clock; self.leases = leases; self.startup = startup
         self.transport = transport; self.sockets = sockets
+        self.retries = retryObservations
     }
 
     /// Owns a single run and always cancels, releases test holds and joins it before checking cleanup.
@@ -614,8 +805,7 @@ private struct BudgetFixture: Sendable {
     /// - Throws: Cancellation or premature run termination.
     func waitForRetry(after index: Int) async throws {
         try await waitUntil {
-            let phase = await shard.snapshot().phase
-            return phase == .reconnecting && clock.pendingSleepCount >= 2
+            retries.begins == index + 1 && clock.pendingSleepCount >= 2
         }
         #expect(await transport.connectionCount == index + 1)
         #expect(await sockets[index].closed)
@@ -673,9 +863,9 @@ private struct BudgetFixture: Sendable {
     private func expectTerminalFailure<Failure: Error & Equatable>(
         _ expected: Failure, run: Task<Void, any Error>
     ) async throws {
+        let permittedRetryBegins = max(0, await transport.connectionCount - 1)
         while !completion.finished {
-            let phase = await shard.snapshot().phase
-            if phase == .reconnecting && clock.pendingSleepCount >= 2 {
+            if retries.begins > permittedRetryBegins {
                 Issue.record("Terminal failure unexpectedly scheduled another reconnect")
                 return
             }
@@ -698,6 +888,8 @@ private actor BudgetLeases: ShardLeaseStore {
     private var current: ShardLease<ManualClock>?
     /// When enabled, validation fails closed while cancellation-safe release remains available.
     private var unavailable = false
+    /// Fails only renewal so concurrent ordinary validation can still succeed.
+    private var renewalUnavailable = false
 
     /// Creates one real in-process lease authority without issuing a ticket or launching work.
     /// - Parameter clock: Test-owned monotonic clock shared with the shard.
@@ -736,6 +928,7 @@ private actor BudgetLeases: ShardLeaseStore {
     /// - Throws: Cancellation, injected outage or backing stale/lifetime/generation failures.
     func renew(_ lease: ShardLease<ManualClock>, lifetime: Duration) async throws -> ShardLease<ManualClock> {
         try await validate(lease)
+        if renewalUnavailable { throw ShardOwnershipFailure.coordinatorUnavailable }
         let ticket = try await backing.renew(lease, lifetime: lifetime)
         current = ticket
         return ticket
@@ -758,6 +951,9 @@ private actor BudgetLeases: ShardLeaseStore {
 
     /// Makes subsequent validation/renewal fail closed; acquisition history and cleanup release remain unchanged.
     func makeUnavailable() { unavailable = true }
+
+    /// Makes the next real renewal fail without changing backing validation or ticket ownership.
+    func failRenewal() { renewalUnavailable = true }
 
     /// Reports actual retained records rather than wrapper receipts, including real revocation and cleanup effects.
     /// - Returns: Zero or one backing ownership records.
@@ -830,6 +1026,10 @@ private actor BudgetSocket: WebSocketSessionConnection {
     private let heldHeartbeats: [Int: TestBarrier]
     /// Optional joined-cleanup hold used to test failure-time freezing.
     private let reconnectGate: TestBarrier?
+    /// Optional hold after physical ordinary close, used for concurrent Stop joins.
+    private let stopCloseGate: TestBarrier?
+    /// Optional held peer-code lookup, after the first terminal signal.
+    private let peerCodeGate: TestBarrier?
     /// Numeric peer code only; no remote reason or credential payload is retained.
     private let peerCode: Int?
     /// Gate chaining concurrent adapter calls into one ordered write-completion lane.
@@ -838,12 +1038,16 @@ private actor BudgetSocket: WebSocketSessionConnection {
     private var opcodes: [Int] = []
     /// Idempotent resource ownership receipt; closing wakes the sole receive owner.
     private(set) var closed = false
+    /// Number of ordinary close entries, including duplicate calls if ownership regresses.
+    private(set) var closeCalls = 0
 
     /// Reports currently suspended receive work for joined-cleanup assertions.
     var receiveWaiters: Int { inputSignal.waitingCount }
     /// Reports outstanding test-owned write/cleanup gate waiters, excluding already released gates.
     var heldWaiters: Int {
-        heldHeartbeats.values.reduce(0) { $0 + $1.waitingCount } + (reconnectGate?.waitingCount ?? 0)
+        heldHeartbeats.values.reduce(0) { $0 + $1.waitingCount }
+            + (reconnectGate?.waitingCount ?? 0) + (peerCodeGate?.waitingCount ?? 0)
+            + (stopCloseGate?.waitingCount ?? 0)
     }
 
     /// Starts with one valid Hello and otherwise waits only for explicitly enqueued finite input.
@@ -851,11 +1055,16 @@ private actor BudgetSocket: WebSocketSessionConnection {
     ///   - heartbeatMilliseconds: Valid Hello interval; defaults to one second.
     ///   - peerCode: Optional fixed numeric close classification, normally nil.
     ///   - heldHeartbeats: One-based heartbeat ordinals to suspend before adapter confirmation.
-    ///   - reconnectGate: Optional cooperative hold before reconnect cleanup completes.
+    ///   - peerCodeGate: Optional cooperative hold while querying a retained numeric close code.
+    ///   - reconnectGate: Optional cooperative hold after physical reconnect close, before cleanup completes.
+    ///   - stopCloseGate: Optional cooperative hold after physical ordinary close, before Stop joins.
     init(heartbeatMilliseconds: Int = 1_000, peerCode: Int? = nil,
-         heldHeartbeats: [Int: TestBarrier] = [:], reconnectGate: TestBarrier? = nil) {
+         heldHeartbeats: [Int: TestBarrier] = [:], peerCodeGate: TestBarrier? = nil,
+         reconnectGate: TestBarrier? = nil, stopCloseGate: TestBarrier? = nil) {
         inputs = [.text("{\"op\":10,\"d\":{\"heartbeat_interval\":\(heartbeatMilliseconds)}}")]
-        self.peerCode = peerCode; self.heldHeartbeats = heldHeartbeats; self.reconnectGate = reconnectGate
+        self.peerCode = peerCode; self.heldHeartbeats = heldHeartbeats
+        self.peerCodeGate = peerCodeGate; self.reconnectGate = reconnectGate
+        self.stopCloseGate = stopCloseGate
     }
 
     /// Adds one ordered input and wakes pending receive without advancing time.
@@ -914,27 +1123,39 @@ private actor BudgetSocket: WebSocketSessionConnection {
         }
     }
 
-    /// Closes idempotently and wakes pending input; the shard joins cancelled output owners separately.
-    func close() {
+    /// Physically closes once and wakes pending input while a caller may still be joining cleanup.
+    private func physicallyClose() {
         closed = true
         inputs.removeAll()
         inputSignal.open()
     }
 
-    /// Waits at the optional test cleanup boundary, then aborts without a normal session-invalidating close code.
-    /// Cancellation releases the test gate wait before the adapter completes its required close.
-    func closeForReconnect() async {
-        try? await reconnectGate?.wait()
-        close()
+    /// Records ordinary close ownership and joins an optional post-close Stop hold.
+    func close() async {
+        closeCalls += 1
+        physicallyClose()
+        try? await stopCloseGate?.wait()
     }
 
-    /// Returns the injected numeric disposition immediately, without waiting for any later remote event.
+    /// Physically closes first, then waits at the optional joined cleanup boundary.
+    /// Cancellation releases the test gate wait before the adapter completes its required close.
+    func closeForReconnect() async {
+        physicallyClose()
+        try? await reconnectGate?.wait()
+    }
+
+    /// Returns the retained numeric disposition, optionally after a test-owned inspection hold.
     /// - Returns: Configured peer code or nil for a resumable abrupt disconnect.
-    func peerCloseCode() -> Int? { peerCode }
+    func peerCloseCode() async -> Int? {
+        try? await peerCodeGate?.wait()
+        return peerCode
+    }
 
     /// Releases only this peer's deliberate write/cleanup holds before fixture-owned cancellation and join.
     func releaseHolds() {
         for gate in heldHeartbeats.values { gate.open() }
+        peerCodeGate?.open()
         reconnectGate?.open()
+        stopCloseGate?.open()
     }
 }

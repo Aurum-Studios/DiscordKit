@@ -37,7 +37,9 @@ public enum GatewayPhase: String, Sendable, CaseIterable {
     case reconnecting, draining, stopped
 }
 
-/// Inputs accepted by the pure lifecycle reducer. Fatal and stop inputs are terminal.
+/// Inputs accepted by the pure lifecycle reducer. The shard applies reconnect or
+/// drain at the first terminal signal, before awaiting peer inspection or cleanup.
+/// Fatal and stop inputs are terminal.
 public enum GatewaySignal: Sendable, Equatable {
     case start, connected, hello(resumable: Bool), ready, reconnect, drain, closed, fatal
 }
@@ -55,6 +57,8 @@ public struct GatewaySessionState: Sendable, Equatable {
     public init() {}
 
     /// Advances one valid lifecycle edge atomically, or leaves state unchanged.
+    /// The owner supplies reconnect at the first failed generation boundary;
+    /// a subsequent successful generation still requires fresh authentication.
     /// - Parameter signal: Connection, protocol or owner input; readiness requires authentication.
     /// - Returns: The side effect to execute after committing the new phase.
     /// - Throws: `invalidTransition` for edges absent from the explicit table.

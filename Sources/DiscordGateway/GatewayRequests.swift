@@ -187,8 +187,9 @@ struct GatewayRequestRegistry {
         request.continuation.finish()
     }
 
-    /// Fails all waiters before replacing a socket, clearing generation-local tombstones.
-    /// Partial observations accompany disconnection errors; no request is replayed.
+    /// Fails all waiters at the first terminal signal before socket cleanup, clearing
+    /// generation-local tombstones. Partial observations accompany disconnection
+    /// errors; no request is replayed into a replacement generation.
     mutating func reset() {
         for id in Array(pending.keys) { fail(id, reason: .disconnected) }
         retiredNonces.removeAll(); poisonedScopes.removeAll(); retainedBytes = 0

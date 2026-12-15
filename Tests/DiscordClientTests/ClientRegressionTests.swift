@@ -407,6 +407,76 @@ struct ClientRegressionTests {
         #expect(fixture.clock.pendingSleepCount == 0)
     }
 
+    /// Client readiness follows the live shard owner before a held peer-code query completes.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func clientReadinessWithdrawnBeforePeerInspection() async throws {
+        let reconnect = TestBarrier(), peerCode = TestBarrier()
+        let socket = RegressionClientSocket(reconnectAfterReady: reconnect, peerCodeGate: peerCode)
+        let fixture = try RegressionClientFixture(
+            transportOverride: ScriptedWebSocketTransport(connection: socket),
+            shardConfiguration: try GatewayShardConfiguration(maximumReconnectAttempts: 0))
+        let subscription = try await fixture.hub.subscribe()
+        let run = Task { try await fixture.client.run() }
+        var events = subscription.makeAsyncIterator()
+        #expect(try await events.next()?.name == "READY")
+        #expect(await fixture.client.snapshot().ready)
+        reconnect.open()
+        while peerCode.waitingCount != 1 { await Task.yield() }
+        let snapshot = await fixture.client.snapshot()
+        #expect(snapshot.phase == .running)
+        #expect(snapshot.shards.count == 1)
+        #expect(snapshot.shards.first?.phase == .reconnecting)
+        #expect(!snapshot.ready)
+        peerCode.open()
+        await #expect(throws: GatewayFailure.fatalClose(4004)) { try await run.value }
+        #expect(await fixture.client.snapshot().phase == .failed)
+        #expect(await socket.closed)
+        #expect(await fixture.leases.retainedCount() == 0)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// A queued private interaction cannot enter business work after its socket retires.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func retiringSocketInvalidatesHeldTrustedAdmission() async throws {
+        let start = TestBarrier(), projectionEntered = TestBarrier(), projectionRelease = TestBarrier()
+        let handlerEntered = TestBarrier(), handlerRelease = TestBarrier(), handlerDone = TestBarrier()
+        let peerCode = TestBarrier(), businessEntries = Mutex(0)
+        let socket = RegressionClientSocket(peerCodeGate: peerCode, retiringInteraction: start)
+        let fixture = try RegressionClientFixture(
+            transportOverride: ScriptedWebSocketTransport(connection: socket),
+            project: { event in
+                if event.name == "FUTURE" {
+                    projectionEntered.open()
+                    try await projectionRelease.wait()
+                }
+            }, shardConfiguration: try GatewayShardConfiguration(maximumReconnectAttempts: 0))
+        try await fixture.client.setInteractionHandler({ event in
+            guard event.name == "INTERACTION_CREATE", let admission = event.projectionAdmission else { return }
+            handlerEntered.open()
+            try await handlerRelease.wait()
+            let observation = await admission.observe()
+            if observation.valid { businessEntries.withLock { $0 += 1 } }
+            handlerDone.open()
+        }, mode: .split)
+        let subscription = try await fixture.hub.subscribe()
+        let run = Task { try await fixture.client.run() }
+        var events = subscription.makeAsyncIterator()
+        #expect(try await events.next()?.name == "READY")
+        start.open()
+        try await projectionEntered.wait()
+        try await handlerEntered.wait()
+        while peerCode.waitingCount != 1 { await Task.yield() }
+        #expect(!(await fixture.client.snapshot().ready))
+        handlerRelease.open()
+        try await handlerDone.wait()
+        #expect(businessEntries.withLock { $0 } == 0)
+        projectionRelease.open(); peerCode.open()
+        await #expect(throws: GatewayFailure.fatalClose(4004)) { try await run.value }
+        #expect(await fixture.hub.snapshot().bufferedBytes == 0)
+        #expect(await fixture.budget.snapshot().rawBytes == 0)
+        #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
     /// A cancelled shutdown caller and an independent waiter both remain joined until owner cleanup finishes.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func cancelledShutdownWaiterCannotReleaseOtherWaiters() async throws {
@@ -665,6 +735,12 @@ private actor RegressionClientSocket: WebSocketSessionConnection {
     nonisolated let peerClose = TestBarrier()
     private let identified = TestBarrier()
     private let requestAvailable = TestBarrier()
+    /// Optional controlled server Reconnect after READY, independent of response injection.
+    private let reconnectAfterReady: TestBarrier?
+    /// Optional peer-code inspection gate for first-signal readiness tests.
+    private let peerCodeGate: TestBarrier?
+    /// Optional dispatch/reconnect script after READY for held private admission.
+    private let retiringInteraction: TestBarrier?
     private let respondToMemberRequests: Bool
     private var response: WebSocketMessage?
     private var index = 0
@@ -672,9 +748,16 @@ private actor RegressionClientSocket: WebSocketSessionConnection {
     private(set) var closed = false
 
     /// Configures a task-free scripted peer with at most one bounded correlated response.
-    /// - Parameter respondToMemberRequests: Whether the first opcode-8 command unlocks a complete chunk.
-    init(respondToMemberRequests: Bool = false) {
+    /// - Parameters:
+    ///   - respondToMemberRequests: Whether the first opcode-8 command unlocks a complete chunk.
+    ///   - reconnectAfterReady: Optional gate causing opcode 7 after an observed READY.
+    ///   - peerCodeGate: Optional gate holding numeric close-code inspection after retirement.
+    ///   - retiringInteraction: Optional gate before a queued FUTURE, interaction and reconnect.
+    init(respondToMemberRequests: Bool = false, reconnectAfterReady: TestBarrier? = nil,
+         peerCodeGate: TestBarrier? = nil, retiringInteraction: TestBarrier? = nil) {
         self.respondToMemberRequests = respondToMemberRequests
+        self.reconnectAfterReady = reconnectAfterReady; self.peerCodeGate = peerCodeGate
+        self.retiringInteraction = retiringInteraction
     }
 
     /// Observes Identify without retaining credentials and optionally constructs one correlated member chunk.
@@ -722,17 +805,33 @@ private actor RegressionClientSocket: WebSocketSessionConnection {
             guard !closed else { return nil }
             defer { response = nil }
             return response
+        case 2 where reconnectAfterReady != nil:
+            try await reconnectAfterReady?.wait()
+            return .text(#"{"op":7,"d":null}"#)
+        case 2 where retiringInteraction != nil:
+            try await retiringInteraction?.wait()
+            return .text(#"{"op":0,"s":2,"t":"FUTURE","d":null}"#)
+        case 3 where retiringInteraction != nil:
+            return .text(#"{"op":0,"s":3,"t":"INTERACTION_CREATE","d":null}"#)
+        case 4 where retiringInteraction != nil:
+            return .text(#"{"op":7,"d":null}"#)
         default: try await peerClose.wait(); return nil
         }
     }
 
     /// Closes cooperatively and unblocks pending receive work without any retained socket resources.
-    func close() { closed = true; response = nil; peerClose.open(); identified.open(); requestAvailable.open() }
+    func close() {
+        closed = true; response = nil
+        peerClose.open(); identified.open(); requestAvailable.open(); retiringInteraction?.open()
+    }
     /// Implements the session adapter's resumable close through the same idempotent test disposal.
     func closeForReconnect() { close() }
     /// Supplies fatal authentication close code 4004 so natural EOF cannot reconnect.
     /// - Returns: The public numeric test close status, without untrusted reason text.
-    func peerCloseCode() -> Int? { 4004 }
+    func peerCloseCode() async -> Int? {
+        try? await peerCodeGate?.wait()
+        return 4004
+    }
 }
 
 /// Supplies two independent socket owners; each learns its actual shard from Identify, not connect order.
