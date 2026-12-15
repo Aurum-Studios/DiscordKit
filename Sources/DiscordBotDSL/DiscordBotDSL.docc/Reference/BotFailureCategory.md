@@ -64,6 +64,9 @@
 - ``DiscordBotDSL/BotFailureCategory/gatewayStaleGeneration``
 - ``DiscordBotDSL/BotFailureCategory/gatewayStartupRefreshRequired``
 - ``DiscordBotDSL/BotFailureCategory/gatewayUnsupportedEncoding``
+- ``DiscordBotDSL/BotFailureCategory/httpReadCapacityExceeded``
+- ``DiscordBotDSL/BotFailureCategory/httpReadClosed``
+- ``DiscordBotDSL/BotFailureCategory/httpReadSuperseded``
 - ``DiscordBotDSL/BotFailureCategory/interactionDeliveryIndeterminate``
 - ``DiscordBotDSL/BotFailureCategory/interactionDeliveryNotSubmitted``
 - ``DiscordBotDSL/BotFailureCategory/interactionLifecycleAcknowledgementCapacityExceeded``

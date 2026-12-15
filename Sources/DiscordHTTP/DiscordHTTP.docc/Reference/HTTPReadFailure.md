@@ -8,6 +8,7 @@
 
 - ``DiscordHTTP/HTTPReadFailure/capacityExceeded``
 - ``DiscordHTTP/HTTPReadFailure/closed``
+- ``DiscordHTTP/HTTPReadFailure/superseded``
 
 ## See Also
 
