@@ -1923,3 +1923,97 @@ zero registered channels after joined closure is the handler cleanup proxy,
 not an independent handler allocation measurement. Linux, devices, hosted
 CI, live Discord/proxy ingress and the Phase 3 combined local gate remain
 unqualified. T11 is next on this same implementation lineage.
+
+## Phase 3 T11 — first-signal Gateway retirement
+
+**AC-R04.** The clean T10b records tip was
+`39335b9664f455ab67bcfa7ec3a083e29a93c9a1`; the approved base remains
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The coherent T11 product
+commit is `f87c9f3bb7b567ab1e67b6f8ecbcebd8af71dff9`, tree
+`9096840187a6040f55092d9286c6c6a3ec25e51e`.
+
+The test-only red `retirementPrecedesCloseAndJoin` queued one of two member
+chunks, delivered opcode 7, and independently held peer-code inspection and
+post-physical-close cleanup. The native plan selector found **seven expected
+issues** in that test among 79 tests/six suites: while both gates were held,
+the shard still reported READY, retained the request, accepted a new opcode-3
+application frame and advertised the old generation as ready. All other
+selected tests passed. Command: `swift test --force-resolved-versions
+--build-system native --disable-experimental-prebuilts --jobs 2
+--no-parallel --scratch-path /private/tmp/local2-t10-native-green-build
+--filter 'GatewayReconnectBudgetTests|GatewayRuntimeTests|GatewayRequestTests|ClientRegressionTests|GatewayDeadlineTests'`.
+Log `/private/tmp/local2-t11-red.log`, SHA-256
+`a5612760125ccfd2056bd15874c3c4d6d5b23ea372b08cfb70335e7a4346fc72`.
+
+The shard now retires its current generation synchronously at the first
+receive, heartbeat, authentication, cancellation, ownership or Stop signal.
+It freezes recovery health, withdraws readiness, disconnects registrations
+with bounded partial evidence and starts one selected physical close before
+peer inspection or child join. Connect and retry waits race independent
+run-local Stop streams; each loser is cancelled and joined, and a cancelled
+waiter cannot terminate later races. The outer group drains both children
+and gives an original renewal failure priority over derivative socket closure.
+The first terminal origin keeps fatal/authority causes through a later Stop;
+a Stop-first close remains controlled. The command path rechecks live
+application readiness at the final pre-write point without changing
+already-submitted delivery uncertainty. Client aggregate readiness rechecks
+collected generations sequentially.
+
+| Offline control | Result on `f87c9f3` |
+| --- | --- |
+| Held peer-code and post-close gates with a partial request | READY withdrawn, pending zero, one bounded disconnected partial, no new opcode-3 frame or replacement before release |
+| Heartbeat loss with a blocked reader | Reader unblocked by the first close; no active generation remains ready |
+| Concurrent Stop during physical close | One close owner; both callers and the run join before handoff |
+| Stop during held dial and during registered retry sleep | Adapter child or timer cancelled and joined without peer help or clock advancement |
+| Fatal 4014 followed by Stop during peer inspection | Fatal code retained; no retry or second physical close |
+| Failing real-store renewal with close held | No replacement; original `coordinatorUnavailable` escapes after joined cleanup |
+| Split client with held projection/private admission | The queued interaction's private proof becomes invalid after retirement; zero new business entries |
+| Existing opcode 9, fatal, healthy recovery, request and T08 admission selectors | Preserved finite retry/Identify policy and ordered deadline authority |
+
+The **exact-commit native T11 selector** above passed **87 tests in six suites**
+with zero issues or skips. Log `/private/tmp/local2-t11-exact-native.log`,
+SHA-256 `6714e4f9801fa9a3b12a0a0937381f66b10fa034045674e1fc5f9ec2e293a54e`.
+The configured default variant used the same filter with
+`swift test --force-resolved-versions --jobs 2 --no-parallel
+--scratch-path /private/tmp/local2-t10-build` and passed **69 + 13 + 5 = 87
+tests in six suites**, zero issues or skips. Its Swift Testing output split
+those suites into three runs. Log `/private/tmp/local2-t11-exact-default.log`,
+SHA-256 `702ca16afcfd794c9ec8c0ea71f38431186cca7ab29bc942cf91c49dcc53b3a6`.
+The exact-commit T08 selector used the same native flags plus `--skip-build`
+and filter
+`GatewayDeadlineTests|GatewayBusyResponseTests|RecoveryTests|MC29GatewayTimingTests|EventHandlerOverloadTests|CommandRouterTests|CommandPolicyTests`:
+**77 tests in seven suites** passed, zero issues or skips. Log
+`/private/tmp/local2-t11-exact-t08.log`, SHA-256
+`68c9ad08b159e81210b0a456809aab96d2b264e4bd7f6135ea427daed4ef9bd9`.
+Native SwiftPM emitted its build-system deprecation warning; no new compiler
+error or test warning was observed.
+
+Exact-commit documentation examples verified **32 DocC listings**; offline
+Knowledge Base verification found **30 source documents, 40 planned pages,
+zero link warnings and no working-copy source drift**. Copyright coverage
+reported 202 inline and 4,466 central/independent files. `git show --check`
+and `git diff --check` passed. This is macOS 27.2.1 arm64, Apple Swift 6.4.2,
+Xcode 27.2, offline/scripted evidence only. The one-shard held client control
+proves immediate client readiness loss. The exact multi-shard generation
+change *during* sequential snapshot collection was not deterministically
+forced; the source's second pass rechecks each collected generation, but its
+aggregate value is sampled rather than one atomic instant.
+
+The cold strict DocC archive attempt first rejected a non-`.doccarchive`
+output name before building. The corrected exact-commit attempt compiled the
+root product and emitted runtime symbol graphs, then **failed** while loading
+`DiscordKitPackageTests` for `dump-symbol-graph`. Log
+`/private/tmp/local2-t11-docc.log`, SHA-256
+`c090b0bf0ecd3d3c59545fd7a0660171ec7af89eb0e0110c3169b79e3f7bac32`.
+This is the documented cold test-module prerequisite addressed later by T27b;
+T11 changed no documentation tooling. A local native `swift build --build-tests`
+prerequisite was started in the owned root output, then deliberately stopped
+before completion to release the compiler for the next Phase 3 owner. It is
+**not** a passing check. The partial log
+`/private/tmp/local2-t11-docc-prereq.log` has SHA-256
+`6fb5b008c4278c5fe4bd7a5de5e013a566878b2914da1d6873516f43bb5127da`.
+The 1.3 GiB root `.build` remains an ignored, reusable Phase 3 cache for the
+combined documentation gate; that gate must prime the test modules and run
+strict DocC against its final candidate. No process remained active at this
+handoff. Linux, devices, hosted CI, live Discord, full Phase 3 gates and
+independent review remain unqualified. T12 is next.

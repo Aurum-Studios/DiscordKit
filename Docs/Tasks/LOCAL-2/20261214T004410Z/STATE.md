@@ -431,3 +431,21 @@ Close and concurrent-accept orders, counts and local limits. The next
 authorized task is T11 / AC-R04. Keep `impl/LOCAL2` on this lineage and
 the standard `main` checkout untouched; full Phase 3 qualification and
 independent checkpoint review remain pending.
+
+## Phase 3 T11 local implementation
+
+T11 / AC-R04 followed the clean T10b records tip
+`39335b9664f455ab67bcfa7ec3a083e29a93c9a1` on the same
+`impl/LOCAL2` lineage. The coherent source, tests and documentation commit is
+`f87c9f3bb7b567ab1e67b6f8ecbcebd8af71dff9` (tree
+`9096840187a6040f55092d9286c6c6a3ec25e51e`). The
+[first-signal retirement receipt](EVIDENCE.md#phase-3-t11--first-signal-gateway-retirement)
+records the failing control, exact-revision native/default selectors, trusted
+admission regression, documentation checks and cold DocC limitation.
+
+The next authorized task is T12 / AC-R05. Keep this implementation ref and
+worktree on its established lineage for T12–T14 and the combined Phase 3 gate.
+The approved base remains `ba8fbca7a5ce75215bca20a478b6f4aba99275de`;
+the standard `main` checkout stays untouched. No tracker, provider, push,
+integration, publication, deployment, consumer, Phase 4 or release action is
+included in this checkpoint.
