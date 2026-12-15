@@ -2931,3 +2931,76 @@ The exact source/test/guide commit is
 `9b3cb7a8e0f56bbb3ba1bdc79c206a1a599783dc`. The checked worktree was
 clean afterward; its tree matches the just-tested working tree. This is local
 SwiftPM qualification, not device, real audio, hosted or live-provider proof.
+
+## Phase 5 T19 — media readiness and Speaking intent
+
+**Entry and AC-R16 red.** Sole writer resumed clean `impl/LOCAL2` at
+`21939cb2e18d0568637f699b2e5da2a19ce5b8e3`, after T18 source
+`d825d4948201110a875ca0fe690615f7053df936`. The approved base is
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`, and the independently
+accepted Phase 4 entry is `dbaf225b69c097a782389501034c8ab083990e55`.
+With only fixtures changed, the plan's native selector
+`swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceSessionTests|VoiceStateMachineTests|VoiceMediaPipelineTests'`
+compiled but parked in an older VoiceSession test and was interrupted (exit 130).
+That is not red evidence. Two test-only compile mistakes were corrected before
+the discriminating command with identical flags and
+`--filter 'readyAfterSpeakingAndAuthorization|offSurvivesMembershipAndResume'`
+exited 1 on the unchanged T18 product: two tests/one suite, six intended
+issues. A held first Speaking write exposed `.ready` and a pipeline, and
+premature `play` disposed the owner; explicit off was followed by unsolicited
+on and outbound permission after membership renewal and Resume. Log
+`/private/tmp/local2-p5-t19-red-named.log`, SHA-256
+`076e5c1c50c0e6f14df7f37431402c72aa89920d91ea70e089c36d07febed3f0`.
+
+**Repair.** Voice now distinguishes desired Speaking, socket-confirmed Speaking,
+the socket generation, authorization epoch and outbound permission. The one
+Speaking writer captures its socket and pipeline, validates a candidate reducer
+without publishing it, completes signaling, applies both media gates and merges
+only the authorized phase. Off intent survives delayed on completion, renewal
+and Resume. Premature `play` returns `.unavailable` without closing a healthy
+session; an admitted playback Speaking transport failure still closes it.
+Session-managed pipelines claim gate authority before exposure, so retained
+references cannot use public standalone setters to reopen media. Standalone
+pipeline use remains available. Manual-clock gates in the test fake open after
+sleeper registration, and the playback control supplies a new frame after
+reauthorization. No codec, crypto primitive, provider, dependency pin or
+package manifest changed. Voice still uses an injected command sender and
+DAVE still depends on Voice.
+
+**Green and controls.** All results below are local offline Mac arm64 with
+Apple Swift 6.4.2, the pinned SwiftPM resolution, two build jobs and serialized
+tests. The product/test working tree was committed unchanged as
+`c316d6405665fce7ec9c92e3e5aa93f08e8715ba`, tree
+`0657c312e1991cea846cc5d22004cc1d7d190247`.
+
+| Selector appended to `swift test --force-resolved-versions` | Result |
+| --- | --- |
+| `--build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'readyAfterSpeakingAndAuthorization|offSurvivesMembershipAndResume|speakingWriteFailureNeverPublishesMedia|stopFencesHeldSpeakingCompletion|offDuringRenewalFencesObsoleteSpeakingCompletion|offDuringHeldSpeakingOnDoesNotReopenOutbound|admittedPlaybackSpeakingWriteFailureClosesSession|retainedPipelineCannotSendDuringMembershipRenewal'` | Exited 0, **8 tests/one suite**, zero issues. `/private/tmp/local2-p5-t19-named-final.log` SHA-256 `681b1f63ba9a2bac98eda5c585c02cff8bce02733ffabe4a5c5da3a29bd3efbd`. |
+| `--jobs 2 --no-parallel --filter 'VoiceSessionTests'` (default build system) | Exited 0 after a 302.29-second full package graph build, **39 tests/one suite**, zero issues. `/private/tmp/local2-p5-t19-voice-session-default.log` SHA-256 `0bc06978e2ce9635fb7fad7c599412234c4777d4b5a55d7c6195a88b5aee1dde`. Includes failure, Stop, off/renewal/Resume, stale completion, retained gate authority, cancellation, five protected silence frames and intentional restart. |
+| `--build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceStateMachineTests'` | Exited 0, **20 tests/one suite**, zero issues. `/private/tmp/local2-p5-t19-state-machine.log` SHA-256 `07edb0a5289d6e6b9878a58cfe914c09d7cdce73d2199f680b99e7ba2f1064ad`. Candidate validation leaves phase suspended; merge preserves live ACK debt and sequence. |
+| `--build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'VoiceMediaPipelineTests'` | Exited 0 after the gate-authority change, **30 tests/one suite**, zero issues. `/private/tmp/local2-p5-t19-media-pipeline-final.log` SHA-256 `0fe5198cb67f2e8877da420b019610dbb2012c04dd961083ac8baab8e31aa55e`. Standalone public gates and secure send/receive remain operative. |
+| `--build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'pcmReauthorizationWaitIsBounded'` | Exited 0, one parameterized test/two cases after a real opcode-11 revoke. `/private/tmp/local2-p5-t19-pcm-wait.log` SHA-256 `e17461e892666cd57c2936199d2bcb17384b3869e3d587cd21fc71dc1c89b5d2`. |
+| `--build-system native --disable-experimental-prebuilts --jobs 2 --no-parallel --filter 'finitePlaybackTerminatesSpeakingAndCanRestart'` | Exited 0, one test/one suite. `/private/tmp/local2-p5-t19-finite-playback.log` SHA-256 `379ffbe08effc9dd6fc18bfeae09ff22b2eab670123d183b8873d93d564355b3`. |
+
+The exact combined native selector was interrupted on intermediate T19 trees
+after its helper parked at different VoiceSession playback boundaries without
+a failed assertion. A quiet variant and a VoiceSession-only native selector
+also parked; none has a passing receipt. The final exact combined native
+selector was not rerun after the last fixes. The complete default VoiceSession
+pass and final native StateMachine/Pipeline and named controls establish the
+stated local behavior but do **not** satisfy that combined native check.
+Repeat it at the Phase 5 candidate gate and investigate any recurrence.
+
+`python3 Tools/ci/documentation_examples.py` passed 32 DocC listings;
+`python3 Scripts/sync_copyright.py` passed 202 inline and 4,466 central or
+independent notices. `git diff --check`, `git diff --cached --check`,
+`git diff --exit-code -- Package.swift Package.resolved`, complete staged
+diff inspection and `git show --check` passed. Fresh symbol graphs and strict
+DocC, full Phase 5/default/native regression, offline Knowledge Base at the
+full sealed SHA and independent review remain for the Phase 5 exit gate. This
+task did not qualify devices, real audio, interoperability, hosted CI or live
+providers. The compatible `.build` grew from 2.0 GiB to 4.4 GiB after the
+default graph; at least 268 GiB remained free. The implementation coordinator
+retains that compatible cache for T19b–T22 and the Phase 5 gate within the
+shared budget. Compact local logs remain as bounded review evidence;
+disposable probes may be removed by their owner at the next phase handoff.

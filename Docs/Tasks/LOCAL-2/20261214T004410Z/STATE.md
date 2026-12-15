@@ -713,3 +713,35 @@ documentation and local limits. The task writer retained the clean
 fixtures. No T19b–T22 implementation, Phase 6, tracker, provider, push,
 integration, publication, deployment, consumer or release work occurred in
 this T18 checkpoint.
+
+## Phase 5 T19 local implementation
+
+Sole T19 writer resumed the clean `impl/LOCAL2` worktree at T18 records tip
+`21939cb2e18d0568637f699b2e5da2a19ce5b8e3`. The coherent AC-R16
+source/test/guide commit is
+`c316d6405665fce7ec9c92e3e5aa93f08e8715ba`, tree
+`0657c312e1991cea846cc5d22004cc1d7d190247`, with that exact parent.
+The [T19 red/green record](EVIDENCE.md#phase-5-t19--media-readiness-and-speaking-intent)
+names the original two failing fixtures, the final eight native race controls,
+the complete default SwiftPM VoiceSession suite (39 tests), native
+VoiceStateMachine (20) and standalone VoiceMediaPipeline (30) suites, focused
+playback controls, source/DocC changes, commands, logs and evidence limits.
+The exact combined native T19 selector remains incomplete after intermediate
+test-helper stalls; it must be repeated at the final Phase 5 gate. No native
+combined pass or real-provider/audio qualification is inferred from the
+separate local passes.
+
+The standard `main` checkout remains untouched at approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. There is no tracker,
+provider, push, integration, publication, deployment, consumer or release
+work in this T19 checkpoint. The compatible 4.4 GiB SwiftPM build root is
+retained for the next phase and final local gate; no unknown cache was removed.
+The implementation coordinator releases this sole-writer checkout to the
+next bounded owner after the T19 records commit is verified clean.
+
+**Next: T19b / AC-Q04.** Characterize pending versus terminal DAVE
+reauthorization with `terminalReauthorizationWithHealthyHeartbeats` before
+making its conditional backend/Voice change. Reuse T19's
+`authorizationEpoch` for one uninterrupted later-authorization deadline;
+ACKs and repeated pending observations must not extend it. T20–T22 follow
+in plan order. Phase 6 remains unopened.
