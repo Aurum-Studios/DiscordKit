@@ -2209,3 +2209,95 @@ compatible native Swift scratch 1.7 GiB and default scratch 2.6 GiB, with
 269 GiB host space free. The shared cache roots remain assigned to the
 Phase 3 coordinator until the combined gate; they are not T13-disposable
 output. T14 / AC-R12 follows on the same clean implementation lineage.
+
+## Phase 3 T14 — reserved versus submitted request keys
+
+**AC-R12.** T14 began from the clean T13 records tip
+`b6ab6ccb233f4c828e7cc7003d93fe831c154023` on approved base
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The test-only red
+`unsentNonceIsReusable` used two full-member requests without the member
+intent, then one valid targeted member request on the same ready socket
+with `maximumRequestKeys = 2`. The native plan selector
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel --scratch-path
+/private/tmp/local2-t10-native-green-build --filter
+'GatewayRequestTests|GatewayCommandTests'` ran **42 tests in two suites**
+and failed only that control: the valid third request threw
+`commandCapacityExceeded` before any opcode-8 member send. The red log
+`/private/tmp/local2-t14-red.log` has SHA-256
+`becfe119cb13ac2a2ce45a47fdfab8497fc84beef568ab309ec1aa110fbcf4dc`.
+The product repair was absent from this red source.
+
+The coherent source, tests, API and guide commit is
+`c40c2c9c608d8ed25528641b709bf9eb97314ee3` (tree
+`85736df0bb33d0708138b020df80ec8095cd51c1`). `GatewayRequestRegistry`
+now reserves a member nonce or every nonce-less guild/family scope with a
+per-operation `reserved` state. Pre-submission dispatch and RATE_LIMITED
+metadata cannot complete that operation, although the original raw event
+remains available. After intent, routing, command coordination, lease,
+generation, cancellation, readiness and rolling-cap checks, the shard marks
+it `submitted` in the final synchronous pre-write turn immediately before
+calling the socket adapter. A correlated immediate reply during that adapter
+call can complete. A raw `send` instead retires its key in that same turn,
+before an adapter suspension could let the raw response correlate.
+
+Definitely unsent preflight denial or cancellation releases reserved keys.
+Submitted member nonces retire on every outcome, including a failed or
+cancelled adapter call whose delivery cannot be ruled out. Ambiguous
+nonce-less scopes remain poisoned until socket replacement; successful
+unambiguous correlated scopes retain the existing reuse rule. Generation
+reset clears those metadata sets. `GatewayShardSnapshot.pendingRequests`
+still counts all registered operations; new nonsecret key counts separately
+report reserved, active submitted, retired nonce and poisoned scope totals.
+The 4,096-key default remains an aggregate active/retired cap. No key
+identifier enters a snapshot or log.
+
+The expanded selector covers missing intent, wrong shard, scripted local
+rate denial, rolling 110-frame cap at equality, cancellation before and
+after adapter entry, immediate correlated reply during a held send with
+raw event publication, reserved reply and rate-event rejection, raw
+multi-guild reservation and poisoning, nonce-less scope conflict,
+4,096 submitted nonce tombstones and generation reset. Existing Gateway
+request controls cover partial progress, duplicate/late replies and
+successful nonce-less completion; runtime selectors exercise socket
+replacement and joined cleanup. The final source did not alter T03's HTTP
+submission gate or T07/T08's trusted intake path; their broader
+qualification belongs to the combined local gate.
+
+| Exact-`c40c2c9` offline check | Result | Log SHA-256 |
+| --- | --- | --- |
+| Native T14 `GatewayRequestTests|GatewayCommandTests` | 51 tests, two suites, zero issues/skips | `/private/tmp/local2-t14-exact-t14.log` `968d2277023db7c3e944b76e1189172f37e0e932641b8aecff7c6edede43bc01` |
+| Default T14 same filter | 51 tests, two suites, zero issues/skips | `/private/tmp/local2-t14-exact-default.log` `43e5a16005089e446e7548ed69b8a61b17987d8eef8c0919ef115f8015bb84cd` |
+| Native T10 selected dial | 53 tests, five suites, zero issues/skips | `/private/tmp/local2-t14-exact-t10.log` `ce724084d3e7c3ae3cf22ddec110f39c96165d47b58e9fa13510cb2175ff4881` |
+| Native T10b ingress transfer | 27 tests, two suites, zero issues/skips | `/private/tmp/local2-t14-exact-t10b.log` `b0ba89bb9bbce726dc180d5b472b4c9f6e7ce95d0af0f7dc5522e056911d1d55` |
+| Native T11 retirement/client/admission | 95 tests, six suites, zero issues/skips | `/private/tmp/local2-t14-exact-t11.log` `0b6b9d0b4e9c961f42a35a520dbf3734d96ac8e0064c6595caa8803907749c0a` |
+| Native T12 lease ownership | 39 tests, three suites, zero issues/skips | `/private/tmp/local2-t14-exact-t12.log` `b915398dd794d8bb8c27b3ed7ffe28beea76b011633cfc7b5c810364126c4b84` |
+| Native T13 Resume/readiness | 58 tests, four suites, zero issues/skips | `/private/tmp/local2-t14-exact-t13.log` `b0ed85ff17ef04416d0dbfec140a2afe27ae16b6b48bc3bd327bda73d6e73fb5` |
+| Native T08 trusted-admission retirement | 77 tests, seven suites, zero issues/skips | `/private/tmp/local2-t14-exact-t08.log` `db46bdfc09e4632c61861aba1950eaf040a26fa08bf6652fe121c5f1e5fc9e90` |
+
+All native selectors used the same pinned native flags, two jobs, no test
+parallelism and compatible isolated scratch. SwiftPM emitted its known
+`--build-system native` deprecation warning; no selected test was skipped.
+The exact committed source preflight passed **12 components and 34 declared
+root targets**, without discovered test leaves or SwiftPM graph evaluation;
+**32 DocC example listings** and copyright coverage (**202 inline, 4,466
+central/independent**) passed. Exact-SHA offline Knowledge Base verification
+checked **30 source documents and 40 planned pages**, zero link warnings
+and zero working-copy drift. Git whitespace and commit checks passed.
+
+The exact-commit strict native DocC build produced **36 public-module
+archives**. Rendered `GatewayShardSnapshot` navigation contains all four
+new count properties; log `/private/tmp/local2-t14-exact-docc.log` has
+SHA-256 `236d47e2c650082311a06068409487c40092ef9e0479355600ed1bb2e686e915`.
+The two T14-owned 254 MiB temporary archive outputs were released after
+inspection; compact logs and exact source preflight receipts remain readable.
+The compatible native/default SwiftPM scratch roots are retained under the
+Phase 3 coordinator for the combined local gate, not claimed as T14-disposable.
+Host space was 269 GiB free after archive release.
+
+These are local macOS arm64, Apple Swift 6.4.2 and Xcode 27.2 scripted,
+embedded and loopback results. Linux, devices, hosted CI, external ownership
+and rate stores, live Discord, sustained qualification, consumer adoption and
+release remain unverified. The complete Phase 3 local gate and independent
+review against the approved base remain the coordinator's next actions; no
+Phase 4 or external work was performed in T14.

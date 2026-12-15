@@ -489,3 +489,22 @@ for T14 and the combined Phase 3 local gate. Standard `main` remains clean
 at approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
 No tracker, provider, push, integration, publication, deployment, consumer,
 Phase 4 or release work is included.
+
+## Phase 3 T14 local implementation
+
+T14 / AC-R12 followed clean T13 records tip
+`b6ab6ccb233f4c828e7cc7003d93fe831c154023`. Its coherent source,
+tests and affected documentation are committed at
+`c40c2c9c608d8ed25528641b709bf9eb97314ee3`, tree
+`85736df0bb33d0708138b020df80ec8095cd51c1`. The
+[key ownership receipt](EVIDENCE.md#phase-3-t14--reserved-versus-submitted-request-keys)
+records the pre-fix red nonce-exhaustion witness, exact-SHA T14/default and
+all Phase 3/T08 native focused selectors, strict 36-module DocC, guide
+checks, nonsecret snapshot counts, owned cleanup and unqualified environments.
+
+The T14 product source is clean and ready for the coordinator's combined
+Phase 3 local gate and exact-candidate independent review preparation.
+Retain `impl/LOCAL2` on this one approved-base lineage and the compatible
+SwiftPM scratch for that combined gate. Standard `main` remains untouched.
+No tracker, provider, push, integration, publication, deployment, consumer,
+Phase 4 or release work was performed.
