@@ -1331,3 +1331,24 @@ RespondingToInteractions DocC guide and the changelog draft record the behavior.
 `python3 Scripts/sync_copyright.py` reported zero drift and `git diff --check`
 passed before staging. Full local and documentation gates, independent review,
 Linux, hosted and native-device qualification remain for the checkpoint owner.
+
+### T05 normal Gateway adapter coverage correction
+
+An independent read-only inspection of sealed T05 `7850750b0c4e69f12d72d1b0d775ce79b4a3a536`
+found that its new failure controls exercised the public REST sink, while the
+normal `BotServiceAdapter.responseSink` had only success and one ambiguous-write
+control in `BridgeTests`. No source defect was confirmed. Two new normal-adapter
+controls use the existing bridge fixture: a zero-byte initial queue preserves
+pending with zero posts until exact three-second expiry, and a completed 429
+followed by loss of the second wire attempt remains indeterminate with two
+posts and no fallback replay. Both verify released admission; the fixture's
+initial rate and retry policy are now injectable without changing defaults.
+
+The same five-suite T05 selector shown above passed **44 tests, zero issues and
+zero skips** on the corrective working tree based on `7850750`. The first build
+attempt stopped before tests on a compile error in a parked, unrun T06 red
+control in another test target; that test expression was corrected and the
+identical selector then passed. This was a setup failure, not an AC-R10 failure.
+The T06 control remains outside the T05 selector and commit. The correction
+adds tests only; it makes no product or guide behavior claim beyond the T05
+receipt. Full checkpoint gates and independent review remain pending.

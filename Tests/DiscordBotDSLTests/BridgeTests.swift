@@ -38,6 +38,7 @@ private struct BridgeFixture {
     let botHTTP: ScriptedHTTPTransport
     let initialHTTP: ScriptedHTTPTransport
     let continuationHTTP: ScriptedHTTPTransport
+    let initialRates: RateLimitCoordinator<ManualClock>
     let hub: GatewayEventHub
     let client: DiscordClient<ManualClock, InProcessShardLeaseStore<ManualClock>>
     let services: BotServiceAdapter<ManualClock>
@@ -49,15 +50,19 @@ private struct BridgeFixture {
     ///   - botSteps: Ordinary authenticated REST operations, default none.
     ///   - initialSteps: Dedicated exact-token callback operations, default none.
     ///   - continuationSteps: Ordinary continuation operations, default none.
+    ///   - initialPolicy: Initial callback scheduling limits, default the normal bounded policy.
+    ///   - initialRetryPolicy: Finite callback retry policy, default one attempt for fixture isolation.
     ///   - connection: Optional owned synthetic socket; nil creates an inert immediate-EOF peer.
     ///   - project: Optional bounded state-projection gate, default no work.
     /// - Throws: Invalid finite fixture or production configuration.
     init(botSteps: [ScriptedHTTPTransport.Step] = [], initialSteps: [ScriptedHTTPTransport.Step] = [],
-         continuationSteps: [ScriptedHTTPTransport.Step] = [], connection: (any WebSocketConnection)? = nil,
+         continuationSteps: [ScriptedHTTPTransport.Step] = [], initialPolicy: SchedulingPolicy = .init(),
+         initialRetryPolicy: RetryPolicy = .init(maximumAttempts: 1), connection: (any WebSocketConnection)? = nil,
          project: @escaping @Sendable (GatewayEvent) async throws -> Void = { _ in }) throws {
         botHTTP = try ScriptedHTTPTransport(steps: botSteps)
         initialHTTP = try ScriptedHTTPTransport(steps: initialSteps)
         continuationHTTP = try ScriptedHTTPTransport(steps: continuationSteps)
+        initialRates = RateLimitCoordinator(clock: clock, policy: initialPolicy)
         hub = GatewayEventHub(configuration: try .init())
         admission = try InteractionAcknowledgementAdmission()
         let clock = self.clock
@@ -65,8 +70,8 @@ private struct BridgeFixture {
             transport: botHTTP, coordinator: RateLimitCoordinator(clock: clock), clock: clock)
         let identity = RateLimitIdentity(), token = try InteractionToken("bridge-token")
         let initial = RESTClient(credential: .interaction(token), identity: identity,
-            transport: initialHTTP, coordinator: RateLimitCoordinator(clock: clock), clock: clock,
-            retryPolicy: .init(maximumAttempts: 1))
+            transport: initialHTTP, coordinator: initialRates, clock: clock,
+            retryPolicy: initialRetryPolicy)
         let continuation = RESTClient(credential: .interaction(token), identity: identity,
             transport: continuationHTTP, coordinator: RateLimitCoordinator(clock: clock), clock: clock,
             retryPolicy: .init(maximumAttempts: 1))
@@ -456,6 +461,69 @@ struct BridgeTests {
         #expect(await fixture.botHTTP.executionCount == 0)
         #expect(await fixture.admission.snapshot().activeCount == 0)
         #expect(fixture.clock.pendingSleepCount == 0)
+    }
+
+    /// The normal Gateway service sink preserves an unsent callback for an explicit claim until its original cutoff.
+    /// - Throws: Unexpected interaction, admission or fixture failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func normalServiceLocalRefusalLeavesPending() async throws {
+        let fixture = try BridgeFixture(initialSteps: [{ _ in
+            Issue.record("Locally refused normal callback reached HTTP")
+            return HTTPResponse(status: 204)
+        }], initialPolicy: .init(maximumQueuedBytes: 0, maximumQueuedBytesPerIdentity: 0))
+        let interaction = try Interaction(data: Data(BridgeFixture.interactionJSON().utf8))
+        let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
+            clock: InteractionClock(fixture.clock), sink: fixture.services.responseSink(for: interaction),
+            admission: fixture.admission)
+        await #expect(throws: RateLimitFailure.queueFull) { try await responder.deferResponse() }
+        #expect(await responder.snapshot() == .pending)
+        #expect(await fixture.initialHTTP.executionCount == 0)
+        #expect(await fixture.admission.snapshot().activeCount == 0)
+        try fixture.clock.advance(by: .seconds(3))
+        #expect(await responder.snapshot() == .expired)
+        await fixture.initialRates.close()
+    }
+
+    /// A complete rate rejection cannot authorize replay after the normal service's second wire attempt is lost.
+    /// - Throws: Unexpected rate, callback or fixture failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func normalServiceSecondWriteLossStaysIndeterminate() async throws {
+        let fixture = try BridgeFixture(initialSteps: [
+            { _ in try BridgeFixture.response(#"{"retry_after":1,"global":false}"#, status: 429) },
+            { _ in throw DiscordError.transport(.disconnected) }
+        ], initialRetryPolicy: .init(maximumAttempts: 2))
+        let interaction = try Interaction(data: Data(BridgeFixture.interactionJSON().utf8))
+        let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
+            clock: InteractionClock(fixture.clock), sink: fixture.services.responseSink(for: interaction),
+            admission: fixture.admission)
+        let owner = Task { try await responder.deferResponse() }
+        do {
+            var parked = false
+            for _ in 0..<10_000 {
+                if await fixture.initialRates.snapshot().parkedAttemptCount == 1 { parked = true; break }
+                await Task.yield()
+            }
+            guard parked else { throw TestSupportFailure.scripted("Normal callback retry did not park") }
+            try fixture.clock.advance(by: .seconds(1))
+            await #expect(throws: DiscordError.unknownMutationOutcome(.connectionLostAfterSubmission)) {
+                try await owner.value
+            }
+            #expect(await responder.snapshot() == .indeterminate)
+            #expect(await fixture.initialHTTP.executionCount == 2)
+            await #expect(throws: InteractionLifecycleError.indeterminateAcknowledgement) {
+                try await responder.deferResponse()
+            }
+            #expect(await fixture.initialHTTP.executionCount == 2)
+            #expect(await fixture.initialRates.snapshot().activeCount == 0)
+            #expect(await fixture.admission.snapshot().activeCount == 0)
+            #expect(fixture.clock.pendingSleepCount == 0)
+        } catch {
+            owner.cancel()
+            _ = await owner.result
+            await fixture.initialRates.close()
+            throw error
+        }
+        await fixture.initialRates.close()
     }
 
     /// Clock-independent generic service injection preserves ordinary bot authentication; invalid

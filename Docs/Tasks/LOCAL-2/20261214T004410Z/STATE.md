@@ -295,3 +295,10 @@ authorized implementation step. Preserve this branch and worktree for the
 remaining Phase 2 tasks and independent checkpoint review. No Phase 3, tracker,
 provider, push, integration, publication, deployment, consumer or release work
 is included in this local handoff.
+
+The T05 follow-up adds normal `BotServiceAdapter.responseSink` refusal and
+second-write-loss controls after independent inspection of the sealed T05
+commit. Its [corrective receipt](EVIDENCE.md#t05-normal-gateway-adapter-coverage-correction)
+records the passing 44-test selector and the T06 test compilation setup repair.
+T06 remains the next implementation step; this coverage correction does not
+advance the phase gate.
