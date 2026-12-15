@@ -9,6 +9,22 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 5 T18–T22 and the manager-to-media failure/next-guild integration have
+complete **local offline** regression coverage at clean tested
+`981e2abc690d6916e04eef76597b071a942abae6` against approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Native and default macOS
+Swift 6.4.2 graphs each passed **3,088 executed test leaves/10,318 cases**
+across 45 disjoint, structured-event-reconciled partitions. Two predeclared
+MLS++/libdave oracle leaves remain opt-in exclusions. All six Phase 5
+selectors, the integration leaf and nine earlier preservation selectors map
+to passed leaves in both complete inventories. Strict DocC built 36 modules
+at the unchanged T22 product; examples, Python/Node helpers, source preflight,
+copyright and offline Knowledge Base links passed as scoped in the
+[Phase 5 combined gate](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-5-exit-gate--complete-local-qualification).
+Fresh independent read-only review of the sealed records descendant is next.
+Device, real audio, independent interoperability, hosted CI, live-provider,
+consumer and release qualification remain open.
+
 Phase 5 T20 product `6e070cd59f3e67dc2856eeae4231d2cd8e137a3b`
 keeps Voice heartbeat ACKs moving during bounded UDP discovery and frees
 partial UDP ownership before fresh Identify. The named pre-fix native
@@ -19,8 +35,9 @@ T19b authorization controls also passed. Fresh strict DocC merged 36 public
 modules, examples passed 32 listings, and offline Knowledge Base verification
 at the exact product SHA found zero link warnings. The exact combined native
 selector and one default VoiceSession run were interrupted after helper stalls
-without a failing assertion. They remain required at the full Phase 5 gate;
-local device, real-audio, interoperability, hosted and live-provider acceptance
+without a failing assertion. Those were incomplete T20-checkpoint attempts;
+the complete partitioned Phase 5 gate above now covers their test leaves.
+Local device, real-audio, interoperability, hosted and live-provider acceptance
 is not established. [T20 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-5-t20--bounded-voice-control-intake-and-udp-retry)
 
 Phase 4 T15–T17 product `60201b32ccc68bd355c9ae21328494d69aa7651f`
@@ -46,9 +63,10 @@ then passed a fresh strict 36-module DocC build with rendered abstracts for
 `httpReadClosed` and `httpReadCapacityExceeded`.
 The [Phase 4 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-checkpoint--combined-local-qualification)
 names exact commands, receipts, scope and limits. Independent review of sealed
-`bcb8832` required three documentation repairs; the repaired candidate awaits
-fresh exact-SHA review. The [repair evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-review-repair--documentation-and-provenance)
-records the new local checks. Hosted, Linux/device, external-store, live
+`bcb8832` required three documentation repairs; the repaired
+`dbaf225b69c097a782389501034c8ab083990e55` was independently accepted
+in a later Git-common receipt. The [repair evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-4-review-repair--documentation-and-provenance)
+records the local checks. Hosted, Linux/device, external-store, live
 Discord, sustained, consumer and release qualification remain open.
 
 The independent Phase 3 review of `81252f5c0d4549b05201d6b5546f4017179df562`

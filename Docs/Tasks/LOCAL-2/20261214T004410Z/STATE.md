@@ -945,3 +945,50 @@ selectors and structured event reconciliation; do not count a partial run as
 green. Seal the exact Phase 5 candidate and request fresh independent
 read-only `discordkit-review` against approved `ba8fbca7` without
 self-acceptance. Stop there; do not begin Phase 6.
+
+## Phase 5 complete local gate and review request
+
+After clean T22 records tip `244156ef43fcf4f74c71ee0ac9f208fadcc8970d`,
+the implementation coordinator reproduced two FIFO-sensitive assertions in
+the complete regression inventory and repaired only their scripted test
+barriers. Explicit-path test commits `62b927a61c190a2e3cfc7adf42fd78197a217596`
+and `981e2abc690d6916e04eef76597b071a942abae6` changed
+`BoundedVoiceProposalTests.swift` and `VoiceSessionTests.swift` respectively.
+No product executable source, DocC, manifest, resolved dependency or CI
+configuration changed after T22 product `ca0ee64a`.
+
+The complete Phase 5 local gate tested clean `impl/LOCAL2` at
+`981e2abc690d6916e04eef76597b071a942abae6`, tree
+`60286e6ee2edfacc9c8d27f3c72d8bca6262c60d`. Native and default Swift
+graphs built with pinned resolution on macOS arm64, Apple Swift 6.4.2/Xcode
+27.2. Each variant discovered the same 3,090 test leaves in 34 modules and
+passed 3,088 leaves/10,318 parameterized cases through 45 disjoint local
+partitions with structured Swift Testing event reconciliation. The only two
+excluded leaves are predeclared, opt-in MLS++/libdave interoperability oracles.
+The [combined gate](EVIDENCE.md#phase-5-exit-gate--complete-local-qualification)
+maps every T18–T22 acceptance suite, the manager-to-media failure/next-guild
+integration and nine earlier preservation selectors to passed leaves in both
+variants. A separate read-only receipt audit rehashed binaries and artifacts,
+revalidated all 90 partition results and found no discrepancy. Earlier
+monolithic helper stalls and failed fixture cohorts remain separately retained;
+none was relabeled as a pass.
+
+Fresh strict DocC on the T22 product emitted 36 public modules; the only
+intervening changes to this tested tip are task records and Swift fixtures.
+Examples, Python/Node helper checks, source preflight, copyright, offline
+Knowledge Base links and whitespace/pin checks passed with the exact revisions
+and limits in EVIDENCE. The standard `main` checkout remains clean at approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`.
+
+This documentation/status commit is a descendant of the tested tree. Its
+exact sealed SHA/tree and full-SHA offline link read-back belong in the
+post-commit Git-common Phase 5 handoff. Retain clean `impl/LOCAL2` and its
+phase ref for **fresh independent read-only `discordkit-review` against the
+approved base**; the implementation coordinator does not self-accept it.
+The compatible worktree/native/default build roots and the verified Git-common
+private receipt archive remain owned for review or authorized rework, with
+cleanup after review acceptance or the next authorized stage and an ownership
+recheck. Local device, real-audio, independent interoperability, hosted,
+live-provider, sustained, consumer and release qualification remain open.
+No tracker, provider, push, integration, publication, deployment or Phase 6
+operation was performed. Stop at the review gate.

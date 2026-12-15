@@ -169,6 +169,9 @@ copyright:end -->
   and reconnect. Omitted versions use the requested v8 protocol. Malformed or
   incompatible versions close the session before the affected socket sends
   Identify, Resume or a heartbeat. [Failure diagnostics and recovery](VoiceSessions.md#diagnose-a-rejected-hello)
+- Retire a managed Voice guild when its run ends, joining physical cleanup and
+  issuing at most one applicable leave before freeing its slot for another
+  guild. [Supervised voice sessions](VoiceSessions.md#construction-and-account-ownership)
 - Publish Voice media readiness only after the current socket's Speaking write
   and media gates complete. Explicit Speaking off survives membership renewal
   and Resume; premature playback returns `unavailable` without closing a

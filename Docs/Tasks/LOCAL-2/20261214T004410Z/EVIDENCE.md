@@ -3492,3 +3492,169 @@ task-local sandbox cache were released after rendered evidence was checked;
 compact logs remain. Standard `main`, earlier receipts and unrelated work were
 untouched. No tracker, provider, push, branch integration, publication,
 deployment, consumer, release or Phase 6 work occurred.
+
+## Phase 5 exit gate — complete local qualification
+
+The accepted Phase 4 entry was `dbaf225b69c097a782389501034c8ab083990e55`
+against approved base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`;
+its post-commit independent acceptance is in the Git-common Phase 4 receipt.
+T18–T22 source, tests and same-phase documentation were committed in plan order.
+The T22 product is `ca0ee64a02f425e074a0218f2deedb45afee7bf1`.
+The final local regression tested clean `impl/LOCAL2` at
+`981e2abc690d6916e04eef76597b071a942abae6`, tree
+`60286e6ee2edfacc9c8d27f3c72d8bca6262c60d`. The intervening
+`ca0ee64..981e2ab` diff contains only T22 task records and two Swift test
+fixture repairs; no executable product, manifest, pin or DocC input changed.
+
+**Fixture qualification repairs.** A complete native module group at T22
+records tip `244156e` reproduced a DAVE proposal test that sampled opcode 28
+after a socket read rather than after T20's FIFO worker completed. Test-only
+`62b927a61c190a2e3cfc7adf42fd78197a217596` added an output-effect gate;
+the named test and its complete 483-leaf native group then passed. A later
+native Voice cohort at `62b927a` reproduced premature membership/logging
+assertions and a manual-clock PCM membership timeout after read-entry gates.
+Test-only `981e2abc690d6916e04eef76597b071a942abae6` waits for actual
+backend authorization, final logging and registered playback sleeps. Both
+previously failing four-leaf cohorts passed with structured reconciliation.
+The unsuccessful cohort logs and all repair runs are retained as diagnostic
+history, separate from the final clean-source passes. Early scratch-runner
+plans were likewise retained after a SwiftPM stderr warning corrupted a
+combined discovery stream and an exact-leaf filter initially omitted the raw
+event ID's source-location suffix; planning was corrected and a one-leaf event
+stream proved the final filter before the complete runs.
+
+**Execution contract and complete regressions.** Local macOS 27.2.1 arm64,
+Xcode 27.2 (`27B52`), Apple Swift 6.4.2 and macOS SDK 27.2 were observed.
+The exact clean-source build commands, run serially with two compiler jobs and
+the existing compatible scratch roots, were:
+
+```bash
+swift build --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --build-tests --scratch-path /private/tmp/local2-t10-native-green-build
+swift build --force-resolved-versions --jobs 2 --build-tests --scratch-path /private/tmp/local2-t12-default-build
+```
+
+Both exited `0`. Their final logs are
+`/private/tmp/local2-p5-gate-final-native-build.log` SHA-256
+`613914a78c8a9b1a1b9c8e03ef8bcf66a6e3c6e7b637817e9ab2e3a76113c4e4`
+and `/private/tmp/local2-p5-gate-final-default-build.log` SHA-256
+`38805f381b7189c748f0fb37bd8716505abe8ea17cd18018a1a9566f7a33e760`.
+Their source/binary graph receipts are SHA-256
+`62ad1393fff6dbaf5dccb5997f98aa0df9fbb3a6d57cf07dcd8e5b69aba5587f`
+and `d06b9e8bf387cc903d93f952a87201e5ae04b8293b433ecb403b2d9205aa14fd`.
+The native root bundle and all 34 default module binaries were hashed before
+and after testing; the manifests and resolved pins were unchanged.
+
+The complete suites used a local, temporary partition runner rather than
+counting any earlier interrupted monolithic helper as green. Its exact script
+SHA-256 is `88dee76a5d3bc9a9f6956d9f8bbc76c6224dcbd9017fe83d2044900026646015`.
+For each variant the runner invoked `plan`, then `run`, with these arguments:
+
+```bash
+python3 /private/tmp/local2_phase5_partition_runner.py plan --repository /Users/carsonrau/.codex/worktrees/impl/LOCAL2/DiscordKit --variant native --graph-root /private/tmp/local2-t10-native-green-build --graph-receipt /private/tmp/local2-p5-gate-final-native-graph.json --output /private/tmp/local2-p5-gate-final-native-partition4 --voice-cohort-size 4
+python3 /private/tmp/local2_phase5_partition_runner.py run --repository /Users/carsonrau/.codex/worktrees/impl/LOCAL2/DiscordKit --variant native --graph-root /private/tmp/local2-t10-native-green-build --graph-receipt /private/tmp/local2-p5-gate-final-native-graph.json --output /private/tmp/local2-p5-gate-final-native-partition4 --voice-cohort-size 4
+python3 /private/tmp/local2_phase5_partition_runner.py plan --repository /Users/carsonrau/.codex/worktrees/impl/LOCAL2/DiscordKit --variant default --graph-root /private/tmp/local2-t12-default-build --graph-receipt /private/tmp/local2-p5-gate-final-default-graph.json --output /private/tmp/local2-p5-gate-final-default-partition4 --voice-cohort-size 4
+python3 /private/tmp/local2_phase5_partition_runner.py run --repository /Users/carsonrau/.codex/worktrees/impl/LOCAL2/DiscordKit --variant default --graph-root /private/tmp/local2-t12-default-build --graph-receipt /private/tmp/local2-p5-gate-final-default-graph.json --output /private/tmp/local2-p5-gate-final-default-partition4 --voice-cohort-size 4
+```
+
+`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and their lowercase forms pointed to
+`http://127.0.0.1:9`; `NO_PROXY`/`no_proxy` allowed local loopback only.
+`swift test list --skip-build` discovered the same **3,090 exact leaves in 34
+modules** for both variants. Each plan assigned four disjoint whole-module
+groups and 41 four-or-fewer-leaf `DiscordVoiceTests` cohorts. Every child argv,
+exit, bounded log, Swift Testing 6.4 JSON event stream and exact-leaf result
+was retained. `test_results.reconcile` and `validate_result` rejected missing,
+duplicate, failed or skipped active leaves. Both native and default runs exited
+`0` and independently reconciled **3,088 passed leaves, 10,318 parameterized
+cases and two predeclared opt-in MLS oracle exclusions** across 45 partitions,
+with no missing or duplicate leaf. Native used 45 complete run boundaries;
+default SwiftPM emitted 1,530 per-module/per-cohort run boundaries, all
+reconciled. The exclusions require separately supplied MLS++ and libdave
+oracles and are not interoperability qualification. Native/default final
+aggregate SHA-256 values are
+`9e426f883730d9bd26eebd448ee3457cf6b668ca815bff9a7e36e936347825a9`
+and `8bf35dfd8366119672c82e0134d65be1975aa54557b5101a8caf7e017cce75ce`.
+Their frozen plan SHA-256 values are
+`cab82896b899e5edfe6ea1735c407691a6112ee1b50a887b7db6c103d50ed575`
+and `adabd005536f2d2d5d8050fb2917605310bed6fbf99fbbf2571b14208a60b312`.
+
+The final selector mapping is retained in the Git-common private receipt as
+`local2-p5-gate-final-coverage.json`, SHA-256
+`f3784aa5afa41aec76a95c0c4f967fa200cef9b6427ba9409d29bc5a6dc51f4b`.
+These are overlapping subsets of the two complete suites; counts below are
+coverage, not additional tests:
+
+| Required acceptance or preservation | Passing leaves | Cases per variant |
+| --- | ---: | ---: |
+| T18 / AC-R15 | 28 | 39 |
+| T19 / AC-R16 | 116 | 199 |
+| T19b / AC-Q04 | 77 | 123 |
+| T20 / AC-R17 | 91 | 201 |
+| T21 / AC-R18 | 103 | 157 |
+| T22 / AC-R19 | 102 | 161 |
+| Manager-to-media failure / next guild | 1 | 1 |
+| T03 preservation | 94 | 175 |
+| T07 preservation | 35 | 50 |
+| T08 preservation | 80 | 198 |
+| T10 preservation | 48 | 123 |
+| T10b preservation | 27 | 47 |
+| T11 preservation | 87 | 125 |
+| T12 preservation | 39 | 64 |
+| T13 preservation | 50 | 82 |
+| T14 preservation | 51 | 63 |
+
+An independent read-only receipt check rehashed the native bundle, all 34
+default module binaries and all 135 retained log/event/result artifacts per
+variant, revalidated every 45-partition result and reproduced representative
+event reconciliation. It found the same source SHA/tree, unchanged 28 pinned
+resolution files, exact inventory union and selector coverage with no
+discrepancy. This is evidence integrity, not independent code acceptance.
+
+**Documentation, hygiene and limits.** T22's exact product SHA
+`ca0ee64a02f425e074a0218f2deedb45afee7bf1` had fresh symbol graphs and
+strict DocC conversion/merge of **36 public modules**, with rendered new
+receive-history property, initializer and MediaAndPlayout guide checked.
+The only descendants to tested `981e2ab` changed task records and two test
+fixtures, so that product DocC evidence still covers the authored API/guide.
+`python3 Tools/ci/preflight.py source` passed 12 components/34 declared root
+targets and 32 documentation example listings at tested `981e2ab`.
+`python3 Scripts/sync_copyright.py --root .` passed 202 inline and 4,468
+central/independent notices. Offline Knowledge Base verification at full
+`981e2abc690d6916e04eef76597b071a942abae6` passed 30 sources/40 pages
+with zero link warnings. The CI Python helper suite passed **749 tests/eight
+skips** with host process visibility and closed-loopback proxies; Node passed
+**38 tests**. Those helpers ran at T22 records tip `244156e`, before the two
+Swift test-only repairs; no Python, Node, product source or guide changed in
+the intervening diff. An initial sandboxed Python run had two process-cleanup
+`groupState: unknown` failures because process inspection was denied; the
+authorized visible rerun passed and is the qualifying result. Printed release
+and provider-looking lines in those Python logs are mocked fixtures.
+
+`git diff --check` on the complete accepted-entry-to-tested diff passed;
+the 34 changed paths are limited to the planned Voice/DAVE source, tests,
+Docs/DocC and LOCAL-2 records. `Package.swift`, `Package.resolved` and
+`.air/project.json` did not change. The standard `main` checkout remained
+clean at approved `ba8fbca7`. Internal read-only complete-diff skims found
+no confirmed cross-task blocker; they are not the requested fresh independent
+`discordkit-review`. This gate establishes local macOS offline behavior only:
+device, real audio, independent interoperability, hosted CI, live provider,
+sustained, consumer and release qualification remain open. Phase 6 was not
+started, and no tracker, provider, push, integration, publication or deployment
+operation occurred.
+
+The verified Git-common private archive at
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase5-receipts/`
+contains **775** task/gate log, event, result and helper artifacts (130,490,267
+raw bytes; 14,179,949 compressed bytes). Every member was decompressed and
+SHA-256 checked against its manifest, then the copied archive and manifest
+were hashed again from Git-common storage. Archive SHA-256 is
+`5d536d6f329821f2ad1a740e928d3718dfce55cbf69b631c8cd81ba0d7b7f80d`;
+manifest SHA-256 is
+`a929056d2004ffa0b3b40ecdb05c0b170755bce0d38569c6ff9bfc4a29777451`.
+The 4.5 GiB compatible worktree `.build`, 1.8 GiB native scratch and 2.6 GiB
+default scratch remain under the implementation coordinator for independent
+review and possible rework; 267 GiB host space remained free. Their cleanup
+trigger is accepted independent review or the next authorized stage after
+ownership is rechecked. The exact sealed documentation/status descendant SHA
+and full-SHA offline Knowledge Base check belong in the post-commit Git-common
+Phase 5 handoff. Next: request fresh independent read-only `discordkit-review`
+against `ba8fbca7`; do not self-accept or begin Phase 6.
