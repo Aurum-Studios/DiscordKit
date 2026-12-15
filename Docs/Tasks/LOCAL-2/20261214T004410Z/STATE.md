@@ -401,3 +401,18 @@ workspace was opened. A Git-common post-commit handoff records the final
 records-only SHA and exact `discordkit-review` request. Phase 3, tracker,
 provider, push, integration, publication, deployment, consumer and release
 work remain outside this prompt.
+
+## Phase 3 T10 local implementation
+
+The accepted checkpoint-2 predecessor is
+`7e914a7e39b205bfaa3d03b6c7be413114d36b1d`. T10 / AC-R03 product
+`f7e12440d5faa3289c51ff461c542228b61b776c` (tree
+`a7bb00dccb551db374f8d7dd2a1b636a1426f25c`) is locally green on
+both exact-commit native and default five-suite selectors. The
+[control and limits](EVIDENCE.md#phase-3-t10--selected-nio-dial-ownership)
+record the two-winner red witness and 53 passing tests per runner. The
+implementation coordinator handed sole writer ownership in the existing
+`impl/LOCAL2` checkout to the T10b owner after the previous writer and
+validation process stopped. T10b / AC-Q03 is next. Preserve the clean
+implementation lineage and standard `main` at the approved base; later
+Phase 3 tasks and combined gates remain pending.

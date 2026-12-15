@@ -1816,3 +1816,49 @@ physical callback write remain separate qualifications; Gateway retry
 exhaustion cannot prove which earlier transient wire failure caused it.
 Independent exact-SHA review of the complete approved-base-to-candidate diff
 is the next checkpoint, with no Phase 3 or external work under this prompt.
+
+## Phase 3 T10 — selected NIO dial ownership
+
+T10 / AC-R03 started from the accepted clean checkpoint
+`7e914a7e39b205bfaa3d03b6c7be413114d36b1d` (approved base
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`) in the existing
+`impl/LOCAL2` worktree. The red witness used a disposable export of that
+accepted source with only the A/B `selectedChannelOwnsCancellation` control
+added. It held two embedded candidates across a virtual 250 ms stagger.
+The native plan selector
+`swift test --force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel
+--filter 'ConnectionAttemptTests|WebSocketAdapterTests|HTTPAdapterTests'`
+failed as expected: **45 tests in five suites, four issues**. Both A-wins
+and B-wins left a live candidate and missed one native close. The red log
+`/private/tmp/local2-t10-native-red.log` has SHA-256
+`a1404f22815c4937c320d0c82d226f9640f595404e1f3eb0fb608a95004625a5`.
+
+Coherent product commit
+`f7e12440d5faa3289c51ff461c542228b61b776c` (tree
+`a7bb00dccb551db374f8d7dd2a1b636a1426f25c`) owns locked live
+candidate identities, explicit selection and cancellation, and candidate-local
+typed HTTP/upgrade results. The selected WebSocket or HTTP wire closes before
+native closure joins; stale arrivals cannot replace the winner. Embedded
+controls cover both winners, cancellation before/between installs, stale and
+inactive selection, late initialization, losing failures and joined callback
+completion. Existing local WebSocket and HTTP adapter selectors also exercise
+idle receives, upload/close and pool cleanup. Source comments and the NIO
+adapter/transport guides, roadmap and changelog were updated in that commit.
+
+The exact `f7e1244` native and default plan selectors each passed **53 tests
+in five suites, zero issues**, using isolated SwiftPM output. Their logs are
+`/private/tmp/local2-t10-exact-native.log` (SHA-256
+`cd095b5de964e5280f8d06bd88580a9d51d1024fdb4c369c71d0c63c6ccd50a2`)
+and `/private/tmp/local2-t10-exact-default.log` (SHA-256
+`6b2351cf578bb6b8738e4233752ef34067d53c85ea237a7be175ba165c4cd808`).
+Both selected the named two-case winner witness and reported no skipped cases.
+The exact-commit preflight receipts under
+`/private/tmp/local2-t10-exact-preflight/` validated 12 components and 34
+declared root targets (not discovered test leaves) and verified 32 DocC
+example listings. Local macOS arm64, Apple Swift 6.4.2 and Xcode 27.2
+with embedded and loopback peers establish this checkpoint. The pinned NIO
+initializer's earlier pre-initializer interval, hosted/Linux/device execution
+and live outage
+behavior remain unqualified. T10b is next; no Phase 3 combined gate or
+independent review is claimed by this task receipt.
