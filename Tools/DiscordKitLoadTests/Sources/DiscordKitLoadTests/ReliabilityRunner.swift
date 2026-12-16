@@ -21,6 +21,7 @@ import Foundation
 struct ReliabilityProbeResult: Sendable, Equatable {
     let confirmed: Int
     let callbackSends: Int
+    /// Number of nonzero independently sampled owner gauges, not distinct resources.
     let retainedOwners: Int
 }
 
@@ -32,7 +33,7 @@ struct ReliabilityHotProbeResult: Sendable, Equatable {
     let peakPartitionOccupancy: Int
     let occupancyAfterRecovery: Int
     let recovered: Bool
-    let activeAfterClose: Int
+    let rateResidueAfterClose: Int
 }
 
 /// A finite offline runner; incomplete work returns a failed report after joined cleanup.
@@ -76,9 +77,11 @@ struct ReliabilityRunner: Sendable {
 
     /// Drives an actual one-command client, shard, lease, private BotDSL route and typed REST callback.
     /// The finite peer and every owner join before the observable result returns.
+    /// - Parameter retainBudgetDuringCensus: Test-only extra reservation retained while sampling,
+    ///   then released before return to prove that the final census fails closed.
     /// - Returns: Confirmed callback, physical callback send and post-shutdown owner counts.
     /// - Throws: Fixture setup, missing progress, response failure or joined cleanup failure.
-    func probeOnce() async throws -> ReliabilityProbeResult {
+    func probeOnce(retainBudgetDuringCensus: Bool = false) async throws -> ReliabilityProbeResult {
         let clock = ContinuousClock(), peer = ReliabilityHTTPPeer(), socket = ReliabilitySocket()
         let rate = RateLimitCoordinator(clock: clock), initialRate = RateLimitCoordinator(clock: clock)
         let token = try BotToken("reliability-local-only")
@@ -95,6 +98,8 @@ struct ReliabilityRunner: Sendable {
         let budget = try ClientResourceBudget()
         let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 1)
         let hub = GatewayEventHub(configuration: try .init())
+        let acknowledgement = try InteractionAcknowledgementAdmission()
+        let handlers = try GatewayHandlerAuthority(maximumActiveHandlers: 4)
         let client = DiscordClient(token: token,
             configuration: try .init(intents: [], shard: .init(maximumReconnectAttempts: 0,
                 leaseLifetime: .seconds(600))), services: ServiceContext(rest: rest),
@@ -110,10 +115,10 @@ struct ReliabilityRunner: Sendable {
             })]))
         let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9),
             commands: commands, services: services, clock: clock,
-            admission: try InteractionAcknowledgementAdmission())
+            admission: acknowledgement, authority: handlers)
         let events = try EventCompilation.compile(Module(id: "reliability-events") {}, intents: [])
         let runtime = try BotRuntime(client: client, events: events,
-            handlerConfiguration: .init(), interactions: adapter)
+            handlerConfiguration: .init(), handlerAuthority: handlers, interactions: adapter)
         let owner = Task { try await runtime.run() }
         do {
             try await Self.waitFor("Identify") { await socket.didIdentify() }
@@ -133,18 +138,26 @@ struct ReliabilityRunner: Sendable {
         }
         await initialRate.close()
         await rate.close()
+        let heldBudget: UInt64?
+        if retainBudgetDuringCensus {
+            heldBudget = try await budget.reserve(shards: 0, configuration: .init())
+        } else { heldBudget = nil }
         let callbacks = await peer.callbackCount()
         let budgetState = await budget.snapshot()
         let leasesLeft = await leases.retainedLeaseCount()
         let privateQueue = await adapter.progressSnapshot()
         let publicQueue = await hub.snapshot()
+        let clientState = await client.snapshot()
+        let ordinaryRate = await rate.snapshot(), initial = await initialRate.snapshot()
+        let ack = await acknowledgement.snapshot(), handler = await handlers.snapshot()
+        let socketClosed = await socket.isClosed()
+        let residue = Self.ownerResidue(client: clientState, adapter: privateQueue,
+            publicHub: publicQueue, budget: budgetState, rates: [ordinaryRate, initial],
+            acknowledgement: ack, handlers: handler, leases: leasesLeft,
+            sleepers: 0, openSockets: socketClosed ? 0 : 1)
+        if let heldBudget { await budget.release(heldBudget) }
         return ReliabilityProbeResult(confirmed: await progress.confirmed(),
-            callbackSends: callbacks,
-            retainedOwners: budgetState.clients + budgetState.shards + leasesLeft
-                + privateQueue.activeHandlers + privateQueue.initialHandlers
-                + privateQueue.privateBufferedEvents + (privateQueue.privateBufferedBytes > 0 ? 1 : 0)
-                + publicQueue.bufferedEvents + publicQueue.subscriptions
-                + publicQueue.waitingConsumers + ((await socket.isClosed()) ? 0 : 1))
+            callbackSends: callbacks, retainedOwners: residue)
     }
 
     /// Exercises an interim one-shard header-free arm through real admitted callbacks.
@@ -178,6 +191,8 @@ struct ReliabilityRunner: Sendable {
         let budget = try ClientResourceBudget()
         let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 1)
         let hub = GatewayEventHub(configuration: try .init())
+        let acknowledgement = try InteractionAcknowledgementAdmission()
+        let handlers = try GatewayHandlerAuthority(maximumActiveHandlers: 4)
         let client = DiscordClient(token: token,
             configuration: try .init(intents: [], shard: .init(maximumBufferedEvents: ReliabilityPolicy.maximumQueue,
                 maximumReconnectAttempts: 0, leaseLifetime: .seconds(1_300_000))),
@@ -201,11 +216,11 @@ struct ReliabilityRunner: Sendable {
             })]))
         let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9),
             commands: commands, services: services, clock: clock,
-            admission: try InteractionAcknowledgementAdmission(),
+            admission: acknowledgement, authority: handlers,
             maximumPendingInteractions: ReliabilityPolicy.maximumQueue)
         let events = try EventCompilation.compile(Module(id: "reliability-events") {}, intents: [])
         let runtime = try BotRuntime(client: client, events: events,
-            handlerConfiguration: .init(), interactions: adapter)
+            handlerConfiguration: .init(), handlerAuthority: handlers, interactions: adapter)
         let owner = Task { try await runtime.run() }
         let watchdog = Task {
             while !Task.isCancelled {
@@ -269,14 +284,14 @@ struct ReliabilityRunner: Sendable {
         let values = await progress.snapshot(), sends = await peer.sendCounts()
         let final = await client.snapshot(), privateState = await adapter.progressSnapshot()
         let publicState = await hub.snapshot(), budgetState = await budget.snapshot()
-        let scheduler = await initialRate.snapshot()
+        let scheduler = await initialRate.snapshot(), ordinary = await rate.snapshot()
         let retainedLeases = await leases.retainedLeaseCount()
         let socketClosed = await socket.isClosed()
-        let owners = budgetState.clients + budgetState.shards + retainedLeases
-            + privateState.activeHandlers + privateState.initialHandlers
-            + privateState.privateBufferedEvents + publicState.subscriptions
-            + publicState.bufferedEvents + scheduler.activeCount + scheduler.queuedCount
-            + clock.pendingSleepCount + (socketClosed ? 0 : 1)
+        let ack = await acknowledgement.snapshot(), handler = await handlers.snapshot()
+        let owners = Self.ownerResidue(client: final, adapter: privateState,
+            publicHub: publicState, budget: budgetState, rates: [scheduler, ordinary],
+            acknowledgement: ack, handlers: handler, leases: retainedLeases,
+            sleepers: clock.pendingSleepCount, openSockets: socketClosed ? 0 : 1)
         return ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
             deliberatelyBlocked: 0, confirmed: values.completed, definiteRejection: 0,
             definitelyUnsent: 0, expired: 0, uncertain: 0,
@@ -334,11 +349,84 @@ struct ReliabilityRunner: Sendable {
                 peakPartitionOccupancy: peak,
                 occupancyAfterRecovery: final.maximumPartitionOccupancy ?? 0,
                 recovered: sends.botREST == admitted + 1,
-                activeAfterClose: closed.activeCount)
+                rateResidueAfterClose: Self.rateResidue(closed))
         } catch {
             await coordinator.close()
             throw error
         }
+    }
+
+    /// Counts nonzero, independently observed rate ownership gauges after a coordinator joins.
+    /// Learned metadata is retained cache evidence, not an active owner; reserved credits are owners.
+    /// - Parameter sample: Local coordinator sample; nil pin provenance fails closed.
+    /// - Returns: Number of nonzero rate owner gauges.
+    private static func rateResidue(_ sample: SchedulingSnapshot) -> Int {
+        [sample.queuedCount > 0, sample.queuedBytes > 0, sample.activeCount > 0,
+         sample.reservedMetadataCount > 0, sample.orderedOperationsCount > 0,
+         sample.orderedBytes > 0, sample.parkedAttemptCount > 0,
+         sample.pinnedRows.map { $0 > 0 } ?? true].filter { $0 }.count
+    }
+
+    /// Counts each nonzero retained-owner gauge after all production run and close tasks join.
+    /// The scripted HTTP peer has no physical connection pool; optional pool snapshots remain
+    /// unavailable rather than being inferred from rate reservations. A missing admission sample
+    /// is counted as unverified ownership, never as a zero.
+    /// - Parameters:
+    ///   - client: Joined production client and per-shard observation.
+    ///   - adapter: Joined private router, effect and admission observation.
+    ///   - publicHub: Separate public event-hub subscription and queue observation.
+    ///   - budget: Shared client/shard and queue-ceiling reservation ledger.
+    ///   - rates: Every independently owned ordinary, initial or continuation coordinator.
+    ///   - acknowledgement: Explicit initial-response count and encoded-byte authority.
+    ///   - handlers: Shared callback admission count and waiter authority.
+    ///   - leases: Actual retained lease count.
+    ///   - sleepers: Injected clock's retained timer registrations, zero for a real clock.
+    ///   - openSockets: Physical scripted socket owners not yet closed.
+    /// - Returns: Number of nonzero owner gauges; zero is the only clean result.
+    private static func ownerResidue(client: ClientSnapshot, adapter: BotProgressSnapshot,
+        publicHub: GatewayEventHubSnapshot,
+        budget: (clients: Int, shards: Int, rawEvents: Int, rawBytes: Int),
+        rates: [SchedulingSnapshot],
+        acknowledgement: (activeCount: Int, encodedBytes: Int),
+        handlers: GatewayHandlerAuthoritySnapshot, leases: Int, sleepers: Int,
+        openSockets: Int) -> Int {
+        var residue = [
+            client.phase == .discovering || client.phase == .running || client.phase == .stopping,
+            client.rawBufferedEvents > 0, client.rawBufferedBytes > 0,
+            client.orderedBufferedEvents > 0, client.orderedBufferedBytes > 0,
+            adapter.privateBufferedEvents > 0, adapter.privateBufferedBytes > 0,
+            adapter.privateSubscriptions > 0,
+            adapter.activeHandlers > 0, adapter.initialHandlers > 0,
+            adapter.activeEffects > 0,
+            publicHub.subscriptions > 0, publicHub.bufferedEvents > 0,
+            publicHub.bufferedBytes > 0, publicHub.waitingConsumers > 0,
+            budget.clients > 0, budget.shards > 0,
+            budget.rawEvents > 0, budget.rawBytes > 0,
+            acknowledgement.activeCount > 0, acknowledgement.encodedBytes > 0,
+            handlers.activeHandlers > 0, handlers.waitingHandlers > 0,
+            leases > 0, sleepers > 0, openSockets > 0
+        ].filter { $0 }.count
+        if let admission = adapter.admission {
+            residue += [admission.queued > 0, (admission.preResponseActive ?? 0) > 0,
+                (admission.postResponseActive ?? 0) > 0,
+                (admission.sharedHeld ?? 0) > 0, (admission.sharedWaiting ?? 0) > 0,
+                admission.refusalActive > 0].filter { $0 }.count
+        } else { residue += 1 }
+        for shard in client.shards {
+            residue += [shard.phase != .stopped && shard.phase != .disconnected,
+                shard.bufferedEvents > 0, shard.bufferedBytes > 0,
+                shard.pendingRequests > 0, shard.reservedRequestKeys > 0,
+                shard.submittedRequestKeys > 0, shard.pendingHeartbeatACKAge != nil,
+                shard.renewalStage != .idle,
+                shard.closeStartedAt != nil && shard.closeJoinedAt == nil].filter { $0 }.count
+        }
+        for rate in rates { residue += rateResidue(rate) }
+        for pool in [adapter.ordinaryPool, adapter.initialPool, adapter.continuationPool] {
+            if let pool {
+                residue += [pool.activeConnections > 0, pool.idleConnections > 0].filter { $0 }.count
+            }
+        }
+        return residue
     }
 
     /// Derives one stable opaque rate identity from this synthetic token's bounded ID.

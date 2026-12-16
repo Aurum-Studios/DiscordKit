@@ -47,6 +47,16 @@ struct ReliabilityHarnessTests {
         #expect(result.retainedOwners == 0)
     }
 
+    /// A deliberately retained real budget reservation makes the joined-owner census nonzero.
+    /// The control releases its reservation after sampling so the fixture itself still joins.
+    /// - Throws: Missing budget admission or a false clean census.
+    @Test func heldClientBudgetCannotLookClean() async throws {
+        let result = try await ReliabilityRunner().probeOnce(retainBudgetDuringCensus: true)
+        #expect(result.confirmed == 1)
+        #expect(result.callbackSends == 1)
+        #expect(result.retainedOwners == 1)
+    }
+
     /// Cancellation before or after one waiter registers leaves no retained completion owner.
     /// - Throws: A missing cancellation or a duplicate/parked waiter after completion.
     @Test func ordinalWaiterCancellationJoins() async throws {
@@ -99,6 +109,6 @@ struct ReliabilityHarnessTests {
         #expect(result.occupancyAfterRecovery == 6)
         #expect(result.recovered)
         #expect(result.peerSends == 4)
-        #expect(result.activeAfterClose == 0)
+        #expect(result.rateResidueAfterClose == 0)
     }
 }
