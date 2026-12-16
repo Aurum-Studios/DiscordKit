@@ -90,6 +90,30 @@ class ConsumerTests(unittest.TestCase):
                              (0, 1, 0))
             self.assertEqual(old["sources"], new["sources"])
 
+    def test_shipped_initializer_fixture_failure_blocks_either_receipt(self):
+        """A failed external legacy constructor cannot produce a shipped or candidate receipt."""
+        with tempfile.TemporaryDirectory() as temporary:
+            package = Path(temporary) / "DiscordKit"
+            debug = package / ".build/debug"
+            debug.mkdir(parents=True)
+            (package / "Package.resolved").write_bytes(b"lock")
+            commands = {"swiftCommands": {"tests": {
+                "moduleName": "DiscordBotDSLTests", "objects": [], "executable": "swiftc",
+                "otherArguments": ["-target", "test"]}}}
+            (debug / "description.json").write_text(json.dumps(commands))
+            output = package / "receipts"
+            for side in ("shipped", "candidate"):
+                first = (subprocess.CompletedProcess([], 0, "", "") if side == "shipped" else
+                         subprocess.CompletedProcess([], 1, "", "error: switch must be exhaustive\n"
+                             "note: add missing case: '.audio'"))
+                failed = subprocess.CompletedProcess([], 1, "", "error: legacy init unavailable")
+                with self.subTest(side=side), patch("subprocess.check_output", return_value="Swift 6.4.2"), \
+                        patch("subprocess.run", side_effect=[first, failed]) as compiler, \
+                        patch("builtins.print"), self.assertRaisesRegex(ValueError, "legacy init unavailable"):
+                    matrix(side, package, output, "a" * 40)
+                self.assertEqual(compiler.call_args_list[1].args[0][-1], "GatewayInitializer.swift")
+                self.assertFalse((output / f"{side}.json").exists())
+
     def test_shipped_baseline_is_required(self):
         """A prior pre-1.0 comparison cannot stand in for the shipped 1.1.69 contract."""
         baseline = {"schemaVersion": 1, "version": "1.1.69", "platform": {"architecture": "arm64"},
