@@ -1572,6 +1572,11 @@ class CandidateAuditChecks(unittest.TestCase):
                                        "# skipped 1": "# skipped 0",
                                        "# pass 1": "# pass 2"}[replacement])] = replacement
                 audit.candidate_audit.validate_tap_summary(changed, tap_leaves)
+        for extra in ("# fail 1", "# skipped 1", "# pass 2", "1..3"):
+            with self.subTest(tap_extra=extra), self.assertRaisesRegex(
+                    ValueError, "candidateTestInventory"):
+                audit.candidate_audit.validate_tap_summary(
+                    tap + [extra], tap_leaves)
         structured_job = {"id": "root-native", "runner": "swift-structured-gate",
                           "selectedTestIDs": self.test_ids,
                           "passedTestIDs": [self.test_id],

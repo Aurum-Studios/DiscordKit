@@ -1287,18 +1287,19 @@ def validate_tap_summary(lines, leaves):
     """Require one flat complete TAP population with no failed or skipped test."""
     ok = [re.fullmatch(r"ok ([1-9][0-9]*) - (.+)", line)
           for line in lines if line.startswith("ok ")]
+    summary = [line for line in lines if re.match(
+        r"^# (?:tests|pass|fail|cancelled|skipped|todo)(?:\s|$)", line)]
+    expected_summary = ["# tests " + str(len(leaves)),
+                        "# pass " + str(len(leaves)), "# fail 0",
+                        "# cancelled 0", "# skipped 0", "# todo 0"]
+    plans = [line for line in lines if line.startswith("1..")]
     require(len(ok) == len(leaves) and all(item is not None for item in ok) and
             [int(item.group(1)) for item in ok] == list(range(1, len(leaves) + 1)) and
             sorted(item.group(2) for item in ok) ==
                 sorted(leaf["displayName"] for leaf in leaves) and
             not any(line.startswith("not ok ") for line in lines) and
-            lines.count("1.." + str(len(leaves))) == 1 and
-            lines.count("# tests " + str(len(leaves))) == 1 and
-            lines.count("# pass " + str(len(leaves))) == 1 and
-            lines.count("# fail 0") == 1 and
-            lines.count("# cancelled 0") == 1 and
-            lines.count("# skipped 0") == 1 and
-            lines.count("# todo 0") == 1,
+            plans == ["1.." + str(len(leaves))] and
+            summary == expected_summary,
             "candidateTestInventory")
 
 
