@@ -90,6 +90,7 @@ struct ReliabilityRunner: Sendable {
     private let identityProvider: @Sendable (Bool) throws -> ReliabilityIdentity
     private let durationSchedule: ReliabilityDurationSchedule?
     private let durationRunner: ReliabilityDurationRunner
+    private let roundsQuiescence: Duration
 
     /// Binds exact identity capture and optional short real-clock fixture dependencies.
     /// - Parameters:
@@ -98,13 +99,17 @@ struct ReliabilityRunner: Sendable {
     ///   - durationSchedule: Optional diagnostic schedule; nil selects the fixed seven-day
     ///     cadence or a bounded proportional short-run diagnostic schedule.
     ///   - durationRunner: One persistent runtime builder; tests can observe its hold boundary.
+    ///   - roundsQuiescence: Actual no-work process pause after seven joined finite arms;
+    ///     default two seconds. Short injected values are only negative controls.
     init(identityProvider: @escaping @Sendable (Bool) throws -> ReliabilityIdentity = {
         try ReliabilityIdentity.capture(requireExplicitCompiler: $0)
     }, durationSchedule: ReliabilityDurationSchedule? = nil,
-       durationRunner: ReliabilityDurationRunner = .init()) {
+       durationRunner: ReliabilityDurationRunner = .init(),
+       roundsQuiescence: Duration = .seconds(2)) {
         self.identityProvider = identityProvider
         self.durationSchedule = durationSchedule
         self.durationRunner = durationRunner
+        self.roundsQuiescence = roundsQuiescence
     }
 
     /// Admits a finite profile and preserves every joined row on failure or cancellation.
@@ -158,7 +163,7 @@ struct ReliabilityRunner: Sendable {
             }
             let started = ContinuousClock.now
             checkpoints.append(Self.checkpoint(phase: .start, completed: 0, wall: .zero,
-                owners: 0, queued: 0, metadata: 0))
+                owners: 0, queued: 0, metadata: nil))
             for (index, id) in ReliabilityArmID.allCases.enumerated() {
                 try Task.checkCancellation()
                 activeStage = "arm.\(id.rawValue)"
@@ -169,7 +174,6 @@ struct ReliabilityRunner: Sendable {
                 }
                 let phase: ReliabilityCheckpointPhase = switch index {
                 case 0..<7: .steady
-                case 7: .quiescence
                 default: .recovery
                 }
                 checkpoints.append(Self.checkpoint(phase: phase, completed: (index + 1) * rounds,
@@ -179,6 +183,33 @@ struct ReliabilityRunner: Sendable {
                 Self.summary(stage: activeStage, completed: (index + 1) * rounds,
                     owners: result.arm.ownersAfterStop,
                     observedQueueAgeMilliseconds: result.observedQueueAgeMilliseconds)
+                if index == 6 {
+                    // The seventh arm has returned from joined Stop. All local rate
+                    // authorities and socket rings were closed and its owner/queue
+                    // census is zero; no fixture owns a task across this real pause.
+                    // No live rate authority remains available to sample at either
+                    // idle boundary. Nil preserves that unavailable provenance.
+                    activeStage = "quiescence"
+                    let completedBefore = arms.count * rounds
+                    checkpoints.append(Self.checkpoint(phase: .quiescence,
+                        completed: completedBefore,
+                        wall: started.duration(to: ContinuousClock.now),
+                        owners: result.arm.ownersAfterStop,
+                        queued: result.queuedAfterStop, metadata: nil))
+                    Self.summary(stage: "quiescence.start", completed: completedBefore,
+                        owners: result.arm.ownersAfterStop)
+                    try await Task.sleep(for: roundsQuiescence)
+                    guard arms.count * rounds == completedBefore else {
+                        throw LoadFailure.unexpectedResponse
+                    }
+                    checkpoints.append(Self.checkpoint(phase: .quiescence,
+                        completed: completedBefore,
+                        wall: started.duration(to: ContinuousClock.now),
+                        owners: result.arm.ownersAfterStop,
+                        queued: result.queuedAfterStop, metadata: nil))
+                    Self.summary(stage: "quiescence.end", completed: completedBefore,
+                        owners: result.arm.ownersAfterStop)
+                }
             }
             guard arms.allSatisfy({ $0.ownersAfterStop == 0 }),
                   weeks.allSatisfy({ $0.ownersAfterStop == 0 }) else {
@@ -186,11 +217,11 @@ struct ReliabilityRunner: Sendable {
             }
             measuredOwners = 0
             // Every fixture's rate authority is local, closed, and returned before this
-            // final process sample; no run-owned metadata store survives the joined chain.
+            // final process sample; no live authority is available for a row read.
             checkpoints.append(Self.checkpoint(phase: .final,
                 completed: ReliabilityArmID.allCases.count * rounds,
                 wall: started.duration(to: ContinuousClock.now),
-                owners: 0, queued: 0, metadata: 0))
+                owners: 0, queued: 0, metadata: nil))
             plateau = Self.classifyPlateau(checkpoints)
             guard try identityProvider(false) == identity else {
                 throw LoadFailure.unexpectedResponse
@@ -331,10 +362,11 @@ struct ReliabilityRunner: Sendable {
     ///     separate week/fault warm-up precedes that start but remains in this process identity.
     ///   - owners: Joined live-owner census from the completed arm.
     ///   - queued: Final queue owners from the completed arm.
-    ///   - metadata: Final retained rate rows sampled before its authorities are released.
+    ///   - metadata: Final rows sampled from a joined arm authority, or nil when
+    ///     no live store exists at the start, idle or final process boundary.
     /// - Returns: One bounded process and authority observation.
     private static func checkpoint(phase: ReliabilityCheckpointPhase, completed: Int,
-        wall: Duration, owners: Int, queued: Int, metadata: Int) -> ReliabilityCheckpoint {
+        wall: Duration, owners: Int, queued: Int, metadata: Int?) -> ReliabilityCheckpoint {
         let process = ProcessSample.capture(), parts = wall.components
         let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
         // rusage and task_info are sequential; the later live RSS can be larger
@@ -354,7 +386,7 @@ struct ReliabilityRunner: Sendable {
     private static func classifyPlateau(_ checkpoints: [ReliabilityCheckpoint])
         -> ReliabilityPlateauEvidence {
         guard let warm = checkpoints.last(where: { $0.phase == .steady }),
-              let quietIndex = checkpoints.firstIndex(where: { $0.phase == .quiescence }) else {
+              let quietIndex = checkpoints.lastIndex(where: { $0.phase == .quiescence }) else {
             return .unavailable
         }
         let quiet = checkpoints[quietIndex]

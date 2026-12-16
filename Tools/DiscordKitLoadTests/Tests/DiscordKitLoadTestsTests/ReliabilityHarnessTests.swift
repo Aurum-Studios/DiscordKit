@@ -178,7 +178,7 @@ struct ReliabilityHarnessTests {
         #expect(report.arms.count == 9)
         #expect(report.weeks.count == 2)
         #expect(report.faults.count == 8)
-        #expect(report.checkpoints.count == 10)
+        #expect(report.checkpoints.count == 12)
         try report.validateStructure()
         #expect(throws: ReliabilityValidationFailure.self) { try report.validate() }
     }
@@ -200,7 +200,35 @@ struct ReliabilityHarnessTests {
         #expect(report.faults.count == 8)
         #expect(report.checkpoints.last?.completedEligibleOperations == 210)
         #expect(report.finalOwners == 0)
+        let quiet = report.checkpoints.filter { $0.phase == .quiescence }
+        #expect(quiet.count == 2)
+        #expect(quiet.allSatisfy { $0.completedEligibleOperations == 147 &&
+            $0.activeOwners == 0 && $0.queued == 0 && $0.metadataRows == nil })
+        if quiet.count == 2 {
+            #expect(quiet[1].wallSeconds - quiet[0].wallSeconds >= 2)
+        }
+        #expect(report.checkpoints.first(where: { $0.phase == .recovery })?
+            .completedEligibleOperations == 168)
         try report.validate()
+    }
+
+    /// A deliberately short real process pause keeps all joined rows but cannot certify plateau.
+    /// - Throws: Missing before/after quiet samples or a false complete report.
+    @Test func shortNoWorkIntervalFailsClosed() async throws {
+        let identity = Self.fixtureIdentity()
+        let report = try await ReliabilityRunner(identityProvider: { _ in identity },
+            roundsQuiescence: .milliseconds(10)).run(rounds: 21, durationSeconds: nil)
+        let quiet = report.checkpoints.filter { $0.phase == .quiescence }
+        #expect(report.status == .failed && report.processExitCode != 0)
+        #expect(report.arms.count == 10 && report.weeks.count == 2 && report.faults.count == 8)
+        #expect(report.finalOwners == 0)
+        #expect(quiet.count == 2)
+        if quiet.count == 2 {
+            #expect(quiet[0].completedEligibleOperations == quiet[1].completedEligibleOperations)
+            #expect(quiet[1].wallSeconds - quiet[0].wallSeconds < 2)
+        }
+        try report.validateStructure()
+        #expect(throws: ReliabilityValidationFailure.self) { try report.validate() }
     }
 
     /// Cancellation before or after one waiter registers leaves no retained completion owner.
