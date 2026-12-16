@@ -5,7 +5,7 @@
   "migration": {
     "notes": "Major 2.0.0 accepts four source-call-preserving initializer graph removals, four convenience fingerprints, the REST identification default change, new enum cases and protocol requirements, and typed replacements for ambiguous stored reserve/acquire references. The reviewed decision must be refreshed on the final candidate.",
     "requiredIncrement": "major",
-    "reviewedComparisonSHA256": "41653a0ef94ebfbf11242fd3785bd946497c90e902ed3145a90164b75f75445f"
+    "reviewedComparisonSHA256": "a32ff4798ab289e612ac9da7c80aaa02ef0127058e276e1875bd4a84f0d79209"
   },
   "previous": {
     "consumerSHA256": "fb8cdd0038b6855097e18181d3ea2fad5ae03792c26beb3e4dd84c225b20ed08",
