@@ -213,6 +213,21 @@ struct ReliabilityHarnessTests {
         #expect(result.ownersAfterStop == 0)
     }
 
+    /// Two real shard sockets each receive a final confirmed command after quiescence.
+    /// - Throws: Missing READY, per-socket command, heartbeat join or owner cleanup.
+    @Test func mixedShardFinalProbesReconcile() async throws {
+        let result = try await ReliabilityRunner().runArm(.mixedShards, rounds: 8)
+        #expect(result.confirmed == 8)
+        #expect(result.peerSends == 8)
+        #expect(result.firstSuccessOrdinal == 1)
+        #expect(result.lastSuccessOrdinal == 8)
+        #expect(result.firstMissOrdinal == nil)
+        #expect(result.generationStart == 1 && result.generationEnd == 1)
+        #expect(result.finalShardSucceeded)
+        #expect(result.latencyByClass.first?.distribution.observedCount == 8)
+        #expect(result.ownersAfterStop == 0)
+    }
+
     /// Nine distinct typed bot majors pressure a one-partition cap, then a tenth recovers.
     /// - Throws: Missing learned metadata refusal, unjoined reservation or recovery failure.
     @Test func typedHotMajorPressureAndRecovery() async throws {

@@ -228,7 +228,7 @@ struct ReliabilityRunner: Sendable {
 
     /// Shares real owner composition while selecting accelerated churn or four-beat week pacing.
     /// - Parameters:
-    ///   - id: One fixed one-shard operation shape.
+    ///   - id: Fixed operation shape; mixed shards select two physical sockets.
     ///   - rounds: Positive eligible command count.
     ///   - weekProfile: Four thirty-second scheduled beats precede each command.
     ///   - commandsPerDay: Fixed seven-bin segmentation for a virtual-week control.
@@ -237,10 +237,11 @@ struct ReliabilityRunner: Sendable {
     private func runSession(_ id: ReliabilityArmID, rounds: Int, weekProfile: Bool,
                             commandsPerDay: Int) async throws -> (arm: ReliabilityArmReport,
         heartbeats: Int, acknowledgements: Int) {
-        guard id != .mixedShards,
-              (1...1_000_000).contains(rounds) else {
+        guard (1...1_000_000).contains(rounds),
+              id != .mixedShards || rounds >= 2 else {
             throw LoadFailure.unsupportedScenario
         }
+        let mixedShards = id == .mixedShards
         let hasBotEffect = [.stableBotRepeated, .stableBotDistinct,
             .aliasMigration, .hotPartition].contains(id)
         let hasContinuation = id == .continuation
@@ -249,10 +250,12 @@ struct ReliabilityRunner: Sendable {
         let selectedPolicy = id == .hotPartition
             ? SchedulingPolicy(maximumMetadata: ReliabilityPolicy.hotPartitionMetadata)
             : SchedulingPolicy()
-        let clock = ReliabilityClock(), peer = ReliabilityHTTPPeer(arm: id)
+        let clock = ReliabilityClock(), peer = ReliabilityHTTPPeer(arm: id,
+            shards: mixedShards ? 2 : 1)
         let progress = try ReliabilityArmProgress(classes: classes)
         let socket = ReliabilitySocket(heartbeatMilliseconds: weekProfile ? 30_000 : 3_600_000,
             autoACK: true, progress: progress)
+        let sockets = mixedShards ? [socket, ReliabilitySocket(autoACK: true, progress: progress)] : [socket]
         let rate = RateLimitCoordinator(clock: clock, policy: selectedPolicy)
         let initialRate = RateLimitCoordinator(clock: clock)
         let discoveryRate = RateLimitCoordinator(clock: clock)
@@ -272,14 +275,16 @@ struct ReliabilityRunner: Sendable {
                     coordinator: rate, clock: clock))
             })
         let budget = try ClientResourceBudget()
-        let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 1)
+        let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: mixedShards ? 2 : 1)
         let hub = GatewayEventHub(configuration: try .init())
         let acknowledgement = try InteractionAcknowledgementAdmission()
         let handlers = try GatewayHandlerAuthority(maximumActiveHandlers: 4)
         let client = DiscordClient(token: token,
-            configuration: try .init(intents: [], shard: .init(maximumBufferedEvents: ReliabilityPolicy.maximumQueue,
+            configuration: try .init(intents: [], shardIndices: mixedShards ? [0, 1] : nil,
+                shard: .init(maximumBufferedEvents: ReliabilityPolicy.maximumQueue,
                 maximumReconnectAttempts: 0, leaseLifetime: .seconds(1_300_000))),
-            services: ServiceContext(rest: discoveryRest), transport: ReliabilitySocketTransport(socket: socket),
+            services: ServiceContext(rest: discoveryRest),
+            transport: ReliabilitySocketTransport(sockets: sockets),
             clock: clock, leases: leases,
             authority: try ClientAuthority(botID: .init(rawValue: 42), clock: clock, budget: budget),
             events: hub)
@@ -331,25 +336,45 @@ struct ReliabilityRunner: Sendable {
         var generation: UInt64 = 0, peakQueue = 0, peakMetadata = 0
         var progressStart: UInt64 = 0, progressEnd: UInt64 = 0
         var initialBeats = 0, initialACKs = 0
+        var lastShardOrdinals = Array(repeating: 0, count: sockets.count)
+        var quiescenceOffset: Duration = .zero
         do {
-            try await Self.waitFor("Identify") { await socket.didIdentify() }
-            try await socket.emit(Self.readyFrame)
+            try await Self.waitFor("Identify") {
+                for socket in sockets {
+                    if !(await socket.didIdentify()) { return false }
+                }
+                return true
+            }
+            for (index, socket) in sockets.enumerated() {
+                try await socket.emit(Self.readyFrame(session: index))
+            }
             try await Self.waitFor("READY") { await client.snapshot().ready }
-            try await Self.waitFor("runtime timers") { clock.pendingSleepCount >= 2 }
+            try await Self.waitFor("runtime timers") { clock.pendingSleepCount >= sockets.count * 2 }
             let first = await adapter.progressSnapshot()
-            generation = first.client?.shards.first?.socketGeneration ?? 0
+            guard let initialShards = first.client?.shards,
+                  initialShards.count == sockets.count,
+                  let initialGeneration = initialShards.first?.socketGeneration,
+                  initialGeneration > 0,
+                  initialShards.allSatisfy({ $0.socketGeneration == initialGeneration }) else {
+                throw LoadFailure.unexpectedResponse
+            }
+            generation = initialGeneration
             progressStart = first.eventSequence
             try await Self.waitFor("initial heartbeat settlement") {
-                let counts = await socket.heartbeatCounts()
-                guard counts.sent == counts.deliveredACKs && clock.pendingSleepCount >= 2 else {
-                    return false
+                for socket in sockets {
+                    let counts = await socket.heartbeatCounts()
+                    if counts.sent != counts.deliveredACKs { return false }
                 }
-                let shard = await client.snapshot().shards.first
-                return shard?.pendingHeartbeatACKAge == nil
+                guard clock.pendingSleepCount >= sockets.count * 2 else { return false }
+                let shards = await client.snapshot().shards
+                return shards.count == sockets.count &&
+                    shards.allSatisfy { $0.pendingHeartbeatACKAge == nil }
             }
-            let initialCounts = await socket.heartbeatCounts()
-            initialBeats = initialCounts.sent
-            initialACKs = initialCounts.deliveredACKs
+            for socket in sockets {
+                let counts = await socket.heartbeatCounts()
+                initialBeats += counts.sent
+                initialACKs += counts.deliveredACKs
+            }
             let sampleStride = max(1, (rounds + 99) / 100)
             for ordinal in 1...rounds {
                 try Task.checkCancellation()
@@ -357,7 +382,7 @@ struct ReliabilityRunner: Sendable {
                     for _ in 0..<4 {
                         let before = await socket.heartbeatCounts().sent
                         try await Self.advanceVirtual(clock, to: clock.now.offset + .seconds(30),
-                            socket: socket, client: client)
+                            sockets: sockets, client: client)
                         guard await socket.heartbeatCounts().sent == before + 1 else {
                             throw LoadFailure.unexpectedResponse
                         }
@@ -368,15 +393,20 @@ struct ReliabilityRunner: Sendable {
                     let steps = id == .hotPartition ? (rounds + 2) / 3 : rounds
                     let target = Duration.nanoseconds(Int64((Double(step) / Double(steps)
                         * span * 1_000_000_000).rounded(.down)))
-                    try await Self.advanceVirtual(clock, to: target, socket: socket, client: client)
-                    if ordinal == rounds, rounds > 1 {
+                    try await Self.advanceVirtual(clock, to: target + quiescenceOffset,
+                        sockets: sockets, client: client)
+                    if (mixedShards && ordinal == rounds - 1) ||
+                        (!mixedShards && ordinal == rounds && rounds > 1) {
                         try await Self.advanceVirtual(clock, to: clock.now.offset + .seconds(1_800),
-                            socket: socket, client: client)
+                            sockets: sockets, client: client)
+                        quiescenceOffset = .seconds(1_800)
                     }
                 }
                 try await progress.offer(ordinal)
-                try await socket.emit(Self.commandFrame(ordinal: ordinal))
+                let selectedShard = (ordinal - 1) % sockets.count
+                try await sockets[selectedShard].emit(Self.commandFrame(ordinal: ordinal))
                 try await progress.wait(until: ordinal)
+                lastShardOrdinals[selectedShard] = ordinal
                 if ordinal == 1 || ordinal.isMultiple(of: sampleStride) || ordinal == rounds ||
                     (id == .hotPartition && ordinal.isMultiple(of: 3)) {
                     let state = await client.snapshot()
@@ -396,7 +426,8 @@ struct ReliabilityRunner: Sendable {
                             botScheduler.metadataCount + botScheduler.reservedMetadataCount)
                     }
                     peakMetadata = max(peakMetadata, selectedMetadata)
-                    guard state.ready, state.shards.first?.socketGeneration == generation,
+                    guard state.ready, state.shards.count == sockets.count,
+                          state.shards.allSatisfy({ $0.socketGeneration == generation }),
                           scheduler.rateHeadersPresent == (id != .noHeaders),
                           (!hasBotEffect || botScheduler.rateHeadersPresent == true),
                           peakQueue <= ReliabilityPolicy.maximumQueue,
@@ -412,7 +443,7 @@ struct ReliabilityRunner: Sendable {
             watchdog.cancel()
             await watchdog.value
             owner.cancel()
-            await socket.close()
+            for socket in sockets { await socket.close() }
             _ = await owner.result
             await initialRate.close()
             await rate.close()
@@ -430,12 +461,15 @@ struct ReliabilityRunner: Sendable {
         let scheduler = await initialRate.snapshot(), ordinary = await rate.snapshot()
         let discovery = await discoveryRate.snapshot()
         let retainedLeases = await leases.retainedLeaseCount()
-        let socketClosed = await socket.isClosed()
+        var openSockets = 0
+        for socket in sockets {
+            if !(await socket.isClosed()) { openSockets += 1 }
+        }
         let ack = await acknowledgement.snapshot(), handler = await handlers.snapshot()
         let owners = Self.ownerResidue(client: final, adapter: privateState,
             publicHub: publicState, budget: budgetState, rates: [scheduler, ordinary, discovery],
             acknowledgement: ack, handlers: handler, leases: retainedLeases,
-            sleepers: clock.pendingSleepCount, openSockets: socketClosed ? 0 : 1)
+            sleepers: clock.pendingSleepCount, openSockets: openSockets)
         let arm = ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
             deliberatelyBlocked: 0, confirmed: values.completed, definiteRejection: 0,
             definitelyUnsent: 0, expired: 0, uncertain: 0,
@@ -445,14 +479,23 @@ struct ReliabilityRunner: Sendable {
             earlySends: 0, expiredSends: 0, firstSuccessOrdinal: values.first,
             lastSuccessOrdinal: values.last, firstMissOrdinal: values.miss,
             progressSequenceStart: progressStart, progressSequenceEnd: progressEnd,
-            generationStart: generation, generationEnd: final.shards.first?.socketGeneration ?? 0,
+            generationStart: generation,
+            generationEnd: final.shards.count == sockets.count &&
+                final.shards.allSatisfy({ $0.socketGeneration == generation }) ? generation : 0,
             peakQueue: peakQueue, maximumQueue: ReliabilityPolicy.maximumQueue,
             peakMetadata: peakMetadata, maximumMetadata: selectedPolicy.maximumMetadata,
             dailyConfirmed: values.daily, latencyByClass: values.latency,
             postUnblockProbeSucceeded: false,
-            finalShardSucceeded: false, ownersAfterStop: owners)
-        let counts = await socket.heartbeatCounts()
-        return (arm, counts.sent - initialBeats, counts.deliveredACKs - initialACKs)
+            finalShardSucceeded: mixedShards &&
+                lastShardOrdinals.allSatisfy { $0 >= rounds - 1 },
+            ownersAfterStop: owners)
+        var sent = 0, acknowledgements = 0
+        for socket in sockets {
+            let counts = await socket.heartbeatCounts()
+            sent += counts.sent
+            acknowledgements += counts.deliveredACKs
+        }
+        return (arm, sent - initialBeats, acknowledgements - initialACKs)
     }
 
     /// Pressures one physical rate partition with nine typed bot-major reads at one instant,
@@ -626,26 +669,33 @@ struct ReliabilityRunner: Sendable {
     /// - Parameters:
     ///   - clock: Sole selected virtual clock.
     ///   - target: Nondecreasing clock-local offset for the next command.
-    ///   - socket: Scripted peer whose counts come from real Gateway control frames.
+    ///   - sockets: One or two scripted peers whose counts come from real Gateway control frames.
     ///   - client: Production client used only when a due owner needs a join fence.
     /// - Throws: Regressing time, a missing ACK or a timed-out owner rearm.
     private static func advanceVirtual(_ clock: ReliabilityClock, to target: Duration,
-                                       socket: ReliabilitySocket,
+                                       sockets: [ReliabilitySocket],
                                        client: DiscordClient<ReliabilityClock,
                                            InProcessShardLeaseStore<ReliabilityClock>>) async throws {
         let current = clock.now.offset
         guard target >= current else { throw LoadFailure.invalidArguments }
         let pendingBefore = clock.pendingSleepCount
-        let beatsBefore = await socket.heartbeatCounts().sent
+        var beatsBefore: [Int] = []
+        for socket in sockets { beatsBefore.append(await socket.heartbeatCounts().sent) }
         try clock.advance(by: target - current)
-        let beatsAfter = await socket.heartbeatCounts().sent
-        guard clock.pendingSleepCount < pendingBefore || beatsAfter > beatsBefore else { return }
+        var beatsAfter: [Int] = []
+        for socket in sockets { beatsAfter.append(await socket.heartbeatCounts().sent) }
+        guard clock.pendingSleepCount < pendingBefore ||
+            zip(beatsBefore, beatsAfter).contains(where: { $1 > $0 }) else { return }
         try await waitFor("heartbeat ACK and timer rearm") {
-            let counts = await socket.heartbeatCounts()
-            guard counts.sent == counts.deliveredACKs,
-                  clock.pendingSleepCount >= pendingBefore else { return false }
-            let shard = await client.snapshot().shards.first
-            return shard?.pendingHeartbeatACKAge == nil && shard?.phase == .ready
+            for socket in sockets {
+                let counts = await socket.heartbeatCounts()
+                if counts.sent != counts.deliveredACKs { return false }
+            }
+            guard clock.pendingSleepCount >= pendingBefore else { return false }
+            let shards = await client.snapshot().shards
+            return shards.count == sockets.count && shards.allSatisfy {
+                $0.pendingHeartbeatACKAge == nil && $0.phase == .ready
+            }
         }
     }
 
@@ -679,6 +729,13 @@ struct ReliabilityRunner: Sendable {
     /// One authentic READY event after the socket observed Identify.
     private static let readyFrame =
         #"{"op":0,"s":1,"t":"READY","d":{"session_id":"local","resume_gateway_url":"wss://resume.discord.gg"}}"#
+    /// Gives each fixed physical shard an independent synthetic resumable session.
+    /// - Parameter session: Nonsecret zero-based socket selection ordinal.
+    /// - Returns: A complete bounded READY frame for that one socket.
+    private static func readyFrame(session: Int) -> String {
+        "{\"op\":0,\"s\":1,\"t\":\"READY\",\"d\":{\"session_id\":\"local-\(session)\","
+            + "\"resume_gateway_url\":\"wss://resume.discord.gg\"}}"
+    }
     /// One complete synthetic typed interaction with a path-only token.
     private static let commandFrame =
         #"{"op":0,"s":2,"t":"INTERACTION_CREATE","d":{"id":"1","application_id":"9","type":2,"token":"reliability-1","version":1,"guild_id":"100","member":{"user":{"id":"300"}},"data":{"id":"3","name":"probe","type":1},"app_permissions":"0","entitlements":[],"authorizing_integration_owners":{},"attachment_size_limit":1024}}"#
@@ -981,9 +1038,37 @@ private actor ReliabilityHTTPPeer: HTTPTransport {
         #"{"id":"7","channel_id":"4","author":{"id":"5","username":"local","discriminator":"0","avatar":null},"content":"local","timestamp":"2026-10-18T12:00:00Z","edited_timestamp":null,"tts":false,"mention_everyone":false,"mentions":[],"mention_roles":[],"attachments":[],"embeds":[],"pinned":false,"type":20}"#
 }
 
-/// Routes the sole selected socket to the real Gateway shard without opening a network connection.
+/// Selects a fixed socket exactly once per physical shard connection.
+private actor ReliabilitySocketSelection {
+    private let sockets: [ReliabilitySocket]
+    private var next = 0
+
+    /// Retains one or two bounded scripted sockets for the selected topology.
+    /// - Parameter sockets: Fixed physical peers; no later socket is synthesized.
+    init(sockets: [ReliabilitySocket]) { self.sockets = sockets }
+
+    /// Assigns the next socket to one actual production dial, refusing excess attempts.
+    /// - Returns: A unique selected peer connection.
+    /// - Throws: An unexpected reconnect or extra shard dial.
+    func take() throws -> ReliabilitySocket {
+        guard next < sockets.count else { throw TransportFailure.scriptExhausted }
+        defer { next += 1 }
+        return sockets[next]
+    }
+}
+
+/// Routes fixed selected sockets to real Gateway shards without opening a network connection.
 private struct ReliabilitySocketTransport: WebSocketTransport {
-    let socket: ReliabilitySocket
+    private let selection: ReliabilitySocketSelection
+
+    /// Binds the one-shard probe's sole physical socket.
+    /// - Parameter socket: Selected one-generation peer.
+    init(socket: ReliabilitySocket) { selection = ReliabilitySocketSelection(sockets: [socket]) }
+
+    /// Binds the exact discovered mixed-shard socket set.
+    /// - Parameter sockets: Fixed physical peers in dial order.
+    init(sockets: [ReliabilitySocket]) { selection = ReliabilitySocketSelection(sockets: sockets) }
+
     /// Transfers the in-memory socket after checking the production upgrade deadline.
     /// - Parameters:
     ///   - request: Validated Gateway upgrade URL, not retained by the fixture.
@@ -993,7 +1078,7 @@ private struct ReliabilitySocketTransport: WebSocketTransport {
     func connectWebSocket<C: Clock>(_ request: HTTPRequest, context: TransportContext<C>) async throws
         -> any WebSocketConnection where C.Duration == Duration {
         try context.check()
-        return socket
+        return try await selection.take()
     }
 }
 
