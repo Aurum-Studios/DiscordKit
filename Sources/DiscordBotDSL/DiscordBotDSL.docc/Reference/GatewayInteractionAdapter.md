@@ -13,6 +13,7 @@
 
 ### Instance methods
 
+- ``DiscordBotDSL/GatewayInteractionAdapter/progressSnapshot()``
 - ``DiscordBotDSL/GatewayInteractionAdapter/synchronize(deadline:)``
 
 ## See Also

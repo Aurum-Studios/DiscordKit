@@ -6,7 +6,7 @@
 
 ### Creating a value
 
-- ``DiscordBotDSL/BotServiceAdapter/init(services:clock:initialClient:continuationServices:)``
+- ``DiscordBotDSL/BotServiceAdapter/init(services:clock:initialClient:continuationServices:initialScheduling:continuationScheduling:ordinaryPool:initialPool:continuationPool:)``
 
 ### Instance properties
 

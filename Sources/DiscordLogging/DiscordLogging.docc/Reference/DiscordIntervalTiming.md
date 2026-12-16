@@ -7,6 +7,11 @@
 ### Creating a value
 
 - ``DiscordLogging/DiscordIntervalTiming/init(clockDomain:sink:now:)``
+- ``DiscordLogging/DiscordIntervalTiming/init(clockDomain:sink:now:droppedObservations:)``
+
+### Instance properties
+
+- ``DiscordLogging/DiscordIntervalTiming/droppedObservations``
 
 ### Instance methods
 

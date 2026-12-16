@@ -7,6 +7,7 @@
 ### Instance properties
 
 - ``DiscordGateway/GatewayHandlerAuthoritySnapshot/activeHandlers``
+- ``DiscordGateway/GatewayHandlerAuthoritySnapshot/refusedHandlers``
 - ``DiscordGateway/GatewayHandlerAuthoritySnapshot/waitingHandlers``
 
 ## See Also

@@ -17,12 +17,25 @@ Browse the public types and operations provided by DiscordBotDSL.
 - ``DiscordBotDSL/BotFailureObserver``
 - ``DiscordBotDSL/BotFailureStage``
 
+### Bot Progress Snapshot
+
+- ``DiscordBotDSL/BotAdmissionProgress``
+- ``DiscordBotDSL/BotEffectCounts``
+- ``DiscordBotDSL/BotEffectKind``
+- ``DiscordBotDSL/BotEffectOutcome``
+- ``DiscordBotDSL/BotHTTPPoolSnapshot``
+- ``DiscordBotDSL/BotProgressFailure``
+- ``DiscordBotDSL/BotProgressSnapshot``
+- ``DiscordBotDSL/BotProgressStage``
+
 ### Bot Runtime
 
+- ``DiscordBotDSL/BotCleanupOwner``
 - ``DiscordBotDSL/BotRuntime``
 - ``DiscordBotDSL/BotRuntimeFailure``
 - ``DiscordBotDSL/BotRuntimeFailures``
 - ``DiscordBotDSL/BotRuntimePhase``
+- ``DiscordBotDSL/BotRuntimeProgressSnapshot``
 
 ### Bot Service Adapter
 

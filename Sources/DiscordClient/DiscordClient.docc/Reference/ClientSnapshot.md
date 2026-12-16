@@ -6,8 +6,23 @@
 
 ### Instance properties
 
+- ``DiscordClient/ClientSnapshot/lastReducerDuration``
+- ``DiscordClient/ClientSnapshot/observedAt``
+- ``DiscordClient/ClientSnapshot/oldestUnprojectedAge``
+- ``DiscordClient/ClientSnapshot/orderedBufferedBytes``
+- ``DiscordClient/ClientSnapshot/orderedBufferedEvents``
+- ``DiscordClient/ClientSnapshot/orderedTransferFailures``
 - ``DiscordClient/ClientSnapshot/phase``
+- ``DiscordClient/ClientSnapshot/privateDeliveryFailures``
+- ``DiscordClient/ClientSnapshot/privateOffers``
+- ``DiscordClient/ClientSnapshot/projectionFailures``
+- ``DiscordClient/ClientSnapshot/publicPublications``
+- ``DiscordClient/ClientSnapshot/publicSubscriberOverflows``
+- ``DiscordClient/ClientSnapshot/rawBufferedBytes``
+- ``DiscordClient/ClientSnapshot/rawBufferedEvents``
 - ``DiscordClient/ClientSnapshot/ready``
+- ``DiscordClient/ClientSnapshot/runGeneration``
+- ``DiscordClient/ClientSnapshot/sampleSequence``
 - ``DiscordClient/ClientSnapshot/shards``
 
 ## See Also

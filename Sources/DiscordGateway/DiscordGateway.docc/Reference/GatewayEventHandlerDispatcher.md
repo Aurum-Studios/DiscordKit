@@ -6,8 +6,8 @@
 
 ### Creating a value
 
-- ``DiscordGateway/GatewayEventHandlerDispatcher/init(configuration:authority:serializesPerShard:timing:intervals:)``
-- ``DiscordGateway/GatewayEventHandlerDispatcher/init(configuration:authority:timing:intervals:)``
+- ``DiscordGateway/GatewayEventHandlerDispatcher/init(configuration:authority:serializesPerShard:timing:intervals:admissionObserver:)``
+- ``DiscordGateway/GatewayEventHandlerDispatcher/init(configuration:authority:timing:intervals:admissionObserver:)``
 
 ### Instance methods
 

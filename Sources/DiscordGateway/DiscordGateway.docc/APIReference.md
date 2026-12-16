@@ -71,6 +71,8 @@ Browse the public types and operations provided by DiscordGateway.
 ### Gateway Shard
 
 - ``DiscordGateway/GatewayBot``
+- ``DiscordGateway/GatewayRenewalStage``
+- ``DiscordGateway/GatewayRetirementReason``
 - ``DiscordGateway/GatewayShard``
 - ``DiscordGateway/GatewayShardConfiguration``
 - ``DiscordGateway/GatewayShardSnapshot``

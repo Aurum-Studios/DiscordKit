@@ -12,13 +12,24 @@
 ### Instance properties
 
 - ``DiscordHTTP/SchedulingSnapshot/activeCount``
+- ``DiscordHTTP/SchedulingSnapshot/authorityUnavailable``
+- ``DiscordHTTP/SchedulingSnapshot/closed``
+- ``DiscordHTTP/SchedulingSnapshot/learnedRows``
+- ``DiscordHTTP/SchedulingSnapshot/maximumPartitionOccupancy``
 - ``DiscordHTTP/SchedulingSnapshot/metadataCount``
+- ``DiscordHTTP/SchedulingSnapshot/observedAt``
+- ``DiscordHTTP/SchedulingSnapshot/oldestGrantAge``
 - ``DiscordHTTP/SchedulingSnapshot/orderedBytes``
 - ``DiscordHTTP/SchedulingSnapshot/orderedOperationsCount``
 - ``DiscordHTTP/SchedulingSnapshot/parkedAttemptCount``
+- ``DiscordHTTP/SchedulingSnapshot/pinnedRows``
+- ``DiscordHTTP/SchedulingSnapshot/preflightDenials``
 - ``DiscordHTTP/SchedulingSnapshot/queuedBytes``
 - ``DiscordHTTP/SchedulingSnapshot/queuedCount``
+- ``DiscordHTTP/SchedulingSnapshot/rateHeadersPresent``
+- ``DiscordHTTP/SchedulingSnapshot/reclaimableRows``
 - ``DiscordHTTP/SchedulingSnapshot/reservedMetadataCount``
+- ``DiscordHTTP/SchedulingSnapshot/sampleSequence``
 
 ## See Also
 

@@ -6,7 +6,7 @@
 
 ### Creating a value
 
-- ``DiscordBotDSL/BotRuntime/init(client:events:handlerConfiguration:handlerAuthority:interactions:failureObserver:)``
+- ``DiscordBotDSL/BotRuntime/init(client:events:handlerConfiguration:handlerAuthority:interactions:failureObserver:progressNow:)``
 
 ### Instance properties
 
@@ -14,6 +14,7 @@
 
 ### Instance methods
 
+- ``DiscordBotDSL/BotRuntime/progressSnapshot()``
 - ``DiscordBotDSL/BotRuntime/requestStop()``
 - ``DiscordBotDSL/BotRuntime/run()``
 - ``DiscordBotDSL/BotRuntime/shutdown()``
