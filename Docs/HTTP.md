@@ -322,6 +322,17 @@ a RESTClient never implicitly closes a dependency shared with other clients.
 Call coalescer/coordinator close and adapter close after clients finish. Cache has
 no tasks; removeAll releases retained snapshots. Counter snapshots expose aggregate
 ownership without credentials or per-account labels.
+`RESTClient.schedulingSnapshot()` reads its injected coordinator without
+starting a request. Coordinator samples identify their own observation time
+and saturating sample order; an in-process store also reports current maximum
+partition occupancy and learned/pinned/reclaimable row counts. An opaque
+injected store leaves unsupported detail nil. Header presence is a boolean,
+never a header value. Keep ordinary, initial-callback and continuation
+coordinators as separate samples: a shared store does not make their local
+queues or physical connection pools identical. The initial callback's joined
+submission evidence counts actual possible sends once per adapter handoff,
+including a permitted retry after a complete 429; a returned response head
+does not create another attempt.
 
 Unshared successful exchanges return the decoded value already used to validate
 retention; they invoke the endpoint decoder once. Cache hits invoke the current

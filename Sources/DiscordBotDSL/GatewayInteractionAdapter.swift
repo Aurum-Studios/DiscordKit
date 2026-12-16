@@ -484,7 +484,9 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                             case .continuation: .continuation
                             case .preparation, .none: .routeStarted
                             }
-                            progress.failed(missing, reason: Self.progressFailure(original))
+                            let reason: BotProgressFailure = operation?.stage == .handler
+                                ? .ownerFailure : Self.progressFailure(original)
+                            progress.failed(missing, reason: reason)
                             let stage: BotFailureStage = switch operation?.stage {
                             case .preparation, .none: .interactions
                             case .handler: .handler
@@ -688,7 +690,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             if timing != nil, let admittedAt = OperationTimingScope.gatewayAdmission {
                 await responder.installGatewayTiming(receiptAge: { responseClock.now - receivedAt }, admittedAt: admittedAt)
             }
-            await responder.installInitialConfirmation { await tickets.release(ticket) }
+            await responder.installInitialConfirmation { await tickets.confirm(ticket) }
             let check = Self.executionAdmission(clock: clock, receivedAt: receivedAt,
                 progress: progress, responder: responder, lifetime: lifetime)
             let context = try InteractionContext(interaction: interaction, deliveryMode: .gateway,
@@ -784,7 +786,9 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         case .continuation: .continuation
         case .preparation, .none: .routeStarted
         }
-        progress.failed(missing, reason: Self.progressFailure(original))
+        let reason: BotProgressFailure = operation?.stage == .handler
+            ? .ownerFailure : Self.progressFailure(original)
+        progress.failed(missing, reason: reason)
         let stage: BotFailureStage = switch operation?.stage {
         case .preparation, .none: .interactions
         case .handler: .handler
@@ -1114,7 +1118,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         let generation: UInt64 = prepared ? 1 : 0
         let queue = await hub.snapshot()
         let handlers = await router.activeHandlerCount
-        let initial = await initialTickets?.count() ?? 0
+        let phases = await initialTickets?.snapshot()
+        let initial = phases?.pre ?? 0
         let shared = await handlerAuthority?.snapshot()
         let client = await sampleClient?()
         let scheduling = await services.schedulingSnapshots()
@@ -1137,8 +1142,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         result.diagnosticLoss = intervals?.droppedObservations
         result.admission = BotAdmissionProgress(attempted: state.interactionReceipts,
             queued: queue.bufferedEvents,
-            preResponseActive: deadlinePolicy == nil ? nil : initial,
-            postResponseActive: nil,
+            preResponseActive: phases?.pre,
+            postResponseActive: phases?.post,
             sharedHeld: shared?.activeHandlers, sharedWaiting: shared?.waitingHandlers,
             sharedRefused: shared?.refusedHandlers, refusalActive: state.refusalActive,
             refused: state.refused, dropped: state.dropped,

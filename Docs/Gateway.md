@@ -89,6 +89,13 @@ loop or refill startup quota. `isReadinessDelayed(after:)` accepts a caller-chos
 positive threshold and reports true at equality. Operators can distinguish a
 waiting generation from `.ready`, and a retired `.reconnecting` or `.draining`
 generation from either. A quiet ready shard remains ready without a waiting age.
+The shard sample also reports current raw queue bytes and oldest available
+receipt age, last scheduled heartbeat and ACK ages, pending ACK age, renewal
+stage, first retirement reason, remaining local reconnect credit, and the
+latest close start/join offsets and duration. These are current actor-owned
+observations, not evidence that a remote lease release succeeded. The client
+and interaction snapshots are separate reads; compare their socket generation
+before attributing a stalled command to a shard.
 
 The optional transport `WebSocketSessionConnection` exposes peer numeric close codes
 and reconnect closure. Foundation and NIO implement it and preserve peer codes through

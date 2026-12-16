@@ -38,6 +38,18 @@ private final class BoundedProgressSink: @unchecked Sendable {
     var dropped: UInt64 { lock.withLock { losses } }
 }
 
+/// Counts whether diagnostic sampling accidentally constructs a token-scoped client.
+private final class ProgressFactoryCalls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    /// Counts one forbidden diagnostic-time factory invocation.
+    func record() { lock.withLock { value += 1 } }
+
+    /// Reads total factory use without exposing token or request values.
+    var count: Int { lock.withLock { value } }
+}
+
 /// Exercises public, bounded progress evidence with finite offline authorities.
 @Suite("Bot progress", .timeLimit(.minutes(1)))
 struct BotProgressTests {
@@ -138,5 +150,68 @@ struct BotProgressTests {
         #expect(terminal.stageSuccesses[.initialResponse] == 1)
         #expect(terminal.refused == 1 && terminal.refusalActive == 0)
         #expect(terminal.dropped == 1 && terminal.expiredBeforeEntry == 1)
+    }
+
+    /// A confirmed handler releases initial capacity while retaining exactly one post-response owner.
+    /// Competing reservation and repeated confirmation/release never double-count the same ticket.
+    @Test func confirmedHandlerPhasesAreExact() async throws {
+        let tickets = GatewayInitialHandlerTickets(maximum: 1)
+        let first = try #require(await tickets.reserve())
+        let admitted = await tickets.snapshot()
+        #expect(admitted.pre == 1 && admitted.post == 0)
+        await tickets.confirm(first)
+        await tickets.confirm(first)
+        let confirmed = await tickets.snapshot()
+        #expect(confirmed.pre == 0 && confirmed.post == 1)
+        let second = try #require(await tickets.reserve())
+        let competing = await tickets.snapshot()
+        #expect(competing.pre == 1 && competing.post == 1)
+        #expect(await tickets.reserve() == nil)
+        await tickets.release(first)
+        let afterFirst = await tickets.snapshot()
+        #expect(afterFirst.pre == 1 && afterFirst.post == 0)
+        await tickets.release(second)
+        await tickets.release(second)
+        let joined = await tickets.snapshot()
+        #expect(joined.pre == 0 && joined.post == 0)
+    }
+
+    /// Ordinary, initial and continuation rate authorities are sampled independently without token factories.
+    /// - Throws: Unexpected finite authority, catalog or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func separateHTTPAuthoritiesRemainSeparate() async throws {
+        let clock = ManualClock(), calls = ProgressFactoryCalls()
+        let ordinary = RateLimitCoordinator(clock: clock)
+        let initial = RateLimitCoordinator(clock: clock)
+        let continuation = RateLimitCoordinator(clock: clock)
+        let transport = try ScriptedHTTPTransport(steps: [])
+        let rest = RESTClient(credential: .bot(try BotToken("progress-authority-sentinel")),
+            identity: .init(), transport: transport, coordinator: ordinary, clock: clock)
+        let services = BotServiceAdapter(services: ServiceContext(rest: rest), clock: clock,
+            initialClient: { _ in calls.record(); return rest },
+            continuationServices: { _ in calls.record(); return ServiceContext(rest: rest) },
+            initialScheduling: { await initial.snapshot() },
+            continuationScheduling: { await continuation.snapshot() })
+        let commands = try CommandCompilation.compile(ExistingCommandFamily(id: "t28-authorities"))
+        let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
+            services: services, clock: clock, admission: InteractionAcknowledgementAdmission())
+        let initialGrant = try await initial.acquire(RateLimitRequest(identity: .init(),
+            route: "GET /initial", usesGlobalLimit: false))
+        let firstContinuation = try await continuation.acquire(RateLimitRequest(identity: .init(),
+            route: "GET /continuation-one", usesGlobalLimit: false))
+        let secondContinuation = try await continuation.acquire(RateLimitRequest(identity: .init(),
+            route: "GET /continuation-two", usesGlobalLimit: false))
+        let sample = await adapter.progressSnapshot()
+        #expect(sample.scheduling?.activeCount == 0)
+        #expect(sample.initialScheduling?.activeCount == 1)
+        #expect(sample.continuationScheduling?.activeCount == 2)
+        #expect(sample.initialScheduling?.maximumPartitionOccupancy != nil)
+        #expect(sample.continuationScheduling?.maximumPartitionOccupancy != nil)
+        let sends = await transport.executionCount
+        #expect(calls.count == 0 && sends == 0)
+        try await initial.release(initialGrant, outcome: .notSent)
+        try await continuation.release(firstContinuation, outcome: .notSent)
+        try await continuation.release(secondContinuation, outcome: .notSent)
+        await initial.close(); await continuation.close(); await ordinary.close()
     }
 }

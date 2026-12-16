@@ -150,12 +150,15 @@ struct MC29GatewayTimingTests {
     /// - Throws: Synthetic private event, response or joined dispatcher failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func deadlinePolicyKeepsOriginalReceiptTiming() async throws {
-        let fixture = try MC29GatewayFixture(), observations = MC29GatewayObservations(), completed = TestBarrier()
+        let fixture = try MC29GatewayFixture(), observations = MC29GatewayObservations()
+        let completed = TestBarrier(), release = TestBarrier(), handlerExited = TestBarrier()
         let clock = fixture.clock, origin = clock.now
         let timing = OperationTiming(sink: observations.record, now: { origin.duration(to: clock.now) })
         let commands = try fixture.commands { context in
             try await context.responder.deferResponse(ephemeral: true)
             completed.open()
+            try await release.wait()
+            handlerExited.open()
         }
         let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
             services: fixture.services, clock: clock, admission: fixture.admission,
@@ -164,6 +167,19 @@ struct MC29GatewayTimingTests {
         let running = Task { try await adapter.run() }
         try await adapter.receive(fixture.trustedSplitEvent())
         try await completed.wait()
+        let held = await adapter.progressSnapshot()
+        #expect(held.admission?.preResponseActive == 0)
+        #expect(held.admission?.postResponseActive == 1)
+        #expect(held.activeHandlers == 1 && held.effects[.initial]?.confirmed == 1)
+        release.open()
+        try await handlerExited.wait()
+        var joined = await adapter.progressSnapshot()
+        let joinDeadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while joined.admission?.postResponseActive != 0 && ContinuousClock.now < joinDeadline {
+            await Task.yield()
+            joined = await adapter.progressSnapshot()
+        }
+        #expect(joined.admission?.preResponseActive == 0 && joined.admission?.postResponseActive == 0)
         let samples = observations.snapshot()
         #expect(samples.first { $0.phase == .gatewayReceiveToAdmission }?.elapsed == .milliseconds(500))
         #expect(samples.first { $0.phase == .gatewayReceiveToAcknowledgement }?.elapsed == .milliseconds(520))

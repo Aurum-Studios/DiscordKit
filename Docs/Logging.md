@@ -350,9 +350,10 @@ initial-only credit owners, optional shared permit owners/waiters,
 refusal-slot occupancy, real route starts, refused callbacks, unserved drops
 and expiry before handler entry. Shared refusal counts cover blocking authority
 capacity rejections; immediate local misses are recorded by their refusal or
-drop path. Post-response active handler count remains nil until an exact
-per-handler phase owner is available; subtracting router tasks from initial
-credits would mix pre-route reservations with running handlers. `effects`
+drop path. The explicit deadline policy's pre/post-response counts come from
+one bounded ticket owner: confirmed initial responses move a live handler
+to post-response until its route exits. Legacy dispatch has no such ticket
+and reports both phase gauges as nil. `effects`
 groups initial callbacks, original edits and follow-ups.
 Each group's terminal outcomes distinguish confirmed, definite rejection,
 proved no-send, expiry and uncertainty. Initial callback retry counts use the

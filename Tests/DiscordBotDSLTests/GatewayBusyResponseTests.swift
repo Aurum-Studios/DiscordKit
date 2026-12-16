@@ -287,6 +287,9 @@ struct GatewayBusyResponseTests {
             #expect(fixture.evidence.routes.sorted() == [1, 2])
             #expect(fixture.evidence.deadlineOutcomes.isEmpty)
             #expect(await fixture.initialHTTP.executionCount == 1)
+            let held = await fixture.adapter.progressSnapshot()
+            #expect(held.admission?.preResponseActive == 2)
+            #expect(held.admission?.postResponseActive == 0)
         }
         #expect(await fixture.continuationHTTP.executionCount == 0)
         await fixture.expectJoined()
@@ -304,6 +307,8 @@ struct GatewayBusyResponseTests {
             #expect(fixture.evidence.deadlineOutcomes == [
                 GatewayInteractionDeadlineOutcome(reason: .expiredBeforeExecution, delivery: nil)])
             #expect(await fixture.initialHTTP.executionCount == 0)
+            let expired = await fixture.adapter.progressSnapshot()
+            #expect(expired.admission?.expiredBeforeEntry == 1 && expired.admission?.dropped == 1)
         }
         await fixture.expectJoined()
     }
@@ -888,6 +893,8 @@ private struct BusyFixture: Sendable {
     private let initialOrderingRequest: RateLimitRequest
     /// Rate owners live outside the runtime and are joined by this test.
     private let rates: [RateLimitCoordinator<ManualClock>]
+    /// Whether exact initial/post-response ticket phases are configured.
+    private let usesDeadlinePolicy: Bool
 
     /// Composes an inert runtime with two independently selectable normal admission limits.
     /// - Parameters:
@@ -908,6 +915,7 @@ private struct BusyFixture: Sendable {
          callbackConcurrent: Int = 256, callbackBytes: Int = 8 * 1_024 * 1_024,
          ordinaryHold: BusyOrdinaryHold? = nil,
          project: @escaping @Sendable (GatewayEvent) async throws -> Void = { _ in }) throws {
+        usesDeadlinePolicy = deadlineMode
         socket = BusySocket(fifthInput: fifthInput, distinctTokens: deferFirstFour,
             sendOnlyTwo: sendOnlyTwo, secondInput: secondInput)
         let clock = self.clock, evidence = self.evidence
@@ -1227,6 +1235,13 @@ private struct BusyFixture: Sendable {
         #expect(snapshot.bufferedBytes == 0)
         #expect(snapshot.subscriptions == 0)
         #expect(snapshot.initialHandlers == 0)
+        let progress = await adapter.progressSnapshot()
+        if usesDeadlinePolicy {
+            #expect(progress.admission?.preResponseActive == 0 && progress.admission?.postResponseActive == 0)
+        } else {
+            #expect(progress.admission?.preResponseActive == nil && progress.admission?.postResponseActive == nil)
+        }
+        #expect(progress.admission?.refusalActive == 0 && progress.activeEffects == 0)
         #expect(await admission.snapshot().activeCount == 0)
         let scheduling = await initialRates.snapshot()
         #expect(scheduling.queuedCount == 0)

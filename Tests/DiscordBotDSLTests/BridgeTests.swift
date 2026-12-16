@@ -543,9 +543,10 @@ struct BridgeTests {
 
     /// Gateway initial callbacks and deferred completion use the existing exact-token HTTP routes,
     /// separate transport admission and conservative continuation mutation invalidation.
+    /// - Parameter observed: Whether the same real effects use the bounded progress ledger.
     /// - Throws: Unexpected typed REST, responder or continuation decoding failures.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func serviceHTTPCallbacksAndContinuations() async throws {
+    @Test(arguments: [false, true]) func serviceHTTPCallbacksAndContinuations(observed: Bool) async throws {
         let fixture = try BridgeFixture(initialSteps: [{ request in
             #expect(request.method == "POST")
             #expect(request.url.path == "/api/v10/interactions/1/bridge-token/callback")
@@ -568,8 +569,11 @@ struct BridgeTests {
             }
         ])
         let interaction = try Interaction(data: Data(BridgeFixture.interactionJSON().utf8))
+        let progress = BotProgressLedger()
+        let progressClock = InteractionClock(fixture.clock)
         let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
-            clock: InteractionClock(fixture.clock), sink: fixture.services.responseSink(for: interaction),
+            clock: progressClock, sink: fixture.services.responseSink(for: interaction,
+                progress: observed ? progress : nil, progressClock: observed ? progressClock : nil),
             admission: fixture.admission)
         try await responder.deferResponse(ephemeral: true)
         #expect(await fixture.initialHTTP.executionCount == 1)
@@ -583,6 +587,15 @@ struct BridgeTests {
         #expect(await fixture.botHTTP.executionCount == 0)
         #expect(await fixture.admission.snapshot().activeCount == 0)
         #expect(fixture.clock.pendingSleepCount == 0)
+        let effects = progress.snapshot(at: progressClock.now)
+        if observed {
+            #expect(effects.effects[.initial]?.attempted == 1 && effects.effects[.initial]?.confirmed == 1)
+            #expect(effects.effects[.initial]?.retries == 0)
+            #expect(effects.effects[.originalEdit]?.attempted == 1 && effects.effects[.originalEdit]?.confirmed == 1)
+            #expect(effects.effects[.followup]?.attempted == 1 && effects.effects[.followup]?.confirmed == 1)
+            #expect(effects.effects[.originalEdit]?.retries == nil && effects.effects[.followup]?.retries == nil)
+            #expect(effects.activeEffects == 0 && effects.oldestActiveAge == nil)
+        } else { #expect(effects.effects.isEmpty) }
     }
 
     /// The normal Gateway service sink preserves an unsent callback for an explicit claim until its original cutoff.
@@ -594,13 +607,19 @@ struct BridgeTests {
             return HTTPResponse(status: 204)
         }], initialPolicy: .init(maximumQueuedBytes: 0, maximumQueuedBytesPerIdentity: 0))
         let interaction = try Interaction(data: Data(BridgeFixture.interactionJSON().utf8))
+        let progress = BotProgressLedger(), progressClock = InteractionClock(fixture.clock)
         let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
-            clock: InteractionClock(fixture.clock), sink: fixture.services.responseSink(for: interaction),
+            clock: progressClock, sink: fixture.services.responseSink(for: interaction,
+                progress: progress, progressClock: progressClock),
             admission: fixture.admission)
         await #expect(throws: RateLimitFailure.queueFull) { try await responder.deferResponse() }
         #expect(await responder.snapshot() == .pending)
         #expect(await fixture.initialHTTP.executionCount == 0)
         #expect(await fixture.admission.snapshot().activeCount == 0)
+        let denied = progress.snapshot(at: progressClock.now)
+        #expect(denied.firstMissingStage == .initialResponse && denied.firstMissingReason == .preflightDenied)
+        #expect(denied.effects[.initial]?.attempted == 1 && denied.effects[.initial]?.definitelyUnsent == 1)
+        #expect(denied.effects[.initial]?.retries == 0 && denied.activeEffects == 0)
         try fixture.clock.advance(by: .seconds(3))
         #expect(await responder.snapshot() == .expired)
         await fixture.initialRates.close()
@@ -615,8 +634,10 @@ struct BridgeTests {
             { _ in throw DiscordError.transport(.disconnected) }
         ], initialRetryPolicy: .init(maximumAttempts: 2))
         let interaction = try Interaction(data: Data(BridgeFixture.interactionJSON().utf8))
+        let progress = BotProgressLedger(), progressClock = InteractionClock(fixture.clock)
         let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
-            clock: InteractionClock(fixture.clock), sink: fixture.services.responseSink(for: interaction),
+            clock: progressClock, sink: fixture.services.responseSink(for: interaction,
+                progress: progress, progressClock: progressClock),
             admission: fixture.admission)
         let owner = Task { try await responder.deferResponse() }
         do {
@@ -632,6 +653,9 @@ struct BridgeTests {
             }
             #expect(await responder.snapshot() == .indeterminate)
             #expect(await fixture.initialHTTP.executionCount == 2)
+            let uncertain = progress.snapshot(at: progressClock.now)
+            #expect(uncertain.effects[.initial]?.attempted == 1 && uncertain.effects[.initial]?.uncertain == 1)
+            #expect(uncertain.effects[.initial]?.retries == 1 && uncertain.activeEffects == 0)
             await #expect(throws: InteractionLifecycleError.indeterminateAcknowledgement) {
                 try await responder.deferResponse()
             }

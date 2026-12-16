@@ -14,6 +14,7 @@ import DiscordDSL
 import DiscordGateway
 import DiscordHTTP
 import DiscordInteractions
+import DiscordLogging
 import DiscordModels
 import DiscordTestSupport
 import DiscordTransport
@@ -22,7 +23,7 @@ import Testing
 
 /// The second real command stops at one selected boundary after a first confirmed response.
 @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-private enum FirstMissHold: CaseIterable, Equatable, Sendable {
+enum FirstMissHold: CaseIterable, Equatable, Sendable {
     /// Stop the selected route before it can claim an initial response.
     case handler
     /// Stop the initial HTTP response after the typed REST request reaches the peer.

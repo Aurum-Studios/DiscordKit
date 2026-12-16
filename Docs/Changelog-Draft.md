@@ -9,6 +9,13 @@ copyright:end -->
 
 ## Unreleased
 
+- Expose bounded bot, client, shard and HTTP progress snapshots with the first
+  missing interaction stage, independent initial/continuation rate authority
+  samples, effect certainty and joined shutdown ownership. The host still owns
+  durable checkpointing and operator access. Local T28 qualification is in
+  progress; hosted and consumer acceptance remain pending.
+  [Progress checklist](Logging.md#bot-progress-snapshots)
+
 - Bind release preparation and publication to a schema-2 source API decision,
   the exact shipped-source producer and selected certification. Promotion
   refuses a changed stable base, prior shipped tag, policy, candidate source,

@@ -848,8 +848,12 @@ package final class HTTPSubmissionEvidence: @unchecked Sendable {
     /// Conservatively records a new adapter handoff before suspension, including a retry after 429.
     fileprivate func markSubmitted() {
         lock.withLock {
+            // The same attempt records both adapter entry and a returned response head.
+            // Count only its first transition; a complete 429 resets disposition before retry.
+            if disposition != .possiblySubmitted, submittedAttempts < UInt64.max {
+                submittedAttempts += 1
+            }
             disposition = .possiblySubmitted
-            if submittedAttempts < UInt64.max { submittedAttempts += 1 }
         }
     }
 

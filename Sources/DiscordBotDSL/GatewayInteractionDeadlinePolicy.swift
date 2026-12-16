@@ -78,6 +78,8 @@ internal actor GatewayInitialHandlerTickets {
     private let maximum: Int
     private var nextID: UInt64 = 0
     private var active: Set<UInt64> = []
+    /// Confirmed responses whose bounded handler still owns route work.
+    private var confirmedStillRunning: Set<UInt64> = []
 
     /// Retains a finite count without creating work or token-indexed history.
     /// - Parameter maximum: Validated positive initial-handler ceiling.
@@ -92,13 +94,28 @@ internal actor GatewayInitialHandlerTickets {
         return nextID
     }
 
-    /// Returns only a matching live credit; repeated completion is inert.
+    /// Moves only a live initial credit to the bounded post-response handler set.
+    /// Repeated confirmation cannot create a second owner or restore initial capacity.
+    /// - Parameter id: Original run-local credit after responder confirmation.
+    func confirm(_ id: UInt64) {
+        guard active.remove(id) != nil else { return }
+        confirmedStillRunning.insert(id)
+    }
+
+    /// Returns only a matching live credit or post-response handler; repeated completion is inert.
     /// - Parameter id: Original run-local credit.
-    func release(_ id: UInt64) { active.remove(id) }
+    func release(_ id: UInt64) {
+        active.remove(id)
+        confirmedStillRunning.remove(id)
+    }
 
     /// Reads aggregate active credits for deterministic joined cleanup checks.
     /// - Returns: Count of unconfirmed active handlers.
     func count() -> Int { active.count }
+
+    /// Samples exact initial-credit and confirmed-but-running handler owners in one actor turn.
+    /// - Returns: Current pre-response and post-response counts; neither includes completed handlers.
+    func snapshot() -> (pre: Int, post: Int) { (active.count, confirmedStillRunning.count) }
 }
 
 /// One handler task remains live after its initial credit is released by confirmation.
