@@ -185,7 +185,8 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
                 progress?.recordRetries(kind, additional: attempts > 0 ? attempts - 1 : 0)
             }
             let outcome = effectOutcome(error, evidence: evidence)
-            progress?.endEffect(kind, id: id ?? nil, outcome: outcome, at: progressClock?.now ?? .zero)
+            progress?.endEffect(kind, id: id ?? nil, outcome: outcome, at: progressClock?.now ?? .zero,
+                reason: effectReason(error, evidence: evidence))
             throw error
         }
     }
@@ -206,5 +207,20 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
             return .definitelyUnsent
         }
         return .uncertain
+    }
+
+    /// Refines a proven no-send terminal result without inspecting dependency descriptions.
+    /// - Parameters:
+    ///   - error: Typed local authority or transport failure.
+    ///   - evidence: Initial callback's joined submission proof, absent for continuations.
+    /// - Returns: Specific preflight or unavailable category only when no send is proved.
+    private static func effectReason(_ error: any Error,
+        evidence: HTTPSubmissionEvidence?) -> BotProgressFailure? {
+        guard evidence?.snapshot() == .notSubmitted, let rate = error as? RateLimitFailure else { return nil }
+        switch rate {
+        case .queueFull, .metadataFull: return .preflightDenied
+        case .coordinatorUnavailable: return .authorityUnavailable
+        default: return nil
+        }
     }
 }

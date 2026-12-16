@@ -217,7 +217,8 @@ struct LifecycleTests {
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test(arguments: [false, true]) func stopWaitsForOwnedCleanup(holdRelease: Bool) async throws {
         let fixture = try BotLifecycleFixture(holdCleanup: !holdRelease, holdRelease: holdRelease)
-        let runtime = try fixture.runtime()
+        let observationClock = InteractionClock(fixture.clock)
+        let runtime = try fixture.runtime(progressNow: { observationClock.now })
         let run = Task { try await runtime.run() }
         try await fixture.delivered.wait()
         let observations = BotShutdownObservations()
@@ -228,6 +229,11 @@ struct LifecycleTests {
         if holdRelease { try await fixture.leases.releaseEntered.wait() }
         else { try await fixture.cleanup.entered.wait() }
         #expect(await runtime.phase == .stopping)
+        let joining = await runtime.progressSnapshot()
+        #expect(joining.cleanupOwner == .client && joining.joiningFor != nil)
+        #expect(joining.retainedOwners == 1 && joining.lastJoinDuration == nil)
+        try fixture.clock.advance(by: .seconds(3))
+        #expect(await runtime.progressSnapshot().joiningFor == .seconds(3))
         await #expect(throws: BotRuntimeFailure.alreadyRunning) { try await runtime.run() }
         let shard = try ShardIdentity(botID: .init(rawValue: 42), topologyGeneration: 0, index: 0, count: 1)
         if holdRelease {
@@ -238,11 +244,17 @@ struct LifecycleTests {
         stop.cancel()
         for _ in 0..<128 { await Task.yield() }
         #expect(await observations.returned == 0)
+        #expect(await runtime.progressSnapshot().callerCancellation)
         if holdRelease { await fixture.leases.allowRelease() }
         else { await fixture.cleanup.unblock() }
         try await stop.value
         try await run.value
         #expect(await observations.returned == 1)
+        let terminal = await runtime.progressSnapshot()
+        #expect(terminal.phase == .stopped && terminal.retainedOwners == 0)
+        #expect(terminal.cleanupOwner == nil && terminal.joiningFor == nil)
+        #expect(terminal.lastJoinDuration == .seconds(3) && terminal.releasedResources >= 2)
+        #expect(terminal.callerCancellation)
         if holdRelease {
             let replacement = try await fixture.leases.acquire(shard, owner: UUID(), lifetime: .seconds(30))
             try await fixture.leases.release(replacement)
@@ -357,6 +369,10 @@ struct LifecycleTests {
         #expect(await fixture.leases.releaseCalls == 1)
         #expect(diagnostics.diagnostics.map(\.stage) == [.cleanup])
         #expect(diagnostics.diagnostics.map(\.category) == [.shardOwnershipCoordinatorUnavailable])
+        let terminal = await runtime.progressSnapshot()
+        #expect(terminal.phase == .failed && terminal.failingStage == .cleanup)
+        #expect(terminal.originalCategory == .shardOwnershipCoordinatorUnavailable)
+        #expect(terminal.retainedOwners == 0 && terminal.joiningFor == nil)
         #expect(await fixture.leases.retainedCount() == 1)
         #expect(await fixture.socket.closed)
         await fixture.expectEmpty(expectedLeases: 1)
@@ -414,17 +430,19 @@ private struct BotLifecycleFixture {
     /// - Parameters:
     ///   - failureObserver: Optional finite synchronous safe diagnostic observation.
     ///   - callback: Optional finite callback behavior, default empty; called only after publication.
+    ///   - progressNow: Optional monotonic offset for deterministic joined-cleanup age checks.
     /// - Returns: Inert single-use host with one compiled event group and shared aggregate admission.
     /// - Throws: Structural compilation or finite dispatcher validation errors.
     func runtime(failureObserver: BotFailureObserver? = nil,
-        callback: @escaping @Sendable () async throws -> Void = {}) throws -> BotRuntime {
+        callback: @escaping @Sendable () async throws -> Void = {},
+        progressNow: (@Sendable () -> Duration)? = nil) throws -> BotRuntime {
         let delivered = delivered
         let handler = BotLifecycleHandler { event in
             if event.name == "READY" { delivered.open(); try await callback() }
         }
         let events = try EventCompilation.compile(Module(id: "lifetime") { handler }, intents: [.guilds])
         return try BotRuntime(client: client, events: events, handlerConfiguration: try .init(), handlerAuthority: authority,
-            failureObserver: failureObserver)
+            failureObserver: failureObserver, progressNow: progressNow)
     }
 
     /// Checks final owned accounting after the runtime's joining API has completed.

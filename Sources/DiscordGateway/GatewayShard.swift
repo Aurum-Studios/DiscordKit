@@ -88,6 +88,8 @@ public struct GatewayShardSnapshot: Sendable {
     public let awaitingReadyFor: Duration?
     public let bufferedEvents: Int
     public let bufferedBytes: Int
+    /// Age of the oldest raw event still awaiting ingestion; nil for an empty queue.
+    public let oldestBufferedEventAge: Duration?
     /// Total registered request operations, including pre-write reservations.
     public let pendingRequests: Int
     /// Keys held for operations that have not entered the socket adapter.
@@ -491,6 +493,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             phase: state.phase, socketGeneration: generation, sequence: sequence,
             hasResumableSession: sessionID != nil && sequence != nil && resumeURL != nil,
             awaitingReadyFor: awaitingReadyFor, bufferedEvents: events.count, bufferedBytes: bufferedBytes,
+            oldestBufferedEventAge: events.first?.event.elapsedSinceReceipt.flatMap { $0 >= .zero ? $0 : nil },
             pendingRequests: requests.pending.count, reservedRequestKeys: requests.reservedRequestKeys,
             submittedRequestKeys: requests.submittedRequestKeys, retiredRequestKeys: requests.retiredRequestKeys,
             poisonedRequestScopes: requests.poisonedRequestScopes, applicationWrites: applicationWrites,

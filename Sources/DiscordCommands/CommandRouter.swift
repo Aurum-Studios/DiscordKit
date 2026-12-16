@@ -277,11 +277,24 @@ public actor CommandRouter {
     /// - Parameters:
     ///   - context: Original authenticated interaction and response owner.
     ///   - reservation: Exact single-use route claim made before dispatcher execution.
+    ///   - onAdmitted: Optional prompt, nonthrowing numeric observer invoked after real handler admission.
     /// - Returns: True after its matched handler completes.
     /// - Throws: Invalid or reused claim, cancellation, preparation or handler failure.
     package nonisolated func route(_ context: InteractionContext,
-                                   reserved reservation: CommandRouterReservation) async throws -> Bool {
-        try await routeOwned(context, reserved: reservation)
+                                   reserved reservation: CommandRouterReservation,
+                                   onAdmitted: (@Sendable () -> Void)? = nil) async throws -> Bool {
+        try await routeOwned(context, reserved: reservation, onAdmitted: onAdmitted)
+    }
+
+    /// Routes through the existing owned admission path and reports only actual admitted entry.
+    /// - Parameters:
+    ///   - context: Authenticated interaction and response owner.
+    ///   - onAdmitted: Prompt nonthrowing observer, called inside the router actor after capacity claim.
+    /// - Returns: True after a matched handler joins; false when no route matches.
+    /// - Throws: Existing admission, preparation, callback or cancellation failures.
+    package nonisolated func route(_ context: InteractionContext,
+                                   onAdmitted: @escaping @Sendable () -> Void) async throws -> Bool {
+        try await routeOwned(context, onAdmitted: onAdmitted)
     }
 
     /// Invokes one matching handler in the caller's task after bounded actor-isolated admission.
@@ -318,7 +331,8 @@ public actor CommandRouter {
 
     /// Owns admission, complete preparation and execution after the measured caller-to-actor hop.
     private func routeOwned(_ context: InteractionContext,
-                            reserved reservation: CommandRouterReservation? = nil) async throws -> Bool {
+                            reserved reservation: CommandRouterReservation? = nil,
+                            onAdmitted: (@Sendable () -> Void)? = nil) async throws -> Bool {
         DiscordLog.makeLogger("commands.router").debug("Command routing started", metadata: ["dk.event": "commands.route.started"])
         let admissionInterval = intervals?.begin(.commandRouting, stage: .admission)
         defer { admissionInterval?.end(Task.isCancelled ? .cancelled : .failed) }
@@ -343,6 +357,7 @@ public actor CommandRouter {
         }
         admissionInterval?.end()
         DiscordLog.makeLogger("commands.router").trace("Command route admitted", metadata: ["dk.event": "commands.route.admitted", "dk.active": .stringConvertible(activeHandlers)])
+        onAdmitted?()
         defer {
             activeHandlers -= 1
             DiscordLog.makeLogger("commands.router").trace("Command route admission released", metadata: ["dk.event": "commands.route.released", "dk.active": .stringConvertible(activeHandlers)])

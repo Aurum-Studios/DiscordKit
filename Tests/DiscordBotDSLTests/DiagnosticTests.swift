@@ -210,7 +210,7 @@ struct DiagnosticTests {
         #expect(!observed.isEmpty && observed.allSatisfy { $0.stage == .privateDelivery })
         let missed = await adapter.progressSnapshot()
         #expect(missed.interactionReceipts == 3 && missed.privateOffers == 2)
-        #expect(missed.lastFailureStage == .privateOffer && missed.lastFailure == .privateQueueOverflow)
+        #expect(missed.firstMissingStage == .privateOffer && missed.firstMissingReason == .privateQueueOverflow)
         #expect(await adapter.snapshot().bufferedBytes == 0)
         #expect(await budget.snapshot().rawBytes == 0)
         #expect(await socket.closed)

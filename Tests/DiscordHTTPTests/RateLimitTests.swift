@@ -395,7 +395,11 @@ private final class RegressingRateClock: Clock, @unchecked Sendable {
                         .init(identity: .init(), route: "GET /x", majorResource: String(repeating: "x", count: 257))] {
             await #expect(throws: RateLimitFailure.invalidRequest) { _ = try await store.reserve(request, now: Instant()) }
         }
-        #expect(await store.snapshot() == .init(queuedCount: 0, queuedBytes: 0, activeCount: 0, metadataCount: 0))
+        let empty = await store.snapshot()
+        #expect(empty.queuedCount == 0 && empty.queuedBytes == 0 && empty.activeCount == 0)
+        #expect(empty.metadataCount == 0 && empty.reservedMetadataCount == 0)
+        #expect(empty.maximumPartitionOccupancy == 0 && empty.learnedRows == 0 && empty.pinnedRows == 0)
+        #expect(empty.reclaimableRows == nil)
     }
 
     /// Ten-times offered queue overload never exceeds count/byte budgets, and canceled work disappears promptly.

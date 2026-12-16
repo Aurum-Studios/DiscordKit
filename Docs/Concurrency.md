@@ -71,6 +71,9 @@ release. A host timeout is an alert and external intervention point, not
 permission to abandon the child or replay an uncertain effect. The
 [progress snapshot checklist](Logging.md#bot-progress-snapshots) distinguishes
 the first missing stage from the eventual cleanup result.
+`BotRuntime` measures that join using an injected monotonic offset when supplied;
+the default is a construction-local ContinuousClock origin. Sampling cannot
+release ownership or shorten a held dependency.
 
 ## Streams, deadlines and ordering
 

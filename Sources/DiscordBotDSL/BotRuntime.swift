@@ -7,6 +7,7 @@ import DiscordLogging
 import DiscordClient
 import DiscordGateway
 import DiscordTransport
+import Foundation
 
 /// Single-use application lifetime, independent of individual shard reconnect states.
 public enum BotRuntimePhase: String, Sendable {
@@ -16,6 +17,57 @@ public enum BotRuntimePhase: String, Sendable {
 /// Closed lifecycle admission failures without credentials or submitted event data.
 public enum BotRuntimeFailure: Error, Sendable, Equatable {
     case alreadyRunning, stopped
+}
+
+/// Fixed owner currently being closed or joined by the supervised runtime.
+public enum BotCleanupOwner: String, Sendable, Equatable, Hashable {
+    /// Event subscriptions and callback children.
+    case events
+    /// Trusted interaction receiver and responder children.
+    case interactions
+    /// Client discovery, shards, leases and injected dependency cleanup.
+    case client
+    /// Final supervised child join after input owners have closed.
+    case children
+}
+
+/// Bounded current supervision state. The observation clock is local to this runtime;
+/// it is not atomic with adapter, client, shard or HTTP progress samples.
+public struct BotRuntimeProgressSnapshot: Sendable {
+    /// Runtime phase at its actor-owned sample.
+    public let phase: BotRuntimePhase
+    /// Monotonic offset from this runtime's construction.
+    public let observedAt: Duration
+    /// Saturating sample sequence, independent of command and socket generations.
+    public let sampleSequence: UInt64
+    /// First original failure stage after its safe classification, if any.
+    public let failingStage: BotFailureStage?
+    /// First original failure category, never arbitrary dependency text.
+    public let originalCategory: BotFailureCategory?
+    /// Whether an owning run or shutdown waiter actually observed caller cancellation.
+    public let callerCancellation: Bool
+    /// Exact owner boundary currently being awaited, nil outside joined cleanup.
+    public let cleanupOwner: BotCleanupOwner?
+    /// Nonnegative age of incomplete joined cleanup, nil before or after that cleanup.
+    public let joiningFor: Duration?
+    /// Last completed join duration, nil until the owner actually finishes.
+    public let lastJoinDuration: Duration?
+    /// Completed close-owner boundaries; idempotent repeats are not counted again.
+    public let releasedResources: UInt64
+    /// One while this runtime still owns a live or joining completion, zero after terminal cleanup.
+    public let retainedOwners: Int
+}
+
+/// Synchronous cancellation evidence for nonisolated task cancellation handlers.
+private final class BotCancellationObservation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    /// Marks an actual cancelled caller without waiting for the runtime actor.
+    func mark() { lock.withLock { cancelled = true } }
+
+    /// Copies the single bounded cancellation bit under the same lock.
+    var observed: Bool { lock.withLock { cancelled } }
 }
 
 /// Multiple original child failures retained after complete supervised cleanup.
@@ -62,6 +114,15 @@ public actor BotRuntime {
     private let stop = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private var stopRequested = false
     private var completion: Task<Void, any Error>?
+    /// Host-monotonic by default; an injected offset supports deterministic cleanup-age controls.
+    private let progressNow: @Sendable () -> Duration
+    private let cancellationObservation = BotCancellationObservation()
+    private var progressSamples: UInt64 = 0
+    private var joinStartedAt: Duration?
+    private var lastJoinDuration: Duration?
+    private var cleanupOwner: BotCleanupOwner?
+    private var releasedOwners: Set<BotCleanupOwner> = []
+    private var firstDiagnostic: BotFailureDiagnostic?
 
     /// Binds an explicitly built client and inert catalogs without acquiring runtime resources.
     /// - Parameters:
@@ -75,12 +136,15 @@ public actor BotRuntime {
     ///     legacy bridge choices preserve serial intake. No command synchronization is implicit.
     ///   - failureObserver: Optional synchronous nonthrowing safe diagnostic observer. Receives no original
     ///     error or interaction; the observer must be finite, fast and concurrency-safe.
+    ///   - progressNow: Optional prompt nonnegative monotonic offset reader for supervision ages.
+    ///     Nil uses a construction-local ContinuousClock origin and performs no background work.
     /// - Throws: `EventCompilationDiagnostic.missingIntents` when a catalog was compiled for a
     ///   broader intent selection than the actual client. No partial ownership escapes on failure.
     public init<C, L>(client: DiscordClient<C, L>, events: CompiledEvents,
         handlerConfiguration: GatewayEventHandlerConfiguration,
         handlerAuthority: GatewayHandlerAuthority? = nil,
-        interactions: GatewayInteractionAdapter<C>? = nil, failureObserver: BotFailureObserver? = nil) throws {
+        interactions: GatewayInteractionAdapter<C>? = nil, failureObserver: BotFailureObserver? = nil,
+        progressNow: (@Sendable () -> Duration)? = nil) throws {
         let missing = events.requiredIntents.subtracting(client.configuration.intents)
         guard missing.isEmpty else {
             throw EventCompilationDiagnostic(code: .missingIntents,
@@ -91,6 +155,8 @@ public actor BotRuntime {
         configuration = handlerConfiguration
         authority = handlerAuthority
         self.failureObserver = failureObserver
+        let origin = ContinuousClock.now
+        self.progressNow = progressNow ?? { max(Duration.zero, origin.duration(to: ContinuousClock.now)) }
         clientRun = {
             try Task.checkCancellation()
             do {
@@ -130,9 +196,10 @@ public actor BotRuntime {
             DiscordLog.makeLogger("bot.lifecycle").info("Bot runtime started", metadata: ["dk.event": "bot_dsl.runtime.started"])
             let task = Task { try await self.execute() }
             completion = task
+            let cancellation = cancellationObservation
             try await withTaskCancellationHandler {
                 try await task.value
-            } onCancel: { task.cancel() }
+            } onCancel: { cancellation.mark(); task.cancel() }
         }
     }
 
@@ -142,6 +209,7 @@ public actor BotRuntime {
     public func requestStop() {
         guard phase != .stopped && phase != .failed else { return }
         stopRequested = true
+        beginJoin()
         DiscordLog.makeLogger("bot.lifecycle").debug("Bot runtime stop requested", metadata: ["dk.event": "bot_dsl.runtime.stop_requested", "dk.phase": .string(phase.rawValue)])
         if phase == .idle {
             phase = .stopping
@@ -159,17 +227,65 @@ public actor BotRuntime {
     ///   cancelled shutdown waiter does not cancel shared cleanup or hide its result.
     public func shutdown() async throws {
         requestStop()
-        try await completion?.value
+        let cancellation = cancellationObservation
+        try await withTaskCancellationHandler {
+            try await completion?.value
+        } onCancel: { cancellation.mark() }
         DiscordLog.makeLogger("bot.lifecycle").trace("Bot runtime shutdown joined owner completion", metadata: ["dk.event": "bot_dsl.runtime.shutdown_joined"])
+    }
+
+    /// Samples the runtime's actual joined owner and first original failure without
+    /// waiting for that owner or consulting another actor. A cancelled waiter cannot
+    /// make `retainedOwners` zero before the shared completion finishes.
+    /// - Returns: Local monotonic cleanup age, terminal join duration and safe supervision state.
+    public func progressSnapshot() -> BotRuntimeProgressSnapshot {
+        if progressSamples < UInt64.max { progressSamples += 1 }
+        let now = max(Duration.zero, progressNow())
+        let joining = joinStartedAt.map { max(Duration.zero, now - $0) }
+        return BotRuntimeProgressSnapshot(phase: phase,
+            observedAt: now,
+            sampleSequence: progressSamples, failingStage: firstDiagnostic?.stage,
+            originalCategory: firstDiagnostic?.category,
+            callerCancellation: cancellationObservation.observed,
+            cleanupOwner: cleanupOwner, joiningFor: joining,
+            lastJoinDuration: lastJoinDuration,
+            releasedResources: UInt64(releasedOwners.count),
+            retainedOwners: phase == .stopped || phase == .failed ? 0 : (completion == nil ? 0 : 1))
+    }
+
+    /// Starts the only joined-cleanup interval before awaiting any owned child.
+    private func beginJoin() {
+        if joinStartedAt == nil, lastJoinDuration == nil { joinStartedAt = max(Duration.zero, progressNow()) }
+    }
+
+    /// Marks one completed close boundary, never underlying resource multiplicity.
+    /// - Parameter owner: Exact boundary whose awaited close returned.
+    private func released(_ owner: BotCleanupOwner) { releasedOwners.insert(owner) }
+
+    /// Ends the join interval only after all required close and child awaits return.
+    private func finishJoin() {
+        if let joinStartedAt {
+            lastJoinDuration = max(Duration.zero, progressNow() - joinStartedAt)
+        }
+        joinStartedAt = nil
+        cleanupOwner = nil
     }
 
     /// Closes inert ownership after a stop requested before subscription or client startup.
     /// All concurrent shutdown callers await this same task, including cancelled callers.
     private func closeBeforeRun() async {
         DiscordLog.makeLogger("bot.lifecycle").trace("Closing bot ownership before startup", metadata: ["dk.event": "bot_dsl.runtime.closing_before_run"])
-        await cancelInteractions?()
+        beginJoin()
+        if let cancelInteractions {
+            cleanupOwner = .interactions
+            await cancelInteractions()
+            released(.interactions)
+        }
+        cleanupOwner = .client
         await clientShutdown()
+        released(.client)
         stop.continuation.finish()
+        finishJoin()
         phase = .stopped
         DiscordLog.makeLogger("bot.lifecycle").info("Bot runtime stopped before startup", metadata: ["dk.event": "bot_dsl.runtime.stopped_before_run"])
     }
@@ -216,15 +332,28 @@ public actor BotRuntime {
                     }
                     DiscordLog.makeLogger("bot.lifecycle").trace("Bot child completion observed; cancelling siblings", metadata: ["dk.event": "bot_dsl.runtime.children_cancelling"])
                     children.cancelAll()
-                    await prepared?.cancel()
-                    await cancelInteractions?()
+                    beginJoin()
+                    if let prepared {
+                        cleanupOwner = .events
+                        await prepared.cancel()
+                        released(.events)
+                    }
+                    if let cancelInteractions {
+                        cleanupOwner = .interactions
+                        await cancelInteractions()
+                        released(.interactions)
+                    }
+                    cleanupOwner = .client
                     await clientShutdown()
+                    released(.client)
+                    cleanupOwner = .children
                     DiscordLog.makeLogger("bot.lifecycle").trace("Bot input owners closed; joining supervised children", metadata: ["dk.event": "bot_dsl.runtime.children_joining"])
                     while let result = await children.next() {
                         if case .failure(let error) = result.result, !(Self.original(error) is CancellationError) {
                             collect(error, stage: result.stage, failures: &failures, diagnostics: &diagnostics)
                         }
                     }
+                    released(.children)
                     DiscordLog.makeLogger("bot.lifecycle").trace("Every supervised bot child joined", metadata: ["dk.event": "bot_dsl.runtime.children_joined"])
                 }
             }
@@ -234,11 +363,23 @@ public actor BotRuntime {
         }
         // Setup may fail before a task group exists. These idempotent calls also cover that path.
         DiscordLog.makeLogger("bot.lifecycle").trace("Closing bot pipelines and client after setup or execution", metadata: ["dk.event": "bot_dsl.runtime.cleanup_started"])
-        await pipelines?.cancel()
-        await cancelInteractions?()
+        beginJoin()
+        if let pipelines {
+            cleanupOwner = .events
+            await pipelines.cancel()
+            released(.events)
+        }
+        if let cancelInteractions {
+            cleanupOwner = .interactions
+            await cancelInteractions()
+            released(.interactions)
+        }
+        cleanupOwner = .client
         await clientShutdown()
+        released(.client)
         DiscordLog.makeLogger("bot.lifecycle").trace("Bot pipeline and client cleanup completed", metadata: ["dk.event": "bot_dsl.runtime.cleanup_completed"])
         stop.continuation.finish()
+        finishJoin()
         phase = failures.isEmpty ? .stopped : .failed
         if let first = failures.first {
             DiscordLog.makeLogger("bot.lifecycle").error("Bot runtime failed after cleanup", metadata: ["dk.event": "bot_dsl.runtime.failed", "dk.failures": .stringConvertible(failures.count)])
@@ -271,6 +412,7 @@ public actor BotRuntime {
         failures.append(original)
         if diagnostics.count < 3 {
             let diagnostic = BotFailureDiagnostic(classifying: error, stage: stage)
+            if firstDiagnostic == nil { firstDiagnostic = diagnostic }
             diagnostics.append(diagnostic)
             var metadata = diagnostic.logMetadata
             metadata["dk.event"] = "bot_dsl.runtime.operation_failed"

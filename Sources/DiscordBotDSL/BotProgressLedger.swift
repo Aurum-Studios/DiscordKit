@@ -23,9 +23,16 @@ internal struct BotProgressLedgerSnapshot: Sendable {
     let firstMissingReason: BotProgressFailure?
     /// Current effect ownership and fixed-family terminal outcomes.
     let oldestActiveAge: Duration?
+    /// Total live effects, including any whose age could not be retained.
+    let activeEffects: UInt64
     let effects: [BotEffectKind: BotEffectCounts]
     /// Active-observation records that exceeded the fixed diagnostic cap.
     let internalObservationLoss: UInt64
+    /// Refusal and unserved decisions, separate from confirmed effect outcomes.
+    let refusalActive: Int
+    let refused: UInt64
+    let dropped: UInt64
+    let expiredBeforeEntry: UInt64
 }
 
 /// Run-local synchronous aggregate shared by the actor and its already admitted callbacks.
@@ -46,8 +53,13 @@ package final class BotProgressLedger: @unchecked Sendable {
         var firstMissingReason: BotProgressFailure?
         var effects: [BotEffectKind: BotEffectCounts] = [:]
         var active: [UInt64: Duration] = [:]
+        var untrackedActive: UInt64 = 0
         var nextEffectID: UInt64 = 0
         var loss: UInt64 = 0
+        var refusalActive = 0
+        var refused: UInt64 = 0
+        var dropped: UInt64 = 0
+        var expiredBeforeEntry: UInt64 = 0
     }
 
     private let lock = NSLock()
@@ -103,6 +115,28 @@ package final class BotProgressLedger: @unchecked Sendable {
         }
     }
 
+    /// Claims one bounded refusal child before it can attempt a callback.
+    func beginRefusal() {
+        lock.withLock {
+            Self.increment(&state.refused)
+            if state.refusalActive < Int.max { state.refusalActive += 1 }
+        }
+    }
+
+    /// Releases one previously claimed refusal only after its callback has joined.
+    func endRefusal() {
+        lock.withLock { if state.refusalActive > 0 { state.refusalActive -= 1 } }
+    }
+
+    /// Counts a dropped/unserved invocation without implying a remote response.
+    /// - Parameter expired: True only when the original receipt window elapsed before entry.
+    func drop(expired: Bool) {
+        lock.withLock {
+            Self.increment(&state.dropped)
+            if expired { Self.increment(&state.expiredBeforeEntry) }
+        }
+    }
+
     /// Begins one logical effect and keeps only a bounded live start for oldest-work age.
     /// - Parameters:
     ///   - kind: Initial callback, original edit or follow-up.
@@ -115,6 +149,7 @@ package final class BotProgressLedger: @unchecked Sendable {
             state.effects[kind] = counts
             guard state.active.count < maximumActive, state.nextEffectID < UInt64.max else {
                 Self.increment(&state.loss)
+                Self.increment(&state.untrackedActive)
                 return nil
             }
             state.nextEffectID += 1
@@ -143,9 +178,11 @@ package final class BotProgressLedger: @unchecked Sendable {
     ///   - id: Optional age handle; nil means that age detail was lost at capacity.
     ///   - outcome: Definite or conservative terminal certainty.
     ///   - at: Adapter-clock offset of the terminal result.
-    func endEffect(_ kind: BotEffectKind, id: UInt64?, outcome: BotEffectOutcome, at: Duration) {
+    func endEffect(_ kind: BotEffectKind, id: UInt64?, outcome: BotEffectOutcome, at: Duration,
+                   reason: BotProgressFailure? = nil) {
         lock.withLock {
             if let id { state.active.removeValue(forKey: id) }
+            else if state.untrackedActive > 0 { state.untrackedActive -= 1 }
             var counts = state.effects[kind] ?? BotEffectCounts()
             switch outcome {
             case .confirmed: Self.increment(&counts.confirmed)
@@ -160,18 +197,18 @@ package final class BotProgressLedger: @unchecked Sendable {
             } else {
                 Self.increment(&state.eventSequence)
                 let stage: BotProgressStage = kind == .initial ? .initialResponse : .continuation
-                let reason: BotProgressFailure = switch outcome {
+                let fallback: BotProgressFailure = switch outcome {
                 case .definiteRejection: .definiteRejection
-                case .definitelyUnsent: .ownerFailure
+                case .definitelyUnsent: .definitelyUnsent
                 case .expired: .expiredEffect
                 case .uncertain: .uncertainEffect
                 case .confirmed: .ownerFailure
                 }
                 state.lastFailureStage = stage
-                state.lastFailure = reason
+                state.lastFailure = reason ?? fallback
                 if state.firstMissingStage == nil {
                     state.firstMissingStage = stage
-                    state.firstMissingReason = reason
+                    state.firstMissingReason = reason ?? fallback
                 }
             }
         }
@@ -182,14 +219,21 @@ package final class BotProgressLedger: @unchecked Sendable {
     /// - Returns: Bounded value snapshot, independent of subsequent transitions.
     func snapshot(at: Duration) -> BotProgressLedgerSnapshot {
         lock.withLock {
-            let oldest = state.active.values.min().map { max(Duration.zero, at - $0) }
+            let oldest = state.untrackedActive == 0 ? state.active.values.min().map {
+                max(Duration.zero, at - $0)
+            } : nil
+            let (activeSum, overflow) = UInt64(state.active.count).addingReportingOverflow(state.untrackedActive)
+            let activeEffects = overflow ? UInt64.max : activeSum
             return BotProgressLedgerSnapshot(eventSequence: state.eventSequence,
                 interactionReceipts: state.receipts, privateOffers: state.offers,
                 lastSuccessfulTransition: state.deepest, stageSuccesses: state.successes,
                 lastStageSuccessAt: state.lastSuccessAt, lastFailureStage: state.lastFailureStage,
                 lastFailure: state.lastFailure, firstMissingStage: state.firstMissingStage,
                 firstMissingReason: state.firstMissingReason, oldestActiveAge: oldest,
-                effects: state.effects, internalObservationLoss: state.loss)
+                activeEffects: activeEffects,
+                effects: state.effects, internalObservationLoss: state.loss,
+                refusalActive: state.refusalActive, refused: state.refused,
+                dropped: state.dropped, expiredBeforeEntry: state.expiredBeforeEntry)
         }
     }
 

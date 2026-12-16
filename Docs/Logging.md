@@ -334,6 +334,33 @@ external bounded sink did not provide its own loss reader; zero cannot be
 inferred from a full or disabled sink. Hosts own any durable checkpoint,
 ring retention, operator access and management authorization.
 
+`BotRuntime.progressSnapshot()` separately identifies the current cleanup owner,
+first original failure stage/category, actual caller cancellation, elapsed
+joining time, completed owner-close boundaries and terminal join duration.
+It samples the runtime's monotonic clock without awaiting the cleanup. A
+cancelled shutdown waiter does not clear its retained local owner. A failed
+remote lease release can leave external authority retained after the runtime
+itself is terminal; check the lease store rather than interpreting the local
+`retainedOwners` field as remote release proof. The default supervision clock
+uses a local ContinuousClock origin; tests and hosts may inject a matching
+monotonic offset reader without affecting stop or child scheduling.
+
+The adapter's `admission` value separates attempted receipts, queued input,
+initial-only credit owners, optional shared permit owners/waiters,
+refusal-slot occupancy, real route starts, refused callbacks, unserved drops
+and expiry before handler entry. Shared refusal counts cover blocking authority
+capacity rejections; immediate local misses are recorded by their refusal or
+drop path. Post-response active handler count remains nil until an exact
+per-handler phase owner is available; subtracting router tasks from initial
+credits would mix pre-route reservations with running handlers. `effects`
+groups initial callbacks, original edits and follow-ups.
+Each group's terminal outcomes distinguish confirmed, definite rejection,
+proved no-send, expiry and uncertainty. Initial callback retry counts use the
+joined transport's exact submission evidence; a nil retry count for an edit
+or follow-up means the current continuation service did not expose one.
+`activeEffects > 0` with nil `oldestActiveAge` means the fixed age ledger filled,
+not that work is idle. The separate internal loss counter reports that condition.
+
 ## Event coverage and privacy
 
 Library events use `discordkit.<component>` labels, `dk.subsystem`, `dk.module` and fixed `dk.event`

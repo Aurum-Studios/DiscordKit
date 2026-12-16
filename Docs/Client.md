@@ -53,6 +53,16 @@ admission limits, not measured deployment capacity or Discord quotas.
 `snapshot()` exposes client phase, per-shard phases/generations/sequences, resume
 availability, pending requests/writes and queue accounting without secrets. Shard
 snapshots are sequential observations; readiness may change immediately afterward.
+The client sample has its own run generation, monotonic offset and saturating
+sample sequence. It reports raw and additional split ordered queue counts/bytes,
+the oldest available unprojected receipt age, last successful reducer duration,
+accepted private offers and completed public publication **calls**. Private
+delivery, ordered transfer, reducer and public-subscriber overflow counters
+remain separate. A public call may deliver to zero or several subscribers;
+the overflow counter counts calls that terminated at least one subscriber,
+not terminated copies. These are sequential actor reads, not an atomic view
+of all shard queues. A nil age means empty or unavailable input provenance,
+never an inferred zero wait.
 `send`/`request` use explicit local shard indices and the existing typed Gateway
 admission/correlation contracts. `services.execute` accepts every typed REST
 descriptor before or after Gateway readiness. Models remain independent values.

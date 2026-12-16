@@ -15,8 +15,28 @@ import DiscordLogging
 import DiscordModels
 import DiscordTestSupport
 import DiscordTransport
+import Foundation
 import Testing
 @testable import DiscordBotDSL
+
+/// One-entry synchronous sink that counts rather than retaining overflowing endpoints.
+private final class BoundedProgressSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries = 0
+    private var losses: UInt64 = 0
+
+    /// Retains the first safe endpoint and saturates a loss count for subsequent endpoints.
+    /// - Parameter event: Content-free interval endpoint; no payload is inspected.
+    func record(_ event: DiscordIntervalEvent) {
+        lock.withLock {
+            if entries == 0 { entries = 1 }
+            else if losses < UInt64.max { losses += 1 }
+        }
+    }
+
+    /// Reads the caller-owned sink loss without the observed actor or a worker task.
+    var dropped: UInt64 { lock.withLock { losses } }
+}
 
 /// Exercises public, bounded progress evidence with finite offline authorities.
 @Suite("Bot progress", .timeLimit(.minutes(1)))
@@ -24,8 +44,11 @@ struct BotProgressTests {
     /// The first missing private-queue transition remains visible after an earlier accepted receipt.
     /// - Throws: Unexpected fixture construction, trusted admission, or cleanup failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
-    @Test func firstMissingTransitionIsVisible() async throws {
+    @Test(arguments: [false, true]) func firstMissingTransitionIsVisible(withObservation: Bool) async throws {
         let clock = ManualClock()
+        let sink = BoundedProgressSink()
+        let timing = DiscordIntervalTiming(clockDomain: 28, sink: sink.record, now: { .zero },
+            droppedObservations: { sink.dropped })
         let transport = try ScriptedHTTPTransport(steps: [])
         let rest = RESTClient(credential: .bot(try BotToken("progress-sentinel")), identity: .init(),
             transport: transport, coordinator: RateLimitCoordinator(clock: clock), clock: clock)
@@ -34,7 +57,12 @@ struct BotProgressTests {
         let commands = try CommandCompilation.compile(ExistingCommandFamily(id: "t28-progress"))
         let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
             services: services, clock: clock, admission: InteractionAcknowledgementAdmission(),
-            maximumPendingInteractions: 1)
+            maximumPendingInteractions: 1, intervals: withObservation ? timing : nil)
+        if withObservation {
+            let interval = timing.begin(.interactionResponse, stage: .operation)
+            interval.end()
+            #expect(sink.dropped == 1)
+        }
         let client = DiscordClient(token: try BotToken("progress-sentinel"),
             configuration: try .init(intents: []), services: ServiceContext(rest: rest),
             transport: ScriptedWebSocketTransport(connection: try ScriptedWebSocketConnection(incoming: [])),
@@ -62,6 +90,9 @@ struct BotProgressTests {
         #expect(missed.lastFailure == .privateQueueOverflow)
         #expect(missed.stageSuccesses[.interactionReceipt] == 2)
         #expect(missed.stageSuccesses[.privateOffer] == 1)
+        #expect(missed.diagnosticLoss == (withObservation ? 1 : nil))
+        #expect(missed.admission?.attempted == 2 && missed.admission?.queued == 0)
+        #expect(missed.admission?.dropped == 1 && missed.admission?.refused == 0)
         #expect(logs.entries.contains { $0.metadata["dk.event"] == "bot_dsl.interactions.delivery_failed"
             && $0.metadata["dk.last_successful_stage"] == "private_offer" })
         let next = await adapter.progressSnapshot()
@@ -84,19 +115,28 @@ struct BotProgressTests {
         let second = ledger.beginEffect(.followup, at: .seconds(1))
         #expect(first != nil && second == nil)
         let active = ledger.snapshot(at: .seconds(5))
-        #expect(active.oldestActiveAge == .seconds(5))
+        #expect(active.oldestActiveAge == nil)
         #expect(active.internalObservationLoss == 1)
+        #expect(active.activeEffects == 2)
         ledger.recordRetries(.initial, additional: UInt64.max)
         ledger.recordRetries(.initial, additional: 1)
+        ledger.beginRefusal()
+        #expect(ledger.snapshot(at: .seconds(5)).refusalActive == 1)
+        ledger.endRefusal()
+        ledger.drop(expired: true)
         ledger.endEffect(.initial, id: first, outcome: .confirmed, at: .seconds(6))
+        let untrackedOnly = ledger.snapshot(at: .seconds(7))
+        #expect(untrackedOnly.activeEffects == 1 && untrackedOnly.oldestActiveAge == nil)
         ledger.endEffect(.followup, id: second, outcome: .uncertain, at: .seconds(6))
         let terminal = ledger.snapshot(at: .seconds(8))
-        #expect(terminal.oldestActiveAge == nil)
+        #expect(terminal.activeEffects == 0 && terminal.oldestActiveAge == nil)
         #expect(terminal.effects[.initial]?.attempted == 1)
         #expect(terminal.effects[.initial]?.confirmed == 1)
         #expect(terminal.effects[.initial]?.retries == UInt64.max)
         #expect(terminal.effects[.followup]?.attempted == 1)
         #expect(terminal.effects[.followup]?.uncertain == 1)
         #expect(terminal.stageSuccesses[.initialResponse] == 1)
+        #expect(terminal.refused == 1 && terminal.refusalActive == 0)
+        #expect(terminal.dropped == 1 && terminal.expiredBeforeEntry == 1)
     }
 }

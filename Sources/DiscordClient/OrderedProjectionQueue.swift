@@ -132,10 +132,13 @@ package actor OrderedProjectionQueue {
         (completedOrdinal, valid)
     }
 
-    /// Reads bounded retention for deterministic shutdown and overflow controls.
-    /// - Returns: Pending plus active event count and exact envelope bytes.
-    package func snapshot() -> (events: Int, bytes: Int) {
-        (entries.count + (active == nil ? 0 : 1), retainedBytes)
+    /// Reads bounded retention and the oldest still unprojected socket-receipt age.
+    /// - Returns: Pending plus active count, exact bytes and nonnegative receipt age.
+    ///   Age is nil for an empty queue or input without trusted receipt provenance.
+    package func snapshot() -> (events: Int, bytes: Int, oldestAge: Duration?) {
+        let age = (active?.event ?? entries.first?.event)?.elapsedSinceReceipt
+        return (entries.count + (active == nil ? 0 : 1), retainedBytes,
+            age.flatMap { $0 >= .zero ? $0 : nil })
     }
 
     /// Stops new intake while allowing every committed event to finish ordered publication.

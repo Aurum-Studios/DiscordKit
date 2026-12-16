@@ -15,8 +15,32 @@ public enum ClientPhase: String, Sendable { case idle, discovering, running, sto
 
 /// Bounded diagnostics excluding tokens, sessions, resource payloads and server text.
 public struct ClientSnapshot: Sendable {
+    /// Monotonic offset since this client first sampled its actor-owned state.
+    public let observedAt: Duration?
+    /// Saturating actor-local sample sequence; sequential shard reads follow this endpoint.
+    public let sampleSequence: UInt64
+    /// Single-use client run generation: zero before run, one after run admission.
+    public let runGeneration: UInt64
     public let phase: ClientPhase
     public let shards: [GatewayShardSnapshot]
+    /// Aggregate raw shard queue count and bytes from sequential shard reads.
+    public let rawBufferedEvents: Int
+    public let rawBufferedBytes: Int
+    /// Additional split-intake ordered projection retention, independent of raw queues.
+    public let orderedBufferedEvents: Int
+    public let orderedBufferedBytes: Int
+    /// Oldest sampled raw or ordered event awaiting public projection, nil when unavailable.
+    public let oldestUnprojectedAge: Duration?
+    /// Saturating accepted private offers and completed public publication calls.
+    public let privateOffers: UInt64
+    public let publicPublications: UInt64
+    /// Distinct finite loss causes; cancellation is reported by the owning run.
+    public let privateDeliveryFailures: UInt64
+    public let orderedTransferFailures: UInt64
+    public let projectionFailures: UInt64
+    public let publicSubscriberOverflows: UInt64
+    /// Last successful reducer duration in the injected client clock domain.
+    public let lastReducerDuration: Duration?
     /// True only when each collected shard generation was still live at its
     /// individual recheck. Shard observations are sequential, so this is a
     /// sampled readiness value rather than an atomic multi-shard instant.
@@ -57,6 +81,17 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     private var interactionIntakeMode: InteractionIntakeMode = .serial
     private var phase: ClientPhase = .idle
     private var shards: [GatewayShard<C, Leases>] = []
+    private var firstSampleAt: C.Instant?
+    private var clientSamples: UInt64 = 0
+    /// Only live split-intake transfer queues remain here; their children close before removal.
+    private var orderedQueues: [Int: OrderedProjectionQueue] = [:]
+    private var privateOffers: UInt64 = 0
+    private var publicPublications: UInt64 = 0
+    private var privateDeliveryFailures: UInt64 = 0
+    private var orderedTransferFailures: UInt64 = 0
+    private var projectionFailures: UInt64 = 0
+    private var publicSubscriberOverflows: UInt64 = 0
+    private var lastReducerDuration: Duration?
     private var reservation: UInt64?
     private var cleaned = false
     private let stopSignal = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -234,16 +269,59 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     /// readiness can change during collection, recheck or after return.
     /// - Returns: Current client phase, selected shard snapshots and sampled all-shards-ready flag.
     public func snapshot() async -> ClientSnapshot {
+        let sampleAt = clock.now
+        if firstSampleAt == nil { firstSampleAt = sampleAt }
+        if clientSamples < UInt64.max { clientSamples += 1 }
+        let sampleSequence = clientSamples
+        let observedAt = firstSampleAt.flatMap { origin -> Duration? in
+            let age = origin.duration(to: sampleAt)
+            return age >= .zero ? age : nil
+        }
+        let runGeneration: UInt64 = phase == .idle ? 0 : 1
         var values: [GatewayShardSnapshot] = []
         for shard in shards { values.append(await shard.snapshot()) }
+        var orderedEvents = 0, orderedBytes = 0
+        var oldest = values.compactMap(\.oldestBufferedEventAge).max()
+        let queues = Array(orderedQueues.values)
+        for queue in queues {
+            let value = await queue.snapshot()
+            let (eventSum, eventOverflow) = orderedEvents.addingReportingOverflow(value.events)
+            let (byteSum, byteOverflow) = orderedBytes.addingReportingOverflow(value.bytes)
+            orderedEvents = eventOverflow ? Int.max : eventSum
+            orderedBytes = byteOverflow ? Int.max : byteSum
+            if let age = value.oldestAge { oldest = max(oldest ?? .zero, age) }
+        }
+        let rawEvents = values.reduce(0) { current, shard in
+            let (sum, overflow) = current.addingReportingOverflow(shard.bufferedEvents)
+            return overflow ? Int.max : sum
+        }
+        let rawBytes = values.reduce(0) { current, shard in
+            let (sum, overflow) = current.addingReportingOverflow(shard.bufferedBytes)
+            return overflow ? Int.max : sum
+        }
         var ready = phase == .running && !values.isEmpty && values.allSatisfy { $0.phase == .ready }
         if ready {
             for (shard, value) in zip(shards, values) {
                 if !(await shard.isReadyGeneration(value.socketGeneration)) { ready = false; break }
             }
         }
-        return ClientSnapshot(phase: phase, shards: values,
-            ready: ready && phase == .running)
+        return ClientSnapshot(observedAt: observedAt, sampleSequence: sampleSequence,
+            runGeneration: runGeneration, phase: phase, shards: values,
+            rawBufferedEvents: rawEvents, rawBufferedBytes: rawBytes,
+            orderedBufferedEvents: orderedEvents, orderedBufferedBytes: orderedBytes,
+            oldestUnprojectedAge: oldest, privateOffers: privateOffers,
+            publicPublications: publicPublications,
+            privateDeliveryFailures: privateDeliveryFailures,
+            orderedTransferFailures: orderedTransferFailures,
+            projectionFailures: projectionFailures,
+            publicSubscriberOverflows: publicSubscriberOverflows,
+            lastReducerDuration: lastReducerDuration, ready: ready && phase == .running)
+    }
+
+    /// Saturates a run-local diagnostic count without changing admission or publication.
+    /// - Parameter count: Actor-owned counter to increment.
+    private func increment(_ count: inout UInt64) {
+        if count < UInt64.max { count += 1 }
     }
 
     /// Sends a validated typed command through an explicitly selected local shard.
@@ -363,30 +441,43 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
                 catch { interval?.end(.cancelled); throw CancellationError() }
                 if event.opcode == 0, event.name == "INTERACTION_CREATE" {
                     DiscordLog.makeLogger("client.ingestion").trace("Offering trusted interaction to private receiver", metadata: ["dk.event": "client.ingestion.interaction_offered", "dk.receiver_present": .stringConvertible(interactionHandler != nil)])
-                    do { try await interactionHandler?(event) }
+                    do {
+                        if let interactionHandler {
+                            try await interactionHandler(event)
+                            increment(&privateOffers)
+                        }
+                    }
                     catch is CancellationError { interval?.end(.cancelled); throw CancellationError() }
                     catch let failure as GatewayEventDeliveryFailure {
+                        increment(&privateDeliveryFailures)
                         DiscordLog.makeLogger("client.ingestion").error("Private Gateway delivery lost continuity", metadata: ["dk.event": "client.private_delivery.failed", "dk.stage": "private_delivery"])
                         interval?.end(.failed)
                         throw failure
                     } catch {
+                        increment(&privateDeliveryFailures)
                         DiscordLog.makeLogger("client.ingestion").error("Private Gateway receiver failed", metadata: ["dk.event": "client.private_receiver.failed", "dk.stage": "private_delivery"])
                         interval?.end(.failed)
                         throw ClientFailure.privateReceiverFailed
                     }
                 }
                 DiscordLog.makeLogger("client.ingestion").trace("Projecting Gateway event before publication", metadata: ["dk.event": "client.ingestion.projecting"])
+                let reducerStarted = clock.now
                 do { try await project(event) }
                 catch is CancellationError { interval?.end(.cancelled); throw CancellationError() }
                 catch {
+                    increment(&projectionFailures)
                     DiscordLog.makeLogger("client.ingestion").error("Client event projection failed", metadata: ["dk.event": "client.projection.failed", "dk.stage": "projection"])
                     interval?.end(.failed)
                     throw OrderedProjectionFailure.projectionFailed
                 }
+                let reducerDuration = reducerStarted.duration(to: clock.now)
+                lastReducerDuration = reducerDuration >= .zero ? reducerDuration : nil
                 DiscordLog.makeLogger("client.ingestion").trace("Gateway event projection completed", metadata: ["dk.event": "client.ingestion.projected"])
                 do { try Task.checkCancellation() }
                 catch { interval?.end(.cancelled); throw CancellationError() }
-                _ = await events.publish(event)
+                let publication = await events.publish(event)
+                increment(&publicPublications)
+                if publication.terminated > 0 { increment(&publicSubscriberOverflows) }
                 interval?.end()
                 if localReadyInterval != nil, event.opcode == 0 {
                     if event.name == "READY" { readyShards.insert(event.shard.index) }
@@ -406,6 +497,8 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
     private func ingestSplit(_ shard: GatewayShard<C, Leases>) async throws {
         let queue = OrderedProjectionQueue(maximumEvents: configuration.shard.maximumBufferedEvents,
                                            maximumBytes: configuration.shard.maximumBufferedBytes)
+        orderedQueues[shard.identity.index] = queue
+        defer { orderedQueues.removeValue(forKey: shard.identity.index) }
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { try await self.offerSplitEvents(from: shard, into: queue) }
             group.addTask { try await self.publishSplitEvents(from: queue) }
@@ -446,12 +539,17 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
                             let stillLive = await queue.progress()
                             return (stillLive.completed, progress.valid && stillLive.valid && ready)
                         }
-                        do { try await interactionHandler(event.forPrivateAdmission(admission)) }
+                        do {
+                            try await interactionHandler(event.forPrivateAdmission(admission))
+                            increment(&privateOffers)
+                        }
                         catch is CancellationError { throw CancellationError() }
                         catch let failure as GatewayEventDeliveryFailure {
+                            increment(&privateDeliveryFailures)
                             DiscordLog.makeLogger("client.ingestion").error("Private Gateway delivery lost continuity", metadata: ["dk.event": "client.private_delivery.failed", "dk.stage": "private_delivery"])
                             throw failure
                         } catch {
+                            increment(&privateDeliveryFailures)
                             DiscordLog.makeLogger("client.ingestion").error("Private Gateway receiver failed", metadata: ["dk.event": "client.private_receiver.failed", "dk.stage": "private_delivery"])
                             throw ClientFailure.privateReceiverFailed
                         }
@@ -468,6 +566,7 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
         } catch OrderedProjectionFailure.closed where Task.isCancelled {
             throw CancellationError()
         } catch let failure as OrderedProjectionFailure {
+            increment(&orderedTransferFailures)
             DiscordLog.makeLogger("client.ingestion").error("Ordered Gateway transfer failed", metadata: [
                 "dk.event": "client.transfer.failed", "dk.stage": "transfer"])
             throw failure
@@ -482,16 +581,22 @@ public actor DiscordClient<C: Clock, Leases: ShardLeaseStore>: CustomStringConve
             let interval = intervals?.begin(.clientLifecycle, stage: .ingestion, parent: lifecycleContext)
             do {
                 try Task.checkCancellation()
+                let reducerStarted = clock.now
                 do { try await project(item.event) }
                 catch is CancellationError { throw CancellationError() }
                 catch {
+                    increment(&projectionFailures)
                     DiscordLog.makeLogger("client.ingestion").error("Client event projection failed", metadata: [
                         "dk.event": "client.projection.failed", "dk.stage": "projection"])
                     throw OrderedProjectionFailure.projectionFailed
                 }
+                let reducerDuration = reducerStarted.duration(to: clock.now)
+                lastReducerDuration = reducerDuration >= .zero ? reducerDuration : nil
                 try Task.checkCancellation()
                 try await queue.beginPublication(item.ordinal)
-                _ = await events.publish(item.event.forPublicPublication())
+                let publication = await events.publish(item.event.forPublicPublication())
+                increment(&publicPublications)
+                if publication.terminated > 0 { increment(&publicSubscriberOverflows) }
                 try await queue.complete(item.ordinal)
                 interval?.end()
                 if localReadyInterval != nil, item.event.opcode == 0 {

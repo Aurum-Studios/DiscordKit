@@ -97,6 +97,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     private let reconciler: CommandReconciler
     private let hub: GatewayEventHub
     private let dispatcher: GatewayEventHandlerDispatcher
+    /// Optional process-wide handler permits, sampled separately from local router tasks.
+    private let handlerAuthority: GatewayHandlerAuthority?
     /// Stored opt-in policy used only by the private trusted interaction subscription.
     private let overloadPolicy: GatewayInteractionOverloadPolicy
     /// Optional explicit policy selecting T07's trusted split intake.
@@ -166,6 +168,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         hub = GatewayEventHub(configuration: try .init(maximumSubscriptions: 1,
             maximumBufferedEvents: maximumPendingInteractions, maximumBufferedBytes: maximumPendingBytes,
             maximumEventsPerSubscription: maximumPendingInteractions, maximumBytesPerSubscription: maximumPendingBytes))
+        handlerAuthority = authority
         dispatcher = GatewayEventHandlerDispatcher(configuration: configuration, authority: authority, timing: timing, intervals: intervals)
     }
 
@@ -264,6 +267,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         hub = GatewayEventHub(configuration: try .init(maximumSubscriptions: 1,
             maximumBufferedEvents: maximumPendingInteractions, maximumBufferedBytes: maximumPendingBytes,
             maximumEventsPerSubscription: maximumPendingInteractions, maximumBytesPerSubscription: maximumPendingBytes))
+        handlerAuthority = authority
         dispatcher = GatewayEventHandlerDispatcher(configuration: configuration, authority: authority,
             serializesPerShard: serializesPerShard, timing: timing, intervals: intervals)
     }
@@ -321,6 +325,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         hub = GatewayEventHub(configuration: try .init(maximumSubscriptions: 1,
             maximumBufferedEvents: maximumPendingInteractions, maximumBufferedBytes: maximumPendingBytes,
             maximumEventsPerSubscription: maximumPendingInteractions, maximumBytesPerSubscription: maximumPendingBytes))
+        handlerAuthority = authority
         dispatcher = GatewayEventHandlerDispatcher(configuration: configuration, authority: authority,
             serializesPerShard: serializesPerShard, timing: timing, intervals: intervals)
     }
@@ -385,6 +390,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         guard publication.delivered == 1, publication.terminated == 0 else {
             progress.failed(.privateOffer,
                 reason: publication.terminated > 0 ? .privateQueueOverflow : .privateQueueClosed)
+            progress.drop(expired: false)
             let previous = progress.snapshot(at: clock.now).lastSuccessfulTransition
             DiscordLog.makeLogger("bot.interactions").warning("Trusted interaction queue cannot preserve continuity", metadata: [
                 "dk.event": "bot_dsl.interactions.delivery_failed", "dk.stage": "private_delivery",
@@ -446,6 +452,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                         guard CommandRouteKey.incoming(interaction) != nil else {
                             throw DiscordError.validation(.invalidValue)
                         }
+                        progress.succeeded(.validatedInteraction, at: clock.now)
                         DiscordLog.makeLogger("bot.interactions").trace("Trusted interaction provenance and application validated", metadata: ["dk.event": "bot_dsl.interactions.validated"])
                         let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
                             clock: clock, sink: services.responseSink(for: interaction, deadlines: deadlines,
@@ -458,13 +465,26 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                         DiscordLog.makeLogger("bot.interactions").trace("Gateway response ownership normalized for routing", metadata: ["dk.event": "bot_dsl.interactions.normalized"])
                         do {
                             try await InteractionFailureScope.$captureOperationFailures.withValue(true) {
-                                guard try await router.route(context) else { throw GatewayInteractionFailure.unmatchedCommand }
+                                guard try await router.route(context, onAdmitted: {
+                                    progress.succeeded(.routeStarted, at: clock.now)
+                                }) else { throw GatewayInteractionFailure.unmatchedCommand }
                             }
+                            progress.succeeded(.invocationCompleted, at: clock.now)
                             DiscordLog.makeLogger("bot.interactions").debug("Trusted Gateway interaction completed", metadata: ["dk.event": "bot_dsl.interactions.completed"])
                         } catch {
                             let operation = error as? InteractionOperationFailure
                             let original = operation?.underlying ?? error
-                            if original is CancellationError { throw original }
+                            if original is CancellationError {
+                                progress.failed(.invocationCompleted, reason: .cancellation)
+                                throw original
+                            }
+                            let missing: BotProgressStage = switch operation?.stage {
+                            case .handler: .invocationCompleted
+                            case .acknowledgement: .initialResponse
+                            case .continuation: .continuation
+                            case .preparation, .none: .routeStarted
+                            }
+                            progress.failed(missing, reason: Self.progressFailure(original))
                             let stage: BotFailureStage = switch operation?.stage {
                             case .preparation, .none: .interactions
                             case .handler: .handler
@@ -487,8 +507,14 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                             throw BotFailureObservationError(original: original, diagnostic: diagnostic)
                         }
                     } catch {
-                        if error is CancellationError { throw error }
+                        if error is CancellationError {
+                            progress.failed(.validatedInteraction, reason: .cancellation)
+                            throw error
+                        }
                         if error is BotFailureObservationError { throw error }
+                        let reason: BotProgressFailure = (error as? GatewayInteractionFailure) == .untrustedEvent
+                            ? .malformedInteraction : Self.progressFailure(error)
+                        progress.failed(.validatedInteraction, reason: reason)
                         throw BotFailureObservationError(original: error,
                             diagnostic: BotFailureDiagnostic(classifying: error, stage: .interactions))
                     }
@@ -502,10 +528,12 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         } catch {
             await cancel()
             runTask = nil
+            progress.succeeded(.cleanupCompleted, at: clock.now)
             if !reportingStage, let failure = error as? BotFailureObservationError { throw failure.original }
             throw error
         }
         await cancel()
+        progress.succeeded(.cleanupCompleted, at: clock.now)
         DiscordLog.makeLogger("bot.interactions").info("Trusted Gateway interaction dispatcher stopped", metadata: ["dk.event": "bot_dsl.interactions.stopped"])
     }
 
@@ -518,12 +546,26 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         }
         let observer = deadlinePolicy.observer
         return GatewayEventHandlerDeadline(preflight: { event in
-            try await self.deadlinePreflight(event)
+            do {
+                let result = try await self.deadlinePreflight(event)
+                switch result {
+                case .normal, .refuse:
+                    self.progress.succeeded(.validatedInteraction, at: self.clock.now)
+                case .unserved: break
+                }
+                return result
+            } catch {
+                self.progress.failed(.validatedInteraction, reason: Self.progressFailure(error))
+                throw error
+            }
         }, handle: { event in
             try await self.deadlineHandle(event)
         }, refuse: { event, reason in
+            self.progress.beginRefusal()
+            defer { self.progress.endRefusal() }
             try await self.deadlineRefuse(event, reason: reason)
         }, unserved: { reason in
+            self.progress.drop(expired: reason == .expiredBeforeExecution)
             observer?(GatewayInteractionDeadlineOutcome(reason: Self.deadlineReason(reason), delivery: nil))
         })
     }
@@ -653,7 +695,9 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                 responder: responder, executionAdmission: check)
             try await context.checkExecutionAdmission()
             let matched = try await InteractionFailureScope.$captureOperationFailures.withValue(true) {
-                try await router.route(context, reserved: reservation)
+                try await router.route(context, reserved: reservation, onAdmitted: {
+                    self.progress.succeeded(.routeStarted, at: self.clock.now)
+                })
             }
             guard matched else {
                 throw GatewayInteractionFailure.unmatchedCommand
@@ -661,6 +705,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             lifetime.finish()
             await router.release(reservation)
             await tickets.release(ticket)
+            self.progress.succeeded(.invocationCompleted, at: clock.now)
             return nil
         } catch {
             lifetime.finish()
@@ -729,7 +774,17 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     private func reportDeadlineFailure(_ error: any Error) throws {
         let operation = error as? InteractionOperationFailure
         let original = operation?.underlying ?? error
-        if original is CancellationError { throw original }
+        if original is CancellationError {
+            progress.failed(.invocationCompleted, reason: .cancellation)
+            throw original
+        }
+        let missing: BotProgressStage = switch operation?.stage {
+        case .handler: .invocationCompleted
+        case .acknowledgement: .initialResponse
+        case .continuation: .continuation
+        case .preparation, .none: .routeStarted
+        }
+        progress.failed(missing, reason: Self.progressFailure(original))
         let stage: BotFailureStage = switch operation?.stage {
         case .preparation, .none: .interactions
         case .handler: .handler
@@ -836,6 +891,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             default: return false
             }
         }, refuse: { event in
+            progress.beginRefusal()
+            defer { progress.endRefusal() }
             // Sample the typed origin before reading receipt age so scheduling cannot extend the window.
             let transportOrigin = transportClock.now
             let responseNow = clock.now
@@ -851,7 +908,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                 receivedAt: responseNow - age, intervals: intervals)
             try await Self.sendBusy(message, responder: responder, evidence: evidence, clock: transportClock,
                                     deadline: deadlines.initial, observe: observe, failureObserver: observer)
-        }, drop: { _ in observe?(.capacityExceeded) })
+        }, drop: { _ in progress.drop(expired: false); observe?(.capacityExceeded) })
     }
 
     /// Validates the exact trusted event before any refused callback can acquire a response owner.
@@ -1010,6 +1067,31 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         DiscordLog.makeLogger("bot.interactions").notice("Gateway invocation failed; dispatcher continues by explicit policy", metadata: metadata)
     }
 
+    /// Maps only typed closed invocation failures to a content-free first-miss reason.
+    /// - Parameter error: Original boundary failure, never formatted or reflected.
+    /// - Returns: Specific known command shape or a conservative owner failure.
+    private nonisolated static func progressFailure(_ error: any Error) -> BotProgressFailure {
+        if error is CancellationError { return .cancellation }
+        if let bridge = error as? GatewayInteractionFailure {
+            switch bridge {
+            case .untrustedEvent: return .untrustedReceipt
+            case .wrongApplication: return .wrongApplication
+            case .unmatchedCommand: return .unmatchedCommand
+            case .expiredBeforeExecution: return .expiredEffect
+            default: return .ownerFailure
+            }
+        }
+        if let rate = error as? RateLimitFailure {
+            switch rate {
+            case .queueFull, .metadataFull: return .preflightDenied
+            case .coordinatorUnavailable: return .authorityUnavailable
+            default: return .ownerFailure
+            }
+        }
+        if let discord = error as? DiscordError, case .validation = discord { return .malformedInteraction }
+        return .ownerFailure
+    }
+
     /// Reads aggregate router and private queue ownership for package regression evidence.
     /// - Returns: Current bounded counts; values are separate actor observations, not a transactional snapshot.
     internal func snapshot() async -> GatewayInteractionSnapshot {
@@ -1033,6 +1115,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         let queue = await hub.snapshot()
         let handlers = await router.activeHandlerCount
         let initial = await initialTickets?.count() ?? 0
+        let shared = await handlerAuthority?.snapshot()
         let client = await sampleClient?()
         let scheduling = await services.schedulingSnapshots()
         var result = BotProgressSnapshot(observedAt: observedAt, sampleSequence: sampleSequence,
@@ -1048,8 +1131,19 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         result.firstMissingStage = state.firstMissingStage
         result.firstMissingReason = state.firstMissingReason
         result.oldestActiveAge = state.oldestActiveAge
+        result.activeEffects = state.activeEffects
         result.effects = state.effects
         result.internalObservationLoss = state.internalObservationLoss
+        result.diagnosticLoss = intervals?.droppedObservations
+        result.admission = BotAdmissionProgress(attempted: state.interactionReceipts,
+            queued: queue.bufferedEvents,
+            preResponseActive: deadlinePolicy == nil ? nil : initial,
+            postResponseActive: nil,
+            sharedHeld: shared?.activeHandlers, sharedWaiting: shared?.waitingHandlers,
+            sharedRefused: shared?.refusedHandlers, refusalActive: state.refusalActive,
+            refused: state.refused, dropped: state.dropped,
+            expiredBeforeEntry: state.expiredBeforeEntry,
+            routeStarts: state.stageSuccesses[.routeStarted] ?? 0)
         return result
     }
 

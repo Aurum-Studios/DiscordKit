@@ -60,6 +60,12 @@ public enum BotProgressFailure: String, Sendable, Equatable {
     case unmatchedCommand
     /// A response owner reported a definite rejection before remote acceptance.
     case definiteRejection
+    /// A callback was proved to have made no transport submission.
+    case definitelyUnsent
+    /// Local bounded rate admission refused before transport handoff.
+    case preflightDenied
+    /// The injected rate authority failed closed before transport handoff.
+    case authorityUnavailable
     /// The original response or token window elapsed before confirmation.
     case expiredEffect
     /// A response may have reached Discord without a confirmed result.
@@ -112,6 +118,59 @@ public struct BotEffectCounts: Sendable, Equatable {
     public internal(set) var uncertain: UInt64 = 0
 }
 
+/// Fixed current admission gauges and saturating decisions for a trusted adapter run.
+/// Shared handler values include other users of the explicitly injected authority.
+public struct BotAdmissionProgress: Sendable {
+    /// Valid trusted interaction receipts that attempted private admission.
+    public let attempted: UInt64
+    /// Current bounded private queue copies awaiting dispatch.
+    public let queued: Int
+    /// Initial-only credits held by pre-route or admitted handlers, nil without the deadline policy.
+    public let preResponseActive: Int?
+    /// Admitted handlers after confirmed initial credit release; nil without an exact
+    /// per-handler phase source. Never derive this by subtracting two unrelated gauges.
+    public let postResponseActive: Int?
+    /// Process-shared active and waiting handler permits, nil without that authority.
+    public let sharedHeld: Int?
+    public let sharedWaiting: Int?
+    /// Process-shared blocking `acquire` capacity refusals, nil without that authority.
+    /// Nonblocking `tryAcquire` misses are excluded and belong to local decisions.
+    public let sharedRefused: UInt64?
+    /// Current single refusal child count; a nonzero value remains owned until callback cleanup.
+    public let refusalActive: Int
+    /// Refusal attempts and unserved drops; neither implies a confirmed remote response.
+    public let refused: UInt64
+    public let dropped: UInt64
+    /// Drops whose original receipt window elapsed before normal handler entry.
+    public let expiredBeforeEntry: UInt64
+    /// Real router admissions, independent of malformed or unmatched attempts.
+    public let routeStarts: UInt64
+
+    /// Copies separately sampled local and optional shared admission values.
+    /// - Parameters:
+    ///   - attempted: Valid trusted receipts.
+    ///   - queued: Current private queue copies.
+    ///   - preResponseActive: Current initial-credit owners when available.
+    ///   - postResponseActive: Current post-response handlers when available.
+    ///   - sharedHeld: Current process-wide shared permits when supplied.
+    ///   - sharedWaiting: Current process-wide shared waiters when supplied.
+    ///   - sharedRefused: Saturating shared admission refusals when supplied.
+    ///   - refusalActive: Current private refusal child count.
+    ///   - refused: Saturating refusal attempts.
+    ///   - dropped: Saturating unserved decisions.
+    ///   - expiredBeforeEntry: Saturating deadline-expired unserved decisions.
+    ///   - routeStarts: Saturating real route admissions.
+    package init(attempted: UInt64, queued: Int, preResponseActive: Int?, postResponseActive: Int?,
+        sharedHeld: Int?, sharedWaiting: Int?, sharedRefused: UInt64?, refusalActive: Int,
+        refused: UInt64, dropped: UInt64, expiredBeforeEntry: UInt64, routeStarts: UInt64) {
+        self.attempted = attempted; self.queued = queued
+        self.preResponseActive = preResponseActive; self.postResponseActive = postResponseActive
+        self.sharedHeld = sharedHeld; self.sharedWaiting = sharedWaiting; self.sharedRefused = sharedRefused
+        self.refusalActive = refusalActive; self.refused = refused; self.dropped = dropped
+        self.expiredBeforeEntry = expiredBeforeEntry; self.routeStarts = routeStarts
+    }
+}
+
 /// Bounded aggregate observation of one local bot run. Counts saturate instead of wrapping.
 /// Observation time is monotonic and local to the adapter; the embedded client, shard, queue,
 /// handler and HTTP values are sequential actor reads and may describe different instants.
@@ -158,17 +217,22 @@ public struct BotProgressSnapshot: Sendable {
     public let continuationScheduling: SchedulingSnapshot?
     /// Number of content-free observations dropped by a configured bounded sink;
     /// nil when its owner did not provide loss accounting.
-    public let diagnosticLoss: UInt64?
+    public internal(set) var diagnosticLoss: UInt64?
     /// First missing boundary in this local run, preserved through later cancellation and cleanup.
     public internal(set) var firstMissingStage: BotProgressStage?
     /// Closed first-miss reason, paired with `firstMissingStage`.
     public internal(set) var firstMissingReason: BotProgressFailure?
-    /// Age of the oldest bounded active effect at `observedAt`; nil with no active effect.
+    /// Age of the oldest bounded active effect at `observedAt`; nil when no effect is
+    /// active or when a live effect exceeded the age cap. Check `activeEffects` to distinguish.
     public internal(set) var oldestActiveAge: Duration?
+    /// Live logical effect owners, including any whose age slot exceeded the diagnostic cap.
+    public internal(set) var activeEffects: UInt64 = 0
     /// Fixed-family effect counters; absent families have zero operations.
     public internal(set) var effects: [BotEffectKind: BotEffectCounts] = [:]
     /// Active age entries lost only when the fixed local ledger cap is reached.
     public internal(set) var internalObservationLoss: UInt64 = 0
+    /// Current bounded private/shared handler admission and closed decision counters.
+    public internal(set) var admission: BotAdmissionProgress?
 
     /// Binds one already sampled set of finite counts without acquiring more actor ownership.
     /// - Parameters:
