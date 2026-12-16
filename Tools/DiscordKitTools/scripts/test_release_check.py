@@ -2010,5 +2010,30 @@ class CandidateAuditChecks(unittest.TestCase):
                                   seal=provider, evidence_root=self.artifacts)
 
 
+class RequiredGeneratedWiringPins(unittest.TestCase):
+    """Keep the two generated TeamCity controls mandatory without a finding row."""
+
+    def test_generated_release_wiring_methods_are_required(self):
+        """Withholding either method from either pinned partition rejects policy."""
+        repository = Path(__file__).resolve().parents[3]
+        policy = audit.read_json(repository / "Tools/DiscordKitTools/release-policy.json")
+        names = {
+            "Tools/ci/test_teamcity_release_wiring.py::test_generated_release_chain_is_exact",
+            "Tools/ci/test_teamcity_release_wiring.py::test_one_field_wiring_mutations_are_rejected",
+        }
+        block = audit.candidate_audit.policy_block(policy)
+        self.assertTrue(names.issubset(block["requiredTestIDs"]))
+        self.assertTrue(names.issubset(block["requiredValidatorTestIDs"]))
+        for name in names:
+            path, method = name.split("::", 1)
+            self.assertTrue(audit.candidate_audit.declared_test_method(repository / path, method))
+            for field in ("requiredTestIDs", "requiredValidatorTestIDs"):
+                with self.subTest(name=name, field=field):
+                    withheld = copy.deepcopy(policy)
+                    withheld["candidateAudit"][field].remove(name)
+                    with self.assertRaisesRegex(ValueError, "candidatePolicyPinned"):
+                        audit.candidate_audit.policy_block(withheld)
+
+
 if __name__ == "__main__":
     unittest.main()

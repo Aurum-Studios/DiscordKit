@@ -29,11 +29,11 @@ import zipfile
 RUN_ID = "20261214T004410Z"
 APPROVED_BASE = "ba8fbca7a5ce75215bca20a478b6f4aba99275de"
 FINDING_SET_SHA256 = "000b69abf427d98faecdc2d033aef4f552a5d5b05e218457a9c245b95272e7dc"
-TEST_SET_SHA256 = "19ef54a3c28ff8b5310de691ce0631e8764cba9575191ec98db52d29433a4a39"
+TEST_SET_SHA256 = "153686de5e5a01ae8393a745e33c09728c9a80555c07579c6e6989e813e72e08"
 CHECK_SET_SHA256 = "67c1d9d78fb1adb5e910b584869afe14618b385b5c5c600df40367330b8e3429"
 BINDING_MAP_SHA256 = "264b17c09e68313f8f25be4261cb75f19ceb413ff5feb4eddbdb4b5cb7df000a"
 FINDING_COUNT = 77
-TEST_COUNT = 129
+TEST_COUNT = 131
 VALIDATOR_TEST_IDS = frozenset({
     "Tools/DiscordKitTools/scripts/test_release_check.py::test_candidate_hash_api_decision_and_control_cannot_disappear",
     "Tools/DiscordKitTools/scripts/test_release_check.py::test_complete_candidate_fixture_and_non_test_receipt",
@@ -44,6 +44,8 @@ VALIDATOR_TEST_IDS = frozenset({
     "Tools/DiscordKitTools/scripts/test_release_check.py::test_portable_source_archive_requires_actual_evidence_bytes",
     "Tools/DiscordKitTools/scripts/test_release_check.py::test_required_test_id_and_row_cannot_be_withheld",
     "Tools/DiscordKitTools/scripts/test_release_check.py::test_schema_one_cannot_claim_2_0_0",
+    "Tools/ci/test_teamcity_release_wiring.py::test_generated_release_chain_is_exact",
+    "Tools/ci/test_teamcity_release_wiring.py::test_one_field_wiring_mutations_are_rejected",
 })
 CHECK_COUNT = 31
 ALLOWED_UNVERIFIED = frozenset({"AC-V04"})

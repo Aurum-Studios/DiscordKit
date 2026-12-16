@@ -1566,7 +1566,9 @@
       "Tools/ci/test_documentation_site.py::test_cold_authoring_graphs_prepare_test_modules",
       "Tools/ci/test_release_compatibility.py::test_shipped_baseline_is_required",
       "Tools/ci/test_teamcity_release.py::test_wrong_base_rejected_before_packaging",
-      "Tools/ci/test_teamcity_release.py::test_wrong_commit_rejected_before_tag"
+      "Tools/ci/test_teamcity_release.py::test_wrong_commit_rejected_before_tag",
+      "Tools/ci/test_teamcity_release_wiring.py::test_generated_release_chain_is_exact",
+      "Tools/ci/test_teamcity_release_wiring.py::test_one_field_wiring_mutations_are_rejected"
     ],
     "requiredValidatorTestIDs": [
       "Tools/DiscordKitTools/scripts/test_release_check.py::test_candidate_hash_api_decision_and_control_cannot_disappear",
@@ -1577,7 +1579,9 @@
       "Tools/DiscordKitTools/scripts/test_release_check.py::test_pending_defect_and_unreviewed_api_baseline_cannot_pass",
       "Tools/DiscordKitTools/scripts/test_release_check.py::test_portable_source_archive_requires_actual_evidence_bytes",
       "Tools/DiscordKitTools/scripts/test_release_check.py::test_required_test_id_and_row_cannot_be_withheld",
-      "Tools/DiscordKitTools/scripts/test_release_check.py::test_schema_one_cannot_claim_2_0_0"
+      "Tools/DiscordKitTools/scripts/test_release_check.py::test_schema_one_cannot_claim_2_0_0",
+      "Tools/ci/test_teamcity_release_wiring.py::test_generated_release_chain_is_exact",
+      "Tools/ci/test_teamcity_release_wiring.py::test_one_field_wiring_mutations_are_rejected"
     ],
     "findingTestBindings": {
       "AC-Q01": [
