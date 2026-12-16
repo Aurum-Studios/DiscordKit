@@ -134,6 +134,24 @@ ALLOWED_TEST_EXCLUSIONS = (
     ("Tests/DiscordMLSTests/MLSNativeDAVEInteropTests.swift::initialCandidateAcceptedByMLSpp",
      "opt-in DISCORDKIT_DAVE_INTEROP_EXECUTABLE not provisioned"),
 )
+ALLOWED_DIAGNOSTIC_EXCLUSIONS = (
+    ("Tools/ci/test_artifact_transfer.py::test_actual_sdk_single_rpc_attempt_classifies_auth_and_service_failure",
+     "Install the pinned artifact SDK to execute protocol fault tests"),
+    ("Tools/ci/test_artifact_transfer.py::test_actual_sdk_upload_success_preserves_zip_bytes_and_finalize_provenance",
+     "Install the pinned artifact SDK to execute protocol success tests"),
+    ("Tools/ci/test_linux_ci.py::test_exited_parent_cannot_leave_separate_groups_holding_output",
+     "Linux session ownership covers distinct child groups"),
+    ("Tools/ci/test_linux_ci.py::test_malformed_session_rows_cannot_claim_an_empty_session",
+     "Linux session ownership covers distinct child groups"),
+    ("Tools/ci/test_linux_ci.py::test_sigterm_cleans_separate_child_and_grandchild_groups",
+     "Linux session ownership covers distinct child groups"),
+    ("Tools/ci/test_linux_ci.py::test_success_cleans_separate_groups_without_inherited_output",
+     "Linux session ownership covers distinct child groups"),
+    ("Tools/ci/test_linux_ci.py::test_timeout_cleans_separate_child_and_grandchild_groups",
+     "Linux session ownership covers distinct child groups"),
+    ("Tools/ci/test_linux_ci.py::test_unavailable_linux_session_verification_fails_closed",
+     "Linux cleanup requires verified session enumeration"),
+)
 NON_TEST_RECEIPTS = (("AC-V03", "candidate-aggregate"),
                      ("AC-V04", "hosted-handoff"),
                      ("P4-D1", "selector-provenance"),
@@ -151,6 +169,7 @@ REQUIRED_CANDIDATE_GATES = (
     ("root-native-list", "list"),
     ("root-native-test", "test"),
 )
+REQUIRE_STRUCTURED_ROOT = True
 GATE_COMMANDS = {
     "root-default-build": "swift build --force-resolved-versions --jobs 2",
     "root-default-test": "swift test --force-resolved-versions --jobs 2 --no-parallel",
@@ -288,6 +307,12 @@ def policy_block(policy):
     require(isinstance(skipped, dict) and
             tuple(sorted(skipped.items())) == ALLOWED_TEST_EXCLUSIONS and
             allowed == ALLOWED_UNVERIFIED,
+            "candidatePolicyPinned")
+    diagnostic_skips = block.get("allowedDiagnosticTestExclusions")
+    require(isinstance(diagnostic_skips, dict) and
+            tuple(sorted(diagnostic_skips.items())) ==
+                ALLOWED_DIAGNOSTIC_EXCLUSIONS and
+            set(diagnostic_skips).isdisjoint(tests),
             "candidatePolicyPinned")
     validator_tests = unique_strings(block.get("requiredValidatorTestIDs"),
                                      "candidatePolicy")
@@ -553,10 +578,11 @@ def validate_structure(repository, report, policy):
     passed = unique_strings(inventory.get("passedTestIDs"), "candidateTestInventory")
     excluded = unique_strings(inventory.get("excludedTestIDs"), "candidateTestInventory")
     exclusion_reasons = inventory.get("exclusionReasons")
+    allowed_exclusions = {**block["allowedTestExclusions"],
+                          **block["allowedDiagnosticTestExclusions"]}
     require(isinstance(exclusion_reasons, dict) and
-            set(exclusion_reasons) == excluded and
-            all(block["allowedTestExclusions"].get(test) == reason for
-                test, reason in exclusion_reasons.items()),
+            exclusion_reasons == allowed_exclusions and
+            set(exclusion_reasons) == excluded,
             "candidateTestInventory")
     required_tests = set(block["requiredTestIDs"])
     for test in required_tests:
@@ -568,27 +594,55 @@ def validate_structure(repository, report, policy):
             required_tests.issubset(passed.union(excluded)) and
             required_tests.intersection(excluded) ==
                 set(block["allowedTestExclusions"]) and
+            excluded.difference(required_tests) ==
+                set(block["allowedDiagnosticTestExclusions"]) and
             excluded.issubset(set(report.get("globalExclusions", []))),
             "candidateTestInventory")
     jobs = inventory.get("jobs")
     require(isinstance(jobs, list) and jobs and len(jobs) <= 128 and
             all(isinstance(job, dict) for job in jobs), "candidateTestInventory")
-    job_ids, assigned, job_receipts = set(), set(), {}
+    job_ids, assigned, assigned_passed, assigned_skipped = (
+        set(), set(), set(), set())
+    job_receipts = {}
     for job in jobs:
         name = job.get("id")
         require(isinstance(name, str) and name and name not in job_ids and
                 job.get("status") == "passed", "candidateTestInventory")
         job_ids.add(name)
-        selected = unique_strings(job.get("testIDs"), "candidateTestInventory")
-        require(selected and not selected.intersection(assigned),
+        selected = unique_strings(job.get("selectedTestIDs"),
+                                  "candidateTestInventory")
+        successful = unique_strings(job.get("passedTestIDs"),
+                                    "candidateTestInventory")
+        skipped = unique_strings(job.get("skippedTestIDs"),
+                                 "candidateTestInventory")
+        reasons = job.get("skipReasons")
+        require(selected and successful and
+                successful.isdisjoint(skipped) and
+                selected == successful.union(skipped) and
+                isinstance(reasons, dict) and
+                reasons == {test: exclusion_reasons[test] for test in skipped} and
+                not selected.intersection(assigned),
                 "candidateTestInventory")
         assigned.update(selected)
+        assigned_passed.update(successful)
+        assigned_skipped.update(skipped)
         receipt = receipt_ids([job.get("receiptID")], "candidateTestInventory")
         receipts.update(receipt)
         receipt_id = next(iter(receipt))
         require(receipt_id not in job_receipts, "candidateTestInventory")
         job_receipts[receipt_id] = job
-    require(assigned == passed, "candidateTestInventory")
+    require(assigned == discovered and assigned_passed == passed and
+            assigned_skipped == excluded, "candidateTestInventory")
+    if REQUIRE_STRUCTURED_ROOT:
+        root_methods = {test for test in discovered if test.startswith("Tests/")}
+        structured = [job for job in jobs if job.get("runner") ==
+                      "swift-structured-gate"]
+        require(len(structured) == 1 and
+                structured[0]["id"] == "root-native" and
+                set(structured[0]["selectedTestIDs"]) == root_methods and
+                set(structured[0]["skippedTestIDs"]) ==
+                    root_methods.intersection(excluded),
+                "candidateTestInventory")
     receipts.update(receipt_ids(inventory.get("receiptIDs"), "candidateTestInventory"))
     gate_jobs = inventory.get("candidateGateJobs")
     require(isinstance(gate_jobs, list) and len(gate_jobs) ==
@@ -1052,12 +1106,16 @@ def archive_file_digests(archive):
     return observed
 
 
-def validate_job_receipt(path, job, tested, evidence_root, *, exclusions=None):
+def validate_job_receipt(path, job, tested, evidence_root):
     """Reconcile one job's passed and predeclared skipped test leaves."""
     record = read_json(path)
-    expected = set(job["testIDs"])
-    exclusions = {} if exclusions is None else exclusions
-    require(isinstance(exclusions, dict) and set(exclusions).issubset(expected),
+    expected = set(job["selectedTestIDs"])
+    successful = set(job["passedTestIDs"])
+    exclusions = job["skipReasons"]
+    require(isinstance(exclusions, dict) and
+            set(exclusions) == set(job["skippedTestIDs"]) and
+            successful.union(exclusions) == expected and
+            successful.isdisjoint(exclusions),
             "candidateTestInventory")
     require(isinstance(record, dict) and record.get("schemaVersion") == 1 and
             record.get("jobID") == job["id"] and
@@ -1069,7 +1127,7 @@ def validate_job_receipt(path, job, tested, evidence_root, *, exclusions=None):
             unique_strings(record.get("discoveredTestIDs"),
                            "candidateTestInventory") == expected and
             unique_strings(record.get("passedTestIDs"),
-                           "candidateTestInventory") == expected.difference(exclusions) and
+                           "candidateTestInventory") == successful and
             unique_strings(record.get("excludedTestIDs"),
                            "candidateTestInventory") == set(exclusions) and
             record.get("exclusionReasons") == exclusions,
@@ -1108,9 +1166,12 @@ def validate_job_receipt(path, job, tested, evidence_root, *, exclusions=None):
                     swift_pass_cases(line, display) is not None for line in lines) and not any(
                     skipped in line for line in lines)
         elif record["runner"] == "python-unittest":
-            observed = method not in exclusions and any(
-                line.startswith(display) and line.rstrip().endswith("... ok")
-                           for line in lines)
+            path, name = method.split("::", 1)
+            require(display.startswith(name + " (" + Path(path).stem + "."),
+                    "candidateTestInventory")
+            outcome = unittest_outcome(lines, display)
+            observed = (outcome == ("skipped", exclusions[method]) if
+                        method in exclusions else outcome == ("passed", None))
         else:
             observed = method not in exclusions and any(
                 re.fullmatch(r"ok [1-9][0-9]* - " +
@@ -1144,6 +1205,9 @@ def validate_job_receipt(path, job, tested, evidence_root, *, exclusions=None):
         counts = re.findall(r"Test run with ([0-9]+) tests? in [0-9]+ suites? passed",
                             "\n".join(lines))
     elif record["runner"] == "python-unittest":
+        headers = [line for line in lines if re.match(
+            r"^test_[A-Za-z0-9_]+ \(test_[A-Za-z0-9_]+\.", line)]
+        require(len(headers) == len(leaves), "candidateTestInventory")
         counts = re.findall(r"^Ran ([0-9]+) tests? in ", "\n".join(lines),
                             flags=re.MULTILINE)
     else:
@@ -1169,6 +1233,28 @@ def swift_pass_cases(line, display):
             count > 1 and match.group(2) != "s"):
         return None
     return count
+
+
+def unittest_outcome(lines, display):
+    """Read one unique verbose unittest header and its exact terminal line."""
+    headers = [index for index, line in enumerate(lines)
+               if line.startswith(display) and
+               (len(line) == len(display) or line[len(display)] == " ")]
+    if len(headers) != 1:
+        return None
+    start = headers[0]
+    terminal = []
+    for offset, line in enumerate(lines[start:]):
+        if offset > 0 and re.match(
+                r"^test_[A-Za-z0-9_]+ \(test_[A-Za-z0-9_]+\.", line):
+            break
+        if re.search(r"\.\.\. ok$", line) or line == "ok":
+            terminal.append(("passed", None))
+        else:
+            match = re.search(r"\.\.\. skipped '([^']+)'$", line)
+            if match:
+                terminal.append(("skipped", match.group(1)))
+    return terminal[0] if len(terminal) == 1 else None
 
 
 def structured_results(repository):
@@ -1335,9 +1421,53 @@ def validate_gate_receipt(repository, path, gate, tested, evidence_root,
                     for line in lines) == len(excluded_leaves),
                 "candidateNativeGate")
     return {"leaves": expected, "excluded": excluded_leaves,
+            "executed": set(reconciled["executedLeaves"]),
+            "rawLog": record["rawLog"],
+            "structuredResult": record["structuredResult"],
             "bindings": producer_info["bindings"] if producer_info else None,
             "sourceLocations": native_source_locations(
                 repository, events, expected)}
+
+
+def validate_structured_root_job(path, job, tested, gate_receipt_id,
+                                 gate_receipt_item, gate, producer):
+    """Assign native source methods only after the same-chain event gate passed."""
+    record = read_json(path)
+    selected = set(job["selectedTestIDs"])
+    passed = set(job["passedTestIDs"])
+    skipped = set(job["skippedTestIDs"])
+    require(job["id"] == "root-native" and
+            job.get("runner") == "swift-structured-gate" and
+            isinstance(record, dict) and record.get("schemaVersion") == 1 and
+            record.get("runner") == "swift-structured-gate" and
+            record.get("jobID") == job["id"] and
+            record.get("testedCommit") == tested and
+            record.get("status") == "passed" and
+            record.get("exitCode") == 0 and
+            record.get("gateReceiptID") == gate_receipt_id and
+            record.get("gateReceiptSHA256") == gate_receipt_item["sha256"] and
+            unique_strings(record.get("selectedTestIDs"),
+                           "candidateTestInventory") == selected and
+            unique_strings(record.get("passedTestIDs"),
+                           "candidateTestInventory") == passed and
+            unique_strings(record.get("excludedTestIDs"),
+                           "candidateTestInventory") == skipped and
+            record.get("exclusionReasons") == job["skipReasons"] and
+            record.get("rawLog") == gate["rawLog"] and
+            record.get("structuredResult") == gate["structuredResult"],
+            "candidateTestInventory")
+    bindings = producer["bindings"]
+    require(selected == set(bindings) and
+            all(isinstance(names, list) and len(names) == 1 for names in
+                bindings.values()), "candidateTestInventory")
+    executed = {method for method, names in bindings.items()
+                if names[0] in gate["executed"]}
+    excluded = {method for method, names in bindings.items()
+                if names[0] in gate["excluded"]}
+    require(executed == passed and excluded == skipped and
+            selected == executed.union(excluded),
+            "candidateTestInventory")
+    return gate["leaves"]
 
 
 def validate_api_receipt(path, expected, evidence_root):
@@ -1647,7 +1777,8 @@ def validate_correction_receipt(repository, path, structure, candidate, index,
                                                    "candidateCorrections"), method),
                     "candidateCorrections")
             job = structure["jobReceipts"].get(job_id)
-            require(job is not None and job_id in index and test in job["testIDs"] and
+            require(job is not None and job_id in index and
+                    test in job["passedTestIDs"] and
                     hex_field(entry["greenReceiptSHA256"], 64,
                               "candidateCorrections") == index[job_id]["sha256"],
                     "candidateCorrections")
@@ -1781,6 +1912,7 @@ def validate_seal(repository, report, structure, seal, evidence_root):
                           "candidateCorrections"),
             structure, seal["candidateCommit"], index, evidence_root)
     all_leaves = set()
+    structured_jobs = []
     gate_leaves = {}
     for name, entry in index.items():
         require(isinstance(name, str) and
@@ -1799,12 +1931,15 @@ def validate_seal(repository, report, structure, seal, evidence_root):
                                    evidence_root)
         job = structure["jobReceipts"].get(name)
         if job is not None:
-            leaves = validate_job_receipt(receipt, job,
-                                          structure["testedProductCommit"],
-                                          evidence_root)
-            require(not all_leaves.intersection(leaves),
-                    "candidateTestInventory")
-            all_leaves.update(leaves)
+            if job.get("runner") == "swift-structured-gate":
+                structured_jobs.append((receipt, job))
+            else:
+                leaves = validate_job_receipt(receipt, job,
+                                              structure["testedProductCommit"],
+                                              evidence_root)
+                require(not all_leaves.intersection(leaves),
+                        "candidateTestInventory")
+                all_leaves.update(leaves)
         gate = structure["gateReceipts"].get(name)
         if gate is not None:
             gate_leaves[gate["id"]] = validate_gate_receipt(
@@ -1853,6 +1988,18 @@ def validate_seal(repository, report, structure, seal, evidence_root):
             source = method.split("::", 1)[0]
             require(all(execution["sourceLocations"].get(name, "").endswith(
                 "/" + source) for name in names), "candidateNativeGate")
+    require(len(structured_jobs) <= 1, "candidateTestInventory")
+    for receipt, job in structured_jobs:
+        gate_id = structure["gateReceipts"]
+        selected_gate = next((name for name, value in gate_id.items()
+                              if value["id"] == "root-native-test"), None)
+        require(selected_gate is not None, "candidateTestInventory")
+        leaves = validate_structured_root_job(
+            receipt, job, structure["testedProductCommit"], selected_gate,
+            index[selected_gate], native_test, native_list)
+        require(not all_leaves.intersection(leaves),
+                "candidateTestInventory")
+        all_leaves.update(leaves)
     if seal["kind"] == "local_git":
         validate_local_git_seal(repository, seal, structure, evidence_root)
     else:

@@ -1888,6 +1888,16 @@
     "allowedTestExclusions": {
       "Tests/DiscordMLSTests/MLSLibDAVESelectionTests.swift::selectsEitherApplicableCandidate": "opt-in DISCORDKIT_LIBDAVE_SESSION_ORACLE not provisioned",
       "Tests/DiscordMLSTests/MLSNativeDAVEInteropTests.swift::initialCandidateAcceptedByMLSpp": "opt-in DISCORDKIT_DAVE_INTEROP_EXECUTABLE not provisioned"
+    },
+    "allowedDiagnosticTestExclusions": {
+      "Tools/ci/test_artifact_transfer.py::test_actual_sdk_single_rpc_attempt_classifies_auth_and_service_failure": "Install the pinned artifact SDK to execute protocol fault tests",
+      "Tools/ci/test_artifact_transfer.py::test_actual_sdk_upload_success_preserves_zip_bytes_and_finalize_provenance": "Install the pinned artifact SDK to execute protocol success tests",
+      "Tools/ci/test_linux_ci.py::test_exited_parent_cannot_leave_separate_groups_holding_output": "Linux session ownership covers distinct child groups",
+      "Tools/ci/test_linux_ci.py::test_malformed_session_rows_cannot_claim_an_empty_session": "Linux session ownership covers distinct child groups",
+      "Tools/ci/test_linux_ci.py::test_sigterm_cleans_separate_child_and_grandchild_groups": "Linux session ownership covers distinct child groups",
+      "Tools/ci/test_linux_ci.py::test_success_cleans_separate_groups_without_inherited_output": "Linux session ownership covers distinct child groups",
+      "Tools/ci/test_linux_ci.py::test_timeout_cleans_separate_child_and_grandchild_groups": "Linux session ownership covers distinct child groups",
+      "Tools/ci/test_linux_ci.py::test_unavailable_linux_session_verification_fails_closed": "Linux cleanup requires verified session enumeration"
     }
   },
   "requiredCheckIDs": [

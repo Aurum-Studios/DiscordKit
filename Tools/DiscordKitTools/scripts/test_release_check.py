@@ -656,7 +656,8 @@ class CandidateAuditChecks(unittest.TestCase):
                 "findingTestBindings": {"AC-R01": self.test_ids},
                 "nonTestReceiptTypes": {"P4-D1": "selector-provenance"},
                 "allowedUnverifiedFindingIDs": [],
-                "allowedTestExclusions": self.exclusions}}
+                "allowedTestExclusions": self.exclusions,
+                "allowedDiagnosticTestExclusions": {}}}
         self.policy_path = self.root / "Tools" / "DiscordKitTools" / "release-policy.json"
         self.write_json(self.policy_path, self.policy)
         result_source = Path(__file__).resolve().parents[3] / "Tools" / "ci" / "test_results.py"
@@ -688,7 +689,9 @@ class CandidateAuditChecks(unittest.TestCase):
         raw.write_text("testedCommit=" + self.product_commit + "\n"
                        "◇ Test testSuccess() started.\n"
                        "✔ Test testSuccess() passed after 0.001 seconds.\n"
-                       "✔ Test run with 1 test in 1 suite passed.\n")
+                       "➜ Test testOptInOne() skipped.\n"
+                       "➜ Test testOptInTwo() skipped.\n"
+                       "✔ Test run with 3 tests in 1 suite passed.\n")
         self.raw_job_log = {"path": raw.name, "bytes": raw.stat().st_size,
                             "sha256": self.digest(raw)}
         job_receipt = self.artifacts / "positive.log"
@@ -697,12 +700,18 @@ class CandidateAuditChecks(unittest.TestCase):
             "testedCommit": self.product_commit,
             "runner": "swift-testing", "command": "swift test --filter FooTests",
             "status": "passed", "exitCode": 0,
-            "discoveredTestIDs": [self.test_id],
-            "passedTestIDs": [self.test_id], "excludedTestIDs": [],
-            "exclusionReasons": {},
+            "discoveredTestIDs": self.test_ids,
+            "passedTestIDs": [self.test_id],
+            "excludedTestIDs": sorted(self.exclusions),
+            "exclusionReasons": self.exclusions,
             "leaves": [{"leafID": self.test_id + "#1",
                         "methodID": self.test_id,
-                        "displayName": "testSuccess()", "status": "passed"}],
+                        "displayName": "testSuccess()", "status": "passed"},
+                       *({"leafID": method + "#1", "methodID": method,
+                          "displayName": "testOptInOne()" if method ==
+                              self.optin_one else "testOptInTwo()",
+                          "status": "skipped", "reason": reason}
+                         for method, reason in self.exclusions.items())],
             "rawLog": self.raw_job_log})
         self.receipts["positive"] = {"path": job_receipt.name,
                                      "bytes": job_receipt.stat().st_size,
@@ -901,9 +910,11 @@ class CandidateAuditChecks(unittest.TestCase):
                 sort_keys=True, separators=(",", ":")).encode()).hexdigest()),
             ("ALLOWED_UNVERIFIED", frozenset()),
             ("ALLOWED_TEST_EXCLUSIONS", tuple(sorted(self.exclusions.items()))),
+            ("ALLOWED_DIAGNOSTIC_EXCLUSIONS", ()),
             ("NON_TEST_RECEIPTS", (("P4-D1", "selector-provenance"),)),
             ("RELIABILITY_VERIFIER_SHA256", hashlib.sha256(
                 b"#!/usr/bin/env python3\nprint('fixture verifier')\n").hexdigest()),
+            ("REQUIRE_STRUCTURED_ROOT", False),
             ("REQUIRED_LOCAL_PASSES", frozenset({"build"}))):
             binding = patch.object(audit.candidate_audit, name, value)
             binding.start()
@@ -915,7 +926,11 @@ class CandidateAuditChecks(unittest.TestCase):
             "receiptIDs": ["positive"],
             "candidateGateJobs": self.gate_jobs,
             "jobs": [{"id": "swift-root", "status": "passed",
-                      "testIDs": [self.test_id], "receiptID": "positive"}]}
+                      "selectedTestIDs": self.test_ids,
+                      "passedTestIDs": [self.test_id],
+                      "skippedTestIDs": sorted(self.exclusions),
+                      "skipReasons": self.exclusions,
+                      "receiptID": "positive"}]}
         self.inventory_path = self.root / "Docs" / "Release" / "test-inventory.json"
         self.write_json(self.inventory_path, self.inventory)
         self.ledger = {"schemaVersion": 1, "runID": "20261214T004410Z",
@@ -1438,6 +1453,121 @@ class CandidateAuditChecks(unittest.TestCase):
 
     def test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests(self):
         """One named test belongs to exactly one passed inventory job."""
+        native_gate = next(gate for gate in self.gate_jobs if gate["id"] ==
+                           "root-native-test")
+        native_list = next(gate for gate in self.gate_jobs if gate["id"] ==
+                           "root-native-list")
+        gate_record = json.loads((self.artifacts / "root-native-test.json").read_text())
+        list_info = audit.candidate_audit.validate_gate_receipt(
+            self.root, self.artifacts / "root-native-list.json", native_list,
+            self.product_commit, self.artifacts, self.exclusions)
+        gate_info = audit.candidate_audit.validate_gate_receipt(
+            self.root, self.artifacts / "root-native-test.json", native_gate,
+            self.product_commit, self.artifacts, self.exclusions)
+        structured_job = {"id": "root-native", "runner": "swift-structured-gate",
+                          "selectedTestIDs": self.test_ids,
+                          "passedTestIDs": [self.test_id],
+                          "skippedTestIDs": sorted(self.exclusions),
+                          "skipReasons": self.exclusions}
+        structured_receipt = {"schemaVersion": 1, "runner": "swift-structured-gate",
+            "jobID": "root-native", "testedCommit": self.product_commit,
+            "status": "passed", "exitCode": 0,
+            "gateReceiptID": "gate-root-native-test",
+            "gateReceiptSHA256": self.receipts["gate-root-native-test"]["sha256"],
+            "selectedTestIDs": self.test_ids,
+            "passedTestIDs": [self.test_id],
+            "excludedTestIDs": sorted(self.exclusions),
+            "exclusionReasons": self.exclusions,
+            "rawLog": gate_record["rawLog"],
+            "structuredResult": gate_record["structuredResult"]}
+        structured_path = self.artifacts / "root-structured.json"
+        self.write_json(structured_path, structured_receipt)
+        self.assertEqual(audit.candidate_audit.validate_structured_root_job(
+            structured_path, structured_job, self.product_commit,
+            "gate-root-native-test", self.receipts["gate-root-native-test"],
+            gate_info, list_info), set(self.native_leaves.values()))
+        incomplete = copy.deepcopy(structured_receipt)
+        incomplete["passedTestIDs"] = []
+        self.write_json(structured_path, incomplete)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_structured_root_job(
+                structured_path, structured_job, self.product_commit,
+                "gate-root-native-test", self.receipts["gate-root-native-test"],
+                gate_info, list_info)
+        foreign_gate = copy.deepcopy(structured_receipt)
+        foreign_gate["gateReceiptSHA256"] = "f" * 64
+        self.write_json(structured_path, foreign_gate)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_structured_root_job(
+                structured_path, structured_job, self.product_commit,
+                "gate-root-native-test", self.receipts["gate-root-native-test"],
+                gate_info, list_info)
+        hollow_gate = copy.deepcopy(structured_receipt)
+        hollow_gate["rawLog"] = {}
+        self.write_json(structured_path, hollow_gate)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_structured_root_job(
+                structured_path, structured_job, self.product_commit,
+                "gate-root-native-test", self.receipts["gate-root-native-test"],
+                gate_info, list_info)
+        python_methods = ["Tools/ci/test_example.py::test_alpha",
+                          "Tools/ci/test_example.py::test_beta",
+                          "Tools/ci/test_example.py::test_gamma"]
+        displays = ["test_alpha (test_example.Example.test_alpha)",
+                    "test_beta (test_example.Example.test_beta)",
+                    "test_gamma (test_example.Example.test_gamma)"]
+        python_raw = self.artifacts / "ci-selected.raw.log"
+        python_text = ("testedCommit=" + self.product_commit + "\n" +
+                       displays[0] + " ... ok\n" +
+                       displays[1] + "\nfixture stdout\nok\n" +
+                       displays[2] + "\nLinux only. ... skipped 'requires Linux'\n" +
+                       "Ran 3 tests in 0.001s\n\nOK (skipped=1)\n")
+        python_raw.write_text(python_text)
+        python_skips = {python_methods[2]: "requires Linux"}
+        python_job = {"id": "ci-python", "selectedTestIDs": python_methods,
+                      "passedTestIDs": python_methods[:2],
+                      "skippedTestIDs": [python_methods[2]],
+                      "skipReasons": python_skips}
+        python_record = {"schemaVersion": 1, "jobID": "ci-python",
+            "testedCommit": self.product_commit, "status": "passed",
+            "exitCode": 0, "runner": "python-unittest",
+            "command": "python3 -m unittest discover -s Tools/ci -v",
+            "discoveredTestIDs": python_methods,
+            "passedTestIDs": python_methods[:2],
+            "excludedTestIDs": [python_methods[2]],
+            "exclusionReasons": python_skips,
+            "leaves": [{"leafID": method + "#1", "methodID": method,
+                        "displayName": display,
+                        "status": "skipped" if index == 2 else "passed",
+                        **({"reason": "requires Linux"} if index == 2 else {})}
+                       for index, (method, display) in enumerate(
+                           zip(python_methods, displays))],
+            "rawLog": {"path": python_raw.name,
+                       "bytes": python_raw.stat().st_size,
+                       "sha256": self.digest(python_raw)}}
+        python_path = self.artifacts / "ci-selected.json"
+        self.write_json(python_path, python_record)
+        self.assertEqual(len(audit.candidate_audit.validate_job_receipt(
+            python_path, python_job, self.product_commit,
+            self.artifacts)), 3)
+        wrong_python = copy.deepcopy(python_record)
+        wrong_python["exclusionReasons"][python_methods[2]] = "unreviewed skip"
+        self.write_json(python_path, wrong_python)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_job_receipt(
+                python_path, python_job, self.product_commit,
+                self.artifacts)
+        python_raw.write_text(python_text.replace("\nfixture stdout\nok\n",
+                                                  "\nfixture stdout\n"))
+        missing_terminal = copy.deepcopy(python_record)
+        missing_terminal["rawLog"] = {"path": python_raw.name,
+            "bytes": python_raw.stat().st_size,
+            "sha256": self.digest(python_raw)}
+        self.write_json(python_path, missing_terminal)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_job_receipt(
+                python_path, python_job, self.product_commit,
+                self.artifacts)
         positive_raw = self.artifacts / "positive.raw.log"
         positive_receipt_path = self.artifacts / "positive.log"
         original_raw = positive_raw.read_text()
@@ -1493,6 +1623,23 @@ class CandidateAuditChecks(unittest.TestCase):
             self.digest(self.inventory_path))
         with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
             self.validate(report=skip_as_pass)
+        self.write_json(self.inventory_path, self.inventory)
+        for field, mutate in (
+            ("selected", lambda item: item["selectedTestIDs"].remove(self.optin_one)),
+            ("reason", lambda item: item["skipReasons"].update({self.optin_one: "unreviewed"})),
+            ("unexpected", lambda item: (item["passedTestIDs"].remove(self.test_id),
+                                            item["skippedTestIDs"].append(self.test_id),
+                                            item["skipReasons"].update({self.test_id: "new skip"}))),
+        ):
+            changed = copy.deepcopy(self.inventory)
+            mutate(changed["jobs"][0])
+            self.write_json(self.inventory_path, changed)
+            altered = copy.deepcopy(self.report)
+            altered["candidateAudit"]["testInventory"]["sha256"] = (
+                self.digest(self.inventory_path))
+            with self.subTest(field=field), self.assertRaisesRegex(
+                    ValueError, "candidateTestInventory"):
+                self.validate(report=altered)
         self.write_json(self.inventory_path, self.inventory)
         native_path = self.artifacts / "root-native-test.json"
         native_original = json.loads(native_path.read_text())
@@ -1580,7 +1727,10 @@ class CandidateAuditChecks(unittest.TestCase):
         duplicate = copy.deepcopy(self.report)
         inventory = copy.deepcopy(self.inventory)
         inventory["jobs"].append({"id": "swift-again", "status": "passed",
-                                  "testIDs": [self.test_id], "receiptID": "positive"})
+                                  "selectedTestIDs": [self.test_id],
+                                  "passedTestIDs": [self.test_id],
+                                  "skippedTestIDs": [], "skipReasons": {},
+                                  "receiptID": "positive"})
         self.write_json(self.inventory_path, inventory)
         duplicate["candidateAudit"]["testInventory"]["sha256"] = self.digest(
             self.inventory_path)
@@ -2185,7 +2335,7 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
                 self.index[job_id] = {"sha256": green_hash,
                                       "path": green_receipt.name,
                                       "bytes": green_receipt.stat().st_size}
-                self.jobs[job_id] = {"testIDs": [methods[identifier]]}
+                self.jobs[job_id] = {"passedTestIDs": [methods[identifier]]}
             negative = (green_raw if characterized else
                         self.artifacts / (identifier + ".red.log"))
             if not characterized:
