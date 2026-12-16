@@ -229,6 +229,21 @@ Normal-arm success cannot include a capacity refusal. Fault rows keep a
 complete HTTP 429 rejection distinct from an uncertain post-submission write;
 sampled queue ages do not assert an unsampled lifetime maximum.
 
+The first exit-zero 40,961-round report at clean `24e0be86` is **rejected**:
+its alleged quiet and recovery checkpoints had 40,961 active commands between
+them. The repaired runner at clean `f8a34c10` measured two ownerless,
+same-count checkpoints after the seventh joined arm, 2.105643083 real seconds
+apart. Both had zero queue/owner gauges and unavailable metadata because no
+rate store remained live; the surrounding arm exits retained measured metadata.
+Post-idle RSS increased at most 0.4662% through recovery, within the checked
+10% threshold. All ten finite arms confirmed 40,961 eligible commands each,
+with 655,376 physical typed-effect sends across the arms, separate 5,040-command
+virtual-week rows, eight reconciled fault rows and zero final owners. This is
+accepted **local Apple Swift 6.4.2/macOS arm64** evidence only; the
+[T29 task record](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) retains both
+attempts and exact report/source hashes. Serial arm traffic did not produce an
+aged queue sample, and descriptor/thread gauges remain unavailable.
+
 The separate duration engine keeps one real-clock BotRuntime, client, physical
 shard, lease and shared authority set through joined Stop. The exact seven-day
 schedule has a command slot every two minutes, a 30-second heartbeat, a
@@ -251,7 +266,8 @@ gives the command and report contract. Two-second and three-second real-clock
 diagnostics passed their local selectors, but they are `diagnostic` scope and
 cannot stand in for a 604,800-second `wallClockCandidate` or the host record.
 
-The full 40,961-round run and its source/executable-bound report are pending.
+The finite 40,961-round local run has a source/executable-bound report at
+`f8a34c10`; it does not establish cross-host scale or release certification.
 The duration CLI bridge passed its integrated two-second control. The later
 uninterrupted seven-day Linux consumer adoption run needs separate wall-clock,
 external host and consumer evidence; a virtual week, local component selector or

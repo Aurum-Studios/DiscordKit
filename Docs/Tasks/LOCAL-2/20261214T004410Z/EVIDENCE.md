@@ -4441,3 +4441,194 @@ stores, release certification or publication. T29–T30 and independent review
 of the complete candidate remain open. No tracker/Knowledge Base operation,
 external service write, push, merge, deployment or MiniCarson change occurred
 in T28.
+
+## Phase 8 T29 — finite local qualification and rejected predecessor
+
+The T29 runner, report validator, real-clock duration engine and private
+fixtures remain in the same `impl/LOCAL2` lineage. They drive actual
+client/shard/lease/trusted BotDSL/typed REST owners against bounded offline
+peers. The accelerated report keeps ten arms, two virtual-week rows and eight
+fault rows in separate denominators; a full Linux duration session is a
+different, unrun acceptance gate. No live Discord credential or provider
+operation was used for this local qualification.
+
+### Rejected first 40,961-round attempt
+
+The first full run used clean `24e0be8627f7a06d5e6e2f044c1a9224d42d5ee2`
+(tree `a6cb7d7d1de93bfbb97e40b79e6d99e5d62390e6`). It returned process
+exit zero and a self-described `complete` report, but the global RSS plateau
+was not measured during an idle interval. Its checkpoint labeled
+`.quiescence` followed 327,688 completed eligible operations at
+368.720268875 seconds; the first `.recovery` followed 368,649 at
+514.455986083 seconds. **40,961 active eligible commands** occurred between
+those labels. The attempt is `attempted_invalid_plateau`, not an AC-V02 pass.
+
+The separate Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-t29-attempt1/`
+retains 23 byte/hash-verified files: compact report, identical stdout,
+stderr, source/compiler/executable/lock identities, launcher and verifier.
+Its receipt manifest SHA-256 is
+`c46f0a39d2710c818c1c9eae084d96330153234e4cf2567cfc94fb5ce9ef781d`,
+blocker SHA-256 is
+`b42850671cd4f7788ac8532eed5e54211a01acdacc87a94a7857fcb3af3f55cb`,
+report/stdout SHA-256 is
+`9031ec21143c7893264013c37c437e6bbd9437b868fd1faa52e0d1a11bae9eda`
+and stderr SHA-256 is
+`25a291b6c09e0a1b9ac9b2ac66dca611de9aa237fa71925c6c904b343e8abc89`.
+That report's observed arm/week/fault counters remain diagnostics only; an
+exit-zero process result cannot override the missing quiet proof.
+
+### Repaired source and pre-rerun controls
+
+The producer now pauses the actual process after seven joined arms, with no
+new product task between two adjacent quiet checkpoints. The validator
+requires the same eligible count, zero owner/queue gauges, at least two
+elapsed wall seconds and `metadataRows == nil` at those ownerless samples.
+Steady/recovery arm-exit metadata remains a nonnil measured value. RSS
+classification starts at the **post-idle** sample and checks later recovery.
+The old one-quiet shape, a short 10 ms interval, advancing work, retained
+owners/queue, false metadata and missing/growing RSS are negative controls.
+
+Clean repaired source `f8a34c10b742d961c321a2486c9dc6ef6bf55756`,
+tree `83e45ab80e271061673c7023dcf5d1204609e086`, passed these focused
+local checks before the full rerun:
+
+| Check | Exact result and retained raw log SHA-256 |
+| --- | --- |
+| Combined source/report controls | 15 tests/three suites; `local2-t29-impl-f8a-small-selectors.log` `4e93bc2e78229724d1ffae4873c10002f9b1ac48a93220ad9a6478933a53ceda`. |
+| Real quiet and short negative | Two tests/one suite; `local2-t29-impl-f8a-quiet-controls.log` `c7cc44276b2a5942ed388e8893eb24ec9d7990a6c8d2e6ca8284ac516f2ac0ea`. |
+| Complete Harness selector | 27 tests/one suite; `local2-t29-impl-f8a-full-harness.log` `217683a99448eaeb1b83b353898d0f449bf319907e6d28e89fa5a5a099c166d7`. |
+
+These selectors did not themselves qualify 40,961 rounds. The independent
+receipt review accepted the subsequent exact full run only after reading its
+report, identities and real quiet pair.
+
+### Accepted second attempt — exact local finite scope
+
+The second run used the exact clean repaired source SHA/tree above. The
+separate retained launcher
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-t29-attempt2-accepted/local2-t29-run-40961-attempt2.sh`
+has SHA-256
+`cbe6df6084e1f48bc32fc80789faffd148fcc42c25508beffec2bcf9a59a9073`.
+It selected the absolute Xcode Swift binary, set `DK_RELIABILITY_SWIFT` to
+that same compiler and executed this release-mode workload. The launcher and
+run manifest retain the exact selected executable and cache arguments.
+
+```sh
+swift run --package-path Tools/DiscordKitLoadTests \
+  --force-resolved-versions --jobs 2 -c release DiscordKitLoadTests \
+  --scenario reliability --rounds 40961 \
+  --report-path /private/tmp/local2-t29-40961-f8a34c10b742-attempt2.report.json
+```
+
+The independent verifier script SHA-256 is
+`8f9e8290e5af5efba34b3d9e6ea794bc185a1f90ec2ef2b021e42640e78ac4b1`;
+it exited zero for the source report, stdout, source/tree, lock and executable
+identities. The copied bytes were rehashed on read-back. The process exit was
+zero, source status before/after was empty,
+and source commit/tree, lock and launch manifest digests remained unchanged.
+
+| Exact artifact or identity | Read-back value |
+| --- | --- |
+| Report and stdout | Byte-identical **210,580 bytes**, SHA-256 `2334ff5741d235110e1e6a0ea2110f9f34cd8e57c8674e84f2103370e2b269b2`; report status `complete`, ten arms, two weeks, eight faults, 14 checkpoints, final owners zero. |
+| Stderr | **37,536 bytes**, SHA-256 `04ff9d29d183a89d070a1d2c9f9604386231b9bb9a1bf3e284f12fba811dbf7e`. |
+| Run manifest | **2,577 bytes**, SHA-256 `1afae5cb8434d11ab5cc00c9ee920ffe0b4e983d4c38c38c6622167c11a69ce5`. |
+| Executable | Running release image SHA-256 `6c4189e36f1a3bb94bee8d9a03e8a1069b2616de27bcb3b71118cf6ff4556b2d`. |
+| Resolved inputs | `Tools/DiscordKitLoadTests/Package.resolved` SHA-256 `447bf3ccefdc65c7cbe44f1c8b610f5616e971394c8e971956a3f1e9159cdb52`; source commit `f8a34c10b742d961c321a2486c9dc6ef6bf55756`, tree `83e45ab80e271061673c7023dcf5d1204609e086`. |
+| Environment | Apple Swift 6.4.2, macOS 27.2.1 arm64, Mac15,10, 36 GiB physical RAM, seed 29. The report records the resolved `swift-frontend` path/version while the launcher records its selected executable `swift` path/version. |
+
+The independent receipt reviewer accepted this **local finite** AC-V02
+result after all required row, identity and plateau checks. The 27-file
+Git-common accepted attempt is
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-t29-attempt2-accepted/`.
+Its read-back receipt manifest SHA-256 is
+`210c5fb0563935971ed1c884f27e1a7903795591621c7334f4268fb6d7456e31`;
+the local-only acceptance receipt SHA-256 is
+`e041a69d0f78d77590b4f73f07019b2dbc79bc12b1fc13de0b862ae88d132bce`.
+Neither replaces the rejected attempt-1 receipt or the separate T28 records.
+
+### Eligible operation and terminal reconciliation
+
+Each arm has 40,961 eligible receipts, 40,961 confirmed terminals, zero
+definite rejection, definitely unsent, expired or uncertain terminals, no
+duplicate/early/expired send, and zero owners after Stop. The full-population
+per-class histograms and first/last ordinals are in the compact report.
+The peer physically observed **655,376** typed-effect sends across the
+409,610 ten-arm eligible operations:
+
+| Arm | Eligible/confirmed | Physical sends | Sampled metadata peak/cap | Release-to-recovery ms |
+| --- | ---: | ---: | ---: | ---: |
+| Bucket and remaining | 40,961/40,961 | 40,961 | 3,926/4,096 | 1.57025 |
+| Bucket only | 40,961/40,961 | 40,961 | 3,926/4,096 | 1.6045 |
+| Remaining only | 40,961/40,961 | 40,961 | 3,970/4,096 | 1.391541 |
+| No headers | 40,961/40,961 | 40,961 | 3,970/4,096 | 1.470375 |
+| Stable bot repeated major | 40,961/40,961 | 81,922 | 3,929/4,096 | 2.537916 |
+| Stable bot distinct majors | 40,961/40,961 | 81,922 | 3,952/4,096 | 2.981458 |
+| Continuation initial/edit/follow-up | 40,961/40,961 | 122,883 | 3,932/4,096 | 4.003041 |
+| Alias migration | 40,961/40,961 | 81,922 | 3,929/4,096 | 2.345792 |
+| Hot partition | 40,961/40,961 | 81,922 | **7/8** | 2.19 |
+| Mixed two shards | 40,961/40,961 | 40,961 | 3,926/4,096 | 1.738375 |
+
+The separately denominated header-free and learned virtual-week rows each
+report 5,040/5,040 eligible/confirmed callbacks, **20,160 scheduled
+heartbeats and 20,160 delivered ACKs**, seven populated day bins, final
+generation one and zero owners. Their virtual clock does not prove a physical
+week. The eight finite fault rows remain separate:
+
+| Fault | Logical/eligible | Confirmed/rejected/uncertain | Physical sends | First recovery ms |
+| --- | ---: | ---: | ---: | ---: |
+| Storage hold | 2/1 | 1/0/0 | 1 | 0.575334 |
+| Handler hold | 2/1 | 1/0/0 | 1 | 0.57 |
+| Complete HTTP 429 | 2/2 | 1/1/0 | 3 | 0.603083 |
+| Ambiguous write | 2/2 | 1/0/1 | 2 | 0.550541 |
+| Missed ACK | 2/1 | 1/0/0 | 1 | 0.552917 |
+| Reconnect | 2/1 | 1/0/0 | 1 | 0.566458 |
+| Quiescence probe | 1/1 | 1/0/0 | 1 | 0.575875 |
+| Renewed probe | 1/1 | 1/0/0 | 1 | 0.590834 |
+
+The blocked counts in the hold/socket rows are deliberately excluded from
+eligible denominators. The complete 429 is a definite rejection; the
+post-submission ambiguous write remains `unknownMutationOutcome`, with no
+automatic replay. Every first eligible post-unblock probe succeeded; the
+fault rows have zero duplicate, early or expired sends and joined zero owners.
+
+### Real idle pair, resource evidence and exclusions
+
+The aggregate report contains 14 checkpoints. The seventh steady arm exit
+sample (index 7) has 286,727 completed operations and 3,796 measured retained
+rate metadata rows from that arm. After its owner joined, adjacent quiet
+checkpoints **8 and 9** both retain 286,727 completed operations with zero
+active owners, zero queued work and `metadataRows == nil`: there is no live
+rate store to sample. Their wall times are **329.312481292** and
+**331.418124375** seconds, a real **2.105643083-second** no-work interval.
+The first post-idle recovery checkpoint (index 10) then advances to 327,688
+completed operations at 379.909335125 seconds and again measures rate
+metadata (3,849 rows). This is a new active arm after quiet, not a label on
+one of the quiet samples. The prior attempt-1 report had 40,961 active
+operations between its mislabeled quiet and recovery samples and remains
+rejected.
+
+Post-idle live RSS was 77,316,096 bytes; the maximum later live sample was
+77,676,544 bytes, **0.4662%** higher. The report recomputed
+`resourcePlateau.rss == withinPolicy` against its 10% threshold and finished
+at 409,610 completed arm operations, 562.955055292 seconds, zero owners and
+zero queue. Peak RSS includes actual process/allocator memory, independent
+of per-authority metadata counts. The `maximumObservedQueueAgeMilliseconds`
+fields are nil because these serial arms never retained an aged queue at a
+sampled boundary; nil is **unavailable**, not proof of a zero queue age or a
+lifetime queue maximum. In-process descriptor and thread gauges are
+unavailable. The release build emitted the existing
+`DiscordModels.premiumRequired` deprecation diagnostics; no no-new-warning
+comparison is claimed from this run.
+
+This result qualifies only the finite local 40,961-round AC-V02 workload on
+the recorded Apple Swift 6.4.2/macOS arm64 host. It does not qualify Swift
+6.4.1 hosted macOS/Linux, Windows/Android/Apple-device runtime, live Discord,
+an external lease or rate store, uninterrupted seven-day Linux operation,
+external host resource samples at least once per minute, MiniCarson consumer
+adoption, independent complete-candidate review, T30, certification, named
+approval or source release. The later record-only documentation descendant
+must be bound to this tested source SHA by an exact diff/tree handoff; it
+cannot make the unrun environments pass. No tracker/Knowledge Base write,
+provider write, push, merge, deployment, release or MiniCarson change was
+performed for T29.

@@ -1411,3 +1411,105 @@ audit, independent review, documentation review, integration, hosted chain,
 named approval, release, seven-day consumer adoption and rollout remain
 separate gates. Do not advance `rev/LOCAL2` before the verified final review
 handoff or treat local T28 checks as certification.
+
+## Phase 8 T29 local finite exit — rejected attempt and repaired qualification
+
+T29 remains in the same `impl/LOCAL2` lineage. The first clean 40,961-round
+attempt at `24e0be8627f7a06d5e6e2f044c1a9224d42d5ee2` returned exit zero,
+but its aggregate resource plateau was false: the checkpoint labeled
+quiescence at 327,688 completed operations was followed by a checkpoint
+labeled recovery at 368,649. Another 40,961 active eligible commands occurred
+between them. The coordinator retained all 23 copied artifacts and an explicit
+`attempted_invalid_plateau` blocker in separate Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-t29-attempt1/` (receipt
+manifest SHA-256
+`c46f0a39d2710c818c1c9eae084d96330153234e4cf2567cfc94fb5ce9ef781d`,
+blocker SHA-256
+`b42850671cd4f7788ac8532eed5e54211a01acdacc87a94a7857fcb3af3f55cb`).
+That exit-zero report is **not** T29 qualification and was never relabeled as
+an accepted predecessor.
+
+The repaired producer and validator added two adjacent real no-work
+checkpoints after seven fully joined finite arms. They require unchanged
+eligible count, zero current owner/queue gauges, at least two wall seconds,
+nil metadata because no rate store remains live, and measured nonnil metadata
+at the active arm exits. The plateau recomputes RSS from the post-idle sample
+through recovery. Clean repaired source
+`f8a34c10b742d961c321a2486c9dc6ef6bf55756`, tree
+`83e45ab80e271061673c7023dcf5d1204609e086`, passed the small combined
+15-test/three-suite selector, the two-test real quiet/short-interval control
+and the complete 27-test Harness selector before its full rerun. Their raw
+log hashes are in the [T29 evidence](EVIDENCE.md#phase-8-t29--finite-local-qualification-and-rejected-predecessor).
+
+The separate second attempt on that exact clean source was independently
+reviewed and **accepted for local finite AC-V02 only**. Ten arms each
+confirmed 40,961 of 40,961 eligible commands, 409,610 in the ten-arm
+denominator, with 655,376 physical typed-effect sends. The header-free and
+learned virtual-week rows each confirmed 5,040 callbacks and 20,160 scheduled
+heartbeat ACKs. Eight fault rows reconcile blocked, eligible, definitive 429
+rejection and unknown mutation uncertainty separately, with first eligible
+recovery. The hot partition sampled seven of eight metadata slots and each
+arm joined with zero owners. Its two quiet samples are adjacent checkpoints
+8/9 at 286,727 completed operations, zero owners/queues, nil metadata and
+329.312481292 to 331.418124375 seconds, a **2.105643083-second** no-work
+interval. The first recovery sample advances to 327,688 operations. Live RSS
+grew at most 0.4662% from the post-idle sample through later recovery; the
+checked classification is `withinPolicy`. Final local owners are zero.
+
+The accepted compact report and identical stdout are 210,580 bytes, SHA-256
+`2334ff5741d235110e1e6a0ea2110f9f34cd8e57c8674e84f2103370e2b269b2`.
+The 37,536-byte stderr SHA-256 is
+`04ff9d29d183a89d070a1d2c9f9604386231b9bb9a1bf3e284f12fba811dbf7e`.
+Its executable SHA-256 is
+`6c4189e36f1a3bb94bee8d9a03e8a1069b2616de27bcb3b71118cf6ff4556b2d`;
+the resolved load-package lock SHA-256 is
+`447bf3ccefdc65c7cbe44f1c8b610f5616e971394c8e971956a3f1e9159cdb52`.
+The compiler was Apple Swift 6.4.2 on macOS 27.2.1 arm64 (Mac15,10,
+36 GiB). The manifest, command, source/tree, executable, lock, report/stdout,
+stderr and before/after identities were read back; process exit was zero and
+the checkout stayed clean. The independent reviewer accepted the finite local
+scope and flagged the queue-age/descriptor/thread limits. The 27-file separate
+accepted-attempt receipt is
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-t29-attempt2-accepted/`
+(manifest SHA-256
+`210c5fb0563935971ed1c884f27e1a7903795591621c7334f4268fb6d7456e31`,
+acceptance SHA-256
+`e041a69d0f78d77590b4f73f07019b2dbc79bc12b1fc13de0b862ae88d132bce`).
+This receipt does not overwrite the rejected attempt or T28 evidence.
+
+Serial arms did not retain an aged queue at sampled boundaries; nil queue age
+is **unavailable**, not a positive age measurement. In-process descriptor and
+thread gauges remain unavailable. The release build logged existing
+`DiscordModels.premiumRequired` deprecation diagnostics; no new-warning
+comparison is claimed. This is local Apple Swift 6.4.2/macOS arm64 evidence,
+not hosted Swift 6.4.1, Linux/Windows/Apple-device, live Discord, external
+store, uninterrupted seven-day, external minute-sample, MiniCarson consumer,
+certification or publication evidence. The source-only release candidate,
+complete-candidate review and T30 audit remain open.
+
+The LOCAL-2 coordinator retains the clean implementation worktree and the
+above separate Git-common receipts. `rev/LOCAL2` remains pinned to accepted
+Phase 6 `930e30a29bfe7042c9adcc85d307740eb41236a3` until the verified
+final review handoff; the user's standard `main` remains at the approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. T29 recovery refs below
+belong to the coordinator, not to a new issue. Their source commits were
+cherry-picked into `impl/LOCAL2`; retained branches are recovery-only until
+patch-ID/source inclusion, this record and the next phase handoff are verified.
+
+| Recovery ref | Retained tip | Worktree and cleanup trigger |
+| --- | --- | --- |
+| `codex/local2-t29-cli` | `5f0727b201a27885a5d694306bbbfb1dae485174` | No active checkout; retire after T29 source/report inclusion and record read-back. |
+| `codex/local2-t29-faults` | `9b7de7d5f2f2b91e2eca850b41938c468a1e83f7` | No active checkout; retire after eight-fault patch-ID and report read-back. |
+| `codex/local2-t29-linux-rss` | `c8defdc994eb563a76fa127a5b75d5004afa57c8` | Clean child released; retire after Linux sampler source inclusion, retaining Linux runtime test as unverified. |
+| `codex/local2-t29-duration-schema` | `ed3d38f399951042f91efa3be12b3e7b2b378f8e` | No active checkout; retire after schema/report policy inclusion and local control read-back. |
+| `codex/local2-t29-duration-runtime` | `95cdb091213f1b84a59ad02625b7e38635625aff` | Clean child released; retire after persistent-runtime source inclusion and diagnostic receipt read-back. |
+| `codex/local2-t29-recovery-evidence` | `2a41dc6be087d198009ec9fd97133107524f1024` | No active checkout; retire after recovery/cause report inclusion and receipt read-back. |
+| `codex/local2-t29-plateau-validator` | `336ef0bf9765d22100deadf798ec2365c7ff5608` | Checkout retained for reviewed validator repair until exact T29 record and patch-ID disposition. |
+| `codex/local2-t29-runner` | `9f1d83ce900c34af0956ca74d0482f441b30d759` | Checkout retained for reviewed runner repair until exact T29 record and patch-ID disposition. |
+
+**Next action** — Commit this record-only T29 descendant, verify that its
+intervening diff from tested `f8a34c10` changes documentation and task records
+only, and bind the exact new SHA/tree to a separate Git-common handoff. Then
+start T30's local complete-candidate audit. Preserve both T29 attempts and
+the previous T28 receipt; do not advance `rev/LOCAL2` or treat local finite
+qualification as release certification.

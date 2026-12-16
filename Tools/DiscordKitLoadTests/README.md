@@ -45,12 +45,23 @@ still 3,600 seconds.
 
 ### Finite rounds
 
-The required, still pending local rounds-mode qualification command is:
+The plan's reproducible rounds-mode workload command is:
 
 ```sh
 swift run --package-path Tools/DiscordKitLoadTests --force-resolved-versions \
   --jobs 2 -c release DiscordKitLoadTests --scenario reliability --rounds 40961
 ```
+
+The accepted **local finite** run used a pinned absolute Swift executable and
+an owned `--report-path` outside the clean checkout; the exact arguments and
+source/executable hashes are in the [T29 evidence](../../Docs/Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md).
+It ran on Apple Swift 6.4.2/macOS arm64 at clean
+`f8a34c10b742d961c321a2486c9dc6ef6bf55756`. All ten arms confirmed
+40,961 of 40,961 eligible commands (409,610 total), with 655,376 physical
+typed-effect sends; the two separate virtual-week rows each confirmed 5,040
+commands and 20,160 scheduled heartbeat ACKs. Eight fault rows reconciled
+their own blocked, eligible, rejected and uncertain outcomes. The sampled hot
+partition peaked at seven of eight rows, and final local owner count was zero.
 
 The finite component fixtures use a real client, Gateway shard and lease,
 trusted BotDSL route, responder and typed REST calls with bounded scripted peers.
@@ -91,6 +102,25 @@ hot-pressure and alias controls characterize refusals and restrictions rather
 than relabeling them as successful normal-arm commands. Queue-age samples are
 observations at bounded points, not lifetime maxima; nil means no aged queue
 was observed at those points.
+
+The finite plateau gate uses two consecutive `.quiescence` checkpoints after
+the seventh arm has joined every owner. No product work occurs between them;
+they retain the same eligible count, zero active owners and queue entries, and
+nil metadata because no rate store is live. Arm-exit metadata remains measured.
+The real quiet interval must last at least two seconds, and RSS is classified
+from the **post-idle** checkpoint through subsequent recovery. At the accepted
+run these checkpoints both held 286,727 completed operations and were
+2.105643083 seconds apart; the first recovery checkpoint advanced to 327,688.
+Observed post-idle live RSS grew at most 0.4662%, within the checked 10% rule.
+In-process descriptor and thread gauges remained unavailable. A zero queue-age
+observation was not invented: serial arms observed no aged queue.
+
+The first full attempt at clean `24e0be86` also exited zero, but its report
+misnamed active arm completions as quiet and recovery, with another 40,961
+eligible commands between. That report is retained separately as **rejected**
+`attempted_invalid_plateau`; it does not count toward local qualification.
+The repaired source and validator were tested and the full command repeated on
+the new clean SHA above. Exit status alone is not evidence of an idle plateau.
 
 ### Continuous duration
 
@@ -155,12 +185,12 @@ input, missing compiler, failed or cancelled run exits nonzero with bounded
 partial evidence. Keep the report outside the checkout and do not edit the
 source or replace its executable during the run.
 
-**Qualification status:** component selectors and the integrated
-two-second duration bridge control passed locally using a synthetic test
-identity. The 40,961-round full command and 604,800-second Linux duration
-command have not run. No complete 40,961-round report, uninterrupted
-seven-day Linux receipt, external minute-sample record or release qualification
-has been accepted.
+**Qualification status:** the 40,961-round finite profile has accepted local
+Apple Swift 6.4.2/macOS arm64 evidence at `f8a34c10`, separate from its
+rejected predecessor. The two-second duration bridge control remains a
+diagnostic synthetic-identity check. The uninterrupted 604,800-second Linux
+run, external minute samples, consumer qualification, hosted Swift 6.4.1,
+release certification and publication have not passed.
 
 ## Shared timing sidecars
 

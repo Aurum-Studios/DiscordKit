@@ -9,6 +9,32 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 8 T29 has **local finite** reliability qualification at clean
+`f8a34c10b742d961c321a2486c9dc6ef6bf55756` (tree
+`83e45ab80e271061673c7023dcf5d1204609e086`) on Apple Swift
+6.4.2/macOS 27.2.1 arm64. Each of ten arms confirmed 40,961 eligible
+commands (409,610 total) with 655,376 physical typed-effect sends; two
+separate virtual-week rows each confirmed 5,040 commands and 20,160 scheduled
+ACKs, and eight fault rows preserved their exact blocked/rejected/uncertain
+partitions. The real ownerless quiet interval had two checkpoints at the same
+286,727 completed commands, zero owner/queue gauges, no live metadata authority
+and 2.105643083 seconds between them. The first recovery advanced to 327,688;
+post-idle live RSS grew at most 0.4662% and the report classified it within
+policy. Final local owners were zero. The compact report and identical stdout
+are 210,580 bytes, SHA-256
+`2334ff5741d235110e1e6a0ea2110f9f34cd8e57c8674e84f2103370e2b269b2`.
+The [T29 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) retains the
+separate accepted-attempt manifest and its rejected predecessor.
+
+The preceding clean `24e0be86` attempt exited zero but is **rejected**: its
+quiescence and recovery labels had 40,961 active eligible commands between
+them. Its Git-common receipt remains `attempted_invalid_plateau` and does not
+qualify AC-V02. Serial traffic did not measure an aged queue; descriptor and
+thread gauges remain unavailable. The successful source comparison is local
+and does not qualify hosted Swift 6.4.1, Linux seven-day operation, external
+minute samples, MiniCarson, complete-candidate review, certification or release.
+T30 remains open.
+
 Phase 8 T28 has **local offline** progress and joined-shutdown qualification at
 clean implementation `8e7f1dce7b858ee0a5ea979c334dd0df9e582677` (tree
 `4f14e19951b64895407ae2a75fa0b41b55307ffd`) on Apple Swift
@@ -32,8 +58,8 @@ implementation changes only tests. Full curation reported zero drift at
 `8e7f1dce`, source preflight covered 12 components/34 root targets and 32
 examples, and copyright/diff checks passed. These are local results, not
 hosted Swift 6.4.1, other-platform, real Discord, seven-day, consumer or
-release qualification. T29–T30 and independent review of the complete
-candidate remain open.
+release qualification. T29's later local finite result is recorded above;
+T30 and independent review of the complete candidate remain open.
 
 Phase 7 T27's evaluated SwiftPM graph audit now checks the documented
 Mermaid direct edges; its exact `c53f322e5b6dac4130cb01062e8e9971a4af234f`
