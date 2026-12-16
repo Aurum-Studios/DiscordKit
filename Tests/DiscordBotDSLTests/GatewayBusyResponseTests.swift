@@ -203,15 +203,26 @@ struct GatewayBusyResponseTests {
     /// - Throws: Scripted callback or joined runtime failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func deadlineSharedCapacityUsesPrivateSlot() async throws {
-        let fixture = try BusyFixture(pressure: .shared, deadlineMode: true)
+        let fixture = try BusyFixture(pressure: .shared, deferFirstFour: true, deadlineMode: true,
+            sharedLimit: 4)
         try await fixture.withRuntime {
             try await fixture.evidence.firstFourRouted.wait()
+            #expect(await fixture.initialHTTP.executionCount == 4)
+            let prior = await fixture.adapter.progressSnapshot()
+            let generation = try #require(prior.client?.shards.first?.socketGeneration)
+            #expect(prior.client?.ready == true && prior.effects[.initial]?.confirmed == 4)
+            #expect(prior.firstMissingStage == nil)
             fixture.releaseHTTP.open()
             fixture.socket.allowFifth.open()
             try await fixture.evidence.oneDeadline.wait()
             #expect(fixture.evidence.deadlineOutcomes == [
                 GatewayInteractionDeadlineOutcome(reason: .sharedHandlersFull, delivery: .responded)])
             #expect(fixture.evidence.routes.sorted() == [1, 2, 3, 4])
+            let missed = await fixture.adapter.progressSnapshot()
+            #expect(missed.client?.ready == true)
+            #expect(missed.client?.shards.first?.socketGeneration == generation)
+            #expect(missed.firstMissingStage == .admission && missed.firstMissingReason == .sharedHandlersFull)
+            #expect(missed.admission?.routeStarts == 4 && missed.admission?.refused == 1)
         }
         await fixture.expectJoined()
     }
