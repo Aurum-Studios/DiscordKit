@@ -20,6 +20,7 @@ struct ReliabilityFaultFixturesTests {
         #expect(row.terminalConfirmed == 1 && row.terminalRejected == 0)
         #expect(row.terminalUnsent == 0 && row.terminalExpired == 0)
         #expect(row.terminalUncertain == 0)
+        #expect(row.peerSends == ReliabilityFaultID.handlerHold.expected.peerSends)
         #expect(row.firstEligibleProbeSucceeded)
         #expect(row.duplicateEffects == 0 && row.earlySends == 0 && row.expiredSends == 0)
     }
@@ -41,6 +42,7 @@ struct ReliabilityFaultFixturesTests {
         #expect(row.terminalRejected == expected.rejected)
         #expect(row.terminalUncertain == expected.uncertain)
         #expect(row.terminalUnsent == 0 && row.terminalExpired == 0)
+        #expect(row.peerSends == expected.peerSends)
         #expect(row.firstEligibleProbeSucceeded)
         #expect(row.duplicateEffects == 0 && row.earlySends == 0 && row.expiredSends == 0)
     }
@@ -57,6 +59,7 @@ struct ReliabilityFaultFixturesTests {
         #expect(row.eligibleReceipts == 1 && row.terminalConfirmed == 1)
         #expect(row.terminalRejected == 0 && row.terminalUncertain == 0)
         #expect(row.terminalUnsent == 0 && row.terminalExpired == 0)
+        #expect(row.peerSends == id.expected.peerSends)
         #expect(row.firstEligibleProbeSucceeded)
         #expect(row.duplicateEffects == 0 && row.earlySends == 0 && row.expiredSends == 0)
     }

@@ -294,6 +294,7 @@ struct ReliabilityFaultFixtures: Sendable {
             eligibleReceipts: result.receipts - result.blocked,
             terminalConfirmed: result.confirmed, terminalRejected: result.rejected,
             terminalUnsent: 0, terminalExpired: 0, terminalUncertain: result.uncertain,
+            peerSends: sends,
             firstEligibleProbeSucceeded: result.probeConfirmed,
             duplicateEffects: result.duplicates, earlySends: 0, expiredSends: 0)
     }
