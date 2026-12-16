@@ -11,6 +11,8 @@ import Foundation
 enum ReliabilityPolicy {
     static let maximumQueue = 8
     static let maximumMetadata = 4_096
+    /// Eight metadata rows select exactly one in-process rate partition.
+    static let hotPartitionMetadata = 8
     static let maximumLatencyNanoseconds: UInt64 = 60_000_000_000
     static let latencyBucketNanoseconds: UInt64 = 10_000_000
 }
@@ -197,15 +199,23 @@ struct ReliabilityIdentity: Codable, Equatable, Sendable {
     /// Captures the actual clean source tree, pinned executable dependency graph
     /// and running binary before or after the joined workload. Callers compare
     /// both captures; a moved binary, dirty source or changed pin fails closed.
+    /// - Parameter requireExplicitCompiler: True for an uninterrupted duration
+    ///   run; refuses PATH fallback unless DK_RELIABILITY_SWIFT is pinned.
     /// - Returns: Exact local commit/tree, SHA-256 digests and host toolchain.
     /// - Throws: Missing Git, dirty source, unreadable executable or lockfile.
-    static func capture() throws -> Self {
+    static func capture(requireExplicitCompiler: Bool = false) throws -> Self {
         let root = LoadPaths.packageDirectory.deletingLastPathComponent().deletingLastPathComponent()
+        #if os(Linux)
+        let image = URL(fileURLWithPath: "/proc/self/exe")
+        #else
         guard let executable = CommandLine.arguments.first, !executable.isEmpty else {
             throw ReliabilityValidationFailure.invalidReport("executablePath")
         }
-        return try capture(repository: root, executable: URL(fileURLWithPath: executable),
-            lockfile: LoadPaths.packageDirectory.appendingPathComponent("Package.resolved"))
+        let image = URL(fileURLWithPath: executable)
+        #endif
+        return try capture(repository: root, executable: image,
+            lockfile: LoadPaths.packageDirectory.appendingPathComponent("Package.resolved"),
+            compilerExecutable: selectedCompiler(requireExplicit: requireExplicitCompiler))
     }
 
     /// Captures one explicit local fixture or process identity with the same fail-closed
@@ -214,18 +224,51 @@ struct ReliabilityIdentity: Codable, Equatable, Sendable {
     ///   - repository: Clean Git checkout whose HEAD and tree own source input.
     ///   - executable: Actual launched process image or an isolated test file.
     ///   - lockfile: Exact resolved dependency input for that executable.
+    ///   - compilerExecutable: Explicit selected Swift binary, or the first verified
+    ///     PATH entry when nil. Hosted runs should pin DK_RELIABILITY_SWIFT.
     /// - Returns: Independently read Git, pin and executable identities.
     /// - Throws: Dirty source, missing file, command failure or hashing error.
-    static func capture(repository: URL, executable: URL, lockfile: URL) throws -> Self {
+    static func capture(repository: URL, executable: URL, lockfile: URL,
+        compilerExecutable: URL? = nil) throws -> Self {
         guard try git(["status", "--porcelain", "--untracked-files=all"], root: repository).isEmpty else {
             throw ReliabilityValidationFailure.invalidReport("dirtySource")
+        }
+        let compiler = try compilerExecutable ?? selectedCompiler()
+        let selected = compiler.resolvingSymlinksInPath()
+        guard FileManager.default.isExecutableFile(atPath: selected.path) else {
+            throw ReliabilityValidationFailure.invalidReport("compilerExecutable")
         }
         return Self(sourceCommit: try git(["rev-parse", "HEAD"], root: repository),
             sourceTree: try git(["rev-parse", "HEAD^{tree}"], root: repository),
             lockSHA256: try sha256(lockfile),
             executableSHA256: try sha256(executable.resolvingSymlinksInPath()),
-            compiler: try command("/usr/bin/swift", ["--version"]),
+            compiler: selected.path + "\n" + (try command(selected.path, ["--version"])),
             operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString)
+    }
+
+    /// Resolves the selected compiler from a pinned absolute override or PATH,
+    /// recording its resolved binary rather than assuming a macOS system path.
+    /// - Parameter requireExplicit: Refuse an implicit PATH choice for duration qualification.
+    /// - Returns: Executable Swift tool path for this exact run environment.
+    /// - Throws: Missing, relative or nonexecutable compiler selection.
+    private static func selectedCompiler(requireExplicit: Bool = false) throws -> URL {
+        let environment = ProcessInfo.processInfo.environment
+        if let explicit = environment["DK_RELIABILITY_SWIFT"] {
+            let path = URL(fileURLWithPath: explicit)
+            guard explicit.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path.path) else {
+                throw ReliabilityValidationFailure.invalidReport("compilerExecutable")
+            }
+            return path
+        }
+        if requireExplicit {
+            throw ReliabilityValidationFailure.invalidReport("compilerExecutable")
+        }
+        for directory in (environment["PATH"] ?? "").split(separator: ":") {
+            guard directory.hasPrefix("/") else { continue }
+            let path = URL(fileURLWithPath: String(directory)).appendingPathComponent("swift")
+            if FileManager.default.isExecutableFile(atPath: path.path) { return path }
+        }
+        throw ReliabilityValidationFailure.invalidReport("compilerExecutable")
     }
 
     /// Runs a fixed read-only Git query inside the selected repository.
@@ -251,8 +294,23 @@ struct ReliabilityIdentity: Codable, Equatable, Sendable {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        var data = Data()
+        do {
+            while let chunk = try output.fileHandleForReading.read(upToCount: min(1_024, 4_097 - data.count)),
+                  !chunk.isEmpty {
+                data.append(chunk)
+                if data.count > 4_096 {
+                    if process.isRunning { process.terminate() }
+                    process.waitUntilExit()
+                    throw ReliabilityValidationFailure.invalidReport("localIdentityCommand")
+                }
+            }
+            process.waitUntilExit()
+        } catch {
+            if process.isRunning { process.terminate() }
+            process.waitUntilExit()
+            throw error
+        }
         guard process.terminationStatus == 0, data.count <= 4_096,
               let value = String(data: data, encoding: .utf8) else {
             throw ReliabilityValidationFailure.invalidReport("localIdentityCommand")
@@ -390,9 +448,11 @@ struct ReliabilityReport: Codable, Sendable {
                 prefix + "progressSequence")
             try require(arm.generationStart > 0 && arm.generationEnd == arm.generationStart,
                 prefix + "generation")
+            let metadataCap = arm.id == .hotPartition
+                ? ReliabilityPolicy.hotPartitionMetadata : ReliabilityPolicy.maximumMetadata
             try require(arm.maximumQueue == ReliabilityPolicy.maximumQueue &&
                 arm.peakQueue >= 0 && arm.peakQueue <= arm.maximumQueue &&
-                arm.maximumMetadata == ReliabilityPolicy.maximumMetadata &&
+                arm.maximumMetadata == metadataCap &&
                 arm.peakMetadata >= 0 && arm.peakMetadata <= arm.maximumMetadata,
                 prefix + "caps")
             var dayTotal = 0
@@ -524,11 +584,13 @@ struct ReliabilityReport: Codable, Sendable {
                 (48...57).contains($0) || (97...102).contains($0)
             }
         }
+        let compilerParts = identity.compiler.split(separator: "\n", maxSplits: 1)
         try require(isHex(identity.sourceCommit, count: 40) &&
             isHex(identity.sourceTree, count: 40) &&
             isHex(identity.lockSHA256, count: 64) &&
             isHex(identity.executableSHA256, count: 64) &&
-            !identity.compiler.isEmpty && !identity.operatingSystem.isEmpty, "identity")
+            compilerParts.count == 2 && compilerParts[0].hasPrefix("/") &&
+            !compilerParts[1].isEmpty && !identity.operatingSystem.isEmpty, "identity")
     }
 
     /// Atomically writes one structurally valid bounded report, or no file when nil.

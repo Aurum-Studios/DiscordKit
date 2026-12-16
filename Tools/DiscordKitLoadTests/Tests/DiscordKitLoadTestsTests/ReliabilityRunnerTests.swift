@@ -134,7 +134,7 @@ struct ReliabilityRunnerTests {
                 sourceTree: String(repeating: "b", count: 40),
                 lockSHA256: String(repeating: "c", count: 64),
                 executableSHA256: String(repeating: "d", count: 64),
-                compiler: "Swift test fixture", operatingSystem: "offline fixture")).validate()
+                compiler: "/usr/bin/swift\nSwift test fixture", operatingSystem: "offline fixture")).validate()
         }
     }
 
@@ -183,6 +183,28 @@ struct ReliabilityRunnerTests {
         #expect(first.lockSHA256.utf8.count == 64 && first.executableSHA256.utf8.count == 64)
         #expect(try ReliabilityIdentity.capture(repository: source,
             executable: executable, lockfile: lock) == first)
+        let selectedCompiler = directory.appendingPathComponent("swift-6.4.1-fixture")
+        try Data("#!/bin/sh\nprintf 'Swift fixture 6.4.1\\n'\n".utf8).write(to: selectedCompiler)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755],
+            ofItemAtPath: selectedCompiler.path)
+        let injected = try ReliabilityIdentity.capture(repository: source,
+            executable: executable, lockfile: lock, compilerExecutable: selectedCompiler)
+        #expect(injected.compiler.contains(selectedCompiler.path))
+        #expect(injected.compiler.contains("Swift fixture 6.4.1"))
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try ReliabilityIdentity.capture(repository: source,
+                executable: executable, lockfile: lock,
+                compilerExecutable: directory.appendingPathComponent("missing-swift"))
+        }
+        let verboseCompiler = directory.appendingPathComponent("verbose-swift")
+        try Data(("#!/bin/sh\nprintf '" + String(repeating: "x", count: 5_000) + "'\n").utf8)
+            .write(to: verboseCompiler)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755],
+            ofItemAtPath: verboseCompiler.path)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try ReliabilityIdentity.capture(repository: source,
+                executable: executable, lockfile: lock, compilerExecutable: verboseCompiler)
+        }
         try Data("different binary\n".utf8).write(to: executable)
         let moved = try ReliabilityIdentity.capture(repository: source,
             executable: executable, lockfile: lock)
@@ -246,7 +268,7 @@ struct ReliabilityRunnerTests {
                 sourceTree: String(repeating: "b", count: 40),
                 lockSHA256: String(repeating: "c", count: 64),
                 executableSHA256: String(repeating: "d", count: 64),
-                compiler: "Swift test fixture", operatingSystem: "offline fixture"))
+                compiler: "/usr/bin/swift\nSwift test fixture", operatingSystem: "offline fixture"))
     }
 
     /// Builds the exact four-success arm without retaining event history.
@@ -275,7 +297,9 @@ struct ReliabilityRunnerTests {
             lastSuccessOrdinal: 4, firstMissOrdinal: nil, progressSequenceStart: 10,
             progressSequenceEnd: progressSequenceEnd, generationStart: 1,
             generationEnd: generationEnd, peakQueue: 1, maximumQueue: maximumQueue,
-            peakMetadata: 8, maximumMetadata: 4_096, dailyConfirmed: dailyConfirmed,
+            peakMetadata: 8, maximumMetadata: id == .hotPartition
+                ? ReliabilityPolicy.hotPartitionMetadata : ReliabilityPolicy.maximumMetadata,
+            dailyConfirmed: dailyConfirmed,
             latencyByClass: (id == .continuation ? [.initial, .originalEdit, .followup] :
                 (id == .stableBotRepeated || id == .stableBotDistinct ? [.initial, .botRest] : [.initial]))
                 .map { ReliabilityLatencyReport(kind: $0, distribution: histogram(count: histogramCount)) },
