@@ -52,7 +52,7 @@ struct ReliabilityRunnerTests {
             expected: 1, observed: 0, deliberatelyBlocked: 1,
             logicalReceipts: 2, eligibleReceipts: 1,
             terminalConfirmed: 1, terminalRejected: 0, terminalUnsent: 0,
-            terminalExpired: 0, terminalUncertain: 0,
+            terminalExpired: 0, terminalUncertain: 0, peerSends: 1,
             firstEligibleProbeSucceeded: false, duplicateEffects: 0,
             earlySends: 0, expiredSends: 0)
         invalid = Self.fixture(faults: faultMismatch)
@@ -63,7 +63,7 @@ struct ReliabilityRunnerTests {
             expected: 1, observed: 1, deliberatelyBlocked: 0,
             logicalReceipts: 2, eligibleReceipts: 2,
             terminalConfirmed: 2, terminalRejected: 0, terminalUnsent: 0,
-            terminalExpired: 0, terminalUncertain: 0,
+            terminalExpired: 0, terminalUncertain: 0, peerSends: 2,
             firstEligibleProbeSucceeded: true, duplicateEffects: 0,
             earlySends: 0, expiredSends: 0)
         #expect(throws: ReliabilityValidationFailure.self) {
@@ -75,11 +75,16 @@ struct ReliabilityRunnerTests {
             expected: 1, observed: 1, deliberatelyBlocked: 0,
             logicalReceipts: 2, eligibleReceipts: 2,
             terminalConfirmed: 2, terminalRejected: 0, terminalUnsent: 0,
-            terminalExpired: 0, terminalUncertain: 0,
+            terminalExpired: 0, terminalUncertain: 0, peerSends: 3,
             firstEligibleProbeSucceeded: true, duplicateEffects: 0,
             earlySends: 0, expiredSends: 0)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(faults: rejectionRelabeled).validate()
+        }
+        var missingPeerSend = valid.faults
+        missingPeerSend[rate] = Self.fault(.rate429, peerSends: 2)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(faults: missingPeerSend).validate()
         }
         #expect(valid.processExitCode == 0)
     }
@@ -411,9 +416,11 @@ struct ReliabilityRunnerTests {
 
     /// Supplies the independently expected blocked and terminal counts for each
     /// fixed fault instead of treating rejection or uncertainty as success.
-    /// - Parameter id: One named fault schedule entry.
+    /// - Parameters:
+    ///   - id: One named fault schedule entry.
+    ///   - peerSends: Optional deliberately altered physical handoff count.
     /// - Returns: Fully reconciled one-injection offline control.
-    private static func fault(_ id: ReliabilityFaultID) -> ReliabilityFaultReport {
+    private static func fault(_ id: ReliabilityFaultID, peerSends: Int? = nil) -> ReliabilityFaultReport {
         let blocked: Int, eligible: Int, confirmed: Int, rejected: Int, uncertain: Int
         switch id {
         case .storageHold, .handlerHold, .missedACK, .reconnect:
@@ -429,7 +436,8 @@ struct ReliabilityRunnerTests {
             deliberatelyBlocked: blocked, logicalReceipts: blocked + eligible,
             eligibleReceipts: eligible, terminalConfirmed: confirmed,
             terminalRejected: rejected, terminalUnsent: 0, terminalExpired: 0,
-            terminalUncertain: uncertain, firstEligibleProbeSucceeded: true,
+            terminalUncertain: uncertain, peerSends: peerSends ?? id.expected.peerSends,
+            firstEligibleProbeSucceeded: true,
             duplicateEffects: 0, earlySends: 0, expiredSends: 0)
     }
     /// Binds one distinct virtual week with daily progress and complete ACKs.

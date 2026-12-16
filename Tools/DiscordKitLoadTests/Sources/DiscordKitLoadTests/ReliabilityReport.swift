@@ -46,16 +46,16 @@ enum ReliabilityFaultID: String, Codable, CaseIterable, Hashable, Sendable {
     /// Fixed scripted receipt/terminal partition for one injection and recovery.
     /// Rejection and uncertainty are never relabeled as successful fault effects.
     var expected: (blocked: Int, eligible: Int, confirmed: Int,
-        rejected: Int, uncertain: Int) {
+        rejected: Int, uncertain: Int, peerSends: Int) {
         switch self {
         case .storageHold, .handlerHold, .missedACK, .reconnect:
-            (1, 1, 1, 0, 0)
+            (1, 1, 1, 0, 0, 1)
         case .rate429:
-            (0, 2, 1, 1, 0)
+            (0, 2, 1, 1, 0, 3)
         case .ambiguousWrite:
-            (0, 2, 1, 0, 1)
+            (0, 2, 1, 0, 1, 2)
         case .quiescence, .renewedProbe:
-            (0, 1, 1, 0, 0)
+            (0, 1, 1, 0, 0, 1)
         }
     }
 }
@@ -150,6 +150,8 @@ struct ReliabilityFaultReport: Codable, Sendable {
     let terminalUnsent: Int
     let terminalExpired: Int
     let terminalUncertain: Int
+    /// Physical bot or callback HTTP handoffs, excluding Gateway discovery and blocked work.
+    let peerSends: Int
     let firstEligibleProbeSucceeded: Bool
     let duplicateEffects: Int
     let earlySends: Int
@@ -558,7 +560,8 @@ struct ReliabilityReport: Codable, Sendable {
                 fault.terminalConfirmed == policy.confirmed &&
                 fault.terminalRejected == policy.rejected &&
                 fault.terminalUnsent == 0 && fault.terminalExpired == 0 &&
-                fault.terminalUncertain == policy.uncertain && fault.firstEligibleProbeSucceeded &&
+                fault.terminalUncertain == policy.uncertain &&
+                fault.peerSends == policy.peerSends && fault.firstEligibleProbeSucceeded &&
                 fault.duplicateEffects == 0 && fault.earlySends == 0 &&
                 fault.expiredSends == 0, "fault.\(fault.id)")
         }
