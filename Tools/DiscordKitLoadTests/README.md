@@ -5,11 +5,11 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 -->
 
+# Local runtime measurements
 
 The [measurement guide](../../Docs/Measurements.md) connects these workload
 recipes to the versioned metric catalog, compact reports, comparison procedure
 and qualification ledger.
-# Local runtime measurements
 
 This development-only Swift package exercises the implemented NIO HTTP adapter
 against an owned Python HTTP/1.1 loopback peer. It is separate from runtime
@@ -43,6 +43,8 @@ and at most 1,024 UTF-8 bytes. Put the report outside the source checkout so
 the source identity can remain clean. The existing cache `soak` duration cap is
 still 3,600 seconds.
 
+### Finite rounds
+
 The required, still pending local rounds-mode qualification command is:
 
 ```sh
@@ -69,15 +71,96 @@ structurally bounded partial evidence and exit nonzero. A qualifying report
 must carry independently captured source commit/tree, lockfile, executable,
 compiler and OS identities.
 
-P99 is unavailable below 10,000 observations per class under the histogram
-policy. Unsupported descriptor or thread measurements remain explicit
-`unavailable` entries rather than measured plateaus.
+The ten-arm report uses one eligible denominator across its fixed arms. The
+virtual-week and fault rows have separate denominators and must reconcile their
+own actual sends and terminal outcomes. A first missing ordinal, duplicate,
+failed recovery probe, stale generation, incomplete histogram, active owner or
+unobserved RSS plateau rejects a complete rounds report. P99 is unavailable
+below 10,000 observations per class under the histogram policy; a seven-day
+two-minute cadence has only 5,025 initial responses and therefore cannot
+establish p99 from that population.
 
-**Qualification status:** the component selectors have passed locally, but
-the top-level runner, including continuous-duration execution, is still being
-assembled. No 40,961-round complete report, resource-plateau receipt or
-release qualification has been accepted. The continuous seven-day Linux
-adoption run is a separate pending gate.
+Each finite arm measures real monotonic time from its registered handler
+release to the first eligible confirmation; the validator requires a finite
+value within 60 seconds. The eight fault rows keep deliberately blocked work
+outside the eligible denominator and require their own measured recovery time.
+A complete 429 is a definite rejection, while a post-submission transport loss
+retains `unknownMutationOutcome`; neither becomes a confirmed effect. The
+normal 40,961-round arms require all eligible commands confirmed. The separate
+hot-pressure and alias controls characterize refusals and restrictions rather
+than relabeling them as successful normal-arm commands. Queue-age samples are
+observations at bounded points, not lifetime maxima; nil means no aged queue
+was observed at those points.
+
+### Continuous duration
+
+The real-clock duration engine holds one process, BotRuntime, client, physical
+shard, fenced lease and authority set from READY through joined Stop. It anchors
+its command clock after READY and the first observed scheduled heartbeat ACK.
+The full `--duration-seconds 604800` schedule then offers one fresh command
+every 120 seconds and observes 30-second scheduled heartbeats and ACKs. Of
+5,040 nominal command slots, the half-open 30-minute quiet interval immediately
+before the final hour removes 15. That leaves **5,025 eligible commands**, with
+30 in the final hour. One controlled socket reconnect, one storage hold and one
+handler hold occur within the same runtime. The report requires a successful
+first post-quiet command, final command, exact aggregate physical sends and
+per-class confirmation populations, bounded lateness, no missed cadence slots
+and zero owners after Stop.
+
+For the separately authorized representative Linux acceptance run, start from
+a clean checkout with an installed, reviewed Swift binary and an existing
+output directory outside the checkout. Replace both absolute placeholder
+paths with owned paths on that host:
+
+```sh
+swift_binary=/absolute/path/to/reviewed/swift
+DK_RELIABILITY_SWIFT="$swift_binary" "$swift_binary" run \
+  --package-path Tools/DiscordKitLoadTests --force-resolved-versions \
+  --jobs 2 -c release DiscordKitLoadTests --scenario reliability \
+  --duration-seconds 604800 \
+  --report-path /absolute/owned/output/reliability-seven-day.json
+```
+
+The duration session cycles ten typed traffic positions. `.hotPartition`,
+`.aliasMigration` and `.mixedShards` are names shared with the finite-arm
+inventory; within this **single-shard** duration session they select traffic
+only. They do not establish cap-eight pressure, a depleted alias restriction
+or a second physical shard. The separate finite arms own those controls. The
+tenth duration position sends only an initial callback.
+
+Two-second and three-second real-time fixtures use 200 ms command slots,
+50 ms heartbeats, a 400 ms quiet interval and a 400 ms final segment. They
+confirm eight and thirteen eligible commands, respectively, with 13 and 19
+physical typed-effect sends. Their scope is `diagnostic`. Only the exact
+604,800-second schedule can use `wallClockCandidate`; even that in-process
+receipt needs a separate uninterrupted Linux host record, external resource
+samples at least once per minute and consumer qualification before adoption.
+The tiny fixtures do not qualify a seven-day run.
+
+Duration checkpoints contain actual monotonic progress, current and peak RSS,
+queue/owner gauges and no interaction payloads. The runner writes bounded
+content-free milestones to stderr; final JSON goes to stdout and an optional
+atomic report file. A full report recomputes its RSS plateau from observed
+steady, quiet and recovery checkpoints and rejects missing or greater-than-10%
+growth evidence. Linux current RSS comes from a bounded `/proc/self/statm`
+read; malformed or unavailable procfs remains unavailable. In-process
+descriptor and thread gauges remain unmeasured. The external Linux host
+sampler supplies the separate minute-by-minute resource and process-continuity
+evidence required for adoption.
+
+Duration identity capture requires a clean checkout and an explicit absolute
+`DK_RELIABILITY_SWIFT` compiler path. The report binds pre/post source commit,
+tree, resolved lockfile, executable digest, compiler and OS identity. A changed
+input, missing compiler, failed or cancelled run exits nonzero with bounded
+partial evidence. Keep the report outside the checkout and do not edit the
+source or replace its executable during the run.
+
+**Qualification status:** component selectors and the integrated
+two-second duration bridge control passed locally using a synthetic test
+identity. The 40,961-round full command and 604,800-second Linux duration
+command have not run. No complete 40,961-round report, uninterrupted
+seven-day Linux receipt, external minute-sample record or release qualification
+has been accepted.
 
 ## Shared timing sidecars
 

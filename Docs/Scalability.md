@@ -223,11 +223,39 @@ resource checkpoints and zero joined owners. Checkpoints count the global
 ten-arm eligible population; week and fault work have separate denominators.
 The report records unavailable OS measurements explicitly. Its validator
 rejects unmeasured RSS plateau evidence for a full rounds run.
+Registered handler release to first eligible confirmation is a measured
+monotonic recovery interval, required separately for every arm and fault row.
+Normal-arm success cannot include a capacity refusal. Fault rows keep a
+complete HTTP 429 rejection distinct from an uncertain post-submission write;
+sampled queue ages do not assert an unsampled lifetime maximum.
+
+The separate duration engine keeps one real-clock BotRuntime, client, physical
+shard, lease and shared authority set through joined Stop. The exact seven-day
+schedule has a command slot every two minutes, a 30-second heartbeat, a
+30-minute quiet interval before the final hour and renewed commands in that
+hour: 5,040 nominal slots minus 15 quiet slots leaves **5,025 eligible**.
+It records actual typed sends and per-class confirmation populations, a
+controlled reconnect and held storage/handler work, heartbeat and command gap
+counters, RSS/queue/owner checkpoints, and the first and final renewed success.
+Current Linux RSS uses a bounded procfs read; a missing measurement cannot
+qualify the full plateau.
+In-process descriptor and thread gauges remain unavailable, with separate
+external minute-sample evidence required for adoption.
+
+The duration shape vector reuses the ten finite-arm positions as a typed
+traffic mix. Its hot-partition, alias and mixed-shard positions do not prove
+cap-eight pressure, depleted alias restriction or two physical shards in the
+one-shard continuous run; the independent finite arms carry those claims.
+The [load-tool guide](../Tools/DiscordKitLoadTests/README.md#local-2-reliability-qualification)
+gives the command and report contract. Two-second and three-second real-clock
+diagnostics passed their local selectors, but they are `diagnostic` scope and
+cannot stand in for a 604,800-second `wallClockCandidate` or the host record.
 
 The full 40,961-round run and its source/executable-bound report are pending.
-The later uninterrupted seven-day Linux consumer adoption run needs separate
-wall-clock and external host evidence; a virtual week or local component
-selector does not qualify that adoption gate.
+The duration CLI bridge passed its integrated two-second control. The later
+uninterrupted seven-day Linux consumer adoption run needs separate wall-clock,
+external host and consumer evidence; a virtual week, local component selector or
+source release does not qualify that adoption gate.
 
 Expose request/cache/coalescing/bulk counts, admission delay, retries, invalid
 responses, queue saturation, event lag, heartbeat delay, startup-budget use and
