@@ -144,6 +144,15 @@ reconstructed by an earlier run in the same checkout. It then merges the fresh
 archives. In the run's artifacts, download the entire
 `DiscordKitLibrary-doccarchive-tar-gz-parts` directory from the documentation
 job's artifact group, including `manifest.json`.
+
+A fresh local archive uses
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2` from a
+cold checkout. The helper builds the root and both authoring packages' test
+modules with pinned native flags before graph emission, then validates curation,
+examples and strict DocC conversion. This local sequence is distinct from the
+same-chain hosted artifact consumer; Swift 6.4.2 execution does not qualify the
+CI-pinned Swift 6.4.1 compiler.
+
 From a checkout of the same revision, reconstruct and extract the archive.
 
 ```sh

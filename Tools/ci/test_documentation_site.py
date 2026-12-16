@@ -216,6 +216,60 @@ class DocumentationSiteTests(unittest.TestCase):
             self.assertEqual(len(emitters), 3)
             self.assertTrue(all(command[-2:] == ["--jobs", "3"] for command in emitters))
 
+    def test_cold_authoring_graphs_prepare_test_modules(self):
+        """A fresh local archive builds root and nested test modules before graph emission."""
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = Path(temporary).resolve()
+            commands = []
+            with patch.object(site, "run", side_effect=self.fake_toolchain(commands)), \
+                    patch.object(site.native_jobs, "bounded_jobs", return_value=2) as bounded:
+                site.build_site(repository, repository / "site", "docc", "/DiscordKit", jobs=2)
+            bounded.assert_called_once_with(2)
+            builds = [(index, command) for index, command in enumerate(commands)
+                      if command[:2] == ["swift", "build"]]
+            self.assertEqual(len(builds), 3)
+            for (index, command), relative in zip(builds, site.PACKAGES, strict=True):
+                package = repository / relative
+                emitter = next(number for number, item in enumerate(commands)
+                               if Path(item[1]).name == "emit_symbol_graphs.py"
+                               and Path(item[item.index("--repository") + 1]) == package)
+                self.assertLess(index, emitter)
+                self.assertEqual(command[command.index("--package-path") + 1], str(package))
+                self.assertIn("--build-tests", command)
+                self.assertIn("--force-resolved-versions", command)
+                self.assertEqual(command[command.index("--build-system") + 1], "native")
+                self.assertIn("--disable-experimental-prebuilts", command)
+                self.assertEqual(command[command.index("--jobs") + 1], "2")
+            self.assertLess(builds[0][0], builds[1][0])
+            self.assertLess(builds[1][0], builds[2][0])
+
+    def test_failed_authoring_test_build_does_not_reuse_stale_graphs(self):
+        """A failed nested prerequisite stops conversion without replacing an older graph set."""
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = Path(temporary).resolve()
+            graphs = repository / site.PACKAGES[1] / ".build/out/symbolgraph"
+            graphs.mkdir(parents=True)
+            old = graphs / "Previous.symbols.json"
+            old.write_text("old graph")
+            commands = []
+            fake = self.fake_toolchain(commands)
+
+            def fail_authoring(command, root):
+                """Allow the root conversion, then stop at the first nested native prerequisite."""
+                if (list(map(str, command))[:2] == ["swift", "build"]
+                        and "DiscordDSLMacros" in str(command)):
+                    raise subprocess.CalledProcessError(1, command)
+                fake(command, root)
+
+            output = repository / site.ARCHIVE
+            with patch.object(site, "run", side_effect=fail_authoring), \
+                    self.assertRaises(subprocess.CalledProcessError):
+                site.build_site(repository, output, "docc", "", archive_only=True)
+            self.assertEqual(old.read_text(), "old graph")
+            self.assertFalse(output.exists())
+            self.assertFalse(any(Path(command[1]).name == "emit_symbol_graphs.py"
+                                 and "DiscordDSLMacros" in str(command) for command in commands))
+
     def test_reused_graphs_are_validated_without_emission_or_deletion(self):
         """Artifact consumers convert the exact existing graphs and never rebuild packages."""
         with tempfile.TemporaryDirectory() as temporary:

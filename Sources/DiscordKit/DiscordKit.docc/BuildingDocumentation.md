@@ -8,16 +8,26 @@ Generate independent product archives and a combined library archive with strict
 
 ### Build locally
 
-Use the Swift 6.4.1 toolchain pinned by CI and its accompanying DocC:
+Use the Swift 6.4.1 toolchain pinned by CI and its accompanying DocC. From a
+cold checkout or source export with no root or nested `.build`, run the complete
+local archive command:
 
 ```sh
-python3 Tools/ci/emit_symbol_graphs.py --jobs 5
-python3 Tools/ci/curate_docc.py --check
-python3 Tools/ci/documentation_examples.py
-python3 Tools/ci/build_docc.py
+python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2
 ```
 
-The emission helper uses the native SwiftPM build engine and committed dependency pins, disables experimental prebuilt dependencies, and normalizes graphs into `.build/out/symbolgraph`. It explicitly requests extension-block symbols so DocC can resolve public extensions to foreign types, including the `DiscordCore/Swift` and `DiscordCommandDSL/Swift` namespaces. The converter handles each root public library module, preserving its primary and owned extension graphs. It enables warnings as errors, diagnostic analysis and public documentation coverage. The umbrella catalog resolves cross-product contents links against those archives. DocC then merges them into `.build/documentation/DiscordKitLibrary.doccarchive` with one library navigator. The macro and extension packages emit separate graphs and catalogs; validate those packages explicitly as described in the repository release-tooling guide.
+Before each fresh root, macro and extension graph emission, the helper runs a
+bounded native `swift build --build-tests` with committed dependency pins. This
+prepares SwiftPM's `PackageTests` module without executing tests or assuming a
+warm build. It then normalizes public graphs into each package's
+`.build/out/symbolgraph`, explicitly requests extension-block symbols for
+foreign namespaces, checks curation and the 32 source-backed example listings,
+and converts each public module with warnings as errors. The umbrella resolves
+cross-product links against the converted archives. DocC merges them into
+`.build/DiscordKitLibrary.doccarchive` with one library navigator. A selected
+`--jobs` count is bounded by actual host capacity. The local `--skip-symbol-graphs`
+mode requires already restored valid graphs and never falls back to a build;
+sealed CI inputs retain their separate exact-source checks.
 
 Open the merged archive in Xcode, or preview the umbrella catalog with the installed DocC command and the appropriate symbol graphs.
 
@@ -25,13 +35,19 @@ Open the merged archive in Xcode, or preview the umbrella catalog with the insta
 
 The TeamCity certification chain retains the archive parts. Follow the [download and reconstruction steps](https://github.com/Aurum-Studios/DiscordKit/blob/main/Docs/CI.md#documentation), then open `DiscordKitLibrary.doccarchive` in Xcode. The macOS documentation job merges same-chain runtime, macro and DSL extension conversions from the macOS core test configuration, which verifies the source revision, toolchain and checkout path before using the compiled graphs.
 
-To build the same bundle locally, run the following command and open `.build/DiscordKitLibrary.doccarchive` in Xcode:
+The cold command above produces `.build/DiscordKitLibrary.doccarchive`; open
+that archive in Xcode. For another local build, choose a fresh output path
+because archive-only mode refuses to replace an existing archive:
 
 ```sh
-python3 Tools/ci/build_documentation_site.py --archive-only
+python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2 \
+  --output .build/DiscordKitLibrary-review.doccarchive
 ```
 
-The local helper emits public symbol graphs with bounded compiler jobs, validates curation and tutorial snapshots, and converts the catalogs with strict diagnostics. The static preview includes direct article and symbol routes and a root redirect to the library landing page. To generate it, omit `--archive-only` and set `--hosting-base-path ""` to serve `.build/documentation-site` from the root path. The maintained project guides live in the YouTrack Knowledge Base.
+The static preview includes direct article and symbol routes and a root
+redirect to the library landing page. To generate it, omit `--archive-only`
+and set `--hosting-base-path ""` to serve `.build/documentation-site` from the
+root path. The maintained project guides live in the YouTrack Knowledge Base.
 
 ### Documentation layout
 

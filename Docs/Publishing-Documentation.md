@@ -63,6 +63,12 @@ in Xcode. Preview the exact candidate's landing page, module navigation,
 tutorials and representative deep links using the
 [DocC build guide](../Sources/DiscordKit/DiscordKit.docc/BuildingDocumentation.md).
 
+For a local cold checkout or source export, run
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2` from the
+repository root. This prepares root, macro and extension test modules before
+fresh graph emission; it does not require prior `.build` output or publish a site.
+The hosted archive instead consumes verified same-chain documentation inputs.
+
 ## Publish the handbook and generated reference
 
 The build helper also produces a local static preview. For a separately

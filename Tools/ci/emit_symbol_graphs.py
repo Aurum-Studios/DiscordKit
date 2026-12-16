@@ -35,6 +35,24 @@ def validate_directory(path, build):
         raise ValueError("symbol graph directories must not contain symbolic links")
 
 
+def test_module_build_command(package, jobs):
+    """Prepare a package's test modules before cold public graph emission.
+
+    SwiftPM's native graph command may load a ``PackageTests`` module even
+    though DocC converts only library products. The bounded build uses the
+    same pinned native options as graph emission and never runs tests.
+
+    ``package`` is the selected root or authoring package; ``jobs`` is its
+    admitted positive compiler limit. The result is a literal SwiftPM command
+    for the caller to run before graph emission.
+    """
+    if type(jobs) is not int or jobs <= 0:
+        raise ValueError("jobs must be a positive integer")
+    return ["swift", "build", "--package-path", str(Path(package).resolve()),
+            "--build-tests", "--force-resolved-versions", "--build-system", "native",
+            "--disable-experimental-prebuilts", "--jobs", str(jobs)]
+
+
 def emit(repository, jobs=5, run=None):
     """Emit pinned native graphs and replace normalized output only after complete validation.
 

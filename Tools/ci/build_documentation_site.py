@@ -114,6 +114,10 @@ def build_site(repository, output, docc, hosting_base_path, jobs=5, skip_symbol_
                     for module in modules:
                         build_docc.module_graphs(graphs, module)
                 else:
+                    # Native graph emission may load a PackageTests module.
+                    # Prepare it in a cold local export before replacing graphs;
+                    # sealed and restored graph consumers never build here.
+                    run(emit_symbol_graphs.test_module_build_command(package, jobs), repository)
                     run([sys.executable, scripts / "emit_symbol_graphs.py", "--repository", package,
                          "--jobs", jobs], repository)
                 run([sys.executable, scripts / "curate_docc.py", "--repository", package,

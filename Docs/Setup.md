@@ -161,14 +161,16 @@ smoke remain separately qualified in [PlatformSupport](PlatformSupport.md).
 
 ## Build the guides
 
-`swift package dump-symbol-graph --minimum-access-level public` emits the public
-graphs. Then `python3 Tools/ci/build_docc.py` converts each owned library module and
-the committed guide catalog with the installed toolchain's `docc`, treats warnings
-as errors, enables diagnostic analysis and coverage, and writes ignored archives
-under `.build`. Use `--symbolgraphs <directory>` for another graph location. No
-documentation plugin is added to the production graph. Public-symbol DocC coverage
-does not replace the owned SwiftSyntax audit at every access level or semantic
-review for accuracy.
+From a fresh checkout, run
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2` with the
+pinned Swift and DocC toolchain. It prepares the root and both nested authoring
+packages' test modules before public symbol graph emission, then checks curation
+and examples and converts the 36 public modules with strict diagnostics into
+`.build/DiscordKitLibrary.doccarchive`. The admitted job count may be lower
+than two on a constrained host. See the [DocC build guide](../Sources/DiscordKit/DiscordKit.docc/BuildingDocumentation.md)
+for the exact cold path and restored-graph behavior. No documentation plugin
+is added to the production graph. Public-symbol DocC coverage does not replace
+the owned SwiftSyntax audit at every access level or semantic review for accuracy.
 
 The [CI guide](CI.md) describes enabled jobs, infrastructure gates, and the optional
 manually invoked live read-only smoke. The [migration guide](Migration.md) separates

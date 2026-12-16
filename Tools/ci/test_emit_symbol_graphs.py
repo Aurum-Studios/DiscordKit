@@ -77,6 +77,16 @@ class EmitSymbolGraphsTests(unittest.TestCase):
         self.assertEqual(self.calls[1][0][-4:],
                          ["dump-symbol-graph", "--emit-extension-block-symbols", "--minimum-access-level", "public"])
 
+    def test_cold_test_module_build_uses_the_same_pinned_native_budget(self):
+        """Package test modules are built once with explicit pins before graph emission."""
+        command = graphs.test_module_build_command(self.repository, 2)
+        self.assertEqual(command, ["swift", "build", "--package-path", str(self.repository),
+                                   "--build-tests", "--force-resolved-versions", "--build-system", "native",
+                                   "--disable-experimental-prebuilts", "--jobs", "2"])
+        for jobs in (0, -1, True, "2"):
+            with self.subTest(jobs=jobs), self.assertRaises(ValueError):
+                graphs.test_module_build_command(self.repository, jobs)
+
     def test_foreign_extension_namespaces_survive_a_compiler_default_that_omits_blocks(self):
         """DocC's external namespace nodes must be requested explicitly and retained."""
         self.write_graph()
