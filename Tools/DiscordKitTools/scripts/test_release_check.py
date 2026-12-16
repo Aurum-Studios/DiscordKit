@@ -1411,6 +1411,18 @@ class CandidateAuditChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidateFinalDocumentation"):
             audit.candidate_audit.validate_local_git_seal(
                 self.root, changed_docs, structure, self.artifacts)
+        linked = self.root / "Docs" / "Release" / "mutable.md"
+        linked.symlink_to("../../.build/pass.txt")
+        self.git("add", "Docs/Release/mutable.md")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "linked mutable documentation")
+        changed_docs["candidateCommit"] = self.git("rev-parse", "HEAD")
+        changed_docs["candidateTree"] = self.git("rev-parse", "HEAD^{tree}")
+        changed_docs["documentationDiff"]["Docs/Release/mutable.md"] = (
+            self.digest(linked))
+        with self.assertRaisesRegex(ValueError, "candidateSealTrackedEvidence"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, changed_docs, structure, self.artifacts)
 
     def test_portable_source_archive_requires_actual_evidence_bytes(self):
         """An export without .git needs an explicit archive, manifest and seal."""

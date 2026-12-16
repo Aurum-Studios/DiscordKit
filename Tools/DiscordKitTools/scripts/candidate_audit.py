@@ -687,8 +687,8 @@ def validate_local_git_seal(repository, seal, structure, evidence_root=None):
              relative.startswith("Sources/") and ".docc/" in relative and
                  path.suffix == ".md")
         )
-        require(allowed and digest(safe_file(repository, relative,
-                                              "candidateSealDocumentation")) ==
+        require(allowed and digest(tracked_blob(repository, candidate,
+                                                 relative)) ==
                 manifest[relative], "candidateSealDocumentation")
     if candidate != structure["testedProductCommit"]:
         validate_final_documentation(seal, structure, evidence_root)
