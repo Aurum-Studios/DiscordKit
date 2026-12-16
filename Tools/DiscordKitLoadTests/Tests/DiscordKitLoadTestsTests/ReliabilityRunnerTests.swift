@@ -110,6 +110,11 @@ struct ReliabilityRunnerTests {
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(arms: overCap).validate()
         }
+        var negativeQueueAge = valid.arms
+        negativeQueueAge[0].maximumObservedQueueAgeMilliseconds = -1
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(arms: negativeQueueAge).validate()
+        }
         var dailyOverflow = valid.arms
         dailyOverflow[0] = Self.arm(.bucketAndRemaining,
             dailyConfirmed: [Int.max, 1, 0, 0, 0, 0, 0])
@@ -196,6 +201,76 @@ struct ReliabilityRunnerTests {
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(rounds: 8, checkpoints: withoutRSS, plateau: measured).validate()
         }
+    }
+
+    /// One seconds-scale schedule validates a persistent-session report without
+    /// borrowing ten accelerated arms, virtual weeks or independent fault rows.
+    /// Mutating one observed field at a time must reject hollow complete evidence.
+    /// - Throws: Fixture encoding/decoding or an unexpected validator result.
+    @Test func durationSessionRejectsHollowContinuity() throws {
+        let valid = Self.durationFixture()
+        try valid.validate()
+        try valid.validate()
+        let mutations: [(String, Any)] = [
+            ("eligibleCommands", 7), ("heartbeatACKs", 37),
+            ("scope", "wallClockCandidate"),
+            ("maximumHeartbeatGapMilliseconds", 1_001),
+            ("missedHeartbeatSlots", 1), ("missedCommandSlots", 1),
+            ("maximumCommandLatenessMilliseconds", 1_001),
+            ("firstPostQuietMilliseconds", 1_599),
+            ("lastConfirmedMilliseconds", 1_799),
+            ("dailyConfirmed", [6, 2, 0, 0, 0, 0, 0]),
+            ("shapeCounts", [0, 2, 1, 1, 1, 1, 1, 1, 0, 0]),
+            ("peerSends", 12), ("storageHolds", 0), ("handlerHolds", 0),
+            ("observedReconnects", 0), ("actualQuietMilliseconds", 399),
+            ("postQuietConfirmed", 1), ("ownersAfterStop", 1),
+            ("runtimeStarts", 2), ("runtimeJoinedStops", 0),
+            ("authoritySetCreations", 2), ("authorityStoreCount", 2),
+            ("runtimeIncarnationEnd", "00000000-0000-4000-8000-000000000009"),
+            ("authoritySetIncarnationEnd", "00000000-0000-4000-8000-000000000009"),
+            ("authorityStoreIncarnationsEnd", ["00000000-0000-4000-8000-000000000003",
+                "00000000-0000-4000-8000-000000000004",
+                "00000000-0000-4000-8000-000000000009"])
+        ]
+        for (field, value) in mutations {
+            let hollow = try Self.durationMutation(valid, section: "durationSession",
+                field: field, value: value)
+            #expect(throws: ReliabilityValidationFailure.self) { try hollow.validate() }
+        }
+        let stalled = try Self.durationMutation(valid, section: "continuity",
+            field: "monotonicSeconds", value: 1.0)
+        #expect(throws: ReliabilityValidationFailure.self) { try stalled.validate() }
+        let replaced = try Self.durationMutation(valid, section: "continuity",
+            field: "endProcessID", value: 2)
+        #expect(throws: ReliabilityValidationFailure.self) { try replaced.validate() }
+        var missing = valid
+        missing.durationSession = nil
+        #expect(throws: ReliabilityValidationFailure.self) { try missing.validate() }
+        let classified = try Self.durationMutation(valid, section: "durationSession",
+            field: "latencyByClass", value: [])
+        #expect(throws: ReliabilityValidationFailure.self) { try classified.validate() }
+        let runaway = try Self.durationMutation(valid, section: "durationSession",
+            field: "scheduledHeartbeats", value: 43)
+        let matchedRunaway = try Self.durationMutation(runaway, section: "durationSession",
+            field: "heartbeatACKs", value: 43)
+        #expect(throws: ReliabilityValidationFailure.self) { try matchedRunaway.validate() }
+    }
+
+    /// The literal seven-day schedule derives 5,025 eligible command slots after
+    /// 15 aligned quiet slots, distinct from the separate 5,040-command virtual
+    /// week pair.
+    /// - Throws: Invalid fixed schedule arithmetic.
+    @Test func fullDurationScheduleKeepsItsOwnDenominator() throws {
+        let schedule = ReliabilityDurationSchedule(commandCadenceMilliseconds: 120_000,
+            heartbeatCadenceMilliseconds: 30_000, quietMilliseconds: 1_800_000,
+            finalRenewalMilliseconds: 3_600_000)
+        let expected = try schedule.expectedProgress(durationSeconds: 604_800)
+        #expect(expected.daily == [720, 720, 720, 720, 720, 720, 705])
+        #expect(expected.daily.reduce(0, +) == 5_025)
+        #expect(expected.postQuiet == 30)
+        let heartbeats = try schedule.heartbeatBounds(durationSeconds: 604_800)
+        #expect(heartbeats.lowerBound == 20_158 && heartbeats.upperBound == 20_162)
+        #expect(!heartbeats.contains(20_163))
     }
 
     /// Cancelled and failed owned runs can retain structurally bounded terminal
@@ -358,6 +433,96 @@ struct ReliabilityRunnerTests {
                 compiler: "/usr/bin/swift\nSwift test fixture", operatingSystem: "offline fixture"))
         report.resourcePlateau = plateau
         return report
+    }
+
+    /// Constructs a two-second real-clock report shape without claiming that a
+    /// seven-day process or external host monitoring actually ran in this fixture.
+    /// - Returns: One internally consistent eight-command duration report.
+    private static func durationFixture() -> ReliabilityReport {
+        let schedule = ReliabilityDurationSchedule(commandCadenceMilliseconds: 200,
+            heartbeatCadenceMilliseconds: 50, quietMilliseconds: 400,
+            finalRenewalMilliseconds: 400)
+        let runtimeID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+        let authorityID = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
+        let storeIDs = [3, 4, 5].map {
+            UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", $0))!
+        }
+        let session = ReliabilityDurationSession(scope: .diagnostic, schedule: schedule,
+            eligibleCommands: 8,
+            confirmedCommands: 8, terminalRejected: 0, terminalUnsent: 0,
+            terminalExpired: 0, terminalUncertain: 0, peerSends: 13,
+            scheduledHeartbeats: 38, heartbeatACKs: 38,
+            maximumHeartbeatGapMilliseconds: 50, missedHeartbeatSlots: 0,
+            missedCommandSlots: 0, maximumCommandLatenessMilliseconds: 0,
+            dailyConfirmed: [8, 0, 0, 0, 0, 0, 0],
+            shapeCounts: [1, 1, 1, 1, 1, 1, 1, 1, 0, 0],
+            firstSuccessOrdinal: 1, lastSuccessOrdinal: 8, firstMissOrdinal: nil,
+            generationStart: 1, generationEnd: 2, observedReconnects: 1,
+            storageHolds: 1, handlerHolds: 1, actualQuietMilliseconds: 500,
+            postQuietConfirmed: 2, firstPostQuietMilliseconds: 1_600,
+            lastConfirmedMilliseconds: 1_800, firstPostQuietSucceeded: true,
+            finalCommandSucceeded: true, duplicateEffects: 0, earlySends: 0,
+            expiredSends: 0, ownersAfterStop: 0,
+            runtimeIncarnationStart: runtimeID, runtimeIncarnationEnd: runtimeID,
+            authoritySetIncarnationStart: authorityID, authoritySetIncarnationEnd: authorityID,
+            authorityStoreIncarnationsStart: storeIDs,
+            authorityStoreIncarnationsEnd: storeIDs, authorityStoreCount: storeIDs.count,
+            runtimeStarts: 1, runtimeJoinedStops: 1, authoritySetCreations: 1,
+            latencyByClass: [
+                ReliabilityLatencyReport(kind: .initial, distribution: histogram(count: 8)),
+                ReliabilityLatencyReport(kind: .botRest, distribution: histogram(count: 3)),
+                ReliabilityLatencyReport(kind: .originalEdit, distribution: histogram(count: 1)),
+                ReliabilityLatencyReport(kind: .followup, distribution: histogram(count: 1))])
+        let checkpoints = [
+            durationCheckpoint(.start, completed: 0, wall: 0),
+            durationCheckpoint(.steady, completed: 6, wall: 1.0),
+            durationCheckpoint(.quiescence, completed: 6, wall: 1.2),
+            durationCheckpoint(.recovery, completed: 6, wall: 1.7),
+            durationCheckpoint(.final, completed: 8, wall: 2.2)]
+        var report = ReliabilityReport(schemaVersion: 1, requestedRounds: nil,
+            requestedDurationSeconds: 2, seed: 29, status: .complete,
+            processExitCode: 0, arms: [], weeks: [], faults: [],
+            checkpoints: checkpoints, finalOwners: 0, identity: fixture().identity)
+        report.continuity = ReliabilityContinuity(startProcessID: 1, endProcessID: 1,
+            startedAtUTC: "2026-12-16T00:00:00Z", endedAtUTC: "2026-12-16T00:00:03Z",
+            monotonicSeconds: 2.3, restartCount: 0)
+        report.durationSession = session
+        return report
+    }
+
+    /// Supplies a bounded scalar process sample at one real-clock phase boundary.
+    /// - Parameters:
+    ///   - phase: Ordered duration stage.
+    ///   - completed: Eligible operations completed by this point in the one session.
+    ///   - wall: Actual seconds since the process-local start.
+    /// - Returns: One fixed RSS sample without unsupported OS metric claims.
+    private static func durationCheckpoint(_ phase: ReliabilityCheckpointPhase,
+        completed: Int, wall: Double) -> ReliabilityCheckpoint {
+        ReliabilityCheckpoint(phase: phase, completedEligibleOperations: completed,
+            wallSeconds: wall, peakRSSBytes: 100, liveRSSBytes: 100,
+            descriptors: nil, threads: nil, activeOwners: 0, queued: 0,
+            oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+    }
+
+    /// Alters one encoded field without rebuilding the rest of the qualifying population.
+    /// - Parameters:
+    ///   - report: Complete tiny duration fixture.
+    ///   - section: Closed nested report object to mutate.
+    ///   - field: One selected field inside that object.
+    ///   - value: Deliberately wrong JSON scalar or bounded array.
+    /// - Returns: Decoded report with exactly one altered field.
+    /// - Throws: Unexpected fixture serialization or missing nested object.
+    private static func durationMutation(_ report: ReliabilityReport, section: String,
+        field: String, value: Any) throws -> ReliabilityReport {
+        let original = try JSONEncoder().encode(report)
+        guard var root = try JSONSerialization.jsonObject(with: original) as? [String: Any],
+              var nested = root[section] as? [String: Any] else {
+            throw ReliabilityValidationFailure.invalidReport("durationFixtureJSON")
+        }
+        nested[field] = value
+        root[section] = nested
+        let changed = try JSONSerialization.data(withJSONObject: root)
+        return try JSONDecoder().decode(ReliabilityReport.self, from: changed)
     }
 
     /// Builds one exact finite arm without retaining event history.
