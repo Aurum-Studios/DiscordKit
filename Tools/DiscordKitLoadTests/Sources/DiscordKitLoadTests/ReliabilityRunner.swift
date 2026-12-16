@@ -777,7 +777,7 @@ struct ReliabilityRunner: Sendable {
             : lastShardOrdinals[0] == rounds
         let recoveredAfterGate = gate?.entered == true && gate?.released == true &&
             finalShardsConfirmed && values.last == rounds
-        let arm = ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
+        var arm = ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
             deliberatelyBlocked: 0, confirmed: values.completed, definiteRejection: 0,
             definitelyUnsent: 0, expired: 0, uncertain: 0,
             peerSends: sends.initial + sends.botREST + sends.originalEdit + sends.followup,
@@ -795,6 +795,7 @@ struct ReliabilityRunner: Sendable {
             postUnblockProbeSucceeded: recoveredAfterGate,
             finalShardSucceeded: finalShardsConfirmed,
             ownersAfterStop: owners)
+        arm.maximumObservedQueueAgeMilliseconds = observedQueueAgeMilliseconds
         var sent = 0, acknowledgements = 0
         for socket in sockets {
             let counts = await socket.heartbeatCounts()
