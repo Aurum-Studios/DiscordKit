@@ -45,6 +45,27 @@ struct ReliabilityAliasProbeResult: Sendable, Equatable {
     let rateResidueAfterClose: Int
 }
 
+/// Two wrong typed routes refused before the bounded peer counts a physical send.
+struct ReliabilityStrictPeerProbeResult: Sendable, Equatable {
+    let wrongMajorRefused: Bool
+    let staleTokenRefused: Bool
+    let countedSends: Int
+}
+
+/// Physical queued frame ownership before and after a close of the fixed peer ring.
+struct ReliabilitySocketBufferProbeResult: Sendable, Equatable {
+    let framesBeforeClose: Int
+    let bytesBeforeClose: Int
+    let framesAfterClose: Int
+    let bytesAfterClose: Int
+}
+
+/// Closed-state authority witness separate from currently active reservation counts.
+struct ReliabilityRateCloseProbeResult: Sendable, Equatable {
+    let beforeClose: Int
+    let afterClose: Int
+}
+
 /// Test-only recovery fault controls; ordinary qualification always selects normal release.
 enum ReliabilityRecoveryControl: Equatable, Sendable {
     case normal, withholdRelease, sendEarly, neverPark
@@ -68,7 +89,9 @@ struct ReliabilityRunner: Sendable {
         self.identityProvider = identityProvider
     }
 
-    /// Admits a finite round or real-duration profile and retains honest partial accounting.
+    /// Admits a finite profile and preserves every joined row on failure or cancellation.
+    /// Duration remains a distinct unqualified adoption gate until its uninterrupted host
+    /// process and external samples can be observed; it returns failed partial evidence.
     /// - Parameters:
     ///   - rounds: Positive accelerated work count, exclusive of duration.
     ///   - durationSeconds: Positive one-process runtime ceiling, exclusive of rounds.
@@ -82,17 +105,179 @@ struct ReliabilityRunner: Sendable {
             throw LoadFailure.invalidArguments
         }
         let identity = try identityProvider(durationSeconds != nil)
-        var terminal: ReliabilityStatus = .failed
+        var arms: [ReliabilityArmReport] = []
+        var weeks: [ReliabilityWeekReport] = []
+        var faults: [ReliabilityFaultReport] = []
+        var checkpoints: [ReliabilityCheckpoint] = []
         var measuredOwners: Int?
+        var plateau: ReliabilityPlateauEvidence = .unavailable
+        var terminal: ReliabilityStatus = .failed
+        var activeStage = "admission"
+        var failureKind = "unavailable"
         do {
-            measuredOwners = try await probeOnce().retainedOwners
-            if try identityProvider(durationSeconds != nil) == identity { terminal = .failed }
-        } catch is CancellationError { terminal = .cancelled }
-        catch { terminal = .failed }
-        return ReliabilityReport(schemaVersion: 1, requestedRounds: rounds,
+            guard let rounds else { throw LoadFailure.unsupportedScenario }
+            // The full virtual weeks and fixed fault scripts warm their own bounded
+            // fixture code before the churn-arm RSS plateau starts. Their receipts
+            // remain separate from the ten-arm eligible denominator.
+            for learned in [false, true] {
+                try Task.checkCancellation()
+                activeStage = learned ? "week.learned" : "week.headerFree"
+                let week = try await runWeek(learnedHeaders: learned)
+                weeks.append(week)
+                Self.summary(stage: activeStage, completed: week.confirmedCommands,
+                    owners: week.ownersAfterStop)
+            }
+            for id in ReliabilityFaultID.allCases {
+                try Task.checkCancellation()
+                activeStage = "fault.\(id.rawValue)"
+                let fault = try await ReliabilityFaultFixtures().run(id, seed: seed)
+                faults.append(fault)
+                Self.summary(stage: activeStage, completed: fault.eligibleReceipts,
+                    owners: 0)
+            }
+            let started = ContinuousClock.now
+            checkpoints.append(Self.checkpoint(phase: .start, completed: 0, wall: .zero,
+                owners: 0, queued: 0, metadata: 0))
+            for (index, id) in ReliabilityArmID.allCases.enumerated() {
+                try Task.checkCancellation()
+                activeStage = "arm.\(id.rawValue)"
+                let result = try await measuredArm(id, rounds: rounds)
+                arms.append(result.arm)
+                guard result.arm.ownersAfterStop == 0, result.queuedAfterStop == 0 else {
+                    throw LoadFailure.unexpectedResponse
+                }
+                let phase: ReliabilityCheckpointPhase = switch index {
+                case 0..<7: .steady
+                case 7: .quiescence
+                default: .recovery
+                }
+                checkpoints.append(Self.checkpoint(phase: phase, completed: (index + 1) * rounds,
+                    wall: started.duration(to: ContinuousClock.now),
+                    owners: result.arm.ownersAfterStop, queued: result.queuedAfterStop,
+                    metadata: result.metadataRows))
+                Self.summary(stage: activeStage, completed: (index + 1) * rounds,
+                    owners: result.arm.ownersAfterStop,
+                    observedQueueAgeMilliseconds: result.observedQueueAgeMilliseconds)
+            }
+            guard arms.allSatisfy({ $0.ownersAfterStop == 0 }),
+                  weeks.allSatisfy({ $0.ownersAfterStop == 0 }) else {
+                throw LoadFailure.unexpectedResponse
+            }
+            measuredOwners = 0
+            // Every fixture's rate authority is local, closed, and returned before this
+            // final process sample; no run-owned metadata store survives the joined chain.
+            checkpoints.append(Self.checkpoint(phase: .final,
+                completed: ReliabilityArmID.allCases.count * rounds,
+                wall: started.duration(to: ContinuousClock.now),
+                owners: 0, queued: 0, metadata: 0))
+            plateau = Self.classifyPlateau(checkpoints)
+            guard try identityProvider(false) == identity else {
+                throw LoadFailure.unexpectedResponse
+            }
+            var candidate = ReliabilityReport(schemaVersion: 1, requestedRounds: rounds,
+                requestedDurationSeconds: nil, seed: seed, status: .complete,
+                processExitCode: 0, arms: arms, weeks: weeks, faults: faults,
+                checkpoints: checkpoints, finalOwners: measuredOwners, identity: identity)
+            candidate.resourcePlateau = plateau
+            activeStage = "validation"
+            try candidate.validate()
+            Self.summary(stage: "complete", completed: ReliabilityArmID.allCases.count * rounds,
+                owners: measuredOwners)
+            return candidate
+        } catch is CancellationError {
+            terminal = .cancelled
+            failureKind = "cancelled"
+        } catch let error as ReliabilityValidationFailure {
+            terminal = .failed
+            failureKind = error.description
+        } catch {
+            terminal = .failed
+            failureKind = String(describing: type(of: error))
+        }
+        Self.summary(stage: activeStage, completed: arms.count * (rounds ?? 0),
+            owners: measuredOwners, failure: failureKind)
+        var partial = ReliabilityReport(schemaVersion: 1, requestedRounds: rounds,
             requestedDurationSeconds: durationSeconds, seed: seed, status: terminal,
-            processExitCode: 1, arms: [], weeks: [], faults: [], checkpoints: [],
+            processExitCode: 1, arms: arms, weeks: weeks, faults: faults, checkpoints: checkpoints,
             finalOwners: measuredOwners, identity: identity)
+        partial.resourcePlateau = plateau
+        return partial
+    }
+
+    /// Emits one bounded content-free milestone on stderr; stdout remains report JSON.
+    /// Called only at fixed week, fault, arm or terminal boundaries, never per event.
+    /// - Parameters:
+    ///   - stage: Fixed local workload identifier, never a peer-supplied value.
+    ///   - completed: Eligible operations confirmed at this milestone.
+    ///   - owners: Measured joined owner gauges, or nil when no census completed.
+    ///   - observedQueueAgeMilliseconds: Greatest genuine raw/ordered queue age sampled in this arm.
+    ///   - failure: Optional closed terminal category without request content.
+    private static func summary(stage: String, completed: Int, owners: Int?,
+        observedQueueAgeMilliseconds: Double? = nil, failure: String? = nil) {
+        let ownerValue = owners.map { String($0) } ?? "unmeasured"
+        let queueAge = observedQueueAgeMilliseconds.map { " queue_age_ms=\($0)" } ?? ""
+        let reason = failure.map { " reason=\($0)" } ?? ""
+        FileHandle.standardError.write(Data(
+            "reliability.progress stage=\(stage) completed=\(completed) owners=\(ownerValue)\(queueAge)\(reason)\n".utf8))
+    }
+
+    /// Samples current process RSS once per joined arm with a global eligible denominator.
+    /// Unsupported descriptor and thread gauges stay nil; no per-event history is retained.
+    /// - Parameters:
+    ///   - phase: Fixed progress milestone in one finite run.
+    ///   - completed: Sum of eligible operations from completed churn arms.
+    ///   - wall: Actual host monotonic duration since the churn-arm checkpoint start;
+    ///     separate week/fault warm-up precedes that start but remains in this process identity.
+    ///   - owners: Joined live-owner census from the completed arm.
+    ///   - queued: Final queue owners from the completed arm.
+    ///   - metadata: Final retained rate rows sampled before its authorities are released.
+    /// - Returns: One bounded process and authority observation.
+    private static func checkpoint(phase: ReliabilityCheckpointPhase, completed: Int,
+        wall: Duration, owners: Int, queued: Int, metadata: Int) -> ReliabilityCheckpoint {
+        let process = ProcessSample.capture(), parts = wall.components
+        let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+        // rusage and task_info are sequential; the later live RSS can be larger
+        // than the earlier peak read. Both are actual observations of this process.
+        let observedPeak = max(process.peakRSSBytes, process.residentBytes ?? 0)
+        return ReliabilityCheckpoint(phase: phase, completedEligibleOperations: completed,
+            wallSeconds: max(0, seconds), peakRSSBytes: observedPeak,
+            liveRSSBytes: process.residentBytes, descriptors: nil, threads: nil,
+            activeOwners: owners, queued: queued, oldestQueueAgeMilliseconds: nil,
+            metadataRows: metadata)
+    }
+
+    /// Classifies actually sampled steady, post-quiescence and recovery RSS trends.
+    /// Missing OS gauges remain unavailable, and the report validator rechecks the result.
+    /// - Parameter checkpoints: Bounded ordered global operation observations.
+    /// - Returns: Closed resource plateau categories for each independently available metric.
+    private static func classifyPlateau(_ checkpoints: [ReliabilityCheckpoint])
+        -> ReliabilityPlateauEvidence {
+        guard let warm = checkpoints.last(where: { $0.phase == .steady }),
+              let quietIndex = checkpoints.firstIndex(where: { $0.phase == .quiescence }) else {
+            return .unavailable
+        }
+        let quiet = checkpoints[quietIndex]
+        let later = Array(checkpoints[quietIndex...])
+        func classify(_ steady: UInt64?, _ quiescence: UInt64?,
+                      _ post: [UInt64?]) -> ReliabilityPlateauStatus {
+            guard let steady, let quiescence, post.allSatisfy({ $0 != nil }) else {
+                return .unavailable
+            }
+            let (steadyLimit, steadyOverflow) = steady.addingReportingOverflow(steady / 10)
+            let (quietLimit, quietOverflow) = quiescence.addingReportingOverflow(quiescence / 10)
+            guard !steadyOverflow, !quietOverflow, quiescence <= steadyLimit,
+                  post.allSatisfy({ $0.map { $0 <= quietLimit } ?? false }) else {
+                return .growthOverTenPercent
+            }
+            return .withinPolicy
+        }
+        return ReliabilityPlateauEvidence(
+            rss: classify(warm.liveRSSBytes, quiet.liveRSSBytes,
+                later.map(\.liveRSSBytes)),
+            descriptors: classify(warm.descriptors.map(UInt64.init),
+                quiet.descriptors.map(UInt64.init), later.map { $0.descriptors.map(UInt64.init) }),
+            threads: classify(warm.threads.map(UInt64.init),
+                quiet.threads.map(UInt64.init), later.map { $0.threads.map(UInt64.init) }))
     }
 
     /// Drives an actual one-command client, shard, lease, private BotDSL route and typed REST callback.
@@ -171,10 +356,12 @@ struct ReliabilityRunner: Sendable {
         let ordinaryRate = await rate.snapshot(), initial = await initialRate.snapshot()
         let ack = await acknowledgement.snapshot(), handler = await handlers.snapshot()
         let socketClosed = await socket.isClosed()
+        let socketQueue = await socket.buffered()
         let residue = Self.ownerResidue(client: clientState, adapter: privateQueue,
             publicHub: publicQueue, budget: budgetState, rates: [ordinaryRate, initial],
             acknowledgement: ack, handlers: handler, leases: leasesLeft,
-            sleepers: 0, openSockets: socketClosed ? 0 : 1)
+            sleepers: 0, openSockets: socketClosed ? 0 : 1,
+            socketFrames: socketQueue.frames, socketBytes: socketQueue.bytes)
         if let heldBudget { await budget.release(heldBudget) }
         return ReliabilityProbeResult(confirmed: await progress.confirmed(),
             callbackSends: callbacks, retainedOwners: residue)
@@ -190,6 +377,20 @@ struct ReliabilityRunner: Sendable {
     /// - Throws: Unsupported arm, missing progress, typed effect failure or joined cleanup failure.
     func runArm(_ id: ReliabilityArmID, rounds: Int,
                 recoveryControl: ReliabilityRecoveryControl = .normal) async throws -> ReliabilityArmReport {
+        try await measuredArm(id, rounds: rounds, recoveryControl: recoveryControl).arm
+    }
+
+    /// Executes one arm with bounded fixture logging and retains its final authority gauges.
+    /// - Parameters:
+    ///   - id: Fixed real-owner workload.
+    ///   - rounds: Eligible operation count.
+    ///   - recoveryControl: Normal release or an explicit tiny negative injection.
+    /// - Returns: Joined arm, control and final metadata/queue observations.
+    /// - Throws: Missing real boundary or joined cleanup failure.
+    private func measuredArm(_ id: ReliabilityArmID, rounds: Int,
+        recoveryControl: ReliabilityRecoveryControl = .normal) async throws
+        -> (arm: ReliabilityArmReport, heartbeats: Int, acknowledgements: Int,
+            metadataRows: Int, queuedAfterStop: Int, observedQueueAgeMilliseconds: Double?) {
         // The peer and report retain closed counts; per-exchange INFO would be unbounded
         // at the 40,961-round scale and would perturb the measured execution.
         try await DiscordLog.$loggerFactory.withValue({ name in
@@ -198,7 +399,7 @@ struct ReliabilityRunner: Sendable {
             return logger
         }) {
             try await runSession(id, rounds: rounds, weekProfile: false, commandsPerDay: 720,
-                recoveryControl: recoveryControl).arm
+                recoveryControl: recoveryControl)
         }
     }
 
@@ -254,12 +455,13 @@ struct ReliabilityRunner: Sendable {
     ///   - weekProfile: Four thirty-second scheduled beats precede each command.
     ///   - commandsPerDay: Fixed seven-bin segmentation for a virtual-week control.
     ///   - recoveryControl: Only explicit tiny negative controls vary ordinary gate release.
-    /// - Returns: Joined arm evidence and real scheduled send/ACK count deltas.
+    /// - Returns: Joined arm evidence, scheduled control counts and final authority gauges.
     /// - Throws: Fixture, protocol, effect or joined cleanup failure.
     private func runSession(_ id: ReliabilityArmID, rounds: Int, weekProfile: Bool,
                             commandsPerDay: Int, recoveryControl: ReliabilityRecoveryControl) async throws
         -> (arm: ReliabilityArmReport,
-        heartbeats: Int, acknowledgements: Int) {
+        heartbeats: Int, acknowledgements: Int, metadataRows: Int, queuedAfterStop: Int,
+        observedQueueAgeMilliseconds: Double?) {
         guard (1...1_000_000).contains(rounds),
               id != .mixedShards || rounds >= 2 else {
             throw LoadFailure.unsupportedScenario
@@ -277,7 +479,8 @@ struct ReliabilityRunner: Sendable {
             ? SchedulingPolicy(maximumMetadata: ReliabilityPolicy.hotPartitionMetadata)
             : SchedulingPolicy()
         let clock = ReliabilityClock(), peer = ReliabilityHTTPPeer(arm: id,
-            shards: mixedShards ? 2 : 1)
+            shards: mixedShards ? 2 : 1,
+            strictWorkload: recoveryControl != .sendEarly)
         let progress = try ReliabilityArmProgress(classes: classes)
         let socket = ReliabilitySocket(heartbeatMilliseconds: weekProfile ? 30_000 : 3_600_000,
             autoACK: true, progress: progress)
@@ -363,6 +566,7 @@ struct ReliabilityRunner: Sendable {
             }
         }
         var generation: UInt64 = 0, peakQueue = 0, peakMetadata = 0
+        var observedQueueAgeMilliseconds: Double?
         var progressStart: UInt64 = 0, progressEnd: UInt64 = 0
         var initialBeats = 0, initialACKs = 0
         var lastShardOrdinals = Array(repeating: 0, count: sockets.count)
@@ -431,6 +635,7 @@ struct ReliabilityRunner: Sendable {
                         quiescenceOffset = .seconds(1_800)
                     }
                 }
+                try await peer.expect(ordinal: ordinal)
                 try await progress.offer(ordinal)
                 let selectedShard = (ordinal - 1) % sockets.count
                 try await sockets[selectedShard].emit(Self.commandFrame(ordinal: ordinal))
@@ -442,6 +647,29 @@ struct ReliabilityRunner: Sendable {
                         }
                     } catch LoadFailure.unexpectedResponse {
                         throw ReliabilityRecoveryControlFailure.missingPark
+                    }
+                    let heldAdapter = await adapter.progressSnapshot()
+                    let heldClient = await client.snapshot(), heldPublic = await hub.snapshot()
+                    let heldInitial = await initialRate.snapshot(), heldBot = await rate.snapshot()
+                    let heldDiscovery = await discoveryRate.snapshot()
+                    peakQueue = max(peakQueue, heldClient.rawBufferedEvents,
+                        heldClient.orderedBufferedEvents, heldAdapter.privateBufferedEvents,
+                        heldAdapter.admission?.queued ?? 0,
+                        heldAdapter.admission?.sharedWaiting ?? 0,
+                        heldPublic.bufferedEvents, heldInitial.queuedCount,
+                        heldBot.queuedCount, heldDiscovery.queuedCount)
+                    guard heldAdapter.activeHandlers > 0,
+                          peakQueue <= ReliabilityPolicy.maximumQueue else {
+                        throw LoadFailure.unexpectedResponse
+                    }
+                    for age in [heldClient.oldestUnprojectedAge] +
+                        heldClient.shards.map(\.oldestBufferedEventAge) {
+                        guard let age, age >= .zero else { continue }
+                        let parts = age.components
+                        let milliseconds = Double(parts.seconds) * 1_000 +
+                            Double(parts.attoseconds) / 1e15
+                        observedQueueAgeMilliseconds = max(observedQueueAgeMilliseconds ?? 0,
+                            milliseconds)
                     }
                     if recoveryControl == .withholdRelease {
                         throw ReliabilityRecoveryControlFailure.heldWithoutRelease
@@ -467,8 +695,20 @@ struct ReliabilityRunner: Sendable {
                     (id == .hotPartition && ordinal.isMultiple(of: 3)) {
                     let state = await client.snapshot()
                     let scheduler = await initialRate.snapshot(), botScheduler = await rate.snapshot()
+                    let privateState = await adapter.progressSnapshot(), publicState = await hub.snapshot()
                     peakQueue = max(peakQueue, state.rawBufferedEvents,
-                        state.orderedBufferedEvents, scheduler.queuedCount, botScheduler.queuedCount)
+                        state.orderedBufferedEvents, scheduler.queuedCount, botScheduler.queuedCount,
+                        privateState.privateBufferedEvents, privateState.admission?.queued ?? 0,
+                        privateState.admission?.sharedWaiting ?? 0, publicState.bufferedEvents)
+                    for age in [state.oldestUnprojectedAge] +
+                        state.shards.map(\.oldestBufferedEventAge) {
+                        guard let age, age >= .zero else { continue }
+                        let parts = age.components
+                        let milliseconds = Double(parts.seconds) * 1_000 +
+                            Double(parts.attoseconds) / 1e15
+                        observedQueueAgeMilliseconds = max(observedQueueAgeMilliseconds ?? 0,
+                            milliseconds)
+                    }
                     // The callback, discovery and bot stores own separate caps; sample the
                     // selected hot bot partition or the largest ordinary authority, never their sum.
                     let selectedMetadata: Int
@@ -518,15 +758,20 @@ struct ReliabilityRunner: Sendable {
         let discovery = await discoveryRate.snapshot()
         let retainedLeases = await leases.retainedLeaseCount()
         var openSockets = 0
+        var socketFrames = 0, socketBytes = 0
         for socket in sockets {
             if !(await socket.isClosed()) { openSockets += 1 }
+            let buffered = await socket.buffered()
+            socketFrames += buffered.frames
+            socketBytes += buffered.bytes
         }
         let ack = await acknowledgement.snapshot(), handler = await handlers.snapshot()
         let gate = await recoveryGate?.snapshot()
         let owners = Self.ownerResidue(client: final, adapter: privateState,
             publicHub: publicState, budget: budgetState, rates: [scheduler, ordinary, discovery],
             acknowledgement: ack, handlers: handler, leases: retainedLeases,
-            sleepers: clock.pendingSleepCount, openSockets: openSockets)
+            sleepers: clock.pendingSleepCount, openSockets: openSockets,
+            socketFrames: socketFrames, socketBytes: socketBytes)
         let finalShardsConfirmed = mixedShards
             ? lastShardOrdinals.allSatisfy { $0 >= rounds - 1 }
             : lastShardOrdinals[0] == rounds
@@ -556,7 +801,12 @@ struct ReliabilityRunner: Sendable {
             sent += counts.sent
             acknowledgements += counts.deliveredACKs
         }
-        return (arm, sent - initialBeats, acknowledgements - initialACKs)
+        let metadataRows = scheduler.metadataCount + ordinary.metadataCount + discovery.metadataCount
+        let queuedAfterStop = scheduler.queuedCount + ordinary.queuedCount + discovery.queuedCount
+            + final.rawBufferedEvents + final.orderedBufferedEvents
+            + privateState.privateBufferedEvents + publicState.bufferedEvents
+        return (arm, sent - initialBeats, acknowledgements - initialACKs,
+            metadataRows, queuedAfterStop, observedQueueAgeMilliseconds)
     }
 
     /// Pressures one physical rate partition with nine typed bot-major reads at one instant,
@@ -644,6 +894,63 @@ struct ReliabilityRunner: Sendable {
         }
     }
 
+    /// Proves the current-ordinal peer rejects a wrong bot major and stale webhook token.
+    /// Each request reaches the same transport validator used by the full workload.
+    /// - Returns: Exact refusal bits and physical send count after both negatives.
+    /// - Throws: Unexpected accepted route or malformed local control request.
+    func probeStrictPeerRoutes() async throws -> ReliabilityStrictPeerProbeResult {
+        let clock = ContinuousClock()
+        let bot = ReliabilityHTTPPeer(arm: .stableBotDistinct, strictWorkload: true)
+        try await bot.expect(ordinal: 1)
+        guard let wrongMajor = URL(string: "https://discord.com/api/v10/channels/5002/messages"),
+              let staleWebhook = URL(string: "https://discord.com/api/v10/webhooks/9/reliability-2") else {
+            throw LoadFailure.invalidArguments
+        }
+        let majorRefused: Bool
+        do {
+            _ = try await bot.execute(HTTPRequest(method: "GET", url: wrongMajor),
+                context: TransportContext(clock: clock))
+            majorRefused = false
+        } catch TransportFailure.scriptExhausted { majorRefused = true }
+        let continuation = ReliabilityHTTPPeer(arm: .continuation, strictWorkload: true)
+        try await continuation.expect(ordinal: 1)
+        let tokenRefused: Bool
+        do {
+            _ = try await continuation.execute(HTTPRequest(method: "POST", url: staleWebhook),
+                context: TransportContext(clock: clock))
+            tokenRefused = false
+        } catch TransportFailure.scriptExhausted { tokenRefused = true }
+        let first = await bot.sendCounts(), second = await continuation.sendCounts()
+        return ReliabilityStrictPeerProbeResult(wrongMajorRefused: majorRefused,
+            staleTokenRefused: tokenRefused,
+            countedSends: first.initial + first.botREST + first.originalEdit + first.followup
+                + second.initial + second.botREST + second.originalEdit + second.followup)
+    }
+
+    /// Retains a real unconsumed Gateway frame, then releases the ring on close.
+    /// - Returns: Exact frame/byte ownership on both sides of physical close.
+    /// - Throws: The fixed peer refuses its single queued frame unexpectedly.
+    func probeSocketBufferRelease() async throws -> ReliabilitySocketBufferProbeResult {
+        let socket = ReliabilitySocket()
+        try await socket.emit(Self.readyFrame)
+        let before = await socket.buffered()
+        await socket.close()
+        let after = await socket.buffered()
+        return ReliabilitySocketBufferProbeResult(framesBeforeClose: before.frames,
+            bytesBeforeClose: before.bytes, framesAfterClose: after.frames,
+            bytesAfterClose: after.bytes)
+    }
+
+    /// Proves an unclosed empty coordinator cannot produce a zero joined-owner census.
+    /// - Returns: Actual owner-gauge counts before and after close joins its timer.
+    func probeRateCloseCensus() async -> ReliabilityRateCloseProbeResult {
+        let rate = RateLimitCoordinator(clock: ReliabilityClock())
+        let before = Self.rateResidue(await rate.snapshot())
+        await rate.close()
+        return ReliabilityRateCloseProbeResult(beforeClose: before,
+            afterClose: Self.rateResidue(await rate.snapshot()))
+    }
+
     /// Counts nonzero, independently observed rate ownership gauges after a coordinator joins.
     /// Learned metadata is retained cache evidence, not an active owner; reserved credits are owners.
     /// - Parameter sample: Local coordinator sample; nil pin provenance fails closed.
@@ -652,7 +959,8 @@ struct ReliabilityRunner: Sendable {
         [sample.queuedCount > 0, sample.queuedBytes > 0, sample.activeCount > 0,
          sample.reservedMetadataCount > 0, sample.orderedOperationsCount > 0,
          sample.orderedBytes > 0, sample.parkedAttemptCount > 0,
-         sample.pinnedRows.map { $0 > 0 } ?? true].filter { $0 }.count
+         sample.pinnedRows.map { $0 > 0 } ?? true,
+         !sample.closed].filter { $0 }.count
     }
 
     /// Counts each nonzero retained-owner gauge after all production run and close tasks join.
@@ -670,6 +978,8 @@ struct ReliabilityRunner: Sendable {
     ///   - leases: Actual retained lease count.
     ///   - sleepers: Injected clock's retained timer registrations, zero for a real clock.
     ///   - openSockets: Physical scripted socket owners not yet closed.
+    ///   - socketFrames: Buffered physical peer frames remaining after Stop.
+    ///   - socketBytes: UTF-8 bytes retained by those frames.
     /// - Returns: Number of nonzero owner gauges; zero is the only clean result.
     private static func ownerResidue(client: ClientSnapshot, adapter: BotProgressSnapshot,
         publicHub: GatewayEventHubSnapshot,
@@ -677,7 +987,7 @@ struct ReliabilityRunner: Sendable {
         rates: [SchedulingSnapshot],
         acknowledgement: (activeCount: Int, encodedBytes: Int),
         handlers: GatewayHandlerAuthoritySnapshot, leases: Int, sleepers: Int,
-        openSockets: Int) -> Int {
+        openSockets: Int, socketFrames: Int, socketBytes: Int) -> Int {
         var residue = [
             client.phase == .discovering || client.phase == .running || client.phase == .stopping,
             client.rawBufferedEvents > 0, client.rawBufferedBytes > 0,
@@ -692,7 +1002,8 @@ struct ReliabilityRunner: Sendable {
             budget.rawEvents > 0, budget.rawBytes > 0,
             acknowledgement.activeCount > 0, acknowledgement.encodedBytes > 0,
             handlers.activeHandlers > 0, handlers.waitingHandlers > 0,
-            leases > 0, sleepers > 0, openSockets > 0
+            leases > 0, sleepers > 0, openSockets > 0,
+            socketFrames > 0, socketBytes > 0
         ].filter { $0 }.count
         if let admission = adapter.admission {
             residue += [admission.queued > 0, (admission.preResponseActive ?? 0) > 0,
@@ -990,6 +1301,8 @@ private actor ReliabilityHTTPPeer: HTTPTransport {
     private let arm: ReliabilityArmID?
     private let shards: Int
     private let aliasControl: Bool
+    private let strictWorkload: Bool
+    private var expectedOrdinal: Int?
     private var callbacks = 0
     private var botRequests = 0
     private var originalEdits = 0
@@ -1000,10 +1313,57 @@ private actor ReliabilityHTTPPeer: HTTPTransport {
     ///   - arm: Optional sustained workload; nil keeps the one-command control header-free.
     ///   - shards: One or two selected production shard owners.
     ///   - aliasControl: Fixed H-to-J zero-remaining control on the bot-major route.
-    init(arm: ReliabilityArmID? = nil, shards: Int = 1, aliasControl: Bool = false) {
+    ///   - strictWorkload: Require current ordinal/major/token on every real effect route.
+    init(arm: ReliabilityArmID? = nil, shards: Int = 1, aliasControl: Bool = false,
+         strictWorkload: Bool = false) {
         self.arm = arm
         self.shards = shards
         self.aliasControl = aliasControl
+        self.strictWorkload = strictWorkload
+    }
+
+    /// Advances only the single current logical command accepted by this peer.
+    /// - Parameter ordinal: Next one-based interaction ordinal, never retained as history.
+    /// - Throws: Missing prior callback or out-of-order driver offer.
+    func expect(ordinal: Int) throws {
+        guard !strictWorkload || ordinal == callbacks + 1 else {
+            throw TransportFailure.scriptExhausted
+        }
+        expectedOrdinal = ordinal
+    }
+
+    /// Fails before counting a physical handoff unless its typed route matches this ordinal.
+    /// - Parameters:
+    ///   - path: Actual encoded request URL path, never emitted in a diagnostic.
+    ///   - kind: Fixed callback, bot-major, edit or follow-up family.
+    /// - Throws: Unexpected or stale token, major, route, or duplicate class handoff.
+    private func validate(_ path: String, kind: ReliabilityLatencyClass) throws {
+        guard strictWorkload else { return }
+        guard let ordinal = expectedOrdinal else { throw TransportFailure.scriptExhausted }
+        let expected: String
+        switch kind {
+        case .initial:
+            guard callbacks == ordinal - 1 else { throw TransportFailure.scriptExhausted }
+            expected = "/api/v10/interactions/\(ordinal)/reliability-\(ordinal)/callback"
+        case .botRest:
+            guard let arm,
+                  [.stableBotRepeated, .stableBotDistinct, .aliasMigration, .hotPartition].contains(arm),
+                  botRequests == ordinal - 1 else { throw TransportFailure.scriptExhausted }
+            let major = arm == .stableBotRepeated || arm == .aliasMigration
+                ? 5_001 : 5_000 + ordinal
+            expected = "/api/v10/channels/\(major)/messages"
+        case .originalEdit:
+            guard arm == .continuation, originalEdits == ordinal - 1 else {
+                throw TransportFailure.scriptExhausted
+            }
+            expected = "/api/v10/webhooks/9/reliability-\(ordinal)/messages/@original"
+        case .followup:
+            guard arm == .continuation, followups == ordinal - 1 else {
+                throw TransportFailure.scriptExhausted
+            }
+            expected = "/api/v10/webhooks/9/reliability-\(ordinal)"
+        }
+        guard path == expected else { throw TransportFailure.scriptExhausted }
     }
 
     /// Executes one bounded discovery or callback exchange without a network socket.
@@ -1024,21 +1384,25 @@ private actor ReliabilityHTTPPeer: HTTPTransport {
         }
         if request.method == "POST", request.url.path.contains("/interactions/"),
            request.url.path.hasSuffix("/callback") {
+            try validate(request.url.path, kind: .initial)
             _ = try JSONValue.parse(try await ResponseBody.collect(request.body, maximumBytes: 65_536))
             callbacks += 1
             return HTTPResponse(status: 204, headers: rateHeaders())
         }
         if request.method == "GET", request.url.path.contains("/channels/"),
            request.url.path.hasSuffix("/messages") {
+            try validate(request.url.path, kind: .botRest)
             botRequests += 1
             return try messageResponse(#"[]"#, headers: botRateHeaders())
         }
         if request.method == "PATCH", request.url.path.hasSuffix("/messages/@original") {
+            try validate(request.url.path, kind: .originalEdit)
             _ = try JSONValue.parse(try await ResponseBody.collect(request.body, maximumBytes: 65_536))
             originalEdits += 1
             return try messageResponse(Self.message)
         }
         if request.method == "POST", request.url.path.contains("/webhooks/") {
+            try validate(request.url.path, kind: .followup)
             _ = try JSONValue.parse(try await ResponseBody.collect(request.body, maximumBytes: 65_536))
             followups += 1
             return try messageResponse(Self.message)
@@ -1147,10 +1511,12 @@ private struct ReliabilitySocketTransport: WebSocketTransport {
 
 /// Bounded synthetic WebSocket frames, preserving Hello/Identify/READY trust order.
 private actor ReliabilitySocket: WebSocketSessionConnection {
-    private let input = AsyncStream<WebSocketMessage>.makeStream(bufferingPolicy: .bufferingOldest(8))
+    private var input = AsyncStream<WebSocketMessage>.makeStream(bufferingPolicy: .bufferingOldest(8))
     private var first = true
     private var identified = false
     private var closed = false
+    private var bufferedFrames = 0
+    private var bufferedBytes = 0
     private let heartbeatMilliseconds: Int
     private let autoACK: Bool
     private let progress: ReliabilityArmProgress?
@@ -1172,9 +1538,12 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
     /// - Parameter json: Synthetic Gateway JSON within the fixed input window.
     /// - Throws: A finite peer error after close or queue exhaustion.
     func emit(_ json: String) throws {
+        guard !closed else { throw LoadFailure.unexpectedResponse }
         guard case .enqueued = input.continuation.yield(.text(json)) else {
             throw LoadFailure.unexpectedResponse
         }
+        bufferedFrames += 1
+        bufferedBytes += json.utf8.count
     }
 
     /// Counts only the Identify opcode and never retains the encoded credential.
@@ -1193,9 +1562,12 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
         if value == 1 {
             beats += 1
             if autoACK {
-                guard case .enqueued = input.continuation.yield(.text(#"{"op":11,"d":null}"#)) else {
+                let ack = #"{"op":11,"d":null}"#
+                guard case .enqueued = input.continuation.yield(.text(ack)) else {
                     throw LoadFailure.unexpectedResponse
                 }
+                bufferedFrames += 1
+                bufferedBytes += ack.utf8.count
             }
         }
     }
@@ -1213,6 +1585,12 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
         }
         var iterator = input.stream.makeAsyncIterator()
         let message = await iterator.next()
+        if let message {
+            bufferedFrames = max(0, bufferedFrames - 1)
+            if case .text(let value) = message {
+                bufferedBytes = max(0, bufferedBytes - value.utf8.count)
+            }
+        }
         guard !closed else { return nil }
         let receivedAt = ContinuousClock.now
         if message == .text(#"{"op":11,"d":null}"#) { deliveredACKs += 1 }
@@ -1226,8 +1604,18 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
         return message
     }
 
-    /// Physically finishes the only input stream before the caller joins receive.
-    func close() { closed = true; input.continuation.finish() }
+    /// Finishes and releases the old bounded ring before the caller joins receive.
+    /// A concurrent reader may briefly retain its iterator; runtime join releases it.
+    func close() {
+        guard !closed else { return }
+        closed = true
+        input.continuation.finish()
+        let empty = AsyncStream<WebSocketMessage>.makeStream(bufferingPolicy: .bufferingOldest(8))
+        empty.continuation.finish()
+        input = empty
+        bufferedFrames = 0
+        bufferedBytes = 0
+    }
     /// Preserves a resumable session only until the test-selected reconnect close.
     func closeForReconnect() async { close() }
     /// Reports no peer close code from the finite in-memory peer.
@@ -1236,6 +1624,8 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
     func didIdentify() -> Bool { identified }
     /// Reads physical socket closure after the runtime has joined.
     func isClosed() -> Bool { closed }
+    /// Reads actual enqueued frame and UTF-8 byte ownership from this fixed peer ring.
+    func buffered() -> (frames: Int, bytes: Int) { (bufferedFrames, bufferedBytes) }
     /// Reads actual outbound heartbeat writes and inbound ACK deliveries.
     func heartbeatCounts() -> (sent: Int, deliveredACKs: Int) { (beats, deliveredACKs) }
 }

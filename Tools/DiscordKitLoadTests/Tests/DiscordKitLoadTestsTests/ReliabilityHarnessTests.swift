@@ -74,6 +74,26 @@ struct ReliabilityHarnessTests {
         #expect(throws: ReliabilityValidationFailure.self) { try report.validate() }
     }
 
+    /// A small complete profile drives all ten arms, both weeks and eight real faults.
+    /// - Throws: Missing global checkpoints, physical effects, plateau or joined ownership.
+    @Test func tinyCompleteProfileReconciles() async throws {
+        let identity = ReliabilityIdentity(sourceCommit: String(repeating: "a", count: 40),
+            sourceTree: String(repeating: "b", count: 40),
+            lockSHA256: String(repeating: "c", count: 64),
+            executableSHA256: String(repeating: "d", count: 64),
+            compiler: "/usr/bin/swift\nSwift fixture", operatingSystem: "offline fixture")
+        let report = try await ReliabilityRunner(identityProvider: { _ in identity })
+            .run(rounds: 21, durationSeconds: nil)
+        #expect(report.status == .complete,
+            "arms=\(report.arms.count) weeks=\(report.weeks.count) faults=\(report.faults.count) checkpoints=\(report.checkpoints.count) plateau=\(report.resourcePlateau.rss)")
+        #expect(report.arms.count == 10)
+        #expect(report.weeks.count == 2)
+        #expect(report.faults.count == 8)
+        #expect(report.checkpoints.last?.completedEligibleOperations == 210)
+        #expect(report.finalOwners == 0)
+        try report.validate()
+    }
+
     /// Cancellation before or after one waiter registers leaves no retained completion owner.
     /// - Throws: A missing cancellation or a duplicate/parked waiter after completion.
     @Test func ordinalWaiterCancellationJoins() async throws {
@@ -171,6 +191,32 @@ struct ReliabilityHarnessTests {
         #expect(result.earlyProbeParked)
         #expect(result.sendsAfterReset == 3)
         #expect(result.rateResidueAfterClose == 0)
+    }
+
+    /// Wrong bot major and stale continuation token cannot inflate exact peer totals.
+    /// - Throws: An accepted stale route or falsely counted physical handoff.
+    @Test func strictPeerRejectsWrongMajorAndToken() async throws {
+        let result = try await ReliabilityRunner().probeStrictPeerRoutes()
+        #expect(result.wrongMajorRefused)
+        #expect(result.staleTokenRefused)
+        #expect(result.countedSends == 0)
+    }
+
+    /// One unconsumed real frame occupies the peer ring and is freed by close.
+    /// - Throws: Missing bounded frame retention or a post-close byte residue.
+    @Test func queuedSocketFrameIsReleasedOnClose() async throws {
+        let result = try await ReliabilityRunner().probeSocketBufferRelease()
+        #expect(result.framesBeforeClose == 1)
+        #expect(result.bytesBeforeClose > 0)
+        #expect(result.framesAfterClose == 0)
+        #expect(result.bytesAfterClose == 0)
+    }
+
+    /// An idle but open rate authority is still an owner until its close joins.
+    @Test func openRateCoordinatorCannotLookClean() async {
+        let result = await ReliabilityRunner().probeRateCloseCensus()
+        #expect(result.beforeClose == 1)
+        #expect(result.afterClose == 0)
     }
 
     /// Four real commands each follow four scheduled thirty-second heartbeat/ACK cycles.
