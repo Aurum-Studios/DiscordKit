@@ -24,10 +24,25 @@ import zipfile
 # Reviewed T30 inventory is code-pinned independently of report and policy JSON.
 # Changing either set requires a reviewed tooling change before candidate sealing.
 RUN_ID = "20261214T004410Z"
+APPROVED_BASE = "ba8fbca7a5ce75215bca20a478b6f4aba99275de"
 FINDING_SET_SHA256 = "000b69abf427d98faecdc2d033aef4f552a5d5b05e218457a9c245b95272e7dc"
 TEST_SET_SHA256 = "19ef54a3c28ff8b5310de691ce0631e8764cba9575191ec98db52d29433a4a39"
+CHECK_SET_SHA256 = "67c1d9d78fb1adb5e910b584869afe14618b385b5c5c600df40367330b8e3429"
+BINDING_MAP_SHA256 = "264b17c09e68313f8f25be4261cb75f19ceb413ff5feb4eddbdb4b5cb7df000a"
 FINDING_COUNT = 77
 TEST_COUNT = 129
+CHECK_COUNT = 31
+ALLOWED_UNVERIFIED = frozenset({"AC-V04"})
+NON_TEST_RECEIPTS = (("AC-V03", "candidate-aggregate"),
+                     ("AC-V04", "hosted-handoff"),
+                     ("P4-D1", "selector-provenance"),
+                     ("P4-D3", "rendered-docc"))
+REQUIRED_LOCAL_PASSES = frozenset({
+    "root-build", "root-tests", "tooling", "inventory", "generation",
+    "parity", "declaration-docs", "docc", "product-isolation",
+    "api-baseline", "examples", "browser", "social-catalog", "local-load",
+    "semantic-documentation", "upstream-collection",
+})
 
 
 def require(condition, reason):
@@ -97,7 +112,12 @@ def policy_block(policy):
     block = policy.get("candidateAudit")
     require(isinstance(block, dict) and block.get("releaseVersion") == "2.0.0", "candidatePolicy")
     require(block.get("runID") == RUN_ID, "candidatePolicy")
-    hex_field(block.get("approvedBase"), 40, "candidatePolicy")
+    require(block.get("approvedBase") == APPROVED_BASE,
+            "candidatePolicyPinned")
+    checks = unique_strings(policy.get("requiredCheckIDs"), "candidatePolicy")
+    require(len(checks) == CHECK_COUNT and
+            hashlib.sha256("\n".join(sorted(checks)).encode()).hexdigest() ==
+                CHECK_SET_SHA256, "candidatePolicyPinned")
     findings = unique_strings(block.get("requiredFindingIDs"), "candidatePolicy")
     tests = unique_strings(block.get("requiredTestIDs"), "candidatePolicy")
     require(len(findings) == FINDING_COUNT and len(tests) == TEST_COUNT and
@@ -109,12 +129,21 @@ def policy_block(policy):
             not test.startswith("::") and not test.endswith("::") for test in tests),
             "candidatePolicy")
     non_test = block.get("nonTestReceiptTypes", {})
-    require(isinstance(non_test, dict) and all(identifier in findings and
-            isinstance(kind, str) and kind for identifier, kind in non_test.items()),
-            "candidatePolicy")
+    require(isinstance(non_test, dict) and
+            tuple(sorted(non_test.items())) == NON_TEST_RECEIPTS,
+            "candidatePolicyPinned")
+    bindings = block.get("findingTestBindings")
+    require(isinstance(bindings, dict) and
+            set(bindings) == findings.difference(non_test) and
+            all(unique_strings(names, "candidatePolicy") and
+                set(names).issubset(tests) for names in bindings.values()) and
+            hashlib.sha256(json.dumps(bindings, sort_keys=True,
+                                      separators=(",", ":")).encode()).hexdigest() ==
+                BINDING_MAP_SHA256, "candidatePolicyPinned")
     allowed = unique_strings(block.get("allowedUnverifiedFindingIDs", []), "candidatePolicy")
     skipped = unique_strings(block.get("allowedTestExclusions", []), "candidatePolicy")
-    require(allowed.issubset(findings) and skipped.issubset(tests), "candidatePolicy")
+    require(allowed == ALLOWED_UNVERIFIED and not skipped,
+            "candidatePolicyPinned")
     return block
 
 
@@ -122,6 +151,12 @@ def policy_digest(policy):
     """Hash the exact parsed policy content independent of JSON whitespace."""
     return hashlib.sha256(json.dumps(policy, sort_keys=True, separators=(",", ":")
                    ).encode()).hexdigest()
+
+
+def validate_local_checks(checks):
+    """Prevent an all-unverified schema-2 record from qualifying locally."""
+    require(all(checks.get(identifier, {}).get("status") == "passed" for
+                identifier in REQUIRED_LOCAL_PASSES), "candidateLocalGate")
 
 
 def receipt_ids(values, reason):
@@ -257,6 +292,7 @@ def validate_structure(repository, report, policy):
                 isinstance(hosted.get("receiptID"), str) and
                 hosted["receiptID"].strip(), "candidateAPI")
     receipts = receipt_ids([api.get("receiptID")], "candidateAPI")
+    api_receipt_id = next(iter(receipts))
     if hosted["status"] == "reviewed":
         receipts.update(receipt_ids([hosted["receiptID"]], "candidateAPI"))
 
@@ -311,6 +347,7 @@ def validate_structure(repository, report, policy):
     receipts.update(receipt_ids(inventory.get("receiptIDs"), "candidateTestInventory"))
 
     bound_tests, unverified, corrective_commits, controls = set(), [], set(), {}
+    documentation_paths = set()
     for row in rows:
         identifier = row["id"]
         status = row.get("status")
@@ -332,7 +369,7 @@ def validate_structure(repository, report, policy):
         kind = verification.get("kind")
         if kind == "test":
             names = unique_strings(verification.get("testIDs"), "candidateVerification")
-            require(names and names.issubset(required_tests) and
+            require(names == set(block["findingTestBindings"].get(identifier, [])) and
                     names.issubset(passed if status == "passed" else excluded),
                     "candidateVerification")
             bound_tests.update(names)
@@ -389,6 +426,7 @@ def validate_structure(repository, report, policy):
                 "candidateDocumentation")
         for guide in guides:
             safe_file(repository, guide, "candidateDocumentation")
+            documentation_paths.add(guide)
         limits = row.get("exclusions")
         require(isinstance(limits, dict) and
                 limits.get("disposition") in {"explicit_none", "listed"} and
@@ -414,11 +452,17 @@ def validate_structure(repository, report, policy):
             "correctiveCommits": sorted(corrective_commits),
             "negativeControls": controls,
             "jobReceipts": job_receipts,
+            "documentationPaths": sorted(documentation_paths),
             "testedProductCommit": tested, "testedProductTree": tree,
             "ledgerSHA256": audit["coverageLedger"]["sha256"],
             "testInventorySHA256": audit["testInventory"]["sha256"],
             "apiLineSHA256": api["line"]["sha256"],
             "apiReviewSHA256": api["review"]["sha256"],
+            "apiReceiptID": api_receipt_id,
+            "apiReceiptExpected": {"testedCommit": tested,
+                                   "baselineTag": api["baselineTag"],
+                                   "previousRevision": line["previous"]["revision"],
+                                   "toolchain": line["toolchain"]},
             "policySHA256": policy_digest(policy)}
 
 
@@ -446,6 +490,21 @@ def external_file(root, item, reason):
     return path
 
 
+def tracked_blob(repository, candidate, relative):
+    """Require on-disk regular evidence bytes to equal one tracked HEAD blob."""
+    path = safe_file(repository, relative, "candidateSealTrackedEvidence")
+    require(not (Path(repository) / relative).is_symlink(),
+            "candidateSealTrackedEvidence")
+    entry = git_value(repository, "ls-tree", candidate, "--", relative)
+    match = re.fullmatch(r"(100644|100755) blob ([0-9a-f]{40})\t" +
+                         re.escape(relative), entry)
+    require(match is not None and
+            git_value(repository, "hash-object", "--", relative) ==
+                match.group(2) and path.is_file(),
+            "candidateSealTrackedEvidence")
+    return path
+
+
 def validate_local_git_seal(repository, seal, structure):
     """Bind HEAD to tested ancestry and exact reviewed documentation paths."""
     candidate = hex_field(seal.get("candidateCommit"), 40, "candidateSealIdentity")
@@ -457,6 +516,23 @@ def validate_local_git_seal(repository, seal, structure):
                 structure["testedProductTree"] and
             not git_value(repository, "status", "--porcelain", "--untracked-files=all"),
             "candidateSealIdentity")
+    core = [seal[key] for key in ("reportPath", "ledgerPath",
+                                 "testInventoryPath", "apiLinePath",
+                                 "apiReviewPath")]
+    require(core[0] == "Docs/Release/release-2.0.0-report.json" and
+            core[1].startswith("Docs/Tasks/LOCAL-2/") and
+            core[1].endswith(".json") and
+            core[2] == "Docs/Release/test-inventory.json" and
+            core[3] == "Docs/Release/release-line.json" and
+            core[4].startswith("Docs/Release/api-decision") and
+            core[4].endswith(".json"), "candidateSealTrackedEvidence")
+    for relative in set(core + structure["documentationPaths"] +
+                        ["Tools/DiscordKitTools/release-policy.json"]):
+        tracked_blob(repository, candidate, relative)
+    canonical_policy = read_json(tracked_blob(
+        repository, candidate, "Tools/DiscordKitTools/release-policy.json"))
+    require(policy_digest(canonical_policy) == structure["policySHA256"],
+            "candidateSealPolicy")
     ancestors = ([seal["approvedBase"], structure["testedProductCommit"]] +
                  structure["correctiveCommits"])
     for ancestor in ancestors:
@@ -483,12 +559,14 @@ def validate_local_git_seal(repository, seal, structure):
     for relative in changed:
         path = Path(relative)
         allowed = (
-            relative in {"README.md", "CHANGELOG.md"} or
-            relative.startswith("Docs/") and path.suffix in {".md", ".json"} or
-            relative.startswith("Tools/") and path.name == "README.md" or
-            relative.startswith("Examples/") and path.suffix == ".md" or
-            relative.startswith("Sources/") and ".docc/" in relative and
-                path.suffix == ".md"
+            relative not in {"Docs/Release/release-line.json",
+                             "Docs/Release/maintenance.json"} and
+            (relative in {"README.md", "CHANGELOG.md"} or
+             relative.startswith("Docs/") and path.suffix in {".md", ".json"} or
+             relative.startswith("Tools/") and path.name == "README.md" or
+             relative.startswith("Examples/") and path.suffix == ".md" or
+             relative.startswith("Sources/") and ".docc/" in relative and
+                 path.suffix == ".md")
         )
         require(allowed and digest(safe_file(repository, relative,
                                               "candidateSealDocumentation")) ==
@@ -698,6 +776,26 @@ def validate_job_receipt(path, job, tested, evidence_root):
     return leaf_ids
 
 
+def validate_api_receipt(path, expected, evidence_root):
+    """Bind the local same-toolchain T26 decision to a measured comparison log."""
+    record = read_json(path)
+    require(isinstance(record, dict) and record.get("schemaVersion") == 1 and
+            record.get("status") == "passed" and
+            record.get("testedCommit") == expected["testedCommit"] and
+            record.get("baselineTag") == expected["baselineTag"] and
+            record.get("previousRevision") == expected["previousRevision"] and
+            record.get("toolchain") == expected["toolchain"] and
+            record.get("requiredIncrement") == "major" and
+            isinstance(record.get("command"), str) and record["command"].strip(),
+            "candidateAPIReceipt")
+    raw = external_file(evidence_root, record.get("rawLog"),
+                        "candidateAPIReceipt")
+    require(raw.stat().st_size <= 16_777_216, "candidateAPIReceipt")
+    lines = raw.read_text().splitlines()
+    require("testedCommit=" + expected["testedCommit"] in lines and
+            "apiComparison=major" in lines, "candidateAPIReceipt")
+
+
 def validate_seal(repository, report, structure, seal, evidence_root):
     """Verify the post-commit sidecar without putting final SHA inside the report."""
     require(isinstance(seal, dict) and
@@ -739,6 +837,9 @@ def validate_seal(repository, report, structure, seal, evidence_root):
                 re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name),
                 "candidateSealReceipts")
         receipt = external_file(evidence_root, entry, "candidateSealReceipts")
+        if name == structure["apiReceiptID"]:
+            validate_api_receipt(receipt, structure["apiReceiptExpected"],
+                                 evidence_root)
         job = structure["jobReceipts"].get(name)
         if job is not None:
             leaves = validate_job_receipt(receipt, job,

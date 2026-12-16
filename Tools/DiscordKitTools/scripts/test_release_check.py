@@ -609,7 +609,11 @@ class CandidateAuditChecks(unittest.TestCase):
         self.root.mkdir()
         self.artifacts.mkdir()
         self.git("init", "-q")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "--allow-empty", "-qm", "approved base")
+        self.base_commit = self.git("rev-parse", "HEAD")
         (self.root / "guide.md").write_text("Reviewed current guide and exclusion scope.\n")
+        (self.root / ".gitignore").write_text(".build/\n")
         source = self.root / "Tests" / "FooTests.swift"
         source.parent.mkdir(parents=True)
         source.write_text("@Test func testSuccess() {}\n")
@@ -621,6 +625,19 @@ class CandidateAuditChecks(unittest.TestCase):
                               "target": "arm64-apple-macosx14.0"}}
         self.line = self.root / "Docs" / "Release" / "release-line.json"
         self.write_json(self.line, line)
+        self.test_id = "Tests/FooTests.swift::testSuccess"
+        self.policy = {"schemaVersion": 1, "protocols": {"REST": "10"},
+            "requiredCheckIDs": ["build", "live"], "candidateAudit": {
+                "releaseVersion": "2.0.0", "runID": "20261214T004410Z",
+                "approvedBase": self.base_commit,
+                "requiredFindingIDs": ["AC-R01", "P4-D1"],
+                "requiredTestIDs": [self.test_id],
+                "findingTestBindings": {"AC-R01": [self.test_id]},
+                "nonTestReceiptTypes": {"P4-D1": "selector-provenance"},
+                "allowedUnverifiedFindingIDs": [],
+                "allowedTestExclusions": []}}
+        self.policy_path = self.root / "Tools" / "DiscordKitTools" / "release-policy.json"
+        self.write_json(self.policy_path, self.policy)
         self.git("add", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "commit", "-qm", "tested product")
@@ -636,7 +653,6 @@ class CandidateAuditChecks(unittest.TestCase):
             "toolchain": line["toolchain"],
             "hostedSwift641": {"status": "unverified",
                                "exclusion": "hosted-swift-6.4.1-api"}})
-        self.test_id = "Tests/FooTests.swift::testSuccess"
         self.receipts = {}
         for name in ("positive", "negative", "selector", "selector-negative", "api-decision"):
             path = self.artifacts / (name + ".log")
@@ -665,20 +681,35 @@ class CandidateAuditChecks(unittest.TestCase):
         self.receipts["positive"] = {"path": job_receipt.name,
                                      "bytes": job_receipt.stat().st_size,
                                      "sha256": self.digest(job_receipt)}
-        self.policy = {"schemaVersion": 1, "protocols": {"REST": "10"},
-            "requiredCheckIDs": ["build", "live"], "candidateAudit": {
-                "releaseVersion": "2.0.0", "runID": "20261214T004410Z",
-                "approvedBase": self.product_commit,
-                "requiredFindingIDs": ["AC-R01", "P4-D1"],
-                "requiredTestIDs": [self.test_id],
-                "nonTestReceiptTypes": {"P4-D1": "selector-provenance"},
-                "allowedUnverifiedFindingIDs": []}}
+        api_raw = self.artifacts / "api-decision.raw.log"
+        api_raw.write_text("testedCommit=" + self.product_commit + "\n"
+                           "apiComparison=major\n")
+        api_receipt = self.artifacts / "api-decision.log"
+        self.write_json(api_receipt, {
+            "schemaVersion": 1, "status": "passed",
+            "testedCommit": self.product_commit,
+            "baselineTag": "v1.1.69", "previousRevision": "a" * 40,
+            "toolchain": line["toolchain"], "requiredIncrement": "major",
+            "command": "compare-api --baseline v1.1.69",
+            "rawLog": {"path": api_raw.name, "bytes": api_raw.stat().st_size,
+                       "sha256": self.digest(api_raw)}})
+        self.receipts["api-decision"] = {
+            "path": api_receipt.name, "bytes": api_receipt.stat().st_size,
+            "sha256": self.digest(api_receipt)}
         for name, value in (
-            ("FINDING_COUNT", 2), ("TEST_COUNT", 1),
+            ("APPROVED_BASE", self.base_commit),
+            ("FINDING_COUNT", 2), ("TEST_COUNT", 1), ("CHECK_COUNT", 2),
             ("FINDING_SET_SHA256", hashlib.sha256(
                 "\n".join(sorted(self.policy["candidateAudit"]["requiredFindingIDs"])).encode()
             ).hexdigest()),
-            ("TEST_SET_SHA256", hashlib.sha256(self.test_id.encode()).hexdigest())):
+            ("TEST_SET_SHA256", hashlib.sha256(self.test_id.encode()).hexdigest()),
+            ("CHECK_SET_SHA256", hashlib.sha256("build\nlive".encode()).hexdigest()),
+            ("BINDING_MAP_SHA256", hashlib.sha256(json.dumps(
+                self.policy["candidateAudit"]["findingTestBindings"],
+                sort_keys=True, separators=(",", ":")).encode()).hexdigest()),
+            ("ALLOWED_UNVERIFIED", frozenset()),
+            ("NON_TEST_RECEIPTS", (("P4-D1", "selector-provenance"),)),
+            ("REQUIRED_LOCAL_PASSES", frozenset({"build"}))):
             binding = patch.object(audit.candidate_audit, name, value)
             binding.start()
             self.addCleanup(binding.stop)
@@ -740,7 +771,7 @@ class CandidateAuditChecks(unittest.TestCase):
             "claims": [{"id": "local-build", "description": "local source only",
                         "checkIDs": ["build"]}],
             "candidateAudit": {
-                "runID": "20261214T004410Z", "approvedBase": self.product_commit,
+                "runID": "20261214T004410Z", "approvedBase": self.base_commit,
                 "testedProductCommit": self.product_commit,
                 "testedProductTree": self.product_tree,
                 "reportPath": "Docs/Release/release-2.0.0-report.json",
@@ -770,7 +801,7 @@ class CandidateAuditChecks(unittest.TestCase):
         changed = self.git("diff", "--name-only", self.product_commit,
                            self.candidate_commit).splitlines()
         self.seal = {"schemaVersion": 1, "kind": "local_git",
-            "runID": "20261214T004410Z", "approvedBase": self.product_commit,
+            "runID": "20261214T004410Z", "approvedBase": self.base_commit,
             "testedProductCommit": self.product_commit,
             "testedProductTree": self.product_tree,
             "candidateCommit": self.candidate_commit, "candidateTree": self.candidate_tree,
@@ -819,10 +850,33 @@ class CandidateAuditChecks(unittest.TestCase):
             "checks": self.report["checks"], "claims": self.report["claims"]}
         with self.assertRaisesRegex(ValueError, "Candidate release requires schema 2"):
             audit.validate_report(self.root, historical, self.policy)
+        all_unverified = copy.deepcopy(self.report)
+        all_unverified["checks"][0] = {
+            "id": "build", "status": "unverified", "scope": "local source",
+            "reason": "No local build", "excludedClaims": ["build"]}
+        all_unverified["claims"] = []
+        with self.assertRaisesRegex(ValueError, "candidateLocalGate"):
+            self.validate(report=all_unverified)
 
     def test_complete_candidate_fixture_and_non_test_receipt(self):
         """A real candidate lineage and named P4-D1 receipt pass exact audit."""
         self.assertEqual(self.validate()["candidateAudit"]["findings"], 2)
+        structure = audit.candidate_audit.validate_structure(
+            self.root, self.report, self.policy)
+        changed_line = json.loads(self.line.read_text())
+        changed_line["migration"]["tamperedAfterTesting"] = True
+        self.write_json(self.line, changed_line)
+        self.git("add", "Docs/Release/release-line.json")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "unqualified API decision change")
+        altered = copy.deepcopy(self.seal)
+        altered["candidateCommit"] = self.git("rev-parse", "HEAD")
+        altered["candidateTree"] = self.git("rev-parse", "HEAD^{tree}")
+        altered["documentationDiff"]["Docs/Release/release-line.json"] = (
+            self.digest(self.line))
+        with self.assertRaisesRegex(ValueError, "candidateSealDocumentation"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, altered, structure)
 
     def test_required_test_id_and_row_cannot_be_withheld(self):
         """Independent policy IDs reject a missing passed test or finding row."""
@@ -950,13 +1004,25 @@ class CandidateAuditChecks(unittest.TestCase):
             self.validate(report=pending)
         self.write_json(self.ledger_path, self.ledger)
         unreviewed = copy.deepcopy(self.report)
-        review = json.loads(self.review_path.read_text())
+        original_review = json.loads(self.review_path.read_text())
+        review = copy.deepcopy(original_review)
         review["hostedSwift641"] = {"status": "reviewed"}
         self.write_json(self.review_path, review)
         unreviewed["candidateAudit"]["apiDecision"]["review"]["sha256"] = (
             self.digest(self.review_path))
         with self.assertRaisesRegex(ValueError, "candidateAPI"):
             self.validate(report=unreviewed)
+        self.write_json(self.review_path, original_review)
+        api_path = self.artifacts / "api-decision.log"
+        stale_api = json.loads(api_path.read_text())
+        stale_api["testedCommit"] = "f" * 40
+        self.write_json(api_path, stale_api)
+        altered = copy.deepcopy(self.seal)
+        altered["receiptIndex"]["api-decision"] = {
+            "path": api_path.name, "bytes": api_path.stat().st_size,
+            "sha256": self.digest(api_path)}
+        with self.assertRaisesRegex(ValueError, "candidateAPIReceipt"):
+            self.validate(seal=altered)
 
     def test_correction_ancestry_and_observation_receipt_are_required(self):
         """A hex-like correction and a synthetic unobserved receipt cannot qualify."""
@@ -1007,6 +1073,19 @@ class CandidateAuditChecks(unittest.TestCase):
         stale_policy["policySHA256"] = "f" * 64
         with self.assertRaisesRegex(ValueError, "candidateSealPolicy"):
             self.validate(seal=stale_policy)
+        ignored = self.root / ".build" / "coverage.json"
+        ignored.parent.mkdir()
+        ignored.write_text(self.ledger_path.read_text())
+        with self.assertRaisesRegex(ValueError, "candidateSealTrackedEvidence"):
+            audit.candidate_audit.tracked_blob(
+                self.root, self.candidate_commit, ".build/coverage.json")
+        alternate = copy.deepcopy(self.policy)
+        alternate["protocols"] = {"REST": "9"}
+        structure = audit.candidate_audit.validate_structure(
+            self.root, self.report, alternate)
+        with self.assertRaisesRegex(ValueError, "candidateSealPolicy"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, self.seal, structure)
         with self.assertRaisesRegex(ValueError, "candidateSeal"):
             audit.candidate_audit.default_seal_path(self.root, "../../escape")
         common = self.root / self.git("rev-parse", "--git-common-dir")

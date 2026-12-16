@@ -668,6 +668,8 @@ def validate_report(repository, report, policy, *, seal=None, evidence_root=None
         require(claim.get("description") and claim.get("checkIDs"), "Support claim lacks scope or gate references")
         require(isinstance(claim["checkIDs"], list) and all(isinstance(value, str) and value for value in claim["checkIDs"]), "Malformed claim gate references")
         require(all(value in by_id and by_id[value]["status"] == "passed" for value in claim["checkIDs"]), "Claim depends on unavailable gate")
+    if schema == 2:
+        candidate_audit.validate_local_checks(by_id)
     result = {"releaseVersion": report["releaseVersion"], "verifiedOn": str(verified), "passed": sum(check["status"] == "passed" for check in checks), "unverified": sum(check["status"] == "unverified" for check in checks), "claims": len(claims), "excludedClaims": sorted(excluded)}
     if schema == 2:
         result["candidateAudit"] = candidate_audit.validate_candidate(

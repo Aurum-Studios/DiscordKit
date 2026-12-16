@@ -1561,6 +1561,288 @@
       "Tools/ci/test_teamcity_release.py::test_wrong_base_rejected_before_packaging",
       "Tools/ci/test_teamcity_release.py::test_wrong_commit_rejected_before_tag"
     ],
+    "findingTestBindings": {
+      "AC-Q01": [
+        "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::ackOnlyIdentifyIsObservable",
+        "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::failedDialRetainsResume"
+      ],
+      "AC-Q02": [
+        "Tests/DiscordBotDSLTests/DiagnosticTests.swift::continuityFailureKeepsItsStage",
+        "Tests/DiscordClientTests/ClientRegressionTests.swift::continuityFailureKeepsItsStage"
+      ],
+      "AC-Q03": [
+        "Tests/DiscordNIOTransportTests/IngressAdapterTests.swift::cancelBetweenAcceptAndReturn"
+      ],
+      "AC-Q04": [
+        "Tests/DiscordVoiceTests/VoiceSessionTests.swift::terminalReauthorizationWithHealthyHeartbeats"
+      ],
+      "AC-Q05": [
+        "Tests/DiscordActivitiesTests/ActivityClientExtraTests.swift::callerTimeoutDoesNotReplayOwnedWrite",
+        "Tests/DiscordRPCTests/RPCFramingTests.swift::unixWriteIncludesFrameHeader",
+        "Tests/DiscordRPCTests/RPCQueuedCorrelationTests.swift::callerTimeoutDoesNotReplayOwnedWrite"
+      ],
+      "AC-Q06": [
+        "Tests/DiscordBotDSLTests/BotFirstMissInfrastructureTests.swift::readyPriorSuccessThenMissedACKJoinsSecondCommand",
+        "Tests/DiscordBotDSLTests/BotFirstMissLeaseTests.swift::priorConfirmedThenHeldValidationFailsClosed",
+        "Tests/DiscordBotDSLTests/BotProgressTests.swift::firstMissingTransitionIsVisible",
+        "Tests/DiscordBotDSLTests/LifecycleTests.swift::stopWaitsForOwnedCleanup"
+      ],
+      "AC-R01": [
+        "Tests/DiscordBotDSLTests/GatewayTurnoverTests.swift::rapidTurnover",
+        "Tests/DiscordBotDSLTests/GatewayTurnoverTests.swift::weekWithAndWithoutHeaders",
+        "Tests/DiscordHTTPTests/EgressGlobalIntegrationTests.swift::completionFitsOrNothingIsSent",
+        "Tests/DiscordHTTPTests/MC29RateAccountingTests.swift::aliasMetadataRemainsBounded",
+        "Tests/DiscordHTTPTests/RateLimitStoreContractTests.swift::adapterContract",
+        "Tests/DiscordHTTPTests/RateLimitTests.swift::metadataExhaustionPreservesDepletedBudget",
+        "Tests/DiscordHTTPTests/RateTurnoverTests.swift::allLiveThenExpiry",
+        "Tests/DiscordHTTPTests/RateTurnoverTests.swift::stableMajorTurnover"
+      ],
+      "AC-R02": [
+        "Tests/DiscordBotDSLTests/BridgeTests.swift::trustedOfferDuringPriorProjection",
+        "Tests/DiscordBotDSLTests/GatewayBusyResponseTests.swift::fifthCommandWithFourDeferredOwners",
+        "Tests/DiscordBotDSLTests/GatewayBusyResponseTests.swift::heldProjectionRefusesBeforeRoute",
+        "Tests/DiscordClientTests/ClientRegressionTests.swift::preResumeInteractionIsProjectionOnly",
+        "Tests/DiscordHTTPTests/RESTClientTests.swift::parkedMutationDoesNotOwnWire"
+      ],
+      "AC-R03": [
+        "Tests/DiscordNIOTransportTests/ConnectionAttemptTests.swift::cancellationSchedulesOneClose",
+        "Tests/DiscordNIOTransportTests/ConnectionAttemptTests.swift::selectedChannelOwnsCancellation"
+      ],
+      "AC-R04": [
+        "Tests/DiscordGatewayTests/GatewayReconnectBudgetTests.swift::retirementPrecedesCloseAndJoin"
+      ],
+      "AC-R05": [
+        "Tests/DiscordGatewayTests/LeaseReceiptControlTests.swift::renewalCommittedBeforeTicketDelivered"
+      ],
+      "AC-R06": [
+        "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::ackOnlyIdentifyIsObservable",
+        "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::failedDialRetainsResume"
+      ],
+      "AC-R07": [
+        "Tests/DiscordBotDSLTests/RecoveryTests.swift::messageDeleteDoesNotCancelCurrentUser",
+        "Tests/DiscordHTTPTests/ReadSafetyTests.swift::messageDeleteDoesNotCancelCurrentUser"
+      ],
+      "AC-R08": [
+        "Tests/DiscordHTTPTests/MC29RateAccountingTests.swift::expiredCompletionCannotLearnOrRefund",
+        "Tests/DiscordHTTPTests/RESTClientTests.swift::grantExpiresAtHandoff",
+        "Tests/DiscordHTTPTests/RESTClientTests.swift::lateRejectionRestrictsBothCoordinators"
+      ],
+      "AC-R09": [
+        "Tests/DiscordHTTPTests/RESTClientTests.swift::parkedMutationDoesNotOwnWire"
+      ],
+      "AC-R10": [
+        "Tests/DiscordInteractionsTests/InteractionRESTSinkTests.swift::localRefusalLeavesPending"
+      ],
+      "AC-R11": [
+        "Tests/DiscordInteractionsTests/InteractionLifecycleTests.swift::handlerFinishesAfterDeferralClaim"
+      ],
+      "AC-R12": [
+        "Tests/DiscordGatewayTests/GatewayCommandTests.swift::unsentNonceIsReusable"
+      ],
+      "AC-R13": [
+        "Tests/DiscordCacheTests/DiscordCacheTests.swift::sparseTopicCannotRenewName"
+      ],
+      "AC-R14": [
+        "Tests/DiscordHTTPTests/WebhookIntegrationTests.swift::integrationDeleteInvalidatesWebhookCatalog"
+      ],
+      "AC-R15": [
+        "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionFreesGuildBeforeStop"
+      ],
+      "AC-R16": [
+        "Tests/DiscordVoiceTests/VoiceSessionTests.swift::offSurvivesMembershipAndResume",
+        "Tests/DiscordVoiceTests/VoiceSessionTests.swift::readyAfterSpeakingAndAuthorization"
+      ],
+      "AC-R17": [
+        "Tests/DiscordVoiceTests/VoiceSessionTests.swift::freshIdentifyClearsPartialUDP",
+        "Tests/DiscordVoiceTests/VoiceSessionTests.swift::timelyACKDuringDiscovery"
+      ],
+      "AC-R18": [
+        "Tests/DiscordVoiceTests/VoiceMediaPipelineTests.swift::idlePacingReanchorsWithoutCatchUp",
+        "Tests/DiscordVoiceTests/VoiceMediaPipelineTests.swift::sameSourcePlaysAfterIdle",
+        "Tests/DiscordVoiceTests/VoiceSessionTests.swift::bufferedResumeKeepsMatchedIdentity",
+        "Tests/DiscordVoiceTests/VoiceSessionTests.swift::pcmPlaybackSurvivesMediaReauthorization"
+      ],
+      "AC-R19": [
+        "Tests/DiscordVoiceTests/VoiceSessionTests.swift::speakerTurnoverRequiresFreshKeyAtHistoryLimit"
+      ],
+      "AC-R20": [
+        "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+      ],
+      "AC-R21": [
+        "Browser/DiscordActivityBridge/ActivityBridge.test.mjs::abort churn keeps one upstream completion"
+      ],
+      "AC-R22": [
+        "Tools/ci/test_release_compatibility.py::test_shipped_baseline_is_required",
+        "Tools/ci/test_teamcity_release.py::test_wrong_base_rejected_before_packaging",
+        "Tools/ci/test_teamcity_release.py::test_wrong_commit_rejected_before_tag"
+      ],
+      "AC-R23": [
+        "Tools/DiscordKitTools/scripts/test_release_check.py::test_documented_module_edges_are_direct",
+        "Tools/ci/test_documentation_site.py::test_cold_authoring_graphs_prepare_test_modules"
+      ],
+      "AC-V01": [
+        "Tests/DiscordBotDSLTests/BotFirstMissBoundaryTests.swift::readyPriorSuccessThenFirstMiss",
+        "Tests/DiscordBotDSLTests/BotFirstMissInfrastructureTests.swift::readyPriorSuccessThenIngestionQueueFails",
+        "Tests/DiscordBotDSLTests/BotFirstMissLeaseTests.swift::priorConfirmedThenHeldValidationFailsClosed",
+        "Tests/DiscordBotDSLTests/BotProgressTests.swift::firstMissingTransitionIsVisible",
+        "Tests/DiscordBotDSLTests/LifecycleTests.swift::stopWaitsForOwnedCleanup"
+      ],
+      "AC-V02": [
+        "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityFaultFixturesTests.swift::routeFaultsReconcileIndependently",
+        "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityHarnessTests.swift::completeVirtualWeekPair",
+        "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityHarnessTests.swift::tinyCompleteProfileReconciles",
+        "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityRunnerTests.swift::turnoverProfileRejectsHollowSuccess"
+      ],
+      "C1": [
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::codingDoesNotProveCompletion",
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::peerFINRequiresCompleteRejection"
+      ],
+      "C2": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::coldRejectionPreservesReset",
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::mergedDebitsStayCharged",
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::migrationKeepsEitherReset"
+      ],
+      "C3": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::priorReplyCannotRaiseRefill",
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::priorReplyCannotShortenMigration"
+      ],
+      "C4": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::movingAliasesReconcilesHints"
+      ],
+      "C5": [
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::repeatedRateFacts"
+      ],
+      "C6": [
+        "Tests/DiscordHTTPTests/MessageUploadTests.swift::interruptedMultipartFile"
+      ],
+      "C7": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::recreatedFormerHashKeepsZero"
+      ],
+      "C8": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::siblingConfirmationWakesParkedOwner"
+      ],
+      "C9": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::priorCountDoesNotTurnStartupIntoQuota",
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::reportedLimitOnlyTightensLateMigration",
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::startupIsNotMeasuredQuota"
+      ],
+      "CR1": [
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::nativeCapClosesBodyOnlyGlobalEvidence"
+      ],
+      "CR2": [
+        "Tests/DiscordHTTPTests/RateTurnoverTests.swift::submittedCallbackCompletesAfterTokenCutoff",
+        "Tests/DiscordHTTPTests/RateTurnoverTests.swift::tokenCutoffKeepsTimelyObservation"
+      ],
+      "CR3": [
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::bodylessResponseRejectsPayload"
+      ],
+      "CR4": [
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::oversized429ResponseChunkClosesAuthority",
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::nativeCapClosesBodyOnlyGlobalEvidence"
+      ],
+      "CR5": [
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::bodylessResponseRejectsPayload"
+      ],
+      "CR6": [
+        "Tests/DiscordHTTPTests/AdmissionAuthorityRaceTests.swift::completedResponseInvalidatesPregrantedWrite",
+        "Tests/DiscordHTTPTests/AdmissionAuthorityRaceTests.swift::submissionAuthorityRechecksDeadlineAtClaim",
+        "Tests/DiscordHTTPTests/AdmissionAuthorityRaceTests.swift::unavailableAuthorityKeepsPregrantedWireClosed",
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::cancelledIncomplete429ClosesAuthority",
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::pending429HeadBlocksSiblingBeforeBodyEOF",
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::incompleteBodyOnlyGlobalClosesAuthority"
+      ],
+      "D1": [
+        "Tests/DiscordNIOTransportTests/HTTPAdapterTests.swift::responseAsUploadKeepsFraming",
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::peerFINRequiresCompleteRejection"
+      ],
+      "D2": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::disputedDebitFollowsLaterSiblingWindows",
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::conflictingBucketFieldsRetainBothSiblingWindows"
+      ],
+      "D3": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::overlappingLateRepliesKeepFormerHashZero"
+      ],
+      "D4": [
+        "Tests/DiscordHTTPTests/AdmissionNotificationTests.swift::distinctSiblingConfirmationRechecksParkedPeer"
+      ],
+      "D5": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::countOnlyOwnerDoesNotBecomeMeasuredZero"
+      ],
+      "D6": [
+        "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::bodyDelayWithinResponseBudget",
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::cancellationAfterEOFStillCommitsBodyRestriction"
+      ],
+      "F01": [
+        "Tests/DiscordHTTPTests/RateRetiredAliasRegressionTests.swift::rediscoveredHashRequiresTimelyConfirmation"
+      ],
+      "F02": [
+        "Tests/DiscordHTTPTests/RateGlobalCompletionRegressionTests.swift::successfulCompletionCarriesGlobalDebit"
+      ],
+      "F03": [
+        "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::lateBodyDelayRestrictsOtherRoutes"
+      ],
+      "F04": [
+        "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::lateResetDoesNotShortenLearnedInterval"
+      ],
+      "F05": [
+        "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::resetOnlyRejectionRetainsDeclaredScope"
+      ],
+      "F06": [
+        "Tests/DiscordFoundationTransportTests/FoundationLoggingTests.swift::submissionTraceFollowsGatePermission"
+      ],
+      "P2-D6-ALIGNMENT": [
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::cancellationAfterEOFStillCommitsBodyRestriction"
+      ],
+      "P2-T05-GATEWAY": [
+        "Tests/DiscordBotDSLTests/BridgeTests.swift::normalServiceLocalRefusalLeavesPending",
+        "Tests/DiscordBotDSLTests/BridgeTests.swift::normalServiceSecondWriteLossStaysIndeterminate"
+      ],
+      "P3-SELECTED-DIAL": [
+        "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::selectedDialCancellationJoinsWinnerClose",
+        "Tests/DiscordMLSTests/MLSLibDAVESelectionTests.swift::selectsEitherApplicableCandidate",
+        "Tests/DiscordMLSTests/MLSNativeDAVEInteropTests.swift::initialCandidateAcceptedByMLSpp"
+      ],
+      "P4-D2": [
+        "Tests/DiscordHTTPTests/ReadSafetyTests.swift::supersededLateCompletionCannotReplaceNewFlight"
+      ],
+      "P5-T18-AUTO-LEAVE": [
+        "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionFreesGuildBeforeStop",
+        "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionLeaveErrorStillFreesGuild"
+      ],
+      "P6-T23-LATE-READY": [
+        "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+      ],
+      "P6-T24-RELEASE-JOIN": [
+        "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+      ],
+      "P6-T25-PEER-CONTROL": [
+        "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+      ],
+      "SECOND-1": [
+        "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::rejectionRequiresCompleteBody",
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::shutdownIsNotEOF"
+      ],
+      "SECOND-2": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::partialResetSurvivesMigration",
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::stricterRecurringLimitSurvivesMigration"
+      ],
+      "SECOND-3": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::mixedSiblingResets"
+      ],
+      "SECOND-4": [
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::retainedRestrictions"
+      ],
+      "SECOND-5": [
+        "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::coalescedDelaysRespectBounds",
+        "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::duplicateRelativeDelays"
+      ],
+      "SECOND-6": [
+        "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::restrictiveRemaining"
+      ],
+      "SECOND-7": [
+        "Tests/DiscordNIOTransportTests/HTTPAdapterTests.swift::typedPoolRefusal"
+      ]
+    },
     "nonTestReceiptTypes": {
       "AC-V03": "candidate-aggregate",
       "AC-V04": "hosted-handoff",
