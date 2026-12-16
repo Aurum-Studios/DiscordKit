@@ -79,7 +79,7 @@ GATE_COMMANDS = {
     "root-native-list": "swift test list --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build",
     "root-native-test": "swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build --no-parallel",
 }
-DEFAULT_LIST_COMMAND = "swift test list --force-resolved-versions --jobs 2 --skip-build"
+DEFAULT_LIST_COMMAND = "swift test list --force-resolved-versions --jobs 2"
 NEGATIVE_MATRIX_COMMAND = (
     "python3 Tools/DiscordKitTools/scripts/release_check.py negative-matrix "
     "--repository . --report Docs/Release/release-2.0.0-report.json"
