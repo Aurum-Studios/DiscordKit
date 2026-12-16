@@ -138,6 +138,7 @@ struct ReliabilityHarnessTests {
         #expect(result.latencyByClass.first?.distribution.observedCount == 8)
         #expect(result.generationStart == result.generationEnd)
         #expect(result.postUnblockProbeSucceeded)
+        #expect(result.timeToRecoveryMilliseconds != nil)
         #expect(result.finalShardSucceeded)
         #expect(result.ownersAfterStop == 0)
     }
@@ -278,6 +279,7 @@ struct ReliabilityHarnessTests {
         #expect(result.firstMissOrdinal == nil)
         #expect(result.generationStart == 1 && result.generationEnd == 1)
         #expect(result.postUnblockProbeSucceeded)
+        #expect(result.timeToRecoveryMilliseconds != nil)
         #expect(result.finalShardSucceeded)
         #expect(result.latencyByClass.first?.distribution.observedCount == 8)
         #expect(result.ownersAfterStop == 0)

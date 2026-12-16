@@ -567,6 +567,8 @@ struct ReliabilityRunner: Sendable {
         }
         var generation: UInt64 = 0, peakQueue = 0, peakMetadata = 0
         var observedQueueAgeMilliseconds: Double?
+        var knownUnblockAt: ContinuousClock.Instant?
+        var timeToRecoveryMilliseconds: Double?
         var progressStart: UInt64 = 0, progressEnd: UInt64 = 0
         var initialBeats = 0, initialACKs = 0
         var lastShardOrdinals = Array(repeating: 0, count: sockets.count)
@@ -687,9 +689,17 @@ struct ReliabilityRunner: Sendable {
                           before.followup == (hasContinuation ? prior : 0) else {
                         throw ReliabilityRecoveryControlFailure.earlyPeerSend
                     }
-                    await recoveryGate.release()
+                    knownUnblockAt = await recoveryGate.release()
                 }
                 try await progress.wait(until: ordinal)
+                if let heldOrdinal, ordinal == heldOrdinal + 1,
+                   let knownUnblockAt {
+                    let elapsed = knownUnblockAt.duration(to: ContinuousClock.now)
+                    guard elapsed >= .zero else { throw LoadFailure.unexpectedResponse }
+                    let parts = elapsed.components
+                    timeToRecoveryMilliseconds = Double(parts.seconds) * 1_000 +
+                        Double(parts.attoseconds) / 1e15
+                }
                 lastShardOrdinals[selectedShard] = ordinal
                 if ordinal == 1 || ordinal.isMultiple(of: sampleStride) || ordinal == rounds ||
                     (id == .hotPartition && ordinal.isMultiple(of: 3)) {
@@ -796,6 +806,7 @@ struct ReliabilityRunner: Sendable {
             finalShardSucceeded: finalShardsConfirmed,
             ownersAfterStop: owners)
         arm.maximumObservedQueueAgeMilliseconds = observedQueueAgeMilliseconds
+        arm.timeToRecoveryMilliseconds = timeToRecoveryMilliseconds
         var sent = 0, acknowledgements = 0
         for socket in sockets {
             let counts = await socket.heartbeatCounts()
@@ -1767,8 +1778,13 @@ private actor ReliabilityRecoveryGate {
     /// - Returns: True only after the route stored its release continuation.
     func isParked() -> Bool { parked.completedSuccessfully }
 
-    /// Resolves the one held route; repeated release cannot create another owner.
-    func release() { releaseSignal.resolve(.success(())) }
+    /// Resolves the one held route and timestamps its actual known unblock boundary.
+    /// - Returns: ContinuousClock instant before the handler waiter is resumed.
+    func release() -> ContinuousClock.Instant {
+        let instant = ContinuousClock.now
+        releaseSignal.resolve(.success(()))
+        return instant
+    }
 
     /// Reads only bounded entry and release facts after the route task joins.
     /// - Returns: Whether the actual route parked and later received its release.
