@@ -951,6 +951,39 @@ class CandidateAuditChecks(unittest.TestCase):
         self.candidate_tree = self.git("rev-parse", "HEAD^{tree}")
         changed = self.git("diff", "--name-only", self.product_commit,
                            self.candidate_commit).splitlines()
+        reviewed_diff = {name: self.digest(self.root / name)
+                         for name in changed}
+        doc_checks = {}
+        for identifier in audit.candidate_audit.FINAL_DOC_CHECKS:
+            raw = self.artifacts / (identifier + ".final.log")
+            lines = ["candidateCommit=" + self.candidate_commit,
+                     "checkID=" + identifier, "result=passed"]
+            if identifier == "cold-docc":
+                lines.append("coldInputs=true")
+            if identifier == "links":
+                lines.append("checkedLinks=1")
+            raw.write_text("\n".join(lines) + "\n")
+            check = {"status": "passed", "exitCode": 0,
+                     "command": "fixture final " + identifier,
+                     "rawLog": {"path": raw.name,
+                                "bytes": raw.stat().st_size,
+                                "sha256": self.digest(raw)}}
+            if identifier == "cold-docc":
+                check["coldInputs"] = True
+            if identifier == "links":
+                check["checkedLinks"] = 1
+            doc_checks[identifier] = check
+        final_doc_path = self.artifacts / "final-documentation.json"
+        self.write_json(final_doc_path, {
+            "schemaVersion": 1, "status": "passed",
+            "testedProductCommit": self.product_commit,
+            "candidateCommit": self.candidate_commit,
+            "candidateTree": self.candidate_tree,
+            "documentationDiff": reviewed_diff,
+            "checks": doc_checks})
+        final_doc_item = {"path": final_doc_path.name,
+                          "bytes": final_doc_path.stat().st_size,
+                          "sha256": self.digest(final_doc_path)}
         self.seal = {"schemaVersion": 1, "kind": "local_git",
             "runID": "20261214T004410Z", "approvedBase": self.base_commit,
             "testedProductCommit": self.product_commit,
@@ -967,8 +1000,8 @@ class CandidateAuditChecks(unittest.TestCase):
             "testInventoryPath": "Docs/Release/test-inventory.json",
             "apiLinePath": "Docs/Release/release-line.json",
             "apiReviewPath": "Docs/Release/api-decision.json",
-            "documentationDiff": {name: self.digest(self.root / name)
-                                  for name in changed},
+            "documentationDiff": reviewed_diff,
+            "finalDocumentationReceipt": final_doc_item,
             "receiptIndex": self.receipts}
 
     def git(self, *arguments):
@@ -1262,6 +1295,10 @@ class CandidateAuditChecks(unittest.TestCase):
         stale_policy["policySHA256"] = "f" * 64
         with self.assertRaisesRegex(ValueError, "candidateSealPolicy"):
             self.validate(seal=stale_policy)
+        missing_final_docs = copy.deepcopy(self.seal)
+        missing_final_docs.pop("finalDocumentationReceipt")
+        with self.assertRaisesRegex(ValueError, "candidateFinalDocumentation"):
+            self.validate(seal=missing_final_docs)
         path_only = copy.deepcopy(self.report)
         path_only["checks"][0]["evidence"] = [
             path_only["checks"][0]["evidence"][0]]
@@ -1360,6 +1397,20 @@ class CandidateAuditChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidateSeal"):
             audit.candidate_audit.default_seal_path(
                 self.root, "20261214T004410Z")
+        readme = self.root / "README.md"
+        readme.write_text("A later documentation edit without fresh checks.\n")
+        self.git("add", "README.md")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "later documentation change")
+        changed_docs = copy.deepcopy(self.seal)
+        changed_docs["candidateCommit"] = self.git("rev-parse", "HEAD")
+        changed_docs["candidateTree"] = self.git("rev-parse", "HEAD^{tree}")
+        changed_docs["documentationDiff"]["README.md"] = self.digest(readme)
+        structure = audit.candidate_audit.validate_structure(
+            self.root, self.report, self.policy)
+        with self.assertRaisesRegex(ValueError, "candidateFinalDocumentation"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, changed_docs, structure, self.artifacts)
 
     def test_portable_source_archive_requires_actual_evidence_bytes(self):
         """An export without .git needs an explicit archive, manifest and seal."""

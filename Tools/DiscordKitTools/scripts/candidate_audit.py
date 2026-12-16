@@ -64,6 +64,7 @@ NEGATIVE_MATRIX_COMMAND = (
     "python3 Tools/DiscordKitTools/scripts/release_check.py negative-matrix "
     "--repository . --report Docs/Release/release-2.0.0-report.json"
 )
+FINAL_DOC_CHECKS = ("t26-api", "t27-documentation", "cold-docc", "links")
 
 
 def require(condition, reason):
@@ -618,7 +619,7 @@ def tracked_blob(repository, candidate, relative):
     return path
 
 
-def validate_local_git_seal(repository, seal, structure):
+def validate_local_git_seal(repository, seal, structure, evidence_root=None):
     """Bind HEAD to tested ancestry and exact reviewed documentation paths."""
     candidate = hex_field(seal.get("candidateCommit"), 40, "candidateSealIdentity")
     tree = hex_field(seal.get("candidateTree"), 40, "candidateSealIdentity")
@@ -689,6 +690,48 @@ def validate_local_git_seal(repository, seal, structure):
         require(allowed and digest(safe_file(repository, relative,
                                               "candidateSealDocumentation")) ==
                 manifest[relative], "candidateSealDocumentation")
+    if candidate != structure["testedProductCommit"]:
+        validate_final_documentation(seal, structure, evidence_root)
+
+
+def validate_final_documentation(seal, structure, evidence_root):
+    """Bind final-SHA T26, T27, cold DocC and links to the sealed docs diff."""
+    require(evidence_root is not None, "candidateFinalDocumentation")
+    receipt = read_json(external_file(
+        evidence_root, seal.get("finalDocumentationReceipt"),
+        "candidateFinalDocumentation"))
+    require(isinstance(receipt, dict) and receipt.get("schemaVersion") == 1 and
+            receipt.get("status") == "passed" and
+            receipt.get("testedProductCommit") == structure["testedProductCommit"] and
+            receipt.get("candidateCommit") == seal["candidateCommit"] and
+            receipt.get("candidateTree") == seal["candidateTree"] and
+            receipt.get("documentationDiff") == seal["documentationDiff"] and
+            isinstance(receipt.get("checks"), dict) and
+            set(receipt["checks"]) == set(FINAL_DOC_CHECKS),
+            "candidateFinalDocumentation")
+    for identifier in FINAL_DOC_CHECKS:
+        check = receipt["checks"][identifier]
+        require(isinstance(check, dict) and check.get("status") == "passed" and
+                check.get("exitCode") == 0 and
+                isinstance(check.get("command"), str) and
+                check["command"].strip(), "candidateFinalDocumentation")
+        raw = external_file(evidence_root, check.get("rawLog"),
+                            "candidateFinalDocumentation")
+        require(raw.stat().st_size <= 67_108_864,
+                "candidateFinalDocumentation")
+        lines = raw.read_text().splitlines()
+        require("candidateCommit=" + seal["candidateCommit"] in lines and
+                "checkID=" + identifier in lines and
+                "result=passed" in lines, "candidateFinalDocumentation")
+        if identifier == "cold-docc":
+            require(check.get("coldInputs") is True and
+                    "coldInputs=true" in lines,
+                    "candidateFinalDocumentation")
+        if identifier == "links":
+            count = check.get("checkedLinks")
+            require(type(count) is int and count > 0 and
+                    "checkedLinks=" + str(count) in lines,
+                    "candidateFinalDocumentation")
 
 
 def validate_provider_seal(repository, seal, evidence_root, structure):
@@ -1145,7 +1188,7 @@ def validate_seal(repository, report, structure, seal, evidence_root):
                 gate_leaves.get("root-native-test") and
             gate_leaves.get("root-default-test"), "candidateNativeGate")
     if seal["kind"] == "local_git":
-        validate_local_git_seal(repository, seal, structure)
+        validate_local_git_seal(repository, seal, structure, evidence_root)
     else:
         validate_provider_seal(repository, seal, evidence_root, structure)
     return {"kind": seal["kind"], "candidateCommit": seal["candidateCommit"],
