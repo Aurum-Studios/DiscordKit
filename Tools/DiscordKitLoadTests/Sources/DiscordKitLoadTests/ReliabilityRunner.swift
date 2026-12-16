@@ -24,6 +24,17 @@ struct ReliabilityProbeResult: Sendable, Equatable {
     let retainedOwners: Int
 }
 
+/// A fixed nine-scope capacity control and one later independent major-resource recovery.
+struct ReliabilityHotProbeResult: Sendable, Equatable {
+    let admittedBeforeReset: Int
+    let refusedBeforeReset: Int
+    let peerSends: Int
+    let peakPartitionOccupancy: Int
+    let occupancyAfterRecovery: Int
+    let recovered: Bool
+    let activeAfterClose: Int
+}
+
 /// A finite offline runner; incomplete work returns a failed report after joined cleanup.
 struct ReliabilityRunner: Sendable {
     private let identityProvider: @Sendable (Bool) throws -> ReliabilityIdentity
@@ -136,6 +147,249 @@ struct ReliabilityRunner: Sendable {
                 + publicQueue.waitingConsumers + ((await socket.isClosed()) ? 0 : 1))
     }
 
+    /// Exercises an interim one-shard header-free arm through real admitted callbacks.
+    /// Recovery flags remain false until independent probes are implemented.
+    /// - Parameters:
+    ///   - id: Fixed arm identity; this interim slice admits only `.noHeaders`.
+    ///   - rounds: Positive finite eligible operations, each joined before the next offer.
+    /// - Returns: Actual confirmation, peer, generation, cap and latency evidence.
+    /// - Throws: Unsupported arm, missing progress, typed effect failure or joined cleanup failure.
+    func runArm(_ id: ReliabilityArmID, rounds: Int) async throws -> ReliabilityArmReport {
+        guard id == .noHeaders, (1...1_000_000).contains(rounds) else {
+            throw LoadFailure.unsupportedScenario
+        }
+        let clock = ReliabilityClock(), peer = ReliabilityHTTPPeer(arm: id)
+        let progress = try ReliabilityArmProgress(classes: [.initial])
+        let socket = ReliabilitySocket(autoACK: true, progress: progress)
+        let rate = RateLimitCoordinator(clock: clock), initialRate = RateLimitCoordinator(clock: clock)
+        let token = try BotToken("reliability-local-only")
+        let rest = RESTClient(credential: .bot(token), identity: .init(), transport: peer,
+            coordinator: rate, clock: clock)
+        let services = BotServiceAdapter(services: ServiceContext(rest: rest), clock: clock,
+            initialClient: { interaction in
+                RESTClient(credential: .interaction(interaction.token),
+                    identity: Self.identity(for: interaction.id.rawValue), transport: peer,
+                    coordinator: initialRate, clock: clock)
+            }, continuationServices: { interaction in
+                ServiceContext(rest: RESTClient(credential: .interaction(interaction.token),
+                    identity: Self.identity(for: interaction.id.rawValue), transport: peer,
+                    coordinator: rate, clock: clock))
+            })
+        let budget = try ClientResourceBudget()
+        let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 1)
+        let hub = GatewayEventHub(configuration: try .init())
+        let client = DiscordClient(token: token,
+            configuration: try .init(intents: [], shard: .init(maximumBufferedEvents: ReliabilityPolicy.maximumQueue,
+                maximumReconnectAttempts: 0, leaseLifetime: .seconds(1_300_000))),
+            services: ServiceContext(rest: rest), transport: ReliabilitySocketTransport(socket: socket),
+            clock: clock, leases: leases,
+            authority: try ClientAuthority(botID: .init(rawValue: 42), clock: clock, budget: budget),
+            events: hub)
+        let commands = try CommandCompilation.compile(ExistingCommandFamily(
+            id: "reliability-arm", definitions: [.slash(name: "probe", description: "Offline probe") {}],
+            routes: [CommandRoute(key: .command(name: "probe"), handler: { context in
+                let ordinal = Int(context.interaction.id.rawValue)
+                do {
+                    try await context.responder.deferResponse(ephemeral: true)
+                    try await progress.confirmed(.initial, ordinal: ordinal)
+                    let day = min(6, max(0, Int(clock.now.offset.components.seconds / 86_400)))
+                    try await progress.finish(ordinal, virtualDay: day)
+                } catch {
+                    await progress.fail(ordinal)
+                    throw error
+                }
+            })]))
+        let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9),
+            commands: commands, services: services, clock: clock,
+            admission: try InteractionAcknowledgementAdmission(),
+            maximumPendingInteractions: ReliabilityPolicy.maximumQueue)
+        let events = try EventCompilation.compile(Module(id: "reliability-events") {}, intents: [])
+        let runtime = try BotRuntime(client: client, events: events,
+            handlerConfiguration: .init(), interactions: adapter)
+        let owner = Task { try await runtime.run() }
+        let watchdog = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                await progress.expireIfStalled(after: .seconds(10))
+            }
+        }
+        var generation: UInt64 = 0, peakQueue = 0, peakMetadata = 0
+        var progressStart: UInt64 = 0, progressEnd: UInt64 = 0
+        do {
+            try await Self.waitFor("Identify") { await socket.didIdentify() }
+            try await socket.emit(Self.readyFrame)
+            try await Self.waitFor("READY") { await client.snapshot().ready }
+            try await Self.waitFor("runtime timers") { clock.pendingSleepCount >= 2 }
+            let first = await adapter.progressSnapshot()
+            generation = first.client?.shards.first?.socketGeneration ?? 0
+            progressStart = first.eventSequence
+            let sampleStride = max(1, (rounds + 99) / 100)
+            for ordinal in 1...rounds {
+                try Task.checkCancellation()
+                let span = rounds >= 7 ? 604_800.0 : Double(rounds)
+                let target = Duration.nanoseconds(Int64((Double(ordinal - 1) / Double(rounds)
+                    * span * 1_000_000_000).rounded(.down)))
+                try await Self.advanceVirtual(clock, to: target, socket: socket, client: client)
+                if ordinal == rounds, rounds > 1 {
+                    try await Self.advanceVirtual(clock, to: clock.now.offset + .seconds(1_800),
+                        socket: socket, client: client)
+                }
+                try await progress.offer(ordinal)
+                try await socket.emit(Self.commandFrame(ordinal: ordinal))
+                try await progress.wait(until: ordinal)
+                if ordinal == 1 || ordinal.isMultiple(of: sampleStride) || ordinal == rounds {
+                    let state = await client.snapshot(), scheduler = await initialRate.snapshot()
+                    peakQueue = max(peakQueue, state.rawBufferedEvents,
+                        state.orderedBufferedEvents, scheduler.queuedCount)
+                    peakMetadata = max(peakMetadata, scheduler.metadataCount + scheduler.reservedMetadataCount)
+                    guard state.ready, state.shards.first?.socketGeneration == generation,
+                          peakQueue <= ReliabilityPolicy.maximumQueue,
+                          peakMetadata <= ReliabilityPolicy.maximumMetadata else {
+                        throw LoadFailure.unexpectedResponse
+                    }
+                }
+            }
+            progressEnd = await adapter.progressSnapshot().eventSequence
+            try await runtime.shutdown()
+            try await owner.value
+        } catch {
+            watchdog.cancel()
+            await watchdog.value
+            owner.cancel()
+            await socket.close()
+            _ = await owner.result
+            await initialRate.close()
+            await rate.close()
+            throw error
+        }
+        watchdog.cancel()
+        await watchdog.value
+        await initialRate.close()
+        await rate.close()
+        let values = await progress.snapshot(), sends = await peer.sendCounts()
+        let final = await client.snapshot(), privateState = await adapter.progressSnapshot()
+        let publicState = await hub.snapshot(), budgetState = await budget.snapshot()
+        let scheduler = await initialRate.snapshot()
+        let retainedLeases = await leases.retainedLeaseCount()
+        let socketClosed = await socket.isClosed()
+        let owners = budgetState.clients + budgetState.shards + retainedLeases
+            + privateState.activeHandlers + privateState.initialHandlers
+            + privateState.privateBufferedEvents + publicState.subscriptions
+            + publicState.bufferedEvents + scheduler.activeCount + scheduler.queuedCount
+            + clock.pendingSleepCount + (socketClosed ? 0 : 1)
+        return ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
+            deliberatelyBlocked: 0, confirmed: values.completed, definiteRejection: 0,
+            definitelyUnsent: 0, expired: 0, uncertain: 0,
+            peerSends: sends.initial + sends.botREST + sends.originalEdit + sends.followup,
+            sendsPerEligible: 1, duplicateEffects: values.duplicates,
+            earlySends: 0, expiredSends: 0, firstSuccessOrdinal: values.first,
+            lastSuccessOrdinal: values.last, firstMissOrdinal: values.miss,
+            progressSequenceStart: progressStart, progressSequenceEnd: progressEnd,
+            generationStart: generation, generationEnd: final.shards.first?.socketGeneration ?? 0,
+            peakQueue: peakQueue, maximumQueue: ReliabilityPolicy.maximumQueue,
+            peakMetadata: peakMetadata, maximumMetadata: ReliabilityPolicy.maximumMetadata,
+            dailyConfirmed: values.daily, latencyByClass: values.latency,
+            postUnblockProbeSucceeded: false,
+            finalShardSucceeded: false, ownersAfterStop: owners)
+    }
+
+    /// Pressures one physical rate partition with nine typed bot-major reads at one instant,
+    /// then proves a new major can proceed after its learned reset horizon has elapsed.
+    /// - Returns: Actual typed REST admissions/refusals, wire sends and sampled occupancy.
+    /// - Throws: Any failure other than the expected finite metadata-capacity refusal.
+    func probeHotPartition() async throws -> ReliabilityHotProbeResult {
+        let clock = ReliabilityClock()
+        let policy = SchedulingPolicy(maximumMetadata: ReliabilityPolicy.hotPartitionMetadata)
+        let store = InProcessRateLimitStore<ReliabilityClock.Instant>(policy: policy)
+        let coordinator = RateLimitCoordinator(clock: clock, store: store, policy: policy)
+        let peer = ReliabilityHTTPPeer(arm: .hotPartition)
+        let client = RESTClient(credential: .bot(try BotToken("reliability-local-only")),
+            identity: Self.identity(for: 42), transport: peer, coordinator: coordinator, clock: clock)
+        var admitted = 0, refused = 0, peak = 0
+        do {
+            for major in 5_001...5_009 {
+                let endpoint = try MessageEndpoints.history(channelID: .init(rawValue: UInt64(major)),
+                    readPolicy: nil)
+                do {
+                    _ = try await client.execute(endpoint)
+                    admitted += 1
+                } catch RateLimitFailure.metadataFull {
+                    refused += 1
+                }
+                let sampled = await coordinator.snapshot()
+                peak = max(peak, sampled.maximumPartitionOccupancy ?? 0)
+                guard peak <= ReliabilityPolicy.hotPartitionMetadata else {
+                    throw LoadFailure.unexpectedResponse
+                }
+            }
+            try clock.advance(by: .seconds(11))
+            let recovery = try MessageEndpoints.history(channelID: .init(rawValue: 5_010),
+                readPolicy: nil)
+            _ = try await client.execute(recovery)
+            let final = await coordinator.snapshot(), sends = await peer.sendCounts()
+            await coordinator.close()
+            let closed = await coordinator.snapshot()
+            return ReliabilityHotProbeResult(admittedBeforeReset: admitted,
+                refusedBeforeReset: refused, peerSends: sends.botREST,
+                peakPartitionOccupancy: peak,
+                occupancyAfterRecovery: final.maximumPartitionOccupancy ?? 0,
+                recovered: sends.botREST == admitted + 1,
+                activeAfterClose: closed.activeCount)
+        } catch {
+            await coordinator.close()
+            throw error
+        }
+    }
+
+    /// Derives one stable opaque rate identity from this synthetic token's bounded ID.
+    /// - Parameter value: Positive interaction snowflake supplied by the local fixture.
+    /// - Returns: A deterministic credential partition reused by matching continuation calls.
+    private static func identity(for value: UInt64) -> RateLimitIdentity {
+        let uuid = UUID(uuidString: String(format: "00000000-0000-4000-8000-%012llx", value))!
+        return RateLimitIdentity(uuid)
+    }
+
+    /// Advances only after the preceding heartbeat owner has accepted its ACK and rearmed.
+    /// This prevents a later virtual jump from racing a due timer's next registration.
+    /// - Parameters:
+    ///   - clock: Sole selected virtual clock.
+    ///   - target: Nondecreasing clock-local offset for the next command.
+    ///   - socket: Scripted peer whose counts come from real Gateway control frames.
+    ///   - client: Production client used only when a due owner needs a join fence.
+    /// - Throws: Regressing time, a missing ACK or a timed-out owner rearm.
+    private static func advanceVirtual(_ clock: ReliabilityClock, to target: Duration,
+                                       socket: ReliabilitySocket,
+                                       client: DiscordClient<ReliabilityClock,
+                                           InProcessShardLeaseStore<ReliabilityClock>>) async throws {
+        let current = clock.now.offset
+        guard target >= current else { throw LoadFailure.invalidArguments }
+        let pendingBefore = clock.pendingSleepCount
+        let beatsBefore = await socket.heartbeatCounts().sent
+        try clock.advance(by: target - current)
+        let beatsAfter = await socket.heartbeatCounts().sent
+        guard clock.pendingSleepCount < pendingBefore || beatsAfter > beatsBefore else { return }
+        try await waitFor("heartbeat ACK and timer rearm") {
+            let counts = await socket.heartbeatCounts()
+            guard counts.sent == counts.deliveredACKs,
+                  clock.pendingSleepCount >= pendingBefore else { return false }
+            let shard = await client.snapshot().shards.first
+            return shard?.pendingHeartbeatACKAge == nil && shard?.phase == .ready
+        }
+    }
+
+    /// Creates one complete typed slash invocation with an exact unique path-only token.
+    /// - Parameter ordinal: Positive one-based logical operation identity.
+    /// - Returns: A complete bounded Gateway interaction frame.
+    private static func commandFrame(ordinal: Int) -> String {
+        "{\"op\":0,\"s\":\(ordinal + 1),\"t\":\"INTERACTION_CREATE\",\"d\":{"
+            + "\"id\":\"\(ordinal)\",\"application_id\":\"9\",\"type\":2,"
+            + "\"token\":\"reliability-\(ordinal)\",\"version\":1,\"guild_id\":\"100\","
+            + "\"member\":{\"user\":{\"id\":\"300\"}},"
+            + "\"data\":{\"id\":\"3\",\"name\":\"probe\",\"type\":1},"
+            + "\"app_permissions\":\"0\",\"entitlements\":[],"
+            + "\"authorizing_integration_owners\":{},\"attachment_size_limit\":1024}}"
+    }
+
     /// Waits for one actual scripted boundary with a finite wall-clock diagnostic cutoff.
     /// - Parameters:
     ///   - label: Fixed nonsecret boundary name for a local failure.
@@ -167,9 +421,195 @@ private actor ReliabilityProbeProgress {
     func confirmed() -> Int { count }
 }
 
+/// One current ordinal and fixed histograms; completed inputs are never retained.
+private actor ReliabilityArmProgress {
+    private let clock = ContinuousClock()
+    private let expectedClasses: Set<ReliabilityLatencyClass>
+    private var offeredOrdinal: Int?
+    private var offeredAt: ContinuousClock.Instant?
+    private var activeOrdinal: Int?
+    private var startedAt: ContinuousClock.Instant?
+    private var currentConfirmed: Set<ReliabilityLatencyClass> = []
+    private var completed = 0
+    private var firstSuccess: Int?
+    private var lastSuccess: Int?
+    private var firstMiss: Int?
+    private var duplicates = 0
+    private var daily = Array(repeating: 0, count: 7)
+    private var initialHistogram: BoundedHistogram
+    private var botHistogram: BoundedHistogram
+    private var editHistogram: BoundedHistogram
+    private var followupHistogram: BoundedHistogram
+    private let completion = ReliabilityOrdinalCompletion()
+
+    /// Allocates only the required fixed effect populations under the shared histogram policy.
+    /// - Parameter classes: Exact effect families driven by this arm.
+    /// - Throws: Invalid histogram bounds or aggregate storage refusal.
+    init(classes: [ReliabilityLatencyClass]) throws {
+        let configuration = try HistogramConfiguration(lowerBoundNanoseconds: 0,
+            upperBoundNanoseconds: ReliabilityPolicy.maximumLatencyNanoseconds,
+            bucketWidthNanoseconds: ReliabilityPolicy.latencyBucketNanoseconds)
+        expectedClasses = Set(classes)
+        initialHistogram = BoundedHistogram(configuration: configuration)
+        botHistogram = BoundedHistogram(configuration: configuration)
+        editHistogram = BoundedHistogram(configuration: configuration)
+        followupHistogram = BoundedHistogram(configuration: configuration)
+    }
+
+    /// Reserves the sole current ordinal before its socket offer without calling it a receipt.
+    /// - Parameter ordinal: Next one-based eligible operation.
+    /// - Throws: Overlapping or repeated operation admission.
+    func offer(_ ordinal: Int) throws {
+        guard offeredOrdinal == nil, ordinal == completed + 1 else {
+            throw LoadFailure.unexpectedResponse
+        }
+        offeredOrdinal = ordinal
+        offeredAt = clock.now
+    }
+
+    /// Claims the actual socket-receipt boundary before handing the frame to the shard.
+    /// - Parameters:
+    ///   - ordinal: Next one-based command ordinal.
+    ///   - receivedAt: ContinuousClock instant at the scripted socket's receive boundary.
+    /// - Throws: A fixture error for overlapping or repeated offers.
+    func received(_ ordinal: Int, at receivedAt: ContinuousClock.Instant) throws {
+        guard offeredOrdinal == ordinal, activeOrdinal == nil else { throw LoadFailure.unexpectedResponse }
+        activeOrdinal = ordinal
+        startedAt = receivedAt
+        currentConfirmed.removeAll(keepingCapacity: true)
+    }
+
+    /// Records receipt-to-confirmation time for the actual typed effect family.
+    /// - Parameters:
+    ///   - kind: Initial, bot REST, edit or follow-up confirmation.
+    ///   - ordinal: Exact current command, never a stored history key.
+    /// - Throws: Missing current owner or unsupported effect family.
+    func confirmed(_ kind: ReliabilityLatencyClass, ordinal: Int) throws {
+        guard activeOrdinal == ordinal, let startedAt,
+              expectedClasses.contains(kind), currentConfirmed.insert(kind).inserted else {
+            throw LoadFailure.unexpectedResponse
+        }
+        let elapsed = startedAt.duration(to: clock.now)
+        let nanoseconds = Self.nanoseconds(elapsed)
+        switch kind {
+        case .initial:
+            if let nanoseconds { initialHistogram.record(nanoseconds) }
+            else { initialHistogram.recordLoss() }
+        case .botRest:
+            if let nanoseconds { botHistogram.record(nanoseconds) }
+            else { botHistogram.recordLoss() }
+        case .originalEdit:
+            if let nanoseconds { editHistogram.record(nanoseconds) }
+            else { editHistogram.recordLoss() }
+        case .followup:
+            if let nanoseconds { followupHistogram.record(nanoseconds) }
+            else { followupHistogram.recordLoss() }
+        }
+    }
+
+    /// Releases one fully confirmed logical operation and its sole current start.
+    /// - Parameters:
+    ///   - ordinal: One-based current command.
+    ///   - virtualDay: Actual selected virtual day, clamped to the seventh bin.
+    /// - Throws: Out-of-order or duplicate logical completion.
+    func finish(_ ordinal: Int, virtualDay: Int) throws {
+        guard activeOrdinal == ordinal, currentConfirmed == expectedClasses,
+              (0..<7).contains(virtualDay) else {
+            duplicates += 1
+            throw LoadFailure.unexpectedResponse
+        }
+        completed += 1
+        firstSuccess = firstSuccess ?? ordinal
+        lastSuccess = ordinal
+        daily[virtualDay] += 1
+        offeredOrdinal = nil
+        offeredAt = nil
+        activeOrdinal = nil
+        startedAt = nil
+        currentConfirmed.removeAll(keepingCapacity: true)
+        completion.complete(ordinal)
+    }
+
+    /// Retains only the first failed ordinal for incomplete local reports.
+    /// - Parameter ordinal: Current one-based command that did not complete.
+    func fail(_ ordinal: Int) {
+        firstMiss = firstMiss ?? ordinal
+        offeredOrdinal = nil
+        offeredAt = nil
+        activeOrdinal = nil
+        startedAt = nil
+        currentConfirmed.removeAll(keepingCapacity: true)
+        completion.fail(ordinal)
+    }
+
+    /// Waits with one bounded continuation for this ordinal's exact terminal result.
+    /// Cancellation removes its waiter without retaining a completed-command history.
+    /// - Parameter ordinal: Currently offered one-based command.
+    /// - Throws: Cancellation, a duplicate waiter or the selected route failure.
+    func wait(until ordinal: Int) async throws {
+        guard offeredOrdinal == ordinal || completed >= ordinal else {
+            throw LoadFailure.unexpectedResponse
+        }
+        try await completion.wait(until: ordinal)
+    }
+
+    /// Fails only an actually stalled current offer and wakes its sole driver waiter.
+    /// - Parameter age: Finite wall-clock bound for no terminal progress.
+    func expireIfStalled(after age: Duration) {
+        guard let offeredOrdinal, let offeredAt,
+              offeredAt.duration(to: clock.now) >= age else { return }
+        fail(offeredOrdinal)
+    }
+
+    /// Reads only the scalar terminal count in a per-round driver loop.
+    func completedCount() -> Int { completed }
+
+    /// Copies fixed counters and full-population histograms after a complete or failed arm.
+    /// - Returns: Completed/first/last counts, daily bins and sorted class distributions.
+    func snapshot() -> (completed: Int, first: Int?, last: Int?, miss: Int?,
+                        duplicates: Int, daily: [Int], latency: [ReliabilityLatencyReport]) {
+        let latency = expectedClasses.sorted { $0.rawValue < $1.rawValue }.map { kind in
+            let distribution: HistogramSnapshot = switch kind {
+            case .initial: initialHistogram.snapshot()
+            case .botRest: botHistogram.snapshot()
+            case .originalEdit: editHistogram.snapshot()
+            case .followup: followupHistogram.snapshot()
+            }
+            return ReliabilityLatencyReport(kind: kind, distribution: distribution)
+        }
+        return (completed, firstSuccess, lastSuccess, firstMiss, duplicates, daily, latency)
+    }
+
+    /// Converts one nonnegative measured duration with checked nanosecond arithmetic.
+    /// - Parameter value: ContinuousClock receipt-to-confirmation measurement.
+    /// - Returns: Exact whole nanoseconds, or nil for invalid/overflowing time.
+    private static func nanoseconds(_ value: Duration) -> UInt64? {
+        guard value >= .zero else { return nil }
+        let parts = value.components
+        guard parts.seconds >= 0 else { return nil }
+        let seconds = UInt64(parts.seconds).multipliedReportingOverflow(by: 1_000_000_000)
+        let total = seconds.partialValue.addingReportingOverflow(UInt64(parts.attoseconds / 1_000_000_000))
+        return seconds.overflow || total.overflow ? nil : total.partialValue
+    }
+}
+
 /// A single in-memory HTTP peer that distinguishes discovery from a real callback handoff.
 private actor ReliabilityHTTPPeer: HTTPTransport {
+    private let arm: ReliabilityArmID?
+    private let shards: Int
     private var callbacks = 0
+    private var botRequests = 0
+    private var originalEdits = 0
+    private var followups = 0
+
+    /// Selects fixed response metadata and topology without retaining any request history.
+    /// - Parameters:
+    ///   - arm: Optional sustained workload; nil keeps the one-command control header-free.
+    ///   - shards: One or two selected production shard owners.
+    init(arm: ReliabilityArmID? = nil, shards: Int = 1) {
+        self.arm = arm
+        self.shards = shards
+    }
 
     /// Executes one bounded discovery or callback exchange without a network socket.
     /// - Parameters:
@@ -181,19 +621,86 @@ private actor ReliabilityHTTPPeer: HTTPTransport {
         -> HTTPResponse where C.Duration == Duration {
         try context.check()
         if request.method == "GET", request.url.path == "/api/v10/gateway/bot" {
-            let payload = #"{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#
+            let payload = "{\"url\":\"wss://gateway.discord.gg\",\"shards\":\(shards),"
+                + "\"session_start_limit\":{\"total\":100,\"remaining\":100,"
+                + "\"reset_after\":3600000,\"max_concurrency\":2}}"
             return HTTPResponse(status: 200, body: try RequestBody(bytes: Data(payload.utf8),
                 contentType: "application/json").makeStream())
         }
-        guard request.method == "POST", request.url.path.contains("/interactions/"),
-              request.url.path.hasSuffix("/callback") else { throw TransportFailure.scriptExhausted }
-        _ = try JSONValue.parse(try await ResponseBody.collect(request.body, maximumBytes: 65_536))
-        callbacks += 1
-        return HTTPResponse(status: 204)
+        if request.method == "POST", request.url.path.contains("/interactions/"),
+           request.url.path.hasSuffix("/callback") {
+            _ = try JSONValue.parse(try await ResponseBody.collect(request.body, maximumBytes: 65_536))
+            callbacks += 1
+            return HTTPResponse(status: 204, headers: rateHeaders())
+        }
+        if request.method == "GET", request.url.path.contains("/channels/"),
+           request.url.path.hasSuffix("/messages") {
+            botRequests += 1
+            return try messageResponse(#"[]"#, headers: botRateHeaders())
+        }
+        if request.method == "PATCH", request.url.path.hasSuffix("/messages/@original") {
+            _ = try JSONValue.parse(try await ResponseBody.collect(request.body, maximumBytes: 65_536))
+            originalEdits += 1
+            return try messageResponse(Self.message)
+        }
+        if request.method == "POST", request.url.path.contains("/webhooks/") {
+            _ = try JSONValue.parse(try await ResponseBody.collect(request.body, maximumBytes: 65_536))
+            followups += 1
+            return try messageResponse(Self.message)
+        }
+        throw TransportFailure.scriptExhausted
     }
 
     /// Reads physical callback peer admissions, excluding Gateway discovery.
     func callbackCount() -> Int { callbacks }
+
+    /// Reads actual effect and bot-service handoffs, excluding discovery.
+    /// - Returns: Callback, bot-major, original-edit and follow-up sends in fixed order.
+    func sendCounts() -> (initial: Int, botREST: Int, originalEdit: Int, followup: Int) {
+        (callbacks, botRequests, originalEdits, followups)
+    }
+
+    /// Emits only the selected reviewed rate-header shape; no values enter diagnostics.
+    /// - Returns: Ordered fixed synthetic headers for this arm.
+    private func rateHeaders() -> [HTTPHeader] {
+        switch arm {
+        case .none, .some(.noHeaders): []
+        case .some(.bucketOnly): [.init(name: "X-RateLimit-Bucket", value: "reliability")]
+        case .some(.remainingOnly): [
+            .init(name: "X-RateLimit-Limit", value: "1000000"),
+            .init(name: "X-RateLimit-Remaining", value: "999999"),
+            .init(name: "X-RateLimit-Reset-After", value: "0.001")]
+        default: [
+            .init(name: "X-RateLimit-Bucket", value: "reliability"),
+            .init(name: "X-RateLimit-Limit", value: "1000000"),
+            .init(name: "X-RateLimit-Remaining", value: "999999"),
+            .init(name: "X-RateLimit-Reset-After", value: "0.001")]
+        }
+    }
+
+    /// Supplies learned bucket evidence on the bot route that actually shares an identity.
+    /// Hot pressure retains a ten-second restriction so nine majors cannot be silently retired.
+    private func botRateHeaders() -> [HTTPHeader] {
+        let bucket: String = arm == .aliasMigration && (botRequests / 128).isMultiple(of: 2)
+            ? "alias-a" : arm == .aliasMigration ? "alias-b" : "bot-major"
+        return [.init(name: "X-RateLimit-Bucket", value: bucket),
+            .init(name: "X-RateLimit-Limit", value: "1000000"),
+            .init(name: "X-RateLimit-Remaining", value: "999999"),
+            .init(name: "X-RateLimit-Reset-After", value: arm == .hotPartition ? "10" : "0.001")]
+    }
+
+    /// Wraps one bounded complete synthetic JSON response for the production decoder.
+    /// - Parameter json: Fixed response body owned by this peer.
+    /// - Returns: A complete status-200 pull body.
+    /// - Throws: Invalid bounded body construction.
+    private func messageResponse(_ json: String, headers: [HTTPHeader] = []) throws -> HTTPResponse {
+        HTTPResponse(status: 200, headers: headers, body: try RequestBody(bytes: Data(json.utf8),
+            contentType: "application/json").makeStream())
+    }
+
+    /// Exact synthetic Message shape shared by original edits and follow-ups.
+    private static let message =
+        #"{"id":"7","channel_id":"4","author":{"id":"5","username":"local","discriminator":"0","avatar":null},"content":"local","timestamp":"2026-10-18T12:00:00Z","edited_timestamp":null,"tts":false,"mention_everyone":false,"mentions":[],"mention_roles":[],"attachments":[],"embeds":[],"pinned":false,"type":20}"#
 }
 
 /// Routes the sole selected socket to the real Gateway shard without opening a network connection.
@@ -218,6 +725,22 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
     private var first = true
     private var identified = false
     private var closed = false
+    private let heartbeatMilliseconds: Int
+    private let autoACK: Bool
+    private let progress: ReliabilityArmProgress?
+    private var beats = 0
+    private var deliveredACKs = 0
+
+    /// Configures an inert bounded scripted peer with optional real heartbeat replies.
+    /// - Parameters:
+    ///   - heartbeatMilliseconds: Positive finite Hello cadence.
+    ///   - autoACK: Whether an actual outbound heartbeat schedules one inbound ACK.
+    init(heartbeatMilliseconds: Int = 3_600_000, autoACK: Bool = false,
+         progress: ReliabilityArmProgress? = nil) {
+        self.heartbeatMilliseconds = heartbeatMilliseconds
+        self.autoACK = autoACK
+        self.progress = progress
+    }
 
     /// Offers one complete bounded frame or refuses fixture overflow.
     /// - Parameter json: Synthetic Gateway JSON within the fixed input window.
@@ -241,6 +764,14 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
             throw LoadFailure.unexpectedResponse
         }
         if value == 2 { identified = true }
+        if value == 1 {
+            beats += 1
+            if autoACK {
+                guard case .enqueued = input.continuation.yield(.text(#"{"op":11,"d":null}"#)) else {
+                    throw LoadFailure.unexpectedResponse
+                }
+            }
+        }
     }
 
     /// Supplies Hello, then one cooperatively closed single-reader frame stream.
@@ -252,10 +783,21 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
         try context.check()
         if first {
             first = false
-            return .text(#"{"op":10,"d":{"heartbeat_interval":3600000}}"#)
+            return .text("{\"op\":10,\"d\":{\"heartbeat_interval\":\(heartbeatMilliseconds)}}")
         }
         var iterator = input.stream.makeAsyncIterator()
-        return await iterator.next()
+        let message = await iterator.next()
+        guard !closed else { return nil }
+        let receivedAt = ContinuousClock.now
+        if message == .text(#"{"op":11,"d":null}"#) { deliveredACKs += 1 }
+        if let progress, let message, case .text(let json) = message,
+           case .object(let envelope) = try? JSONValue.parse(json),
+           envelope["t"] == .string("INTERACTION_CREATE"),
+           case .object(let payload) = envelope["d"],
+           case .string(let identifier) = payload["id"], let ordinal = Int(identifier) {
+            try await progress.received(ordinal, at: receivedAt)
+        }
+        return message
     }
 
     /// Physically finishes the only input stream before the caller joins receive.
@@ -268,6 +810,8 @@ private actor ReliabilitySocket: WebSocketSessionConnection {
     func didIdentify() -> Bool { identified }
     /// Reads physical socket closure after the runtime has joined.
     func isClosed() -> Bool { closed }
+    /// Reads actual outbound heartbeat writes and inbound ACK deliveries.
+    func heartbeatCounts() -> (sent: Int, deliveredACKs: Int) { (beats, deliveredACKs) }
 }
 
 /// Exactly one cancellation-safe result for a virtual timer, independent of executor order.
@@ -303,6 +847,72 @@ private final class ReliabilitySuspension: @unchecked Sendable {
             return waiter
         }
         waiter?.resume(with: value)
+    }
+}
+
+/// One reusable ordinal completion with synchronous cancellation and no detached cleanup task.
+final class ReliabilityOrdinalCompletion: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completed = 0
+    private var failed = false
+    private var waiter: (ordinal: Int, continuation: CheckedContinuation<Void, any Error>)?
+
+    /// Reports only whether the sole current driver is parked; no ordinal history is exposed.
+    var hasWaiter: Bool { lock.withLock { waiter != nil } }
+
+    /// Waits for the selected one-based ordinal, handling completion before registration.
+    /// - Parameter ordinal: Current eligible operation; only one waiter may park.
+    /// - Throws: Cancellation, a failed operation or overlapping waiter.
+    func wait(until ordinal: Int) async throws {
+        try Task.checkCancellation()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let immediate = lock.withLock { () -> Result<Void, any Error>? in
+                    if completed >= ordinal { return .success(()) }
+                    if failed || waiter != nil { return .failure(LoadFailure.unexpectedResponse) }
+                    waiter = (ordinal, continuation)
+                    return nil
+                }
+                if let immediate { continuation.resume(with: immediate) }
+                if Task.isCancelled { cancel(ordinal) }
+            }
+        } onCancel: { self.cancel(ordinal) }
+        try Task.checkCancellation()
+    }
+
+    /// Publishes exact terminal success and releases only the matching parked waiter.
+    /// - Parameter ordinal: Completed one-based logical operation.
+    func complete(_ ordinal: Int) {
+        let continuation = lock.withLock { () -> CheckedContinuation<Void, any Error>? in
+            completed = max(completed, ordinal)
+            guard let waiter, waiter.ordinal <= completed else { return nil }
+            self.waiter = nil
+            return waiter.continuation
+        }
+        continuation?.resume()
+    }
+
+    /// Latches one failed operation so a late waiter cannot park forever.
+    /// - Parameter ordinal: Failed current operation, retained only as a terminal bit.
+    func fail(_ ordinal: Int) {
+        let continuation = lock.withLock { () -> CheckedContinuation<Void, any Error>? in
+            failed = true
+            guard let waiter else { return nil }
+            self.waiter = nil
+            return waiter.continuation
+        }
+        continuation?.resume(throwing: LoadFailure.unexpectedResponse)
+    }
+
+    /// Removes a cancelled matching waiter synchronously from its cancellation handler.
+    /// - Parameter ordinal: Original one-based waiter target.
+    private func cancel(_ ordinal: Int) {
+        let continuation = lock.withLock { () -> CheckedContinuation<Void, any Error>? in
+            guard let waiter, waiter.ordinal == ordinal else { return nil }
+            self.waiter = nil
+            return waiter.continuation
+        }
+        continuation?.resume(throwing: CancellationError())
     }
 }
 
