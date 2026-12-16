@@ -1267,3 +1267,56 @@ The T27 visual Mermaid preview remains unavailable under the local
 browser policy. No tracker, Knowledge Base, external provider write, push,
 merge, real preparation/publication, deployment or MiniCarson operation
 was performed for T27b.
+
+## Phase 7 exit and Phase 8 entry
+
+The coordinator reconciled the clean T26–T27b lineage after the T27b
+record-only descendant `ae8e25da47cdb635d905652675bde0c42d0b0678`.
+The independently accepted Phase 6 predecessor is
+`930e30a29bfe7042c9adcc85d307740eb41236a3`; the approved base is
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Each Phase 7 product
+commit and its separate record descendant are on the same `impl/LOCAL2`
+ancestry:
+
+| Task | Tested product/docs commit | Record descendant |
+| --- | --- | --- |
+| T26 | `b2b44ae9c948d4cc7aa37184fd22ed496a393a84` | `97056496f2ee908d054917cfd81ab52c4675198a` |
+| T26b | `7699828f871ed8528500148b785638f36acfece3` | `bc22aa43cb0b6752353da1481b234b8544f863fa` |
+| T27 | `c53f322e5b6dac4130cb01062e8e9971a4af234f` | `aa4e48bc27c9186093885a50f5397ffc9665fa57` |
+| T27b | `ebbb591ee0df02bfd436e5498bc194b8e8decd58` | `ae8e25da47cdb635d905652675bde0c42d0b0678` |
+
+Separate read-only focused reviewers accepted each exact product commit.
+The final-product cross-slice selectors passed at clean `ebbb591e`:
+68 release, four TeamCity gate, five TeamCity native, 15 API baseline,
+37 release graph, 15 documentation-site and ten symbol-graph tests.
+The [Phase 7 exit evidence](EVIDENCE.md#phase-7-exit--cross-slice-reconciliation)
+records their commands and limits. T26b's local CI contract, T27's real
+manifest audit and T27b's second clean-export 36-module strict DocC
+qualification remain bound to their exact product SHAs and receipts.
+The sealed Phase 7 records descendant and its tree are recorded in a
+post-commit Git-common handoff because a commit cannot contain its own SHA.
+
+**Next action** — Phase 8 entry only, from the exact sealed Phase 7 tip.
+Recheck checkout ownership, source inclusion, retained resources and local
+release-line assumptions, then work T28, T29 and T30 in plan order under
+new authorization. Re-run T26 and T27 after those product changes, any
+review repair and the final documentation commit. Do not mark the local
+candidate certified or released from this checkpoint. The authoritative
+current shipped release, a hosted Swift 6.4.1-compatible tag baseline,
+hosted CI, other native platforms/devices, live provider, consumer,
+sustained and release acceptance remain open. The T27 visual Mermaid
+preview was blocked by the browser's file-protocol policy. The offline
+Knowledge Base verification attempt was rejected by automatic approval
+review because this task forbids Knowledge Base operations; it was not
+retried.
+
+The LOCAL-2 coordinator retains clean `impl/LOCAL2`, its compatible
+`.build`, and Git-common T26–T27b receipts for Phase 8 entry and recovery.
+The clean `rev/LOCAL2` checkout and ref remain pinned at accepted Phase 6
+for the later candidate-review handoff; the coordinator will verify
+inclusion and ownership before advancing or retiring them. The user owns
+clean standard `main` at the approved base. T27b's cold exports and other
+phase-owned temporary output were released after receipt verification;
+no owned compiler or watcher remains. No T28–T30 implementation, tracker,
+Knowledge Base, external provider write, push, merge, real preparation or
+publication, deployment or MiniCarson change occurred in Phase 7.

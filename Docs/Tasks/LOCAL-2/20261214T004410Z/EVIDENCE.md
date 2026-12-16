@@ -4275,3 +4275,45 @@ started. Hosted, live-provider, consumer, sustained and release
 qualification remain open. No tracker, Knowledge Base, external provider
 write, push, merge, real preparation/publication, deployment or
 MiniCarson operation was performed.
+
+## Phase 7 exit — cross-slice reconciliation
+
+At the clean final product/docs/test commit
+`ebbb591ee0df02bfd436e5498bc194b8e8decd58`, the coordinator
+independently repeated the following local selectors. These direct tool
+results supplement the exact raw receipts for each task above; no new
+external release preparation or publication was run.
+
+| Final-product command | Outcome |
+| --- | --- |
+| `python3 -m unittest discover -s Tools/ci -p 'test*release*.py'` | Passed 68 tests; printed Prepare/Publish URLs belong to fake-client fixtures. |
+| `python3 -m unittest discover -s Tools/ci -p 'test_teamcity_gate.py'` | Passed four tests. |
+| `python3 -m unittest discover -s Tools/ci -p 'test_teamcity_native.py'` | Passed five tests. |
+| `python3 -m unittest discover -s Tools/DiscordKitTools/scripts -p 'test_api_baseline.py'` | Passed 15 tests. |
+| `python3 -m unittest discover -s Tools/DiscordKitTools/scripts -p 'test_release_check.py'` | Passed 37 tests. |
+| `python3 -m unittest discover -s Tools/ci -p 'test_documentation_site.py'` | Passed 15 tests. |
+| `python3 -m unittest discover -s Tools/ci -p 'test_emit_symbol_graphs.py'` | Passed ten tests. |
+
+The exact T26 product `b2b44ae9`, T26b product `7699828f`, T27
+product `c53f322e` and T27b product `ebbb591e` each have an
+independent focused read-only acceptance receipt in Git-common.
+The final-product selectors do not replace the T26 actual tag and
+candidate graph comparison, T26b Java 21/Maven 3.9 local CI contract,
+T27 evaluated SwiftPM graph audit, or T27b second clean-export strict
+DocC archive evidence. Those remain bound to their recorded exact
+product commits and archived logs. No behavior, dependency, manifest,
+CI or DocC input changed between `ebbb591e` and the T27b record-only
+descendant `ae8e25da`.
+
+`git diff --check 930e30a29bfe7042c9adcc85d307740eb41236a3..ae8e25da47cdb635d905652675bde0c42d0b0678`
+and `git show --check ae8e25da47cdb635d905652675bde0c42d0b0678`
+passed. The coordinator will repeat both on the final records-only
+descendant and identify its exact SHA/tree outside that commit.
+The standard `main` checkout and both issue worktrees were clean at
+their recorded tips before this final checkpoint. The first cold DocC
+attempt's sandbox denial, first real root `PackageTests` failure, T27
+visual preview block, T26b process-enumeration test rerun and the
+Knowledge Base auto-review rejection remain distinct, visible limits.
+The authoritative current shipped release, hosted Swift 6.4.1,
+external/native/device/consumer/sustained/release qualification and
+Phase 8 tasks remain open.
