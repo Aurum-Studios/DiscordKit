@@ -1,0 +1,230 @@
+// File: Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityRunnerTests.swift
+// Created by Carson Rau.
+// Copyright (c) 2026 Aurum Studios.
+// https://aurum-studios.com
+
+@testable import DiscordKitLoadTests
+import DiscordBenchmarkSupport
+import Foundation
+import Testing
+
+/// Report acceptance rejects incomplete evidence even when the process exited zero.
+@Suite("Reliability runner", .timeLimit(.minutes(1)))
+struct ReliabilityRunnerTests {
+    /// Mutates one otherwise complete finite report at a time so missing work,
+    /// duplicate effects, a low-but-stalled queue, owner residue and stale
+    /// generation cannot be certified by a successful process exit.
+    /// - Throws: A rejected report unexpectedly accepted by the validator.
+    @Test func turnoverProfileRejectsHollowSuccess() throws {
+        let valid = Self.fixture()
+        try valid.validate()
+        var invalid = valid
+        invalid = Self.fixture(arms: Array(valid.arms.dropLast()))
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        invalid = Self.fixture(arms: valid.arms + [valid.arms[0]])
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        var missingCompletion = valid.arms
+        missingCompletion[0] = Self.arm(.bucketAndRemaining, confirmed: 3)
+        invalid = Self.fixture(arms: missingCompletion)
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        var duplicate = valid.arms
+        duplicate[0] = Self.arm(.bucketAndRemaining, duplicateEffects: 1)
+        invalid = Self.fixture(arms: duplicate)
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        var stalled = valid.arms
+        stalled[0] = Self.arm(.bucketAndRemaining, progressSequenceEnd: 10)
+        invalid = Self.fixture(arms: stalled)
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        var residue = valid.arms
+        residue[0] = Self.arm(.bucketAndRemaining, ownersAfterStop: 1)
+        invalid = Self.fixture(arms: residue)
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        var stale = valid.arms
+        stale[0] = Self.arm(.bucketAndRemaining, generationEnd: 0)
+        invalid = Self.fixture(arms: stale)
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        invalid = Self.fixture(finalOwners: 1)
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        invalid = Self.fixture(weeks: Array(valid.weeks.dropLast()))
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        var faultMismatch = valid.faults
+        faultMismatch[0] = ReliabilityFaultReport(id: .storageHold,
+            expected: 1, observed: 0, deliberatelyBlocked: 1,
+            logicalReceipts: 2, eligibleReceipts: 1,
+            terminalConfirmed: 1, terminalRejected: 0, terminalUnsent: 0,
+            terminalExpired: 0, terminalUncertain: 0,
+            firstEligibleProbeSucceeded: false, duplicateEffects: 0,
+            earlySends: 0, expiredSends: 0)
+        invalid = Self.fixture(faults: faultMismatch)
+        #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        #expect(valid.processExitCode == 0)
+    }
+
+    /// Invalid bounds, duration work, status and source identity fail individually.
+    /// The same valid snapshot can be checked repeatedly without changing counters.
+    /// - Throws: An unexpected acceptance or failed positive control.
+    @Test func validationBoundariesAndRepeatedCalls() throws {
+        let valid = Self.fixture()
+        try valid.validate()
+        try valid.validate()
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(status: .cancelled).validate()
+        }
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(processExitCode: 0, finalOwners: 1).write(to: nil)
+        }
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(durationSeconds: 604_800, checkpointSeconds: 604_800).validate()
+        }
+        var overCap = valid.arms
+        overCap[0] = Self.arm(.bucketAndRemaining, maximumQueue: 1_000)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(arms: overCap).validate()
+        }
+        var dailyOverflow = valid.arms
+        dailyOverflow[0] = Self.arm(.bucketAndRemaining,
+            dailyConfirmed: [Int.max, 1, 0, 0, 0, 0, 0])
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(arms: dailyOverflow).validate()
+        }
+        var badLatency = valid.arms
+        badLatency[0] = Self.arm(.bucketAndRemaining, histogramCount: 3)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(arms: badLatency).validate()
+        }
+        var missingFault = valid.faults
+        missingFault.removeLast()
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(faults: missingFault).validate()
+        }
+        var badCheckpoint = valid.checkpoints
+        badCheckpoint[1] = ReliabilityCheckpoint(phase: .final, completedRounds: 4,
+            wallSeconds: 1, peakRSSBytes: 1, liveRSSBytes: 2,
+            descriptors: nil, threads: nil, activeOwners: 0,
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(checkpoints: badCheckpoint).validate()
+        }
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(identity: ReliabilityIdentity(sourceCommit: "short",
+                sourceTree: String(repeating: "b", count: 40),
+                lockSHA256: String(repeating: "c", count: 64),
+                executableSHA256: String(repeating: "d", count: 64),
+                compiler: "Swift test fixture", operatingSystem: "offline fixture")).validate()
+        }
+    }
+
+    /// Cancelled and failed owned runs can retain structurally bounded terminal
+    /// accounting; neither is a qualifying report, including with a nil path.
+    /// - Throws: Unexpected temporary-file, decoding or validation failure.
+    @Test func terminalReportsWriteWithoutClaimingSuccess() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for status: ReliabilityStatus in [.failed, .cancelled] {
+            let path = directory.appendingPathComponent(status.rawValue + ".json")
+            let report = Self.fixture(status: status)
+            try report.write(to: path.path)
+            let restored = try JSONDecoder().decode(ReliabilityReport.self, from: Data(contentsOf: path))
+            #expect(restored.status == status)
+            #expect(restored.processExitCode == 1)
+            #expect(throws: ReliabilityValidationFailure.self) { try restored.validate() }
+        }
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(finalOwners: 1).write(to: nil)
+        }
+    }
+
+    /// Supplies one complete two-day-small fixture with all fixed arm identities.
+    /// - Parameters:
+    ///   - arms: Optional mutated arm set, default all required distinct arms.
+    ///   - weeks: Optional altered virtual week pair.
+    ///   - faults: Optional altered expected-fault row.
+    ///   - finalOwners: Deliberate final owner residue.
+    /// - Returns: Compact internally consistent synthetic report.
+    private static func fixture(arms: [ReliabilityArmReport]? = nil,
+        weeks: [ReliabilityWeekReport]? = nil, faults: [ReliabilityFaultReport]? = nil,
+        checkpoints: [ReliabilityCheckpoint]? = nil,
+        status: ReliabilityStatus = .complete, processExitCode: Int? = nil,
+        durationSeconds: Int? = nil, checkpointSeconds: Double = 1,
+        identity: ReliabilityIdentity? = nil, finalOwners: Int = 0) -> ReliabilityReport {
+        ReliabilityReport(schemaVersion: 1, requestedRounds: durationSeconds == nil ? 4 : nil,
+            requestedDurationSeconds: durationSeconds,
+            seed: 29, status: status,
+            processExitCode: processExitCode ?? (status == .complete ? 0 : 1),
+            arms: arms ?? ReliabilityArmID.allCases.map { arm($0) },
+            weeks: weeks ?? [week(false), week(true)],
+            faults: faults ?? ReliabilityFaultID.allCases.map { ReliabilityFaultReport(id: $0,
+                expected: 1, observed: 1, deliberatelyBlocked: 1,
+                logicalReceipts: 2, eligibleReceipts: 1,
+                terminalConfirmed: 1, terminalRejected: 0, terminalUnsent: 0,
+                terminalExpired: 0, terminalUncertain: 0,
+                firstEligibleProbeSucceeded: true, duplicateEffects: 0,
+                earlySends: 0, expiredSends: 0) },
+            checkpoints: checkpoints ?? [
+                ReliabilityCheckpoint(phase: .start, completedRounds: 0, wallSeconds: 0, peakRSSBytes: 1,
+                    liveRSSBytes: nil, descriptors: nil, threads: nil, activeOwners: 0,
+                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0),
+                ReliabilityCheckpoint(phase: .final, completedRounds: 4,
+                    wallSeconds: checkpointSeconds, peakRSSBytes: 1,
+                    liveRSSBytes: nil, descriptors: nil, threads: nil, activeOwners: 0,
+                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)],
+            finalOwners: finalOwners,
+            identity: identity ?? ReliabilityIdentity(sourceCommit: String(repeating: "a", count: 40),
+                sourceTree: String(repeating: "b", count: 40),
+                lockSHA256: String(repeating: "c", count: 64),
+                executableSHA256: String(repeating: "d", count: 64),
+                compiler: "Swift test fixture", operatingSystem: "offline fixture"))
+    }
+
+    /// Builds the exact four-success arm without retaining event history.
+    /// - Parameters:
+    ///   - id: One required workload identity.
+    ///   - confirmed: Completed eligible work.
+    ///   - duplicateEffects: Extra physical duplicate effects.
+    ///   - progressSequenceEnd: Final run-local sequence, 14 normally.
+    ///   - ownersAfterStop: Retained local work after Stop.
+    ///   - generationEnd: Final observed shard generation.
+    /// - Returns: One fixed finite arm report.
+    private static func arm(_ id: ReliabilityArmID, confirmed: Int = 4,
+        duplicateEffects: Int = 0, progressSequenceEnd: UInt64 = 14,
+        ownersAfterStop: Int = 0, generationEnd: UInt64 = 1,
+        maximumQueue: Int = ReliabilityPolicy.maximumQueue,
+        dailyConfirmed: [Int] = [1, 1, 1, 1, 0, 0, 0],
+        histogramCount: Int = 4) -> ReliabilityArmReport {
+        ReliabilityArmReport(id: id, configuredRounds: 4, eligible: 4, deliberatelyBlocked: 0,
+            confirmed: confirmed, definiteRejection: 0, definitelyUnsent: 0, expired: 0,
+            uncertain: 0, peerSends: id == .continuation ? 12 : 4,
+            sendsPerEligible: id == .continuation ? 3 : 1, duplicateEffects: duplicateEffects,
+            earlySends: 0, expiredSends: 0, firstSuccessOrdinal: 1,
+            lastSuccessOrdinal: 4, firstMissOrdinal: nil, progressSequenceStart: 10,
+            progressSequenceEnd: progressSequenceEnd, generationStart: 1,
+            generationEnd: generationEnd, peakQueue: 1, maximumQueue: maximumQueue,
+            peakMetadata: 8, maximumMetadata: 4_096, dailyConfirmed: dailyConfirmed,
+            latencyByClass: (id == .continuation ? ReliabilityLatencyClass.allCases : [.initial])
+                .map { ReliabilityLatencyReport(kind: $0, distribution: histogram(count: histogramCount)) },
+            postUnblockProbeSucceeded: true, finalShardSucceeded: true, ownersAfterStop: ownersAfterStop)
+    }
+
+    /// Produces one exact fixed-policy bounded population for synthetic reports.
+    /// - Parameter count: Whole-population duration observations.
+    /// - Returns: Immutable full-population histogram with no raw sample retention.
+    private static func histogram(count: Int) -> HistogramSnapshot {
+        let configuration = try! HistogramConfiguration(lowerBoundNanoseconds: 0,
+            upperBoundNanoseconds: ReliabilityPolicy.maximumLatencyNanoseconds,
+            bucketWidthNanoseconds: ReliabilityPolicy.latencyBucketNanoseconds)
+        var value = BoundedHistogram(configuration: configuration)
+        value.record(1_000_000, count: UInt64(count))
+        return value.snapshot()
+    }
+    /// Binds one distinct virtual week with daily progress and complete ACKs.
+    /// - Parameter learned: Whether the server supplied learned rate headers.
+    /// - Returns: Exact independent weekly control.
+    private static func week(_ learned: Bool) -> ReliabilityWeekReport {
+        ReliabilityWeekReport(learnedHeaders: learned, eligibleCommands: 5_040,
+            confirmedCommands: 5_040, scheduledHeartbeats: 20_160,
+            heartbeatACKs: 20_160, dailyConfirmed: Array(repeating: 720, count: 7),
+            finalGeneration: 1, ownersAfterStop: 0)
+    }
+}

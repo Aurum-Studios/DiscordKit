@@ -1,0 +1,414 @@
+// File: Tools/DiscordKitLoadTests/Sources/DiscordKitLoadTests/ReliabilityReport.swift
+// Created by Carson Rau.
+// Copyright (c) 2026 Aurum Studios.
+// https://aurum-studios.com
+
+import DiscordBenchmarkSupport
+import Foundation
+
+/// Immutable local qualification bounds shared by the producer and validator.
+enum ReliabilityPolicy {
+    static let maximumQueue = 8
+    static let maximumMetadata = 4_096
+    static let maximumLatencyNanoseconds: UInt64 = 60_000_000_000
+    static let latencyBucketNanoseconds: UInt64 = 10_000_000
+}
+
+/// Fixed, separately reconciled sustained-progress workloads; the name of one
+/// arm cannot hide a missing header shape, bot major, continuation or shard.
+enum ReliabilityArmID: String, Codable, CaseIterable, Hashable, Sendable {
+    case bucketAndRemaining
+    case bucketOnly
+    case remainingOnly
+    case noHeaders
+    case stableBotRepeated
+    case stableBotDistinct
+    case continuation
+    case aliasMigration
+    case hotPartition
+    case mixedShards
+}
+
+/// Fixed fault schedule rows that cannot be replaced by an aggregate success label.
+enum ReliabilityFaultID: String, Codable, CaseIterable, Hashable, Sendable {
+    case storageHold
+    case handlerHold
+    case rate429
+    case ambiguousWrite
+    case missedACK
+    case reconnect
+    case quiescence
+    case renewedProbe
+}
+
+/// Fixed receipt-to-confirmation populations retained independently by effect family.
+enum ReliabilityLatencyClass: String, Codable, CaseIterable, Hashable, Sendable {
+    case initial
+    case originalEdit
+    case followup
+}
+
+/// Full-population bounded duration evidence for one logical effect family.
+struct ReliabilityLatencyReport: Codable, Sendable {
+    let kind: ReliabilityLatencyClass
+    let distribution: HistogramSnapshot
+}
+
+/// Only a fully joined and reconciled run may qualify a local candidate.
+enum ReliabilityStatus: String, Codable, Equatable, Sendable {
+    case complete, cancelled, failed
+}
+
+/// A complete process exit cannot turn missing or contradictory evidence into success.
+enum ReliabilityValidationFailure: Error, Equatable, Sendable, CustomStringConvertible {
+    case invalidReport(String)
+
+    /// Names only the fixed violated invariant, never a response or interaction.
+    var description: String {
+        switch self {
+        case .invalidReport(let reason): "reliability.\(reason)"
+        }
+    }
+}
+
+/// Complete terminal accounting for one fixed arm, independent of fault work.
+struct ReliabilityArmReport: Codable, Sendable {
+    let id: ReliabilityArmID
+    let configuredRounds: Int
+    let eligible: Int
+    let deliberatelyBlocked: Int
+    let confirmed: Int
+    let definiteRejection: Int
+    let definitelyUnsent: Int
+    let expired: Int
+    let uncertain: Int
+    let peerSends: Int
+    let sendsPerEligible: Int
+    let duplicateEffects: Int
+    let earlySends: Int
+    let expiredSends: Int
+    let firstSuccessOrdinal: Int?
+    let lastSuccessOrdinal: Int?
+    let firstMissOrdinal: Int?
+    let progressSequenceStart: UInt64
+    let progressSequenceEnd: UInt64
+    let generationStart: UInt64
+    let generationEnd: UInt64
+    let peakQueue: Int
+    let maximumQueue: Int
+    let peakMetadata: Int
+    let maximumMetadata: Int
+    let dailyConfirmed: [Int]
+    let latencyByClass: [ReliabilityLatencyReport]
+    let postUnblockProbeSucceeded: Bool
+    let finalShardSucceeded: Bool
+    let ownersAfterStop: Int
+}
+
+/// Virtual week remains separate from the accelerated per-arm churn counts.
+struct ReliabilityWeekReport: Codable, Sendable {
+    let learnedHeaders: Bool
+    let eligibleCommands: Int
+    let confirmedCommands: Int
+    let scheduledHeartbeats: Int
+    let heartbeatACKs: Int
+    let dailyConfirmed: [Int]
+    let finalGeneration: UInt64
+    let ownersAfterStop: Int
+}
+
+/// Scripted negative work has an independent denominator and recovery probe.
+struct ReliabilityFaultReport: Codable, Sendable {
+    let id: ReliabilityFaultID
+    let expected: Int
+    let observed: Int
+    let deliberatelyBlocked: Int
+    let logicalReceipts: Int
+    let eligibleReceipts: Int
+    let terminalConfirmed: Int
+    let terminalRejected: Int
+    let terminalUnsent: Int
+    let terminalExpired: Int
+    let terminalUncertain: Int
+    let firstEligibleProbeSucceeded: Bool
+    let duplicateEffects: Int
+    let earlySends: Int
+    let expiredSends: Int
+}
+
+/// Fixed checkpoint phase; a final-only report cannot prove periodic progress.
+enum ReliabilityCheckpointPhase: String, Codable, Equatable, Sendable {
+    case start, steady, quiescence, recovery, final
+
+    /// Fixed order for one uninterrupted run's bounded resource samples.
+    var rank: Int {
+        switch self {
+        case .start: 0
+        case .steady: 1
+        case .quiescence: 2
+        case .recovery: 3
+        case .final: 4
+        }
+    }
+}
+
+/// One fixed-cardinality resource sample, not a per-command event record.
+struct ReliabilityCheckpoint: Codable, Sendable {
+    let phase: ReliabilityCheckpointPhase
+    let completedRounds: Int
+    let wallSeconds: Double
+    let peakRSSBytes: UInt64
+    let liveRSSBytes: UInt64?
+    let descriptors: Int?
+    let threads: Int?
+    let activeOwners: Int
+    let queued: Int
+    let oldestQueueAgeMilliseconds: Double?
+    let metadataRows: Int
+}
+
+/// Exact local run identity, captured from the executable and committed tree.
+struct ReliabilityIdentity: Codable, Sendable {
+    let sourceCommit: String
+    let sourceTree: String
+    let lockSHA256: String
+    let executableSHA256: String
+    let compiler: String
+    let operatingSystem: String
+}
+
+/// Bounded opt-in report whose validator must reject a hollow exit-zero run.
+struct ReliabilityReport: Codable, Sendable {
+    let schemaVersion: Int
+    let requestedRounds: Int?
+    let requestedDurationSeconds: Int?
+    let seed: UInt64
+    let status: ReliabilityStatus
+    let processExitCode: Int
+    let arms: [ReliabilityArmReport]
+    let weeks: [ReliabilityWeekReport]
+    let faults: [ReliabilityFaultReport]
+    let checkpoints: [ReliabilityCheckpoint]
+    let finalOwners: Int
+    let identity: ReliabilityIdentity
+
+    /// Bounds partial output even when cancellation or failure prevents qualification.
+    /// A failed run may omit arms, but it cannot contain unlimited rows or arbitrary text.
+    /// - Throws: A fixed schema or size violation without claiming workload success.
+    func validateStructure() throws {
+        guard schemaVersion == 1, (requestedRounds == nil) != (requestedDurationSeconds == nil),
+              requestedRounds.map({ (1...1_000_000).contains($0) }) ?? true,
+              requestedDurationSeconds.map({ (1...604_800).contains($0) }) ?? true,
+              (status == .complete) == (processExitCode == 0),
+              arms.count <= ReliabilityArmID.allCases.count, weeks.count <= 2,
+              faults.count <= ReliabilityFaultID.allCases.count, checkpoints.count <= 121,
+              identity.compiler.utf8.count <= 4_096, identity.operatingSystem.utf8.count <= 1_024
+        else { throw ReliabilityValidationFailure.invalidReport("structure") }
+        let encoded = try JSONEncoder().encode(self)
+        guard encoded.count <= 1_048_576 else {
+            throw ReliabilityValidationFailure.invalidReport("reportBytes")
+        }
+    }
+
+    /// Rejects incomplete, inconsistent, stale or resource-retaining local evidence.
+    /// Counters describe one fixed population per arm; intentionally blocked fault
+    /// work is counted separately and never dilutes an eligible denominator.
+    /// - Throws: A fixed field name for the first violated invariant.
+    func validate() throws {
+        try validateStructure()
+        func require(_ condition: @autoclosure () -> Bool, _ reason: String) throws {
+            guard condition() else { throw ReliabilityValidationFailure.invalidReport(reason) }
+        }
+        try require(schemaVersion == 1, "schema")
+        try require(status == .complete && processExitCode == 0, "status")
+        try require((requestedRounds == nil) != (requestedDurationSeconds == nil), "mode")
+        if let requestedRounds { try require((1...1_000_000).contains(requestedRounds), "rounds") }
+        if let requestedDurationSeconds {
+            try require((1...604_800).contains(requestedDurationSeconds), "duration")
+        }
+        let expectedRounds = requestedRounds ?? arms.first?.configuredRounds ?? 0
+        try require(expectedRounds > 0 && expectedRounds <= 1_000_000, "armRounds")
+        if let requestedDurationSeconds {
+            try require(expectedRounds >= max(1, requestedDurationSeconds / 120),
+                "durationEligible")
+        }
+        try require(arms.count == ReliabilityArmID.allCases.count, "armCount")
+        try require(Set(arms.map(\.id)).count == arms.count &&
+            Set(arms.map(\.id)) == Set(ReliabilityArmID.allCases), "armIdentity")
+        for arm in arms {
+            let prefix = "arm.\(arm.id.rawValue)."
+            try require(arm.configuredRounds == expectedRounds && arm.eligible == expectedRounds,
+                prefix + "eligible")
+            try require(arm.deliberatelyBlocked >= 0 && arm.confirmed == arm.eligible &&
+                arm.definiteRejection == 0 && arm.definitelyUnsent == 0 &&
+                arm.expired == 0 && arm.uncertain == 0, prefix + "terminal")
+            try require(arm.sendsPerEligible == (arm.id == .continuation ? 3 : 1),
+                prefix + "sendPolicy")
+            let (expectedSends, overflow) = arm.confirmed.multipliedReportingOverflow(by: arm.sendsPerEligible)
+            try require(!overflow && arm.peerSends == expectedSends, prefix + "peerSends")
+            try require(arm.duplicateEffects == 0 && arm.earlySends == 0 &&
+                arm.expiredSends == 0, prefix + "wireSafety")
+            try require(arm.firstSuccessOrdinal == 1 &&
+                arm.lastSuccessOrdinal == arm.eligible && arm.firstMissOrdinal == nil,
+                prefix + "progressOrdinals")
+            try require(arm.progressSequenceEnd > arm.progressSequenceStart &&
+                arm.progressSequenceEnd - arm.progressSequenceStart >= UInt64(arm.eligible),
+                prefix + "progressSequence")
+            try require(arm.generationStart > 0 && arm.generationEnd == arm.generationStart,
+                prefix + "generation")
+            try require(arm.maximumQueue == ReliabilityPolicy.maximumQueue &&
+                arm.peakQueue >= 0 && arm.peakQueue <= arm.maximumQueue &&
+                arm.maximumMetadata == ReliabilityPolicy.maximumMetadata &&
+                arm.peakMetadata >= 0 && arm.peakMetadata <= arm.maximumMetadata,
+                prefix + "caps")
+            var dayTotal = 0
+            for count in arm.dailyConfirmed {
+                try require(count >= 0, prefix + "dailyProgress")
+                let (next, overflow) = dayTotal.addingReportingOverflow(count)
+                try require(!overflow, prefix + "dailyOverflow")
+                dayTotal = next
+            }
+            try require(arm.dailyConfirmed.count == 7 && dayTotal == arm.confirmed &&
+                (arm.eligible < 7 || arm.dailyConfirmed.allSatisfy { $0 > 0 }) &&
+                (requestedDurationSeconds ?? 0 < 604_800 ||
+                    arm.dailyConfirmed.allSatisfy { $0 > 0 }),
+                prefix + "dailyProgress")
+            let expectedClasses: Set<ReliabilityLatencyClass> = arm.id == .continuation
+                ? Set(ReliabilityLatencyClass.allCases) : [.initial]
+            try require(arm.latencyByClass.count == expectedClasses.count &&
+                Set(arm.latencyByClass.map(\.kind)) == expectedClasses,
+                prefix + "latencyClasses")
+            for latency in arm.latencyByClass {
+                do { try latency.distribution.validate() }
+                catch { throw ReliabilityValidationFailure.invalidReport(prefix + "histogram") }
+                let histogram = latency.distribution
+                try require(histogram.configuration.lowerBoundNanoseconds == 0 &&
+                    histogram.configuration.upperBoundNanoseconds == ReliabilityPolicy.maximumLatencyNanoseconds &&
+                    histogram.configuration.bucketWidthNanoseconds == ReliabilityPolicy.latencyBucketNanoseconds &&
+                    histogram.observedCount == UInt64(arm.confirmed) &&
+                    histogram.droppedCount == 0 && !histogram.counterOverflow &&
+                    histogram.underflowCount == 0 && histogram.overflowCount == 0,
+                    prefix + "latencyPopulation")
+                for percentile: UInt32 in [50, 95] {
+                    guard case .interval = histogram.quantile(percentile) else {
+                        throw ReliabilityValidationFailure.invalidReport(prefix + "latencyQuantile")
+                    }
+                }
+                if arm.confirmed >= 10_000 {
+                    guard case .interval = histogram.quantile(99) else {
+                        throw ReliabilityValidationFailure.invalidReport(prefix + "latencyP99")
+                    }
+                } else {
+                    try require(histogram.quantile(99) == .unavailable(.insufficientTailData),
+                        prefix + "latencyP99Scope")
+                }
+            }
+            try require(arm.postUnblockProbeSucceeded && arm.finalShardSucceeded,
+                prefix + "recovery")
+            try require(arm.ownersAfterStop == 0, prefix + "ownerResidue")
+        }
+        try require(weeks.count == 2 && Set(weeks.map(\.learnedHeaders)).count == 2, "weekPair")
+        for week in weeks {
+            try require(week.eligibleCommands == 5_040 && week.confirmedCommands == 5_040 &&
+                week.scheduledHeartbeats == 20_160 && week.heartbeatACKs == 20_160 &&
+                week.dailyConfirmed == Array(repeating: 720, count: 7) &&
+                week.finalGeneration == 1 && week.ownersAfterStop == 0,
+                week.learnedHeaders ? "week.learned" : "week.headerFree")
+        }
+        try require(faults.count == ReliabilityFaultID.allCases.count &&
+            Set(faults.map(\.id)).count == faults.count &&
+            Set(faults.map(\.id)) == Set(ReliabilityFaultID.allCases), "faultIdentity")
+        for fault in faults {
+            var terminalTotal = 0
+            for count in [fault.terminalConfirmed, fault.terminalRejected,
+                fault.terminalUnsent, fault.terminalExpired, fault.terminalUncertain] {
+                try require(count >= 0, "faultTerminal")
+                let (next, overflow) = terminalTotal.addingReportingOverflow(count)
+                try require(!overflow, "faultTerminalOverflow")
+                terminalTotal = next
+            }
+            try require(fault.expected == 1 && fault.observed == fault.expected &&
+                fault.deliberatelyBlocked == 1 && fault.logicalReceipts == 2 &&
+                fault.eligibleReceipts == 1 && terminalTotal == fault.eligibleReceipts &&
+                fault.terminalConfirmed == 1 && fault.terminalRejected == 0 &&
+                fault.terminalUnsent == 0 && fault.terminalExpired == 0 &&
+                fault.terminalUncertain == 0 && fault.firstEligibleProbeSucceeded &&
+                fault.duplicateEffects == 0 && fault.earlySends == 0 &&
+                fault.expiredSends == 0, "fault.\(fault.id)")
+        }
+        try require((2...121).contains(checkpoints.count), "checkpointCount")
+        try require(checkpoints.first?.phase == .start && checkpoints.last?.phase == .final &&
+            checkpoints.first?.completedRounds == 0 &&
+            checkpoints.first?.wallSeconds == 0, "checkpointStart")
+        try require(checkpoints.last?.completedRounds == expectedRounds &&
+            (checkpoints.last?.wallSeconds ?? 0) > 0 &&
+            checkpoints.last?.activeOwners == 0, "checkpointEnd")
+        if let requestedDurationSeconds {
+            try require((checkpoints.last?.wallSeconds ?? 0) >= Double(requestedDurationSeconds),
+                "wallDuration")
+        }
+        if expectedRounds >= 8 {
+            try require(checkpoints.count >= 9 && checkpoints.contains { $0.phase == .steady } &&
+                checkpoints.contains { $0.phase == .quiescence } &&
+                checkpoints.contains { $0.phase == .recovery }, "periodicCheckpoints")
+        }
+        for (index, checkpoint) in checkpoints.enumerated() {
+            try require(checkpoint.completedRounds >= 0 &&
+                checkpoint.completedRounds <= expectedRounds &&
+                checkpoint.wallSeconds.isFinite && checkpoint.wallSeconds >= 0 &&
+                checkpoint.peakRSSBytes > 0 && checkpoint.activeOwners >= 0 &&
+                checkpoint.queued >= 0 && checkpoint.metadataRows >= 0 &&
+                (checkpoint.liveRSSBytes.map { $0 > 0 && $0 <= checkpoint.peakRSSBytes } ?? true) &&
+                (checkpoint.descriptors.map { $0 >= 0 } ?? true) &&
+                (checkpoint.threads.map { $0 >= 0 } ?? true) &&
+                (checkpoint.oldestQueueAgeMilliseconds.map { $0.isFinite && $0 >= 0 } ?? true),
+                "checkpoint.\(index)")
+            if index > 0 {
+                let prior = checkpoints[index - 1]
+                try require(checkpoint.completedRounds >= prior.completedRounds &&
+                    checkpoint.wallSeconds >= prior.wallSeconds &&
+                    checkpoint.peakRSSBytes >= prior.peakRSSBytes &&
+                    checkpoint.phase.rank >= prior.phase.rank,
+                    "checkpointOrder")
+                if expectedRounds >= 8 {
+                    let maximumGap = (expectedRounds + 7) / 8
+                    try require(checkpoint.completedRounds - prior.completedRounds <= maximumGap,
+                        "checkpointInterval")
+                }
+            }
+        }
+        try require(finalOwners == 0, "finalOwners")
+        func isHex(_ value: String, count: Int) -> Bool {
+            value.utf8.count == count && value.utf8.allSatisfy {
+                (48...57).contains($0) || (97...102).contains($0)
+            }
+        }
+        try require(isHex(identity.sourceCommit, count: 40) &&
+            isHex(identity.sourceTree, count: 40) &&
+            isHex(identity.lockSHA256, count: 64) &&
+            isHex(identity.executableSHA256, count: 64) &&
+            !identity.compiler.isEmpty && !identity.operatingSystem.isEmpty, "identity")
+    }
+
+    /// Atomically writes one structurally valid bounded report, or no file when nil.
+    /// Complete success must qualify even with no path; failed/cancelled terminal
+    /// reports remain retainable without claiming a passing workload.
+    /// - Parameter path: Optional caller-owned destination; a blank or very long path fails closed.
+    /// - Throws: Validation, path, serialization or atomic filesystem errors.
+    func write(to path: String?) throws {
+        try validateStructure()
+        if status == .complete { try validate() }
+        guard let path else { return }
+        guard !path.isEmpty, path.utf8.count <= 1_024 else {
+            throw ReliabilityValidationFailure.invalidReport("reportPath")
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var bytes = try encoder.encode(self)
+        bytes.append(10)
+        guard bytes.count <= 1_048_576 else {
+            throw ReliabilityValidationFailure.invalidReport("reportBytes")
+        }
+        try bytes.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+}
