@@ -204,6 +204,7 @@ struct ReliabilityRunner: Sendable {
                 weekProfile: true, commandsPerDay: commandsPerDay)
         }
         let eligible = days * commandsPerDay
+        let expectedDaily = (0..<7).map { $0 < days ? commandsPerDay : 0 }
         guard result.arm.confirmed == eligible,
               result.arm.peerSends == eligible,
               result.arm.firstSuccessOrdinal == 1,
@@ -211,7 +212,7 @@ struct ReliabilityRunner: Sendable {
               result.arm.firstMissOrdinal == nil,
               result.heartbeats == eligible * 4,
               result.acknowledgements == eligible * 4,
-              result.arm.dailyConfirmed == (0..<7).map { $0 < days ? commandsPerDay : 0 },
+              result.arm.dailyConfirmed == expectedDaily,
               result.arm.generationStart == 1, result.arm.generationEnd == 1,
               result.arm.ownersAfterStop == 0 else {
             throw LoadFailure.unexpectedResponse
