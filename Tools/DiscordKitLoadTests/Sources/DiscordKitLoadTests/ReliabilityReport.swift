@@ -4,6 +4,7 @@
 // https://aurum-studios.com
 
 import DiscordBenchmarkSupport
+import Crypto
 import Foundation
 
 /// Immutable local qualification bounds shared by the producer and validator.
@@ -168,13 +169,80 @@ struct ReliabilityCheckpoint: Codable, Sendable {
 }
 
 /// Exact local run identity, captured from the executable and committed tree.
-struct ReliabilityIdentity: Codable, Sendable {
+struct ReliabilityIdentity: Codable, Equatable, Sendable {
     let sourceCommit: String
     let sourceTree: String
     let lockSHA256: String
     let executableSHA256: String
     let compiler: String
     let operatingSystem: String
+
+    /// Captures the actual clean source tree, pinned executable dependency graph
+    /// and running binary before or after the joined workload. Callers compare
+    /// both captures; a moved binary, dirty source or changed pin fails closed.
+    /// - Returns: Exact local commit/tree, SHA-256 digests and host toolchain.
+    /// - Throws: Missing Git, dirty source, unreadable executable or lockfile.
+    static func capture() throws -> Self {
+        let root = LoadPaths.packageDirectory.deletingLastPathComponent().deletingLastPathComponent()
+        guard try git(["status", "--porcelain", "--untracked-files=all"], root: root).isEmpty else {
+            throw ReliabilityValidationFailure.invalidReport("dirtySource")
+        }
+        guard let executable = CommandLine.arguments.first, !executable.isEmpty else {
+            throw ReliabilityValidationFailure.invalidReport("executablePath")
+        }
+        return Self(sourceCommit: try git(["rev-parse", "HEAD"], root: root),
+            sourceTree: try git(["rev-parse", "HEAD^{tree}"], root: root),
+            lockSHA256: try sha256(LoadPaths.packageDirectory.appendingPathComponent("Package.resolved")),
+            executableSHA256: try sha256(URL(fileURLWithPath: executable).resolvingSymlinksInPath()),
+            compiler: try command("/usr/bin/swift", ["--version"]),
+            operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString)
+    }
+
+    /// Runs a fixed read-only Git query inside the selected repository.
+    /// - Parameters:
+    ///   - arguments: Literal Git arguments supplied by this source, never user input.
+    ///   - root: Exact local source checkout.
+    /// - Returns: Bounded trimmed output, including empty clean status.
+    /// - Throws: Process failure or oversized output.
+    private static func git(_ arguments: [String], root: URL) throws -> String {
+        try command("/usr/bin/git", ["-C", root.path] + arguments)
+    }
+
+    /// Reads one local identity command without invoking a shell or network.
+    /// - Parameters:
+    ///   - executable: Exact installed Git or Swift binary.
+    ///   - arguments: Fixed read-only arguments.
+    /// - Returns: Trimmed UTF-8 output, at most 4 KiB.
+    /// - Throws: Launch, exit, encoding or output-bound failure.
+    private static func command(_ executable: String, _ arguments: [String]) throws -> String {
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, data.count <= 4_096,
+              let value = String(data: data, encoding: .utf8) else {
+            throw ReliabilityValidationFailure.invalidReport("localIdentityCommand")
+        }
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Hashes a local source pin or executable in fixed-size chunks.
+    /// - Parameter url: Existing local file selected before the run.
+    /// - Returns: Lowercase SHA-256 without retaining the complete binary.
+    /// - Throws: Missing file or read failure.
+    private static func sha256(_ url: URL) throws -> String {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hasher = SHA256()
+        while let chunk = try file.read(upToCount: 1_048_576), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 /// Bounded opt-in report whose validator must reject a hollow exit-zero run.
