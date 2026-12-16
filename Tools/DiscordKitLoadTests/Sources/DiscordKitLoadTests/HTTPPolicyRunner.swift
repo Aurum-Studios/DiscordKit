@@ -254,6 +254,10 @@ struct HTTPPolicyRunner: Sendable {
         } catch is CancellationError { kind = .cancelled }
         catch RateLimitFailure.queueFull { kind = .refused }
         catch HTTPReadFailure.capacityExceeded { kind = .refused }
+        // This read-only fixture has a 10-second caller deadline and a 60-second
+        // reservation lifetime. An expired reservation is the local terminal
+        // refusal of a pregranted operation after shared 429 evidence changes.
+        catch RateLimitFailure.reservationExpired { kind = .refused }
         catch { kind = .failure }
         let state = await coordinator.snapshot()
         let cached = await cache.snapshot()

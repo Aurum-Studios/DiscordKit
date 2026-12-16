@@ -32,6 +32,10 @@ EOF and closes the transport before reporting. HTTP and Gateway policy scenarios
 use finite offline scripts with no sockets or credentials. Cache and soak scenarios
 exercise fixed-size cache and broadcast recovery workloads locally on macOS 15 or newer.
 The executable sends SwiftLog diagnostics to stderr and writes one JSON report to stdout.
+Native local peers have a two-second cooperative shutdown bound, followed by a
+one-second force-stop bound only for a verified still-live child. A forced exit,
+nonzero exit or missing final socket metrics fails the native receipt; scripted
+adapters have no peer receipt. No unbounded Foundation process wait is used.
 
 ## LOCAL-2 reliability qualification
 
@@ -401,6 +405,11 @@ latencies, request savings, retry responses, per-identity success extrema and
 sampled queue/cache/metadata/active peaks. Configured caps and deterministic root
 tests establish hard bounds; sampling may miss a transient peak. Every run closes
 coalesced work, the coordinator and cached entries before reporting cleanup.
+An overlapping final 429 can revoke a pregranted operation before its first write;
+the scripted harness counts its `reservationExpired` outcome as a refusal, never a
+success or an unexplained failure. The normal baseline recorder still rejects
+any refusal, so a passing harness test with refusals does not qualify the p99
+or an all-success baseline.
 These local measurements do not qualify Discord quota throughput, distributed
 fairness, simultaneous user connections or a 30-minute soak.
 
@@ -811,6 +820,9 @@ separate [authoring tool](../DiscordDSLBenchmarks/README.md).
 The `voice-timing` command exercises real manager/session control ownership with
 finite injected credentials, WebSocket, discovery and E2EE fixtures. Installation,
 secure readiness and the primary joined lifecycle retain separate populations.
+The next socket read observes ingress only; readiness is timed after the separate
+control worker publishes the ready phase and authorized media pipeline. Initial
+and resumed readiness observations have a cancellation-aware two-second bound.
 Runtime heartbeat/retry deadlines use an explicitly advanced fixture clock;
 elapsed measurements use real `ContinuousClock`. This measures local orchestration,
 not network RTT, real DAVE acceptance, live Discord or device delivery.

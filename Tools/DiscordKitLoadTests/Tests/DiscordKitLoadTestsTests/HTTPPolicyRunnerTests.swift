@@ -42,7 +42,7 @@ struct HTTPPolicyRunnerTests {
         }
     }
 
-    /// A finite request mix retries explicit rejections, reduces wire work and releases every injected owner.
+    /// A finite mix counts pregranted work revoked by shared 429 evidence as refusals and joins every owner.
     /// Artificial wire latency is disabled; assertions cover counts and bounds, not timing or throughput.
     @Test func mixedWorkloadAndCleanup() async throws {
         let profile = try fixture(overrides: ["requests": 100, "maximumLatencySamples": 3])
@@ -51,16 +51,15 @@ struct HTTPPolicyRunnerTests {
         #expect(report.scenario == "offlineHTTPPolicy")
         #expect(report.offeredRequests == 100)
         #expect(statistics.metrics().reduce(UInt64(0)) { $0 + $1.distribution.observedCount } == 100)
-        #expect(report.successfulRequests == 100)
+        #expect(report.successfulRequests + report.refusedRequests == 100)
         #expect(report.failedRequests == 0)
-        #expect(report.refusedRequests == 0)
         #expect(report.cancelledRequests == 0)
         #expect(report.retryResponses == 10)
         #expect(report.cacheWireExchanges == profile.botIdentities)
         #expect(report.coalescedStormWireExchanges <= 30)
         #expect(report.avoidedExchanges >= 38)
-        #expect(report.minimumIdentitySuccesses == 50)
-        #expect(report.maximumIdentitySuccesses == 50)
+        #expect(report.minimumIdentitySuccesses + report.maximumIdentitySuccesses == report.successfulRequests)
+        #expect(report.maximumIdentitySuccesses <= 50)
         #expect(report.latency.sampleCount == 3)
         #expect(report.sampledResourceBudgetsMet)
         #expect(report.activeAfterShutdown == 0)

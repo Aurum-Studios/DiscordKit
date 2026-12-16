@@ -7,6 +7,11 @@ import DiscordBenchmarkSupport
 import DiscordLogging
 import DiscordNIOTransport
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Repository-relative package location; source checkout is required for local peers/profiles.
 enum LoadPaths {
@@ -148,19 +153,46 @@ struct LocalPeer {
             else { throw LoadFailure.peerStartup }
             return Self(process: process, output: pipe.fileHandleForReading, url: url)
         } catch {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
+            _ = terminateAndJoin(process)
             throw error
         }
     }
 
-    /// Terminates/reaps the peer and reads its final physical-socket counter snapshot.
-    /// The synchronous process wait runs outside measured I/O. Call after client
-    /// cleanup; a repeated stop performs no additional cleanup and may return nil.
-    /// - Returns: Peer aggregate counts, or nil after failed/previously consumed output.
-    func stop() -> PeerConnectionMetrics? {
+    /// Sends one peer shutdown signal and observes termination within a finite deadline.
+    /// - Parameter process: Exact task-owned Python process already launched by this harness.
+    /// - Returns: True only after Foundation observes a normal zero-status exit.
+    /// A two-second monotonic bound exceeds the peer's one-second SIGTERM cleanup bound.
+    /// A verified still-live direct child is force-stopped within one further second,
+    /// returning false so forced cleanup never becomes a qualifying peer receipt.
+    static func terminateAndJoin(_ process: Process) -> Bool {
         if process.isRunning { process.terminate() }
-        process.waitUntilExit()
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(2))
+        while process.isRunning && clock.now < deadline {
+            _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+        }
+        if process.isRunning {
+            // Foundation owns reaping on both platforms. Never race its
+            // manager with a second waitpid for this still-running Process.
+            let identifier = process.processIdentifier
+            let signalled = kill(identifier, SIGKILL) == 0
+            let forcedDeadline = clock.now.advanced(by: .seconds(1))
+            while signalled && process.isRunning && clock.now < forcedDeadline {
+                _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+            }
+            if !signalled || process.isRunning {
+                DiscordLog.makeLogger("load.peer").error("Owned peer cleanup not confirmed", metadata: [
+                    "dk.event": "load.peer.cleanup_unconfirmed", "dk.pid": .stringConvertible(identifier)])
+            }
+            return false
+        }
+        return process.terminationReason == .exit && process.terminationStatus == 0
+    }
+
+    /// Terminates/reaps the peer and reads its final physical-socket counter snapshot.
+    /// Call after client cleanup; a repeated stop performs no additional cleanup.
+    /// - Returns: Peer aggregate counts, or nil after a missing, nonzero, timed-out or consumed receipt.
+    func stop() -> PeerConnectionMetrics? {
+        guard Self.terminateAndJoin(process) else { return nil }
         return try? JSONDecoder().decode(PeerConnectionMetrics.self, from: output.availableData)
     }
 }
@@ -360,7 +392,7 @@ enum LoadCommand {
                 }, statistics: statistics)
             await transport.close()
             let counts = await transport.connectionCounts()
-            guard let peerConnections = peer.stop() else { throw LoadFailure.peerStartup }
+            guard let peerConnections = peer.stop() else { throw LoadFailure.peerCleanup }
             try await emit(measurement: measurement, active: counts.active, idle: counts.idle,
                            peerConnections: peerConnections, settleSeconds: options.settleSeconds, statistics: statistics,
                      extraNotes: options.withoutDeadline ? ["Explicit diagnostic: per-request deadlines disabled."] : [])

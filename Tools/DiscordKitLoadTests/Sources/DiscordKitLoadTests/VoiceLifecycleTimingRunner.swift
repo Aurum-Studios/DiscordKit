@@ -394,16 +394,31 @@ private actor VoiceLifecycleManaged: VoiceManagedSession {
     }
     /// Awaits idempotent real-session disposal; the manager separately joins its run task.
     func stop() async { await owner.stop() }
-    /// Fences the control read after Description and verifies both ready phase and media availability.
+    /// Observes completed owner readiness and media authorization within a finite deadline.
+    /// - Returns: Monotonic instant after the first authorized ready phase is published.
+    /// - Throws: Cancellation, terminal closure or a two-second scripted-readiness deadline.
     func waitForReady() async throws -> ContinuousClock.Instant {
         try await started.wait()
-        try await first.waitForRead(4)
-        let ready = ContinuousClock().now
-        guard await owner.snapshot().phase == .ready, await owner.mediaPipeline() != nil, let runStart else {
-            throw LoadFailure.unexpectedResponse
-        }
+        let ready = try await observeReady(reconnectAttempts: 0)
+        guard let runStart else { throw LoadFailure.unexpectedResponse }
         statistics.record(runStart.duration(to: ready), workload: .voiceHandshake, outcome: .success)
         return ready
+    }
+    /// Waits for the separate control worker to publish an authorized session generation.
+    /// - Parameter reconnectAttempts: Expected completed connection generation, zero initially.
+    /// - Returns: Monotonic observation time after both ready phase and media pipeline are visible.
+    /// - Throws: Cancellation, terminal closure or a two-second scripted-readiness deadline.
+    /// Sleeping between observations bounds scheduler work while the parent joins its owned session.
+    private func observeReady(reconnectAttempts: Int) async throws -> ContinuousClock.Instant {
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(2))
+        while true {
+            try Task.checkCancellation()
+            let snapshot = await owner.snapshot()
+            if snapshot.phase == .ready, snapshot.reconnectAttempts == reconnectAttempts,
+               await owner.mediaPipeline() != nil { return clock.now }
+            if snapshot.phase == .closed || clock.now >= deadline { throw LoadFailure.unexpectedResponse }
+            try await Task.sleep(for: .microseconds(100))
+        }
     }
     /// Releases one admitted virtual heartbeat, observes exact-nonce ACK processing and parks its next timer.
     func observeHeartbeat(_ statistics: RunStatistics) async throws {
@@ -418,15 +433,15 @@ private actor VoiceLifecycleManaged: VoiceManagedSession {
         statistics.record(began.duration(to: ended), workload: .voiceHeartbeat, outcome: .success)
     }
     /// Injects resumable EOF, releases an admitted retry timer and verifies resumed secure readiness.
+    /// - Parameter statistics: Independent successful reconnect timing collector.
+    /// - Throws: Cancellation, terminal closure, missing resumed readiness or invalid joined resources.
     func resume(_ statistics: RunStatistics) async throws {
         let began = ContinuousClock().now
         await first.disconnect(4015)
         try await runtimeClock.retry.wait()
         await runtimeClock.advance(by: .nanoseconds(1))
-        try await second.waitForRead(3)
-        let ended = ContinuousClock().now
-        guard await owner.snapshot().phase == .ready, await owner.snapshot().reconnectAttempts == 1,
-              await connector.count() == 2, await udp.receipt().owners == 1 else { throw LoadFailure.unexpectedResponse }
+        let ended = try await observeReady(reconnectAttempts: 1)
+        guard await connector.count() == 2, await udp.receipt().owners == 1 else { throw LoadFailure.unexpectedResponse }
         resumed = true
         statistics.record(began.duration(to: ended), workload: .voiceReconnect, outcome: .success)
     }
@@ -441,12 +456,10 @@ private actor VoiceLifecycleManaged: VoiceManagedSession {
     func waitForTerminal() async throws -> VoiceSessionFailure? { try await finished.wait(); return terminalFailure }
 }
 
-/// In-memory complete-message peer with an explicit next-read fence after reducer processing.
+/// In-memory complete-message peer with bounded ACK observation and joined read cancellation.
 private actor VoiceLifecycleSocket: WebSocketSessionConnection {
     private var incoming: [WebSocketMessage]
     private var waiter: CheckedContinuation<WebSocketMessage?, any Error>?
-    private var reads = 0
-    private var readGates: [Int: VoiceLifecycleGate] = [:]
     private var ackDelivered = false
     private var processedACKs = 0
     private var ackGates: [Int: VoiceLifecycleGate] = [:]
@@ -475,11 +488,9 @@ private actor VoiceLifecycleSocket: WebSocketSessionConnection {
     func receive<C: Clock>(context: TransportContext<C>) async throws -> WebSocketMessage? where C.Duration == Duration {
         try await context.run { try await self.read() }
     }
-    /// Delivers a finite control or suspends one reader, opening next-read reducer fences.
+    /// Delivers a finite control or suspends one cancellation-aware reader.
     private func read() async throws -> WebSocketMessage? {
         try Task.checkCancellation()
-        reads += 1
-        await readGates.removeValue(forKey: reads)?.open()
         if ackDelivered {
             ackDelivered = false; processedACKs += 1
             await ackGates.removeValue(forKey: processedACKs)?.open()
@@ -508,12 +519,6 @@ private actor VoiceLifecycleSocket: WebSocketSessionConnection {
     func closeForReconnect() async { close() }
     /// Returns only the finite synthetic close code used by the production retry policy.
     func peerCloseCode() -> Int? { code }
-    /// Waits for a known receive-call count, proving preceding controls completed reduction.
-    func waitForRead(_ count: Int) async throws {
-        if reads >= count { return }
-        let gate = readGates[count] ?? VoiceLifecycleGate(); readGates[count] = gate
-        try await gate.wait()
-    }
     /// Reserves an observation gate for the next ACK processed after this caller boundary.
     func nextACKGate() -> VoiceLifecycleGate {
         let target = processedACKs + 1
@@ -525,7 +530,6 @@ private actor VoiceLifecycleSocket: WebSocketSessionConnection {
     /// Reads acquired-resource, continuation, acknowledged-heartbeat and Speaking counters.
     func receipt() async -> (owners: Int, waiters: Int, acks: Int, speaking: Int) {
         var count = waiter == nil ? 0 : 1
-        for gate in readGates.values { count += await gate.count() }
         for gate in ackGates.values { count += await gate.count() }
         return (opened && !closed ? 1 : 0, count, heartbeatACKs, speaking)
     }

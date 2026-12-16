@@ -389,7 +389,7 @@ struct TransportTimingNativeSuite {
     ///   - maxWarmupDuration: Warmup window, at most sixty seconds; zero requires no warmup requests.
     ///   - maxMeasuredDuration: Measured admission window, positive and at most 3600 seconds (soak).
     /// - Returns: Corrected measurements plus joined adapter and peer shutdown evidence.
-    /// - Throws: Invalid dimensions, unsupported capability, peer startup or transport setup errors.
+    /// - Throws: Invalid dimensions, unsupported capability, peer startup/cleanup or transport setup errors.
     func run(adapter: TransportTimingAdapter, scenario: TransportTimingCase, requests: Int,
         concurrency: Int, warmupRequests: Int = 1, connectionMode: TransportConnectionMode = .warm,
         tls: Bool = false, maxWarmupDuration: Duration = .seconds(1),
@@ -428,9 +428,14 @@ struct TransportTimingNativeSuite {
             measurement.tls = tls
             measurement.warmupRequests = actualWarmupRequests
             measurement.warmupNanoseconds = warmupNanoseconds
+            let peerConnections: PeerConnectionMetrics?
+            if let peer {
+                guard let observed = peer.stop() else { throw LoadFailure.peerCleanup }
+                peerConnections = observed
+            } else { peerConnections = nil }
             measurement.cleanup = TransportTimingCleanup(ownedAdaptersClosed: true,
                 poolActiveAfterShutdown: receipt?.active, poolIdleAfterShutdown: receipt?.idle,
-                peerConnections: peer?.stop(), note: adapter == .foundation
+                peerConnections: peerConnections, note: adapter == .foundation
                     ? "Foundation close awaited; private socket/buffer counts unavailable."
                     : "All owned adapters closed and joined; NIO public pool counts sampled only afterward.")
             return measurement
@@ -656,8 +661,7 @@ private struct TimingLocalPeer {
             }
             return Self(peer: LocalPeer(process: process, output: pipe.fileHandleForReading, url: url))
         } catch {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
+            _ = LocalPeer.terminateAndJoin(process)
             throw error
         }
     }

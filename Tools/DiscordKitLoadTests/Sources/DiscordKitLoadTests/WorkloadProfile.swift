@@ -98,5 +98,7 @@ enum LoadFailure: Error, Equatable, Sendable {
     case unsupportedScenario
     case unexpectedResponse
     case peerStartup
+    /// An owned local peer failed to exit normally or omitted its final socket metrics.
+    case peerCleanup
     case unsupportedHost
 }
