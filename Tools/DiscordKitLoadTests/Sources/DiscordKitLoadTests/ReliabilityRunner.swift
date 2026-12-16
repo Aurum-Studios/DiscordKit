@@ -64,15 +64,16 @@ struct ReliabilityRunner: Sendable {
         }
         let identity = try identityProvider(durationSeconds != nil)
         var terminal: ReliabilityStatus = .failed
+        var measuredOwners: Int?
         do {
-            _ = try await probeOnce()
+            measuredOwners = try await probeOnce().retainedOwners
             if try identityProvider(durationSeconds != nil) == identity { terminal = .failed }
         } catch is CancellationError { terminal = .cancelled }
         catch { terminal = .failed }
         return ReliabilityReport(schemaVersion: 1, requestedRounds: rounds,
             requestedDurationSeconds: durationSeconds, seed: seed, status: terminal,
             processExitCode: 1, arms: [], weeks: [], faults: [], checkpoints: [],
-            finalOwners: 0, identity: identity)
+            finalOwners: measuredOwners, identity: identity)
     }
 
     /// Drives an actual one-command client, shard, lease, private BotDSL route and typed REST callback.

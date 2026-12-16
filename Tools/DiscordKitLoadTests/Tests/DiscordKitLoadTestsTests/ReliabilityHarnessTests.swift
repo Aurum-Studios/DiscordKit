@@ -57,6 +57,23 @@ struct ReliabilityHarnessTests {
         #expect(result.retainedOwners == 1)
     }
 
+    /// An admitted but unfinished schedule reports a measured zero only after the probe joins.
+    /// - Throws: A false complete status or structurally invalid partial evidence.
+    @Test func partialRunRetainsMeasuredOwnerEvidence() async throws {
+        let identity = ReliabilityIdentity(sourceCommit: String(repeating: "a", count: 40),
+            sourceTree: String(repeating: "b", count: 40),
+            lockSHA256: String(repeating: "c", count: 64),
+            executableSHA256: String(repeating: "d", count: 64),
+            compiler: "/usr/bin/swift\nSwift fixture", operatingSystem: "offline fixture")
+        let report = try await ReliabilityRunner(identityProvider: { _ in identity })
+            .run(rounds: 1, durationSeconds: nil)
+        #expect(report.status == .failed)
+        #expect(report.processExitCode != 0)
+        #expect(report.finalOwners == 0)
+        try report.validateStructure()
+        #expect(throws: ReliabilityValidationFailure.self) { try report.validate() }
+    }
+
     /// Cancellation before or after one waiter registers leaves no retained completion owner.
     /// - Throws: A missing cancellation or a duplicate/parked waiter after completion.
     @Test func ordinalWaiterCancellationJoins() async throws {
