@@ -81,6 +81,23 @@ def artifacts(build):
             for rule in item.findall(".//artifact")]
 
 
+def same_chain_artifact(build, source, fragment):
+    """Select one exact source rule and require TeamCity's same-chain revision."""
+    matches = [item for item in build.findall(".//artifact-dependencies/dependency")
+               if item.get("sourceBuildTypeId") == source and
+               any(fragment in (part.get("sourcePath") or "")
+                       for part in item.findall(".//artifact"))]
+    require(len(matches) == 1, "missing same-chain artifact: " + fragment)
+    rules = matches[0].findall("revisionRule")
+    require(len(rules) == 1 and rules[0].get("name") == "sameChain" and
+            rules[0].get("revision") == "latest.sameChain",
+            "artifact can select a foreign build: " + fragment)
+    paths = matches[0].findall("artifact")
+    require(len(paths) == 1 and isinstance(paths[0].get("sourcePath"), str),
+            "malformed artifact rule: " + fragment)
+    return paths[0].get("sourcePath")
+
+
 def dependencies(build):
     """Return the exact selected snapshot dependency configuration IDs."""
     return [item.get("sourceBuildTypeId") for item in build.findall(".//dependencies/depend-on")]
@@ -122,6 +139,13 @@ def validate_generated(builds, prefix):
         (id_of("MacTestRoot01"), "+:api-compatibility/** => .build/teamcity/in/api-compatibility"),
     }
     require(required_artifacts.issubset(cert_artifacts), "missing API decision handoff")
+    same_chain_artifact(cert, id_of("MacTestRoot01"), "api-compatibility/**")
+    same_chain_artifact(cert, id_of("MacBuildPrevious"), "previous-release/**")
+    docc = same_chain_artifact(cert, id_of("CandidateExports"),
+                               "DiscordKitLibrary-doccarchive-tar-gz-parts")
+    require("+:MacDocumentation/DiscordKitLibrary-doccarchive-tar-gz-parts/* => "
+            ".build/teamcity/in/DiscordKitLibrary-doccarchive-tar-gz-parts" in
+            docc.splitlines(), "DocC archive comes from another export job")
     command = script(cert, "teamcity_gate.py certify")
     matches = re.findall(r"^python3 Tools/ci/teamcity_gate\.py certify ([^\n]+)$", command,
                          flags=re.MULTILINE)
@@ -134,9 +158,10 @@ def validate_generated(builds, prefix):
     selected = matches[0].split()
     require(len(selected) == len(expected) and set(selected) == expected,
             "wrong certification job selection")
-    require(any(source == id_of("MacBuildPrevious") and
-                "previous-release/** => .build/teamcity/in/previous-release" in rule
-                for source, rule in artifacts(test_core)), "missing TestCore previous producer")
+    require("+:previous-release/** => .build/teamcity/in/previous-release" in
+            same_chain_artifact(test_core, id_of("MacBuildPrevious"),
+                                "previous-release/**").splitlines(),
+            "missing TestCore previous producer")
     core_params = named_values(test_core, ".//parameters/param", "name", "value")
     require(core_params.get("env.DISCORDKIT_PREVIOUS_BUILD_ID") ==
             f"%dep.{id_of('MacBuildPrevious')}.discordkit.build.id%" and
@@ -170,7 +195,12 @@ def validate_generated(builds, prefix):
                     "api-compatibility/** => .build/teamcity/in/certification/api-compatibility" in rule and
                     "previous-release/** => .build/teamcity/in/certification/previous-release" in rule
                     for _, rule in artifacts(build)) and
-                command_name in script(build, command_name),
+                ("python3 Tools/ci/github_release.py " +
+                 ("prepare" if name == "PrepareRelease" else "publish")
+                 + ' --version "$RELEASE_VERSION" --output '
+                 + (".build/teamcity/out/release" if name == "PrepareRelease" else
+                    ".build/teamcity/in/release")) in
+                    script(build, command_name).splitlines(),
                 "incorrect release dependency or artifact: " + name)
     prepare_params = named_values(prepare, ".//parameters/param", "name", "value")
     publish_params = named_values(publish, ".//parameters/param", "name", "value")
@@ -200,6 +230,7 @@ def validate_generated(builds, prefix):
             "missing scoped GitHub App token")
     scoped = named_values(token[0], ".//param", "name", "value")
     require(scoped.get("buildScopedTokensConnection") == CONNECTION and
+            scoped.get("buildScopedTokenVariableName") == "env.GH_TOKEN" and
             scoped.get("buildScopedTokensRepositories") == "DiscordKit",
             "wrong release connection or repository")
     require(any(item.get("name") == "teamcity.agent.name" and item.get("value") == AGENT
@@ -296,6 +327,26 @@ class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
             require(len(matches) == 1, "missing artifact mutation target")
             parent.remove(matches[0])
 
+        def artifact_dependency(build, source, fragment):
+            """Find one selected artifact rule for an isolated attribute mutation."""
+            matches = [item for item in build.findall(".//artifact-dependencies/dependency")
+                       if item.get("sourceBuildTypeId") == self.prefix + "_" + source
+                       and any(fragment in (part.get("sourcePath") or "")
+                               for part in item.findall(".//artifact"))]
+            require(len(matches) == 1, "missing artifact mutation target")
+            return matches[0]
+
+        def change_release_version_script(build, action):
+            """Replace only the selected runner's version argument."""
+            candidates = [item for item in build.findall(".//build-runners/runner/parameters/param")
+                          if item.get("name") == "script.content" and
+                          f"github_release.py {action}" in (item.text or "")]
+            require(len(candidates) == 1, "missing release command mutation target")
+            command = candidates[0]
+            old = '--version "$RELEASE_VERSION"'
+            require((command.text or "").count(old) == 1, "missing version argument")
+            command.text = command.text.replace(old, '--version "2.0.0"')
+
         def remove_feature(build, feature):
             """Delete one named generated approval or token feature."""
             parent = build.find(".//build-extensions")
@@ -321,8 +372,22 @@ class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
                 ".//options/option", "allowPersonalBuildTriggering", "value", "true")),
             ("missing API artifact", lambda b: remove_artifact(
                 b["Certification"], "MacTestRoot01", "api-compatibility/**")),
+            ("API artifact loses same chain", lambda b: artifact_dependency(
+                b["Certification"], "MacTestRoot01", "api-compatibility/**")
+                .find("revisionRule").set("name", "latestSuccessful")),
+            ("DocC artifact loses same chain", lambda b: artifact_dependency(
+                b["Certification"], "CandidateExports", "DiscordKitLibrary-doccarchive")
+                .find("revisionRule").set("name", "latestSuccessful")),
+            ("DocC artifact uses wrong exported job", lambda b: artifact_dependency(
+                b["Certification"], "CandidateExports", "DiscordKitLibrary-doccarchive")
+                .find("artifact").set("sourcePath",
+                    "MacSource/DiscordKitLibrary-doccarchive-tar-gz-parts/* => "
+                    ".build/teamcity/in/DiscordKitLibrary-doccarchive-tar-gz-parts")),
             ("missing previous producer artifact", lambda b: remove_artifact(
                 b["MacTestRoot01"], "MacBuildPrevious", "previous-release/**")),
+            ("previous producer loses same chain", lambda b: artifact_dependency(
+                b["MacTestRoot01"], "MacBuildPrevious", "previous-release/**")
+                .find("revisionRule").set("name", "latestSuccessful")),
             ("missing Prepare dependency", lambda b: remove(b["PublishGitHubRelease"],
                 ".//dependencies/depend-on[@sourceBuildTypeId='" + self.prefix + "_PrepareRelease']")),
             ("wrong producer handoff", lambda b: set_named(b["MacTestRoot01"],
@@ -332,6 +397,10 @@ class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
             ("wrong version override", lambda b: set_named(b["PublishGitHubRelease"],
                 ".//parameters/param", "override.dep." + self.prefix + "_PrepareRelease.release.version",
                 "value", "1.0.0")),
+            ("Prepare script ignores propagated version", lambda b: change_release_version_script(
+                b["PrepareRelease"], "prepare")),
+            ("Publish script ignores propagated version", lambda b: change_release_version_script(
+                b["PublishGitHubRelease"], "publish")),
             ("wrong Prepare ID", lambda b: set_named(b["PublishGitHubRelease"],
                 ".//parameters/param", "env.TEAMCITY_PREPARE_BUILD_ID", "value", "%dep.foreign%")),
             ("missing version prompt", lambda b: next(item for item in
@@ -357,6 +426,9 @@ class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
             ("wrong GitHub App", lambda b: set_named(
                 b["PublishGitHubRelease"].find(".//build-extensions/extension[@id='DiscordKitGitHubAppToken']"),
                 ".//param", "buildScopedTokensConnection", "value", "ForeignConnection")),
+            ("wrong token variable", lambda b: set_named(
+                b["PublishGitHubRelease"].find(".//build-extensions/extension[@id='DiscordKitGitHubAppToken']"),
+                ".//param", "buildScopedTokenVariableName", "value", "env.WRONG_TOKEN")),
         )
         for name, mutation in mutations:
             with self.subTest(name=name):
