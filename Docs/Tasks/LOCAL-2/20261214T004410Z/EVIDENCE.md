@@ -4091,3 +4091,82 @@ Certification, named approval and real publication remain open.
 T27, T27b and Phase 8 are not covered by this T26b receipt. No
 tracker, Knowledge Base, provider write, push, merge, real release
 preparation/publication, deployment or MiniCarson change occurred.
+
+## Phase 7 T27 — manifest-checked architecture
+
+**Scope and revision.** T27/AC-R23a follows T26b record tip
+`bc22aa43cb0b6752353da1481b234b8544f863fa`. The coherent diagram,
+Python audit/test and affected DocC guide commit is clean
+`c53f322e5b6dac4130cb01062e8e9971a4af234f`, tree
+`721ba21419f4ba6f27ec2afd1f188010e73ca9a6`. The audit is a
+separate `graph` CLI check so existing synthetic `validate_graph` fixtures
+retain their scope. It selects one named Mermaid block, rejects malformed,
+empty, duplicate or unknown edges and missing Client/Interactions/Voice
+anchors, maps the labeled `SwiftCrypto` node to `swift-crypto/Crypto`, and
+checks every solid arrow against the evaluated manifest's direct targets.
+The selected view may omit other valid edges. The second diagram's dotted
+arrows describe runtime callback/injected-sender flow; product selection is
+kept in prose. The DocC article agrees, while its generic composition SVG
+contains no false direct module arrow.
+
+**Red.** With the named block and product-selection annotation isolated but
+before correcting the two false arrows, the required
+`python3 -m unittest discover -s Tools/DiscordKitTools/scripts -p 'test_release_check.py'`
+ran 37 tests and failed only `test_documented_module_edges_are_direct`:
+`unexpectedEdges` contained `(DiscordClient, DiscordInteractions)` and
+`(DiscordVoice, DiscordGateway)`. The pre-T27 source comparison was reproduced
+from `bc22aa43` with the same parser and preserved in `red.log`. No manifest
+dependency was added to satisfy the drawing.
+
+**Green at clean `c53f322e`.** The same selector passed **37/37**; focused
+fixtures reject an unknown endpoint, empty or malformed block, duplicate
+edge, wrong external label, missing required anchor and a deliberately false
+direct edge. A separately dotted injected relationship does not enter the
+direct-edge set. `python3 Tools/DiscordKitTools/scripts/release_check.py graph
+--repository .` passed the actual evaluated SwiftPM graph, including **33
+products/33 targets, 73 selected direct arrows and one mapped external
+product**. `git show --check c53f322e` and
+`git diff --check bc22aa43..c53f322e` passed with a clean worktree.
+
+**Documentation.** `python3 Tools/ci/documentation_examples.py` verified 32
+listings. With `CLANG_MODULE_CACHE_PATH` directed to owned temporary scratch,
+`python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2
+--skip-symbol-graphs --output /private/tmp/local2-p7-t27-c53f322e.doccarchive`
+passed strict conversion and merged **36 public modules** from existing
+normalized graph inputs. The rendered DocC archive contains the changed
+LibraryArchitecture article JSON and HTML navigation, its SVG, and all four
+new dependency-boundary phrases. This reused graphs; it is **not** the cold
+authoring-graph qualification reserved for T27b. The source preflight passed
+12 components/34 root targets and the same 32 examples. Copyright sync
+passed 210 inline and 4,471 central/independent notices.
+
+The first DocC attempt failed because the sandbox denied the default Clang
+module cache; the temporary cache rerun passed. The first preflight attempt
+could not create its output under the restricted implementation `.build`;
+the task-owned `/private/tmp` output rerun passed. Neither initial failure
+was treated as green. The installed Mermaid bundle parsed both diagram
+blocks as `flowchart-v2`, with 73 solid and three dotted arrows. A local
+HTML preview was prepared, but the available in-app browser rejected the
+`file:` protocol, and no visual render was claimed. The diagram source,
+labels, arrows, prose and unchanged relative links were inspected directly;
+the DocC article was checked in the strict rendered archive.
+
+All nine final logs and navigation checks were copied to Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t27-receipts/`.
+Every file was rehashed against its manifest; `manifest.json` SHA-256 is
+`a5813df018070cb2cc6127e5b22d7b8ed381829f69e9ead1d3f6ffa48937c5fb`.
+The selector, graph, DocC and navigation log SHA-256 values are
+`490803df77d4995282498ef0d954d5b06642ea658f23950d13c159a07dc52c4a`,
+`2227a7101c27402db562916ebc23dab316693fb1a27be0ef007fffb0fc82dacb`,
+`7ee0c2854ec9371ca02cbcd7d6768679bf6857a5dcac14fe051593436fd78d8d`
+and `451e43bf6ba28da267d918b9332afdbd294de77465e0fd139dfbdd2d981dc3b3`.
+
+An independent read-only focused review accepted exact product
+`c53f322e` with no confirmed AC-R23a blocker. Its separate Git-common
+`20261214T004410Z-phase7-t27-focused-review.md` SHA-256 is
+`e68e87c0d4d5b562906216d696f15d8ca1dfd3a9f03d9c7d3a4cc65570f4098d`.
+This local gate does not establish visual Mermaid presentation, cold DocC
+reproduction, hosted Swift 6.4.1, provider, consumer or release acceptance.
+T27b and Phase 8 remain open. No tracker, Knowledge Base, external provider
+write, push, merge, real preparation/publication, deployment or MiniCarson
+operation was performed.

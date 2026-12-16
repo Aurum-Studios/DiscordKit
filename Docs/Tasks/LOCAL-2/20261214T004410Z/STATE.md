@@ -7,7 +7,8 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [Phase 7 T26b handoff](#phase-7-t26b-local-promotion-gates). Earlier checkpoints below are historical.
+See the latest [Phase 7 T27 handoff](#phase-7-t27-manifest-checked-architecture).
+Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -1181,3 +1182,42 @@ inclusion and predecessor cleanup are verified. The standard `main`
 checkout stays clean at approved
 `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Stop before Phase
 8; no hosted or release activity is included in this handoff.
+
+## Phase 7 T27 manifest-checked architecture
+
+T27/AC-R23a followed clean T26b record tip
+`bc22aa43cb0b6752353da1481b234b8544f863fa` on the same local run.
+The sole implementation writer committed the diagram, graph audit, tests and
+affected DocC guide at `c53f322e5b6dac4130cb01062e8e9971a4af234f`,
+tree `721ba21419f4ba6f27ec2afd1f188010e73ca9a6`. An independent
+read-only focused review accepted that exact clean product commit with no
+confirmed AC-R23a blocker; its separate Git-common receipt is
+`20261214T004410Z-phase7-t27-focused-review.md`.
+
+The [T27 evidence](EVIDENCE.md#phase-7-t27--manifest-checked-architecture)
+records the two false-arrow red control, corrected 37-test selector, evaluated
+SwiftPM graph audit, strict 36-module DocC conversion, rendered DocC article
+navigation, source/documentation checks and local Mermaid grammar check. The
+initial DocC and preflight attempts hit sandboxed cache/output paths; their
+task-owned temporary-path reruns passed. A local HTML preview using the
+installed Mermaid bundle could not be opened because the in-app browser
+rejected the file protocol. The headless syntax check does not establish
+visual appearance. Exact logs were copied and rehashed in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t27-receipts/`
+(manifest SHA-256
+`a5813df018070cb2cc6127e5b22d7b8ed381829f69e9ead1d3f6ffa48937c5fb`).
+
+**Next action** — Continue Phase 7 with **T27b only** in the same
+`impl/LOCAL2` checkout after this record-only descendant is sealed and its
+exact SHA is written to a Git-common handoff. The
+T27 writer relinquishes the checkout for the T27b writer. Keep `rev/LOCAL2`
+pinned at accepted Phase 6 `930e30a29bfe7042c9adcc85d307740eb41236a3`;
+keep standard `main` clean at approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The LOCAL-2 coordinator
+retains the compatible implementation `.build` and Git-common evidence for the
+remaining local work, then checks ownership and inclusion before cleanup. The
+temporary T27 DocC archive and preview HTML are eligible for release after
+receipt verification. T28–T30 and all hosted, live-provider, integration,
+publication and acceptance gates remain open.
+No tracker, Knowledge Base, provider write, push, merge, release, deployment
+or MiniCarson operation was performed for T27.
