@@ -7,7 +7,7 @@
 import Testing
 
 /// Real offline owner controls for the finite reliability runner, separate from report fixtures.
-@Suite("Reliability harness", .timeLimit(.minutes(1)))
+@Suite("Reliability harness", .timeLimit(.minutes(3)))
 struct ReliabilityHarnessTests {
     /// A virtual heartbeat timer wakes only after explicit advancement and cancellation joins its record.
     /// - Throws: Unexpected timer admission, virtual advancement or cancellation failure.

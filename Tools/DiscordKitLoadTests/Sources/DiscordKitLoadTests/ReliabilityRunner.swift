@@ -190,8 +190,16 @@ struct ReliabilityRunner: Sendable {
     /// - Throws: Unsupported arm, missing progress, typed effect failure or joined cleanup failure.
     func runArm(_ id: ReliabilityArmID, rounds: Int,
                 recoveryControl: ReliabilityRecoveryControl = .normal) async throws -> ReliabilityArmReport {
-        try await runSession(id, rounds: rounds, weekProfile: false, commandsPerDay: 720,
-            recoveryControl: recoveryControl).arm
+        // The peer and report retain closed counts; per-exchange INFO would be unbounded
+        // at the 40,961-round scale and would perturb the measured execution.
+        try await DiscordLog.$loggerFactory.withValue({ name in
+            var logger = Logger(label: name)
+            logger.logLevel = .critical
+            return logger
+        }) {
+            try await runSession(id, rounds: rounds, weekProfile: false, commandsPerDay: 720,
+                recoveryControl: recoveryControl).arm
+        }
     }
 
     /// Drives one bounded virtual-week header arm with four actual scheduled ACKs per command.
