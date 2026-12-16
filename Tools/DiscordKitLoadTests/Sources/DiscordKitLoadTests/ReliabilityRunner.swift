@@ -84,22 +84,32 @@ enum ReliabilityRecoveryControlFailure: Error, Equatable, Sendable {
     case missingPark, heldWithoutRelease, earlyPeerSend
 }
 
-/// A finite offline runner; incomplete work returns a failed report after joined cleanup.
+/// A finite offline runner that validates complete rounds or one real-clock duration.
+/// Incomplete work retains joined partial evidence with a nonzero process exit code.
 struct ReliabilityRunner: Sendable {
     private let identityProvider: @Sendable (Bool) throws -> ReliabilityIdentity
+    private let durationSchedule: ReliabilityDurationSchedule?
+    private let durationRunner: ReliabilityDurationRunner
 
-    /// Binds the exact executable/source identity reader; tests may inject a synthetic identity.
-    /// - Parameter identityProvider: Read-only identity capture invoked before and after joined work;
-    ///   true requires an explicitly selected compiler for a real-duration run.
+    /// Binds exact identity capture and optional short real-clock fixture dependencies.
+    /// - Parameters:
+    ///   - identityProvider: Read-only identity capture invoked before and after joined work;
+    ///     true requires an explicitly selected compiler for a real-duration run.
+    ///   - durationSchedule: Optional diagnostic schedule; nil selects the fixed seven-day
+    ///     cadence or a bounded proportional short-run diagnostic schedule.
+    ///   - durationRunner: One persistent runtime builder; tests can observe its hold boundary.
     init(identityProvider: @escaping @Sendable (Bool) throws -> ReliabilityIdentity = {
         try ReliabilityIdentity.capture(requireExplicitCompiler: $0)
-    }) {
+    }, durationSchedule: ReliabilityDurationSchedule? = nil,
+       durationRunner: ReliabilityDurationRunner = .init()) {
         self.identityProvider = identityProvider
+        self.durationSchedule = durationSchedule
+        self.durationRunner = durationRunner
     }
 
     /// Admits a finite profile and preserves every joined row on failure or cancellation.
-    /// Duration remains a distinct unqualified adoption gate until its uninterrupted host
-    /// process and external samples can be observed; it returns failed partial evidence.
+    /// Duration uses one uninterrupted real-clock runtime; its 604,800-second in-process
+    /// result is only a wall-clock candidate until the separate external host samples qualify.
     /// - Parameters:
     ///   - rounds: Positive accelerated work count, exclusive of duration.
     ///   - durationSeconds: Positive one-process runtime ceiling, exclusive of rounds.
@@ -113,6 +123,9 @@ struct ReliabilityRunner: Sendable {
             throw LoadFailure.invalidArguments
         }
         let identity = try identityProvider(durationSeconds != nil)
+        if let durationSeconds {
+            return await runDuration(seconds: durationSeconds, seed: seed, identity: identity)
+        }
         var arms: [ReliabilityArmReport] = []
         var weeks: [ReliabilityWeekReport] = []
         var faults: [ReliabilityFaultReport] = []
@@ -210,6 +223,86 @@ struct ReliabilityRunner: Sendable {
             finalOwners: measuredOwners, identity: identity)
         partial.resourcePlateau = plateau
         return partial
+    }
+
+    /// Uses one actual continuous-clock runtime for the selected wall duration.
+    /// A complete report is emitted only after post-run identity and the full
+    /// mode-specific validator accept its exact joined evidence.
+    /// - Parameters:
+    ///   - seconds: Requested wall-clock horizon, already validated before admission.
+    ///   - seed: Stable local fault/shape schedule seed.
+    ///   - identity: Clean executable/source/toolchain capture before runtime construction.
+    /// - Returns: Validated diagnostic or wall-clock candidate, or truthful joined partial.
+    private func runDuration(seconds: Int, seed: UInt64,
+        identity: ReliabilityIdentity) async -> ReliabilityReport {
+        let schedule = durationSchedule ?? Self.defaultDurationSchedule(seconds: seconds)
+        let evidence = await durationRunner.run(schedule: schedule,
+            durationSeconds: seconds, seed: seed)
+        var terminal = evidence.status
+        var failureKind: String? = nil
+        if terminal == .complete {
+            do {
+                guard try identityProvider(true) == identity else {
+                    throw ReliabilityValidationFailure.invalidReport("identityChanged")
+                }
+                let candidate = Self.durationReport(status: .complete, seconds: seconds,
+                    seed: seed, identity: identity, evidence: evidence)
+                try candidate.validate()
+                Self.summary(stage: "duration.complete", completed:
+                    evidence.session?.confirmedCommands ?? 0, owners: evidence.finalOwners)
+                return candidate
+            } catch let error as ReliabilityValidationFailure {
+                failureKind = error.description
+            } catch {
+                failureKind = String(describing: type(of: error))
+            }
+            terminal = .failed
+        }
+        let partial = Self.durationReport(status: terminal, seconds: seconds,
+            seed: seed, identity: identity, evidence: evidence)
+        Self.summary(stage: "duration.\(terminal.rawValue)", completed:
+            evidence.session?.confirmedCommands ?? 0, owners: evidence.finalOwners,
+            failure: failureKind)
+        return partial
+    }
+
+    /// Selects the literal seven-day cadence or a finite scaled diagnostic profile.
+    /// Every short profile retains at least eight eligible slots for holds and reconnect.
+    /// - Parameter seconds: Valid positive duration at most seven days.
+    /// - Returns: Checked integer-millisecond schedule for one real runtime.
+    private static func defaultDurationSchedule(seconds: Int) -> ReliabilityDurationSchedule {
+        if seconds == 604_800 {
+            return ReliabilityDurationSchedule(commandCadenceMilliseconds: 120_000,
+                heartbeatCadenceMilliseconds: 30_000,
+                quietMilliseconds: 1_800_000, finalRenewalMilliseconds: 3_600_000)
+        }
+        let milliseconds = seconds * 1_000
+        let command = max(50, min(120_000, milliseconds / 10))
+        let heartbeat = max(10, min(30_000, command / 4))
+        return ReliabilityDurationSchedule(commandCadenceMilliseconds: command,
+            heartbeatCadenceMilliseconds: heartbeat,
+            quietMilliseconds: command * 2, finalRenewalMilliseconds: command * 2)
+    }
+
+    /// Copies one real-clock runner's terminal evidence without changing its owner facts.
+    /// - Parameters:
+    ///   - status: Complete only after one joined session; otherwise failed or cancelled.
+    ///   - seconds: Exact requested wall duration.
+    ///   - seed: Selected fixed schedule seed.
+    ///   - identity: Pre-run executable/source/toolchain identity.
+    ///   - evidence: Joined real-clock session and bounded partial receipts.
+    /// - Returns: One schema-compatible duration report for independent validation.
+    private static func durationReport(status: ReliabilityStatus, seconds: Int, seed: UInt64,
+        identity: ReliabilityIdentity, evidence: ReliabilityDurationEvidence) -> ReliabilityReport {
+        var report = ReliabilityReport(schemaVersion: 1, requestedRounds: nil,
+            requestedDurationSeconds: seconds, seed: seed, status: status,
+            processExitCode: status == .complete ? 0 : 1,
+            arms: [], weeks: [], faults: [], checkpoints: evidence.checkpoints,
+            finalOwners: evidence.finalOwners, identity: identity)
+        report.continuity = evidence.continuity
+        report.durationSession = evidence.session
+        report.resourcePlateau = evidence.resourcePlateau
+        return report
     }
 
     /// Emits one bounded content-free milestone on stderr; stdout remains report JSON.

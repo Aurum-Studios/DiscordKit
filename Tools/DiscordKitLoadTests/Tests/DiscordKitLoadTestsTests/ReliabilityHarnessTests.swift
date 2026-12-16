@@ -4,11 +4,116 @@
 // https://aurum-studios.com
 
 @testable import DiscordKitLoadTests
+import Foundation
 import Testing
+
+/// Synchronous test gate that cannot strand an unjoined AsyncStream waiter.
+private final class ReliabilityDurationBridgeSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var marked = false
+
+    /// Records the actual duration storage-hold registration once.
+    func mark() { lock.withLock { marked = true } }
+    /// Reads only whether that registered boundary was observed.
+    var isMarked: Bool { lock.withLock { marked } }
+}
+
+/// Injects one exact source-identity drift after a complete duration session joins.
+private final class ReliabilityDurationIdentitySequence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var captures = 0
+
+    /// Returns valid but different source commits on consecutive captures.
+    func capture() -> ReliabilityIdentity {
+        let index = lock.withLock { () -> Int in
+            captures += 1
+            return captures
+        }
+        return ReliabilityHarnessTests.fixtureIdentity(commit: index == 1 ? "a" : "e")
+    }
+}
 
 /// Real offline owner controls for the finite reliability runner, separate from report fixtures.
 @Suite("Reliability harness", .timeLimit(.minutes(3)))
 struct ReliabilityHarnessTests {
+    /// Supplies one structurally valid identity without reading the dirty test checkout.
+    /// - Parameter commit: Lowercase hexadecimal source-commit character.
+    /// - Returns: Synthetic fixed-shape identity for isolated fixture validation.
+    fileprivate static func fixtureIdentity(commit: String = "a") -> ReliabilityIdentity {
+        ReliabilityIdentity(sourceCommit: String(repeating: commit, count: 40),
+            sourceTree: String(repeating: "b", count: 40),
+            lockSHA256: String(repeating: "c", count: 64),
+            executableSHA256: String(repeating: "d", count: 64),
+            compiler: "/usr/bin/swift\nSwift fixture", operatingSystem: "offline fixture")
+    }
+
+    /// Keeps one real ContinuousClock BotRuntime alive for two seconds and validates its report.
+    /// - Throws: Missing continuity, source identity, owner cleanup or duration validator evidence.
+    @Test func tinyDurationBridgeValidates() async throws {
+        let schedule = ReliabilityDurationSchedule(commandCadenceMilliseconds: 200,
+            heartbeatCadenceMilliseconds: 50, quietMilliseconds: 400,
+            finalRenewalMilliseconds: 400)
+        let identity = Self.fixtureIdentity()
+        let report = try await ReliabilityRunner(identityProvider: { _ in identity },
+            durationSchedule: schedule).run(rounds: nil, durationSeconds: 2)
+        #expect(report.status == .complete)
+        #expect(report.processExitCode == 0)
+        #expect(report.durationSession?.scope == .diagnostic)
+        #expect(report.durationSession?.confirmedCommands == 8)
+        #expect(report.finalOwners == 0)
+        #expect(report.identity == identity)
+        try report.validate()
+    }
+
+    /// A changed post-run source identity cannot promote an otherwise joined duration session.
+    /// - Throws: Loss of its partial session, continuity or measured owner receipt.
+    @Test func durationIdentityDriftKeepsPartialEvidence() async throws {
+        let schedule = ReliabilityDurationSchedule(commandCadenceMilliseconds: 200,
+            heartbeatCadenceMilliseconds: 50, quietMilliseconds: 400,
+            finalRenewalMilliseconds: 400)
+        let identities = ReliabilityDurationIdentitySequence()
+        let report = try await ReliabilityRunner(identityProvider: { _ in identities.capture() },
+            durationSchedule: schedule).run(rounds: nil, durationSeconds: 2)
+        #expect(report.status == .failed && report.processExitCode != 0)
+        #expect(report.durationSession?.confirmedCommands == 8)
+        #expect(report.finalOwners == 0)
+        #expect(report.continuity != nil)
+        try report.validateStructure()
+        #expect(throws: ReliabilityValidationFailure.self) { try report.validate() }
+    }
+
+    /// Cancelling at the registered real storage hold preserves a joined duration partial.
+    /// - Throws: Missing held boundary, incorrect cancellation or discarded owner evidence.
+    @Test func cancelledDurationBridgeRetainsJoinedPartial() async throws {
+        let schedule = ReliabilityDurationSchedule(commandCadenceMilliseconds: 200,
+            heartbeatCadenceMilliseconds: 50, quietMilliseconds: 400,
+            finalRenewalMilliseconds: 400)
+        let signal = ReliabilityDurationBridgeSignal()
+        let duration = ReliabilityDurationRunner(onStorageParked: { signal.mark() },
+            waitForCancellation: true)
+        let identity = Self.fixtureIdentity()
+        let runner = ReliabilityRunner(identityProvider: { _ in identity },
+            durationSchedule: schedule, durationRunner: duration)
+        let task = Task { try await runner.run(rounds: nil, durationSeconds: 2) }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !signal.isMarked {
+            guard ContinuousClock.now < deadline else {
+                task.cancel()
+                _ = try? await task.value
+                throw LoadFailure.unexpectedResponse
+            }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        task.cancel()
+        let report = try await task.value
+        #expect(report.status == .cancelled && report.processExitCode != 0)
+        #expect(report.durationSession == nil)
+        #expect(report.finalOwners == 0)
+        #expect(report.continuity != nil)
+        #expect(report.checkpoints.first?.phase == .start)
+        try report.validateStructure()
+    }
+
     /// A virtual heartbeat timer wakes only after explicit advancement and cancellation joins its record.
     /// - Throws: Unexpected timer admission, virtual advancement or cancellation failure.
     @Test func virtualClockJoinsTimerOwners() async throws {
