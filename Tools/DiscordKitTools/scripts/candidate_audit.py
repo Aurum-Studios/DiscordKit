@@ -171,6 +171,21 @@ REQUIRED_CANDIDATE_GATES = (
 )
 REQUIRE_STRUCTURED_ROOT = True
 REQUIRE_STRUCTURED_SWIFT = True
+EXPECTED_ROOT_CASE_MAP_SHA256 = (
+    "aa163f2de6bfc7805e7f74faecc7de4668bc51155c973906df722e19dbb0808b"
+)
+EXPECTED_SWIFT_CASE_MAP_SHA256 = {
+    "Packages/DiscordDSLMacros": "68a0e9f532fbec33b61de2f0f0fd7af5c4d56022541301315c33d7764c7e6a92",
+    "Packages/DiscordDSLExtensions": "a167f32c7a2f0648d582b23225dc6dee9edc5293e1003020583b97e693195f22",
+    "Tools/DiscordKitTools": "3a6fe1f62dc67a8f71072441759470c5de2f8d8e119ba0b4d917b179dbd3bf22",
+    "Tools/DiscordKitLoadTests": "dc8498e0a0426eebabdcba206593e524f9952176dad1cc9c019293c8ba7f19f5",
+    "Examples/LoggingApp": "497ae3d8be607c110f288c869aadd4765754f4d8614cb619a0b246c1ec4a2095",
+    "Examples/CommandsApp": "444b87687ee20d27eb7879b9df5321e8b8452e73d54ee7ae47f85eda10fcde1e",
+    "Examples/DSLCommands": "4796d43ddb3f49b8c2bfa7df024843e9ab0e322064b0f1dd8a4fe2287ff57e5d",
+    "Examples/DSLEvents": "f08deba6558e032af102691d89ec6a2890613ee05570e77cf8409f0638d03efe",
+    "Examples/DSLBot": "61e3f52e2ee7c215edca93e87b8962eac2cec6717635c9b6ec2dbf7b233ce844",
+    "Examples/ActivityHost": "1e38c6e3020612dd10d6dd72df2e267cf1bbb8518bd8cc3903e039ce00e150f5",
+}
 GATE_COMMANDS = {
     "root-default-build": "swift build --force-resolved-versions --jobs 2",
     "root-default-test": "swift test --force-resolved-versions --jobs 2 --no-parallel",
@@ -1308,7 +1323,21 @@ def validate_root_leaf_sets(native_list, native_test, default_test):
     require(native_list and native_test and default_test and
             native_list["leaves"] and
             native_list["leaves"] == native_test["leaves"] ==
-            default_test["leaves"], "candidateNativeGate")
+            default_test["leaves"] and
+            native_test["caseCounts"] == default_test["caseCounts"] and
+            case_map_sha256(native_test["caseCounts"]) ==
+                EXPECTED_ROOT_CASE_MAP_SHA256,
+            "candidateNativeGate")
+
+
+def case_map_sha256(counts):
+    """Hash one exact source-bound function population without receipt prose."""
+    require(isinstance(counts, dict) and counts and
+            all(isinstance(key, str) and key and
+                type(value) is int and value > 0 for key, value in
+                counts.items()), "candidateTestInventory")
+    return hashlib.sha256(json.dumps(counts, sort_keys=True,
+                                     separators=(",", ":")).encode()).hexdigest()
 
 
 def structured_results(repository):
@@ -1479,6 +1508,8 @@ def validate_gate_receipt(repository, path, gate, tested, evidence_root,
                 "candidateNativeGate")
     return {"leaves": expected, "excluded": excluded_leaves,
             "executed": set(reconciled["executedLeaves"]),
+            "caseCounts": {leaf: item["caseCount"] for leaf, item in
+                           reconciled["leaves"].items()},
             "rawLog": record["rawLog"],
             "structuredResult": record["structuredResult"],
             "bindings": producer_info["bindings"] if producer_info else None,
@@ -1601,6 +1632,12 @@ def validate_structured_swift_job(repository, path, job, tested, evidence_root):
         raise ValueError("candidateTestInventory") from error
     require(read_json(result_path) == reconciled and
             reconciled["counts"]["executed"] == len(expected),
+            "candidateTestInventory")
+    case_counts = {method: sum(reconciled["leaves"][leaf]["caseCount"]
+                               for leaf in leaves)
+                   for method, leaves in listed["bindings"].items()}
+    require(case_map_sha256(case_counts) ==
+            EXPECTED_SWIFT_CASE_MAP_SHA256.get(package),
             "candidateTestInventory")
     locations = native_source_locations(repository, events, expected)
     for method, leaves in listed["bindings"].items():

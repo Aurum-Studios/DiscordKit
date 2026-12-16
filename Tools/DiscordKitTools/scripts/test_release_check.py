@@ -919,6 +919,13 @@ class CandidateAuditChecks(unittest.TestCase):
                 b"#!/usr/bin/env python3\nprint('fixture verifier')\n").hexdigest()),
             ("REQUIRE_STRUCTURED_ROOT", False),
             ("REQUIRE_STRUCTURED_SWIFT", False),
+            ("EXPECTED_ROOT_CASE_MAP_SHA256",
+             audit.candidate_audit.case_map_sha256({
+                 leaf: item["caseCount"] for leaf, item in
+                 native_result["leaves"].items()})),
+            ("EXPECTED_SWIFT_CASE_MAP_SHA256", {"Tools/Fixture":
+             audit.candidate_audit.case_map_sha256({
+                 "Tools/Fixture/Tests/LoadTests.swift::loadCase": 2})}),
             ("REQUIRED_LOCAL_PASSES", frozenset({"build"}))):
             binding = patch.object(audit.candidate_audit, name, value)
             binding.start()
@@ -1557,6 +1564,11 @@ class CandidateAuditChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
             audit.candidate_audit.validate_root_leaf_sets(
                 list_info, gate_info, incomplete_default)
+        fewer_root_cases = copy.deepcopy(gate_info)
+        fewer_root_cases["caseCounts"][self.native_leaf] += 1
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            audit.candidate_audit.validate_root_leaf_sets(
+                list_info, gate_info, fewer_root_cases)
         tap_leaves = [{"displayName": "first"}, {"displayName": "second"}]
         tap = ["TAP version 13", "ok 1 - first", "ok 2 - second", "1..2",
                "# tests 2", "# pass 2", "# fail 0", "# cancelled 0",
@@ -1628,6 +1640,7 @@ class CandidateAuditChecks(unittest.TestCase):
         self.assertEqual(audit.candidate_audit.validate_structured_swift_job(
             self.root, swift_path, swift_job, self.product_commit,
             self.artifacts), {swift_leaf})
+        original_events = swift_events.read_text()
         result_before = json.loads(swift_result.read_text())
         self.assertEqual(result_before["counts"]["cases"], 2)
         wrong_result = copy.deepcopy(result_before)
@@ -1642,8 +1655,30 @@ class CandidateAuditChecks(unittest.TestCase):
             audit.candidate_audit.validate_structured_swift_job(
                 self.root, swift_path, swift_job, self.product_commit,
                 self.artifacts)
+        paired = [json.loads(line) for line in original_events.splitlines()]
+        first_start = next(index for index, entry in enumerate(paired)
+                           if entry.get("payload", {}).get("kind") ==
+                           "testCaseStarted")
+        del paired[first_start:first_start + 2]
+        swift_events.write_text("".join(json.dumps(item) + "\n"
+                                       for item in paired))
+        one_case = audit.candidate_audit.structured_results(self.root).reconcile(
+            [swift_leaf], swift_events, exclusions={})
+        self.assertEqual(one_case["counts"]["cases"], 1)
+        self.write_json(swift_result, one_case)
+        swift_record["structuredResult"] = {"path": swift_result.name,
+            "bytes": swift_result.stat().st_size,
+            "sha256": self.digest(swift_result)}
+        swift_record["eventStream"] = {"path": swift_events.name,
+            "bytes": swift_events.stat().st_size,
+            "sha256": self.digest(swift_events)}
+        self.write_json(swift_path, swift_record)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_structured_swift_job(
+                self.root, swift_path, swift_job, self.product_commit,
+                self.artifacts)
+        swift_events.write_text(original_events)
         self.write_json(swift_result, result_before)
-        original_events = swift_events.read_text()
         records = [json.loads(line) for line in original_events.splitlines()]
         records.pop(next(index for index, entry in enumerate(records)
                          if entry.get("payload", {}).get("kind") ==
