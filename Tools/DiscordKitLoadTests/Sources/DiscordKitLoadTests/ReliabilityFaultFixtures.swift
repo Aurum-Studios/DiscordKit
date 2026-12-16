@@ -47,7 +47,7 @@ struct ReliabilityFaultFixtures: Sendable {
         let initial = RateLimitCoordinator(clock: clock)
         let token = try BotToken("reliability-fault-local")
         let rest = RESTClient(credential: .bot(token), identity: .init(), transport: peer,
-            coordinator: ordinary, clock: clock)
+            coordinator: ordinary, clock: clock, retryPolicy: .init(maximumAttempts: 1))
         let services = BotServiceAdapter(services: ServiceContext(rest: rest), clock: clock,
             initialClient: { interaction in
                 RESTClient(credential: .interaction(interaction.token), identity: .init(),
@@ -88,16 +88,28 @@ struct ReliabilityFaultFixtures: Sendable {
                     await progress.blocked(ordinal)
                     return
                 }
+                if id == .rate429 {
+                    // Callback tokens have distinct rate identities and global
+                    // exemption. A typed bot request keeps one real rate scope
+                    // across the 429 and fresh post-reset probe instead.
+                    do {
+                        _ = try await rest.execute(MessageEndpoints.history(
+                            channelID: .init(rawValue: 5_001), readPolicy: nil))
+                    } catch {
+                        if ordinal == 1, Self.isComplete429(error) {
+                            await progress.effectFailure(ordinal, rejected: true)
+                            return
+                        }
+                        throw error
+                    }
+                }
                 do {
                     try await context.responder.deferResponse(ephemeral: true)
                     await progress.confirmed(ordinal)
                 } catch {
-                    if ordinal == 1, id == .rate429,
-                       Self.isComplete429(error) {
-                        await progress.effectFailure(ordinal, rejected: true)
-                    } else if ordinal == 1, id == .ambiguousWrite,
-                              let failure = error as? DiscordError,
-                              case .unknownMutationOutcome(_) = failure {
+                    if ordinal == 1, id == .ambiguousWrite,
+                       let failure = error as? DiscordError,
+                       case .unknownMutationOutcome(_) = failure {
                         await progress.effectFailure(ordinal, rejected: false)
                         // The application acknowledges uncertainty without replaying
                         // this token; only a new interaction probes recovery.
@@ -191,13 +203,29 @@ struct ReliabilityFaultFixtures: Sendable {
                         let result = await progress.snapshot()
                         return result.rejected + result.uncertain == 1
                     }
+                    if id == .rate429 {
+                        stage = "rateResetHold"
+                        try await socket.emit(Self.commandFrame(2))
+                        try await Self.waitFor { await progress.snapshot().receipts == 2 }
+                        try await Self.waitFor {
+                            let sampled = await ordinary.snapshot()
+                            return sampled.queuedCount > 0 || sampled.parkedAttemptCount > 0
+                        }
+                        let before = await peer.sendCounts()
+                        guard before.bot == 1, before.first == 0, before.second == 0 else {
+                            throw LoadFailure.unexpectedResponse
+                        }
+                        try clock.advance(by: .seconds(1))
+                    }
                 }
             }
             let probe = id == .quiescence || id == .renewedProbe ? 1 : 2
             let selected = replacement ?? socket
             stage = "recoveryProbe"
-            try await selected.emit(Self.commandFrame(probe,
-                sequence: replacement == nil ? nil : 4))
+            if id != .rate429 {
+                try await selected.emit(Self.commandFrame(probe,
+                    sequence: replacement == nil ? nil : 4))
+            }
             try await Self.waitFor { await progress.snapshot().confirmed == 1 }
             stage = "joinedShutdown"
             try await runtime.shutdown()
@@ -218,7 +246,7 @@ struct ReliabilityFaultFixtures: Sendable {
         await ordinary.close()
         let result = await progress.snapshot()
         let peerSends = await peer.sendCounts()
-        let sends = peerSends.first + peerSends.second
+        let sends = peerSends.first + peerSends.second + peerSends.bot
         let finalClient = await client.snapshot()
         let finalAdapter = await adapter.progressSnapshot()
         let finalHub = await hub.snapshot()
@@ -227,6 +255,9 @@ struct ReliabilityFaultFixtures: Sendable {
         let finalHandlers = await handlers.snapshot()
         let finalInitial = await initial.snapshot()
         let finalOrdinary = await ordinary.snapshot()
+        let rateAuthoritiesClosed = finalInitial.closed && finalOrdinary.closed
+        let rateAuthorityAvailable = !finalInitial.authorityUnavailable
+            && !finalOrdinary.authorityUnavailable
         let finalLease = await leases.retainedLeaseCount()
         let firstClosed = await socket.isClosed()
         let replacementClosed = await replacement?.isClosed() ?? true
@@ -239,17 +270,22 @@ struct ReliabilityFaultFixtures: Sendable {
             rates: [finalInitial, finalOrdinary], leases: finalLease,
             sleepers: clock.pendingSleepCount, socketOpen: !firstClosed || !replacementClosed,
             peerFrames: peerFrames, holdOwners: holdOwners)
-        let expectedSends = id == .quiescence || id == .renewedProbe ? (first: 1, second: 0)
-            : id == .rate429 || id == .ambiguousWrite ? (first: 1, second: 1)
-            : (first: 0, second: 1)
-        guard retained == 0, result.confirmed == 1,
+        let expectedSends = id == .quiescence || id == .renewedProbe
+            ? (first: 1, second: 0, bot: 0)
+            : id == .rate429 ? (first: 0, second: 1, bot: 2)
+            : id == .ambiguousWrite ? (first: 1, second: 1, bot: 0)
+            : (first: 0, second: 1, bot: 0)
+        let expectedPhysicalSends = id.expected.eligible + (id == .rate429 ? 1 : 0)
+        guard retained == 0, rateAuthoritiesClosed, rateAuthorityAvailable,
+              result.confirmed == 1,
               result.receipts == id.expected.blocked + id.expected.eligible,
               result.blocked == id.expected.blocked,
               result.rejected == id.expected.rejected,
               result.uncertain == id.expected.uncertain,
-              sends == id.expected.eligible,
+              sends == expectedPhysicalSends,
               peerSends.first == expectedSends.first,
               peerSends.second == expectedSends.second,
+              peerSends.bot == expectedSends.bot,
               connections == (replacement == nil ? 1 : 2) else {
             throw ReliabilityValidationFailure.invalidReport("faultFixture.\(id.rawValue).census")
         }
@@ -302,7 +338,8 @@ struct ReliabilityFaultFixtures: Sendable {
             counts += [rate.queuedCount > 0, rate.queuedBytes > 0,
                 rate.activeCount > 0, rate.orderedOperationsCount > 0,
                 rate.orderedBytes > 0, rate.parkedAttemptCount > 0,
-                rate.reservedMetadataCount > 0].filter { $0 }.count
+                rate.reservedMetadataCount > 0,
+                rate.pinnedRows.map { $0 > 0 } ?? true].filter { $0 }.count
         }
         return counts
     }
@@ -320,7 +357,7 @@ struct ReliabilityFaultFixtures: Sendable {
     }
 
     /// Accepts only a complete, typed HTTP 429 for the rejection fault row.
-    /// - Parameter error: Result of the production responder's first callback.
+    /// - Parameter error: Result of the first typed bot-major REST request.
     /// - Returns: True for a 429 response classification, never for transport loss.
     private static func isComplete429(_ error: any Error) -> Bool {
         if let response = error as? APIResponseError { return response.status == 429 }
@@ -420,32 +457,29 @@ private struct FaultStorage: Sendable {
 
 /// One current handler hold with explicit parked and released states.
 private actor FaultHold {
-    private let stream = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
-    private var waiting = false
+    private var waiter: CheckedContinuation<Void, Never>?
     private var released = false
 
     /// Registers the owned hold before suspending, so the driver cannot release too early.
     /// - Throws: Cancellation of the owned route.
     func wait() async throws {
         if released { return }
-        guard !waiting else { throw LoadFailure.unexpectedResponse }
-        waiting = true
-        defer { waiting = false }
-        var iterator = stream.stream.makeAsyncIterator()
-        _ = await iterator.next()
+        guard waiter == nil else { throw LoadFailure.unexpectedResponse }
+        await withCheckedContinuation { waiter = $0 }
         try Task.checkCancellation()
     }
 
-    /// Releases at most one parked route and finishes the bounded stream.
+    /// Releases at most one registered continuation; an early release remains safe.
     func release() {
         released = true
-        stream.continuation.finish()
+        waiter?.resume()
+        waiter = nil
     }
 
-    /// Reports registration, not merely route entry.
-    func isParked() -> Bool { waiting }
-    /// Counts the live waiter and unfinished stream as distinct fixture owners.
-    func retainedOwnerCount() -> Int { (waiting ? 1 : 0) + (released ? 0 : 1) }
+    /// Reports a stored continuation, not merely route entry.
+    func isParked() -> Bool { waiter != nil }
+    /// Counts a live continuation and unreleased gate as distinct fixture owners.
+    func retainedOwnerCount() -> Int { (waiter == nil ? 0 : 1) + (released ? 0 : 1) }
 }
 
 /// Fixed scalar terminal accounting for at most two distinct route receipts.
@@ -508,6 +542,7 @@ private actor FaultHTTPPeer: HTTPTransport {
     private let id: ReliabilityFaultID
     private var firstSends = 0
     private var secondSends = 0
+    private var botSends = 0
 
     /// Selects a fixed response schedule without retaining request bodies.
     init(id: ReliabilityFaultID) { self.id = id }
@@ -526,6 +561,22 @@ private actor FaultHTTPPeer: HTTPTransport {
             return HTTPResponse(status: 200, body: try RequestBody(bytes: Data(payload.utf8),
                 contentType: "application/json").makeStream())
         }
+        if request.method == "GET", request.url.path.contains("/channels/5001/messages"),
+           id == .rate429 {
+            guard botSends < 2 else { throw LoadFailure.unexpectedResponse }
+            botSends += 1
+            let headers = [HTTPHeader(name: "X-RateLimit-Bucket", value: "fault-bot-route"),
+                HTTPHeader(name: "X-RateLimit-Remaining", value: botSends == 1 ? "0" : "1"),
+                HTTPHeader(name: "X-RateLimit-Reset-After", value: "1"),
+                HTTPHeader(name: "X-RateLimit-Scope", value: "shared")]
+            if botSends == 1 {
+                return HTTPResponse(status: 429,
+                    headers: headers + [HTTPHeader(name: "Retry-After", value: "1")])
+            }
+            return HTTPResponse(status: 200, headers: headers,
+                body: try RequestBody(bytes: Data("[]".utf8),
+                    contentType: "application/json").makeStream())
+        }
         if request.method == "POST", request.url.path.contains("/interactions/"),
            request.url.path.hasSuffix("/callback") {
             _ = try JSONValue.parse(try await ResponseBody.collect(request.body, maximumBytes: 65_536))
@@ -535,9 +586,6 @@ private actor FaultHTTPPeer: HTTPTransport {
                 throw LoadFailure.unexpectedResponse
             }
             if first { firstSends += 1 } else { secondSends += 1 }
-            if first, id == .rate429 {
-                return HTTPResponse(status: 429, headers: [HTTPHeader(name: "Retry-After", value: "0")])
-            }
             if first, id == .ambiguousWrite { throw TransportFailure.closed }
             return HTTPResponse(status: 204)
         }
@@ -546,8 +594,10 @@ private actor FaultHTTPPeer: HTTPTransport {
 
     /// Counts physical callback handoffs, excluding discovery.
     func callbackCount() -> Int { firstSends + secondSends }
-    /// Separates two fixed interaction IDs without retaining paths, tokens or events.
-    func sendCounts() -> (first: Int, second: Int) { (firstSends, secondSends) }
+    /// Separates the two callback IDs and one bot-major route without retaining paths or tokens.
+    func sendCounts() -> (first: Int, second: Int, bot: Int) {
+        (firstSends, secondSends, botSends)
+    }
 }
 
 /// Selects one or two scripted sockets without replaying a retired connection.
