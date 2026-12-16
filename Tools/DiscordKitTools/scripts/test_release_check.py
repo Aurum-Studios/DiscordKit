@@ -887,6 +887,14 @@ class CandidateAuditChecks(unittest.TestCase):
             ("TEST_SET_SHA256", hashlib.sha256(
                 "\n".join(self.test_ids).encode()).hexdigest()),
             ("VALIDATOR_TEST_IDS", frozenset()),
+            ("CORRECTION_TESTS", {}),
+            ("CORRECTION_COMMITS", {}),
+            ("CORRECTION_GUIDES", {}),
+            ("CORRECTION_NEGATIVE_MARKERS", {}),
+            ("CORRECTION_NEGATIVE_SOURCES", {}),
+            ("CORRECTION_NEGATIVE_HASHES", {}),
+            ("CORRECTION_SECONDARY_NEGATIVE_HASHES", {}),
+            ("CORRECTION_DYNAMIC_PATHS", {}),
             ("CHECK_SET_SHA256", hashlib.sha256("build\nlive".encode()).hexdigest()),
             ("BINDING_MAP_SHA256", hashlib.sha256(json.dumps(
                 self.policy["candidateAudit"]["findingTestBindings"],
@@ -1949,6 +1957,7 @@ class CandidateAuditChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidatePortableNotQualified"):
             audit.validate_report(portable, self.report, self.policy,
                                   seal=provider, evidence_root=self.artifacts)
+
         wrong_base = copy.deepcopy(provider)
         wrong_base["approvedBase"] = "f" * 40
         with self.assertRaisesRegex(ValueError, "candidatePortableNotQualified"):
@@ -2009,6 +2018,34 @@ class CandidateAuditChecks(unittest.TestCase):
             audit.validate_report(portable, self.report, self.policy,
                                   seal=provider, evidence_root=self.artifacts)
 
+    def test_local_correction_receipt_cannot_be_omitted_from_schema_two(self):
+        """The AC-V03 subordinate audit is a mandatory local candidate input."""
+        with patch.object(audit.candidate_audit, "CORRECTION_TESTS",
+                          {"T30-C01": "Tests/Fixture.swift::control"}), \
+                patch.object(audit.candidate_audit, "policy_block",
+                             return_value=self.policy["candidateAudit"]), \
+                self.assertRaisesRegex(ValueError, "candidateCorrections"):
+            audit.candidate_audit.validate_structure(self.root, self.report,
+                                                     self.policy)
+
+    def test_default_list_producer_rejects_stale_skip_build(self):
+        """Neither producer argv nor its command may list unbuilt test modules."""
+        path = self.artifacts / "root-default-test.json"
+        original = json.loads(path.read_text())
+        stale = "swift test list --force-resolved-versions --jobs 2 --skip-build"
+        for field, value in (("command", stale), ("argv", shlex.split(stale))):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(original)
+                changed["producer"][field] = value
+                self.write_json(path, changed)
+                seal = copy.deepcopy(self.seal)
+                seal["receiptIndex"]["gate-root-default-test"] = {
+                    "path": path.name, "bytes": path.stat().st_size,
+                    "sha256": self.digest(path)}
+                with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+                    self.validate(seal=seal)
+        self.write_json(path, original)
+
 
 class RequiredGeneratedWiringPins(unittest.TestCase):
     """Keep the two generated TeamCity controls mandatory without a finding row."""
@@ -2033,6 +2070,261 @@ class RequiredGeneratedWiringPins(unittest.TestCase):
                     withheld["candidateAudit"][field].remove(name)
                     with self.assertRaisesRegex(ValueError, "candidatePolicyPinned"):
                         audit.candidate_audit.policy_block(withheld)
+
+    def test_subordinate_correction_id_cannot_be_removed(self):
+        """Each current local correction ID is pinned without changing findings."""
+        repository = Path(__file__).resolve().parents[3]
+        policy = audit.read_json(repository / "Tools/DiscordKitTools/release-policy.json")
+        self.assertEqual(set(policy["candidateAudit"]["requiredLocalCorrectionIDs"]),
+                         set(audit.candidate_audit.CORRECTION_TESTS))
+        self.assertEqual(len(policy["candidateAudit"]["requiredFindingIDs"]), 77)
+        audit.candidate_audit.policy_block(policy)
+        for identifier in audit.candidate_audit.CORRECTION_TESTS:
+            with self.subTest(identifier=identifier):
+                withheld = copy.deepcopy(policy)
+                withheld["candidateAudit"]["requiredLocalCorrectionIDs"].remove(identifier)
+                with self.assertRaisesRegex(ValueError, "candidatePolicyPinned"):
+                    audit.candidate_audit.policy_block(withheld)
+        self.assertEqual(audit.candidate_audit.CORRECTION_COMMITS["T30-C08"],
+                         ("4aceb3d45dfd63db5adfd92010915feb6d291994",))
+        self.assertEqual(audit.candidate_audit.CORRECTION_COMMITS["T30-C09"],
+                         ("bc39928d84ad274168e3ffae2f51ee300e1fd040",))
+
+    def test_default_list_builds_tests_before_skip_build(self):
+        """A fresh default root checkout cannot list unbuilt test modules."""
+        self.assertEqual(audit.candidate_audit.DEFAULT_LIST_COMMAND,
+                         "swift test list --force-resolved-versions --jobs 2")
+        self.assertNotIn("--skip-build", audit.candidate_audit.DEFAULT_LIST_COMMAND)
+
+
+class LocalCorrectionAuditChecks(unittest.TestCase):
+    """Exercise the typed nine-row sidecar on an isolated real Git lineage."""
+
+    def setUp(self):
+        """Create a committed source, distinct declared tests and bounded raw logs."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / "source"
+        self.root.mkdir()
+        self.artifacts = Path(temporary.name) / "receipts"
+        self.artifacts.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        (self.root / "README.md").write_text("Fixture base.\n")
+        self.git("add", "README.md")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "rejected base")
+        self.base = self.git("rev-parse", "HEAD")
+        self.base_tree = self.git("rev-parse", "HEAD^{tree}")
+        (self.root / "unrelated.txt").write_text("Unrelated post-base documentation.\n")
+        self.git("add", "unrelated.txt")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "unrelated ancestor")
+        self.unrelated = self.git("rev-parse", "HEAD")
+        table = self.root / audit.candidate_audit.CORRECTION_TABLE
+        table.parent.mkdir(parents=True)
+        table.write_text("# Nine local corrections\n" +
+                         audit.candidate_audit.CORRECTION_TABLE_COMPLETE + "\n" +
+                         "".join(f"| T30-C{index:02d} |\n" for index in range(1, 10)))
+        guide = self.root / "Docs/Guide.md"
+        guide.parent.mkdir(parents=True, exist_ok=True)
+        guide.write_text("# Current local guide\n")
+        generated_paths = ("Docs/Generated/ReviewedAPI.md",
+                           "Docs/Parity/generated-reviewed.md")
+        for relative in generated_paths:
+            output = self.root / relative
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text("# Current generated review\n")
+        source = self.root / "Tests/corrections.py"
+        source.parent.mkdir(parents=True)
+        source.write_text("import unittest\nclass Controls(unittest.TestCase):\n" +
+                          "".join(f"    def test_c{index:02d}(self): pass\n"
+                                  for index in range(1, 10) if index != 8))
+        self.git("add", "README.md", audit.candidate_audit.CORRECTION_TABLE,
+                 "Docs/Guide.md", *generated_paths, "Tests/corrections.py")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "corrected product")
+        self.product = self.git("rev-parse", "HEAD")
+        self.tree = self.git("rev-parse", "HEAD^{tree}")
+        identifiers = [f"T30-C{index:02d}" for index in range(1, 10)]
+        methods = {identifier: (None if index == 8 else
+                                f"Tests/corrections.py::test_c{index:02d}")
+                   for index, identifier in enumerate(identifiers, start=1)}
+        self.tests = [method for method in methods.values() if method is not None]
+        self.record = {"schemaVersion": 1, "runID": audit.candidate_audit.RUN_ID,
+                       "status": "passed", "testedCommit": self.product,
+                       "testedTree": self.tree,
+                       "table": {"path": audit.candidate_audit.CORRECTION_TABLE,
+                                 "sha256": self.digest(table)}, "entries": []}
+        self.jobs, self.index, self.checks = {}, {}, {}
+        for identifier in identifiers:
+            characterized = identifier in {"T30-C05", "T30-C06", "T30-C07", "T30-C09"}
+            marker = (methods[identifier].split("::", 1)[1]
+                      if methods[identifier] else "Documentation presence audit")
+            job_id = None
+            green_hash = None
+            checks = {}
+            generated_files = {}
+            if identifier == "T30-C08":
+                for check in ("declaration-docs", "inventory", "generation", "parity"):
+                    receipt_id = "check-" + check
+                    receipt = self.artifacts / (receipt_id + ".json")
+                    receipt.write_text(json.dumps({"status": "passed", "checkID": check}))
+                    self.index[receipt_id] = {"sha256": self.digest(receipt)}
+                    self.checks[receipt_id] = check
+                    checks[check] = receipt_id
+                generated_files = {relative: self.digest(self.root / relative)
+                                   for relative in generated_paths}
+            else:
+                job_id = "green-" + identifier
+                green_raw = self.artifacts / (job_id + ".log")
+                green_raw.write_text(marker + " (Controls." + marker +
+                                     ") ... ok\nRan 1 test in 0.001s\nOK\n")
+                green_receipt = self.artifacts / (job_id + ".json")
+                green_receipt.write_text(json.dumps({"rawLog": self.item(green_raw)}))
+                green_hash = self.digest(green_receipt)
+                self.index[job_id] = {"sha256": green_hash,
+                                      "path": green_receipt.name,
+                                      "bytes": green_receipt.stat().st_size}
+                self.jobs[job_id] = {"testIDs": [methods[identifier]]}
+            negative = (green_raw if characterized else
+                        self.artifacts / (identifier + ".red.log"))
+            if not characterized:
+                negative.write_text(("Documentation presence audit: 11 missing comments\n"
+                                     if identifier == "T30-C08" else
+                                     "FAIL: " + marker + " (Controls." + marker +
+                                     ")\nFAILED (failures=1)\n"))
+            negative_record = {"kind": ("characterized_rejection" if characterized else
+                                        "failed_predecessor"),
+                               "sourceMode": "committed",
+                               "sourceCommit": self.product if characterized else self.base,
+                               "sourceTree": self.tree if characterized else self.base_tree,
+                               "overlay": None, "rawLog": self.item(negative),
+                               "exitCode": 0 if characterized else 1}
+            if identifier == "T30-C08":
+                secondary = self.artifacts / "T30-C08-inventory.red.log"
+                secondary.write_text("Unresolved Swift Testing test evidence: stale\n")
+                negative_record.update(secondaryRawLog=self.item(secondary),
+                                       secondaryExitCode=1)
+            self.record["entries"].append({
+                "id": identifier, "status": "passed", "testedCommit": self.product,
+                "testedTree": self.tree, "correctiveCommits": [self.product],
+                "testID": methods[identifier], "greenJobReceiptID": job_id,
+                "greenReceiptSHA256": green_hash,
+                "greenCheckReceiptIDs": checks, "generatedFiles": generated_files,
+                "negative": negative_record,
+                "guide": "Docs/Guide.md",
+                "exclusions": {"disposition": "explicit_none", "claims": []},
+                "pendingLocalDefect": False})
+        self.path = self.artifacts / "corrections.json"
+        self.structure = {"testedProductCommit": self.product,
+                          "testedProductTree": self.tree,
+                          "documentationPaths": [audit.candidate_audit.CORRECTION_TABLE,
+                                                 "Docs/Guide.md"],
+                          "correctionCommits": [self.product, self.unrelated],
+                          "passedTestIDs": self.tests,
+                          "jobReceipts": self.jobs,
+                          "checkReceipts": self.checks}
+        patches = patch.multiple(audit.candidate_audit,
+            CORRECTION_TESTS=methods,
+            CORRECTION_COMMITS={identifier: (() if identifier in {"T30-C08", "T30-C09"}
+                                            else (self.product,)) for identifier in identifiers},
+            CORRECTION_DYNAMIC_BASE=self.base,
+            CORRECTION_DYNAMIC_PATHS={"T30-C08": generated_paths,
+                                      "T30-C09": ("Tests/corrections.py",)},
+            CORRECTION_GUIDES={identifier: "Docs/Guide.md" for identifier in identifiers},
+            CORRECTION_NEGATIVE_MARKERS={identifier: (methods[identifier].split("::", 1)[1]
+                                                     if methods[identifier] else
+                                                     "Documentation presence audit")
+                                         for identifier in identifiers},
+            CORRECTION_NEGATIVE_SOURCES={identifier: (None if identifier in
+                                                     {"T30-C05", "T30-C06", "T30-C07", "T30-C09"}
+                                                     else self.base) for identifier in identifiers},
+            CORRECTION_NEGATIVE_HASHES={identifier: (None if identifier in
+                                                     {"T30-C05", "T30-C06", "T30-C07", "T30-C09"} else
+                                                     self.digest(self.artifacts / (identifier + ".red.log")))
+                                        for identifier in identifiers},
+            CORRECTION_SECONDARY_NEGATIVE_HASHES={
+                "T30-C08": self.digest(self.artifacts / "T30-C08-inventory.red.log")})
+        patches.start()
+        self.addCleanup(patches.stop)
+
+    def git(self, *arguments):
+        """Read or commit only the isolated fixture repository."""
+        return subprocess.check_output(["git", *arguments], cwd=self.root,
+                                       text=True).strip()
+
+    def digest(self, path):
+        """Hash the exact disposable fixture file bytes."""
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    def item(self, path):
+        """Describe a bounded external file using the sidecar artifact schema."""
+        return {"path": Path(path).name, "bytes": Path(path).stat().st_size,
+                "sha256": self.digest(path)}
+
+    def validate(self, record=None):
+        """Write one candidate sidecar and run the actual typed validator."""
+        self.path.write_text(json.dumps(record or self.record))
+        return audit.candidate_audit.validate_correction_receipt(
+            self.root, self.path, self.structure, self.product, self.index,
+            self.artifacts)
+
+    def test_complete_correction_sidecar_binds_exact_source(self):
+        """Eight disjoint tests and four typed documentation checks bind nine IDs."""
+        self.assertEqual(self.validate(), {"corrections": 9,
+            "tableSHA256": self.record["table"]["sha256"]})
+
+    def test_complete_sentence_cannot_hide_pending_table(self):
+        """A tracked documentation descendant cannot retain a pending row state."""
+        table = self.root / audit.candidate_audit.CORRECTION_TABLE
+        table.write_text(table.read_text() + "Local candidate disposition: pending.\n")
+        self.git("add", audit.candidate_audit.CORRECTION_TABLE)
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "stale correction documentation")
+        changed = copy.deepcopy(self.record)
+        changed["table"]["sha256"] = self.digest(table)
+        self.path.write_text(json.dumps(changed))
+        with self.assertRaisesRegex(ValueError, "candidateCorrections"):
+            audit.candidate_audit.validate_correction_receipt(
+                self.root, self.path, self.structure, self.git("rev-parse", "HEAD"),
+                self.index, self.artifacts)
+
+    def test_missing_stale_foreign_and_hollow_corrections_reject(self):
+        """Mutate one field at a time without changing the valid baseline."""
+        changes = (
+            ("missing ID", lambda r: r["entries"].pop()),
+            ("duplicate ID", lambda r: r["entries"][0].update(id="T30-C02")),
+            ("pending status", lambda r: r["entries"][0].update(status="pending")),
+            ("stale tested commit", lambda r: r["entries"][0].update(testedCommit=self.base)),
+            ("wrong tested tree", lambda r: r["entries"][0].update(testedTree=self.base_tree)),
+            ("wrong table hash", lambda r: r["table"].update(sha256="0" * 64)),
+            ("missing correction commit", lambda r: r["entries"][0].update(correctiveCommits=[])),
+            ("foreign test", lambda r: r["entries"][0].update(testID="Tests/corrections.py::other")),
+            ("foreign green job", lambda r: r["entries"][0].update(greenJobReceiptID="other")),
+            ("wrong green hash", lambda r: r["entries"][0].update(greenReceiptSHA256="0" * 64)),
+            ("wrong negative source", lambda r: r["entries"][0]["negative"].update(sourceCommit="f" * 40)),
+            ("wrong negative tree", lambda r: r["entries"][0]["negative"].update(sourceTree="f" * 40)),
+            ("wrong negative hash", lambda r: r["entries"][0]["negative"]["rawLog"].update(sha256="0" * 64)),
+            ("red unexpectedly exits zero", lambda r: r["entries"][0]["negative"].update(exitCode=0)),
+            ("wrong characterized raw", lambda r: r["entries"][6]["negative"]["rawLog"].update(sha256="0" * 64)),
+            ("missing documentation check", lambda r: r["entries"][7]["greenCheckReceiptIDs"].pop("parity")),
+            ("missing generated parity file", lambda r: r["entries"][7]["generatedFiles"].pop(
+                "Docs/Parity/generated-reviewed.md")),
+            ("wrong secondary red hash", lambda r: r["entries"][7]["negative"]["secondaryRawLog"].update(sha256="0" * 64)),
+            ("wrong valid docs ancestor", lambda r: r["entries"][7].update(correctiveCommits=[self.unrelated])),
+            ("wrong valid list ancestor", lambda r: r["entries"][8].update(correctiveCommits=[self.unrelated])),
+            ("wrong default list control", lambda r: r["entries"][8].update(testID="Tests/corrections.py::other")),
+            ("foreign guide", lambda r: r["entries"][0].update(guide="Docs/Foreign.md")),
+            ("unlisted exclusion", lambda r: r["entries"][0].update(exclusions={"disposition":"listed","claims":["x"]})),
+            ("pending defect", lambda r: r["entries"][0].update(pendingLocalDefect=True)),
+        )
+        self.validate()
+        for name, mutate in changes:
+            with self.subTest(name=name):
+                changed = copy.deepcopy(self.record)
+                mutate(changed)
+                with self.assertRaises(ValueError):
+                    self.validate(changed)
 
 
 if __name__ == "__main__":

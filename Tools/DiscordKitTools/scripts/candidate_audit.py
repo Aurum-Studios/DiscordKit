@@ -47,6 +47,85 @@ VALIDATOR_TEST_IDS = frozenset({
     "Tools/ci/test_teamcity_release_wiring.py::test_generated_release_chain_is_exact",
     "Tools/ci/test_teamcity_release_wiring.py::test_one_field_wiring_mutations_are_rejected",
 })
+CORRECTION_TABLE = "Docs/Tasks/LOCAL-2/20261214T004410Z/T30-CORRECTIONS.md"
+CORRECTION_TABLE_COMPLETE = (
+    "Local candidate disposition: complete; exact tested SHA/tree are bound "
+    "by the external correction audit receipt."
+)
+CORRECTION_TESTS = {
+    "T30-C01": "Tests/DiscordVoiceTests/VoiceSessionTests.swift::mediaSinkWantsReleasesOneWriteReservation",
+    "T30-C02": "Tools/DiscordKitTools/scripts/test_release_check.py::test_complete_candidate_fixture_and_non_test_receipt",
+    "T30-C03": "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/VoiceLifecycleTimingTests.swift::completePopulationsAndCleanup",
+    "T30-C04": "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/HTTPPolicyRunnerTests.swift::mixedWorkloadAndCleanup",
+    "T30-C05": "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/LocalPeerShutdownTests.swift::termResistantChildIsStoppedButRejected",
+    "T30-C06": "Tools/ci/test_teamcity_release_wiring.py::test_one_field_wiring_mutations_are_rejected",
+    "T30-C07": "Tools/DiscordKitTools/scripts/test_release_check.py::test_generated_release_wiring_methods_are_required",
+    "T30-C08": None,  # Four typed documentation/inventory/generation/parity check receipts.
+    "T30-C09": "Tools/DiscordKitTools/scripts/test_release_check.py::test_default_list_producer_rejects_stale_skip_build",
+}
+CORRECTION_COMMITS = {
+    "T30-C01": ("f6161cd1f05ffbbb4e1bfaa9b1f74bb7b198d0da",),
+    "T30-C02": ("f64a6d2b8c68da85e2908b36bd7bdd4258cd87fa",),
+    "T30-C03": ("c8622569add3720f4a2d765d0fb35fd835a2e9b7",),
+    "T30-C04": ("c8622569add3720f4a2d765d0fb35fd835a2e9b7",),
+    "T30-C05": ("c8622569add3720f4a2d765d0fb35fd835a2e9b7",),
+    "T30-C06": ("02861b2d8eb37770cd21c0ba2a56554565e2b755",
+                "059a117e744d01df078b0b045f199f4e95f2e1a2",
+                "a7e6d7939d6dafd6d0a9c3310c2c12665202654e"),
+    "T30-C07": ("a91ddbaf160c746b19d7b270e7c01e1702380812",),
+    "T30-C08": ("4aceb3d45dfd63db5adfd92010915feb6d291994",),
+    "T30-C09": ("bc39928d84ad274168e3ffae2f51ee300e1fd040",),
+}
+CORRECTION_GUIDES = {
+    "T30-C01": "Docs/Verification.md",
+    "T30-C02": "Docs/Release/README.md",
+    "T30-C03": "Tools/DiscordKitLoadTests/README.md",
+    "T30-C04": "Tools/DiscordKitLoadTests/README.md",
+    "T30-C05": "Tools/DiscordKitLoadTests/README.md",
+    "T30-C06": "Docs/CI.md",
+    "T30-C07": "Docs/Release/README.md",
+    "T30-C08": "Docs/Documentation.md",
+    "T30-C09": "Docs/Testing.md",
+}
+CORRECTION_NEGATIVE_MARKERS = {
+    identifier: test.split("::", 1)[1] for identifier, test in CORRECTION_TESTS.items()
+    if test is not None
+}
+CORRECTION_NEGATIVE_MARKERS["T30-C08"] = "Documentation presence audit"
+CORRECTION_NEGATIVE_SOURCES = {
+    "T30-C01": "0fb8db1418c6d904bdb3850810e98919576870a1",
+    "T30-C02": "0fb8db1418c6d904bdb3850810e98919576870a1",
+    "T30-C03": "f6161cd1f05ffbbb4e1bfaa9b1f74bb7b198d0da",
+    "T30-C04": "f6161cd1f05ffbbb4e1bfaa9b1f74bb7b198d0da",
+    "T30-C05": None,  # Current-source characterized rejection; no clean pre-fix red.
+    "T30-C06": None,  # Historical child red used an uncommitted test overlay.
+    "T30-C07": None,  # Historical policy red used an uncommitted test overlay.
+    "T30-C08": "a91ddbaf160c746b19d7b270e7c01e1702380812",
+    "T30-C09": None,  # Current-source characterized producer rejection.
+}
+CORRECTION_NEGATIVE_HASHES = {
+    "T30-C01": "5244bb95807ce6364ed7ded60bb01d2a0f365e9767698e201d5327e69c4c2d76",
+    "T30-C02": "0c391036ee5f237e15f3105668b72c3aa7ccaf1b0f4e73e3ea2d04ced29e93b6",
+    "T30-C03": "ccc702355924b4170ad2cce877a5ca8dbc783d4ac512b9c54541c58ad30b806e",
+    "T30-C04": "ccc702355924b4170ad2cce877a5ca8dbc783d4ac512b9c54541c58ad30b806e",
+    "T30-C05": None,
+    "T30-C06": None,
+    "T30-C07": None,
+    "T30-C08": "72ca59838354e3f5e7a955f21a8c4a1fdd7bfbf7d817f618fedd9484d3b71f44",
+    "T30-C09": None,
+}
+CORRECTION_SECONDARY_NEGATIVE_HASHES = {
+    "T30-C08": "3afc9a7df7d5a717cbbe4feba736e481ef37ee6113ca4428156f1b9b7a356149",
+}
+CORRECTION_GENERATED_FILES = (
+    "Docs/Generated/ReviewedAPI.md",
+    "Docs/Parity/generated-reviewed.md",
+)
+CORRECTION_DYNAMIC_PATHS = {
+    "T30-C08": CORRECTION_GENERATED_FILES,
+    "T30-C09": ("Tools/DiscordKitTools/scripts/candidate_audit.py",),
+}
+CORRECTION_DYNAMIC_BASE = "a91ddbaf160c746b19d7b270e7c01e1702380812"
 CHECK_COUNT = 31
 ALLOWED_UNVERIFIED = frozenset({"AC-V04"})
 ALLOWED_TEST_EXCLUSIONS = (
@@ -216,6 +295,14 @@ def policy_block(policy):
     require(validator_tests == VALIDATOR_TEST_IDS and
             validator_tests.isdisjoint(mapped) and
             mapped.union(validator_tests) == tests,
+            "candidatePolicyPinned")
+    corrections = unique_strings(block.get("requiredLocalCorrectionIDs", []),
+                                 "candidatePolicy")
+    require(corrections == set(CORRECTION_TESTS) == set(CORRECTION_COMMITS) ==
+            set(CORRECTION_GUIDES) == set(CORRECTION_NEGATIVE_SOURCES) ==
+            set(CORRECTION_NEGATIVE_HASHES) == set(CORRECTION_NEGATIVE_MARKERS) and
+            set(CORRECTION_SECONDARY_NEGATIVE_HASHES) ==
+                ({"T30-C08"} if "T30-C08" in CORRECTION_TESTS else set()),
             "candidatePolicyPinned")
     gates = block.get("requiredCandidateGateJobs")
     require(isinstance(gates, dict) and
@@ -452,6 +539,11 @@ def validate_structure(repository, report, policy):
     aggregate_id = receipt_ids([audit.get("aggregateMutationReceiptID")],
                                "candidateNegativeMatrix")
     receipts.update(aggregate_id)
+    correction_id = None
+    if CORRECTION_TESTS:
+        correction_id = next(iter(receipt_ids(
+            [audit.get("correctionAuditReceiptID")], "candidateCorrections")))
+        receipts.add(correction_id)
 
     inventory = read_json(evidence_file(repository, audit.get("testInventory"),
                                         "candidateTestInventory"))
@@ -538,8 +630,11 @@ def validate_structure(repository, report, policy):
 
     bound_tests, unverified, corrective_commits, controls = set(), [], set(), {}
     documentation_paths = set()
+    correction_row = None
     for row in rows:
         identifier = row["id"]
+        if identifier == "AC-V03":
+            correction_row = row
         status = row.get("status")
         require(status in {"passed", "unverified"} and
                 (status == "passed" or identifier in
@@ -622,6 +717,13 @@ def validate_structure(repository, report, policy):
                     row_excluded.issubset(claims), "candidateExclusions")
     require(bound_tests == required_tests.difference(VALIDATOR_TEST_IDS),
             "candidateTestBindings")
+    if CORRECTION_TESTS:
+        require(correction_row is not None and
+                CORRECTION_TABLE in correction_row.get("documentation", []) and
+                set(CORRECTION_GUIDES.values()).issubset(
+                    correction_row.get("documentation", [])) and
+                correction_id in correction_row.get("verification", {}).get(
+                    "receiptIDs", []), "candidateCorrections")
     require(not set(unverified).intersection(claim.get("id") for claim in
                 report.get("claims", [])), "candidateExclusions")
     return {"findings": len(rows), "requiredTests": len(required_tests),
@@ -636,6 +738,9 @@ def validate_structure(repository, report, policy):
             "aggregateMutationReceiptID": next(iter(aggregate_id)),
             "negativeMatrix": negative_matrix(rows, tested, block["runID"]),
             "jobReceipts": job_receipts,
+            "passedTestIDs": sorted(passed),
+            "correctionAuditReceiptID": correction_id,
+            "correctionCommits": correction_row.get("correctiveCommits", []) if correction_row else [],
             "gateReceipts": gate_receipts,
             "documentationPaths": sorted(documentation_paths),
             "testedProductCommit": tested, "testedProductTree": tree,
@@ -1433,6 +1538,201 @@ def validate_aggregate_receipt(path, expected, evidence_root):
     return record
 
 
+def validate_correction_receipt(repository, path, structure, candidate, index,
+                                evidence_root):
+    """Bind eight subordinate local corrections to source and raw evidence."""
+    record = read_json(path)
+    tested, tree = structure["testedProductCommit"], structure["testedProductTree"]
+    require(isinstance(record, dict) and set(record) == {
+        "schemaVersion", "runID", "status", "testedCommit", "testedTree",
+        "table", "entries"} and
+        record["schemaVersion"] == 1 and record["runID"] == RUN_ID and
+        record["status"] == "passed" and record["testedCommit"] == tested and
+        record["testedTree"] == tree, "candidateCorrections")
+    table = record["table"]
+    require(isinstance(table, dict) and set(table) == {"path", "sha256"} and
+            table["path"] == CORRECTION_TABLE and
+            CORRECTION_TABLE in structure["documentationPaths"],
+            "candidateCorrections")
+    table_path = tracked_blob(repository, candidate, CORRECTION_TABLE)
+    table_text = table_path.read_text()
+    disposition_lines = [line for line in table_text.splitlines()
+                         if line.startswith("Local candidate disposition: ")]
+    require(hex_field(table["sha256"], 64, "candidateCorrections") ==
+            digest(table_path) and
+            disposition_lines == [CORRECTION_TABLE_COMPLETE] and
+            not re.search(r"\bpending\b", table_text, re.IGNORECASE) and
+            all("| " + identifier + " |" in table_text
+                for identifier in CORRECTION_TESTS), "candidateCorrections")
+    entries = record["entries"]
+    require(isinstance(entries, list) and len(entries) == len(CORRECTION_TESTS) and
+            all(isinstance(entry, dict) for entry in entries) and
+            {entry.get("id") for entry in entries} == set(CORRECTION_TESTS),
+            "candidateCorrections")
+    owned_tests = set()
+    for entry in entries:
+        require(set(entry) == {"id", "status", "testedCommit", "testedTree",
+                              "correctiveCommits", "testID", "greenJobReceiptID",
+                              "greenReceiptSHA256", "greenCheckReceiptIDs",
+                              "generatedFiles", "negative", "guide",
+                              "exclusions", "pendingLocalDefect"} and
+                entry["status"] == "passed" and entry["testedCommit"] == tested and
+                entry["testedTree"] == tree and
+                entry["pendingLocalDefect"] is False,
+                "candidateCorrections")
+        identifier = entry["id"]
+        commits = entry["correctiveCommits"]
+        expected_commits = CORRECTION_COMMITS[identifier]
+        require(isinstance(commits, list) and commits and
+                (tuple(commits) == expected_commits if expected_commits else
+                 all(isinstance(value, str) and re.fullmatch("[0-9a-f]{40}", value)
+                     for value in commits)) and
+                set(commits).issubset(structure["correctionCommits"]),
+                "candidateCorrections")
+        for commit in commits:
+            try:
+                require(git_value(repository, "cat-file", "-t", commit) == "commit",
+                        "candidateCorrections")
+                subprocess.run(["git", "-C", str(repository), "merge-base",
+                                "--is-ancestor", commit, tested],
+                               capture_output=True, check=True, timeout=10)
+            except (OSError, subprocess.CalledProcessError,
+                    subprocess.TimeoutExpired) as error:
+                raise ValueError("candidateCorrections") from error
+        if not expected_commits:
+            changed = set()
+            for commit in commits:
+                require(commit != CORRECTION_DYNAMIC_BASE,
+                        "candidateCorrections")
+                try:
+                    subprocess.run(["git", "-C", str(repository), "merge-base",
+                                    "--is-ancestor",
+                                    CORRECTION_DYNAMIC_BASE,
+                                    commit], capture_output=True, check=True,
+                                   timeout=10)
+                except (OSError, subprocess.CalledProcessError,
+                        subprocess.TimeoutExpired) as error:
+                    raise ValueError("candidateCorrections") from error
+                changed.update(git_value(repository, "diff-tree", "--no-commit-id",
+                                         "--name-only", "-r", commit).splitlines())
+            require(set(CORRECTION_DYNAMIC_PATHS[identifier]).issubset(changed),
+                    "candidateCorrections")
+        test = entry["testID"]
+        job_id = entry["greenJobReceiptID"]
+        if identifier == "T30-C08":
+            checks = entry["greenCheckReceiptIDs"]
+            generated = entry["generatedFiles"]
+            require(test is None and job_id is None and
+                    entry["greenReceiptSHA256"] is None and
+                    isinstance(checks, dict) and set(checks) == {
+                        "declaration-docs", "inventory", "generation", "parity"} and
+                    len(set(checks.values())) == 4 and
+                    all(structure["checkReceipts"].get(receipt) == check and
+                        receipt in index for check, receipt in checks.items()) and
+                    isinstance(generated, dict) and
+                    set(generated) == set(CORRECTION_GENERATED_FILES) and
+                    all(hex_field(value, 64, "candidateCorrections") ==
+                        digest(tracked_blob(repository, candidate, path))
+                        for path, value in generated.items()),
+                    "candidateCorrections")
+        else:
+            require(entry["greenCheckReceiptIDs"] == {} and
+                    entry["generatedFiles"] == {} and
+                    test == CORRECTION_TESTS[identifier] and
+                    test not in owned_tests and test in structure["passedTestIDs"],
+                    "candidateCorrections")
+            owned_tests.add(test)
+            source, method = test.split("::", 1)
+            require(declared_test_method(safe_file(repository, source,
+                                                   "candidateCorrections"), method),
+                    "candidateCorrections")
+            job = structure["jobReceipts"].get(job_id)
+            require(job is not None and job_id in index and test in job["testIDs"] and
+                    hex_field(entry["greenReceiptSHA256"], 64,
+                              "candidateCorrections") == index[job_id]["sha256"],
+                    "candidateCorrections")
+        guide = entry["guide"]
+        require(guide == CORRECTION_GUIDES[identifier] and
+                guide in structure["documentationPaths"], "candidateCorrections")
+        tracked_blob(repository, candidate, guide)
+        require(entry["exclusions"] == {"disposition": "explicit_none",
+                                         "claims": []}, "candidateCorrections")
+        negative = entry["negative"]
+        fields = {
+            "kind", "sourceMode", "sourceCommit", "sourceTree", "overlay",
+            "rawLog", "exitCode"}
+        if identifier == "T30-C08":
+            fields.update({"secondaryRawLog", "secondaryExitCode"})
+        require(isinstance(negative, dict) and set(negative) == fields,
+                "candidateCorrections")
+        expected_kind = ("characterized_rejection" if identifier in
+                         {"T30-C05", "T30-C06", "T30-C07", "T30-C09"}
+                         else "failed_predecessor")
+        require(negative["kind"] == expected_kind and
+                negative["sourceMode"] == "committed" and
+                isinstance(negative["exitCode"], int) and
+                not isinstance(negative["exitCode"], bool) and
+                (negative["exitCode"] == 0 if expected_kind ==
+                 "characterized_rejection" else
+                 negative["exitCode"] != 0), "candidateCorrections")
+        source_commit = hex_field(negative["sourceCommit"], 40,
+                                  "candidateCorrections")
+        source_tree = hex_field(negative["sourceTree"], 40,
+                                "candidateCorrections")
+        require(git_value(repository, "rev-parse", source_commit + "^{tree}") ==
+                source_tree, "candidateCorrections")
+        require(source_commit == (CORRECTION_NEGATIVE_SOURCES[identifier] or tested),
+                "candidateCorrections")
+        require(negative["overlay"] is None, "candidateCorrections")
+        if expected_kind == "characterized_rejection":
+            require(source_commit == tested and source_tree == tree,
+                    "candidateCorrections")
+        else:
+            require(source_commit != tested, "candidateCorrections")
+        raw = external_file(evidence_root, negative["rawLog"],
+                            "candidateCorrections")
+        require(raw.stat().st_size <= 16_777_216, "candidateCorrections")
+        expected_hash = CORRECTION_NEGATIVE_HASHES[identifier]
+        require(expected_hash is None or digest(raw) == expected_hash,
+                "candidateCorrections")
+        observed = raw.read_text(errors="replace")
+        marker = CORRECTION_NEGATIVE_MARKERS[identifier]
+        if expected_kind == "failed_predecessor":
+            if identifier == "T30-C08":
+                secondary = external_file(evidence_root,
+                                          negative["secondaryRawLog"],
+                                          "candidateCorrections")
+                require(isinstance(negative["secondaryExitCode"], int) and
+                        not isinstance(negative["secondaryExitCode"], bool) and
+                        negative["secondaryExitCode"] != 0 and
+                        secondary.stat().st_size <= 16_777_216 and
+                        digest(secondary) == CORRECTION_SECONDARY_NEGATIVE_HASHES[
+                            identifier] and
+                        marker in observed and
+                        "Unresolved Swift Testing test evidence" in
+                            secondary.read_text(errors="replace"),
+                        "candidateCorrections")
+            else:
+                require((re.search(r"(?m)^✘ Test " + re.escape(marker) + r"\b", observed) or
+                         re.search(r"(?m)^(?:FAIL|ERROR): " + re.escape(marker) +
+                                   r"\b", observed)) and
+                        ("FAILED (" in observed or
+                         re.search(r"Test run with [0-9]+ tests? in [0-9]+ suites? failed",
+                                   observed)), "candidateCorrections")
+        else:
+            green = read_json(external_file(evidence_root, index[job_id],
+                                            "candidateCorrections"))
+            green_raw = green.get("rawLog") if isinstance(green, dict) else None
+            require(isinstance(green_raw, dict) and
+                    negative["rawLog"]["sha256"] == green_raw.get("sha256") and
+                    (re.search(r"(?m)^✔ Test " + re.escape(marker) + r"\b.*passed",
+                               observed) or
+                     (re.search(r"(?m)^" + re.escape(marker) + r"\b", observed) and
+                      re.search(r"(?m)^OK(?: \(skipped=[0-9]+\))?$", observed))),
+                    "candidateCorrections")
+    return {"corrections": len(entries), "tableSHA256": table["sha256"]}
+
+
 def validate_seal(repository, report, structure, seal, evidence_root):
     """Verify the post-commit sidecar without putting final SHA inside the report."""
     require(isinstance(seal, dict) and
@@ -1473,6 +1773,13 @@ def validate_seal(repository, report, structure, seal, evidence_root):
                       index[structure["aggregateMutationReceiptID"]],
                       "candidateNegativeMatrix"),
         structure["negativeMatrix"], evidence_root)
+    if structure["correctionAuditReceiptID"] is not None:
+        validate_correction_receipt(
+            repository,
+            external_file(evidence_root,
+                          index[structure["correctionAuditReceiptID"]],
+                          "candidateCorrections"),
+            structure, seal["candidateCommit"], index, evidence_root)
     all_leaves = set()
     gate_leaves = {}
     for name, entry in index.items():

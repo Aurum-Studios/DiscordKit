@@ -1583,6 +1583,17 @@
       "Tools/ci/test_teamcity_release_wiring.py::test_generated_release_chain_is_exact",
       "Tools/ci/test_teamcity_release_wiring.py::test_one_field_wiring_mutations_are_rejected"
     ],
+    "requiredLocalCorrectionIDs": [
+      "T30-C01",
+      "T30-C02",
+      "T30-C03",
+      "T30-C04",
+      "T30-C05",
+      "T30-C06",
+      "T30-C07",
+      "T30-C08",
+      "T30-C09"
+    ],
     "findingTestBindings": {
       "AC-Q01": [
         "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::ackOnlyIdentifyIsObservable",
