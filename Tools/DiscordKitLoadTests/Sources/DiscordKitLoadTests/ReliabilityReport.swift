@@ -61,6 +61,7 @@ enum ReliabilityFaultID: String, Codable, CaseIterable, Hashable, Sendable {
 /// Fixed receipt-to-confirmation populations retained independently by effect family.
 enum ReliabilityLatencyClass: String, Codable, CaseIterable, Hashable, Sendable {
     case initial
+    case botRest
     case originalEdit
     case followup
 }
@@ -370,10 +371,15 @@ struct ReliabilityReport: Codable, Sendable {
             try require(arm.deliberatelyBlocked >= 0 && arm.confirmed == arm.eligible &&
                 arm.definiteRejection == 0 && arm.definitelyUnsent == 0 &&
                 arm.expired == 0 && arm.uncertain == 0, prefix + "terminal")
-            try require(arm.sendsPerEligible == (arm.id == .continuation ? 3 : 1),
+            let expectedSends = switch arm.id {
+            case .stableBotRepeated, .stableBotDistinct: 2
+            case .continuation: 3
+            default: 1
+            }
+            try require(arm.sendsPerEligible == expectedSends,
                 prefix + "sendPolicy")
-            let (expectedSends, overflow) = arm.confirmed.multipliedReportingOverflow(by: arm.sendsPerEligible)
-            try require(!overflow && arm.peerSends == expectedSends, prefix + "peerSends")
+            let (totalSends, overflow) = arm.confirmed.multipliedReportingOverflow(by: arm.sendsPerEligible)
+            try require(!overflow && arm.peerSends == totalSends, prefix + "peerSends")
             try require(arm.duplicateEffects == 0 && arm.earlySends == 0 &&
                 arm.expiredSends == 0, prefix + "wireSafety")
             try require(arm.firstSuccessOrdinal == 1 &&
@@ -401,8 +407,11 @@ struct ReliabilityReport: Codable, Sendable {
                 (requestedDurationSeconds ?? 0 < 604_800 ||
                     arm.dailyConfirmed.allSatisfy { $0 > 0 }),
                 prefix + "dailyProgress")
-            let expectedClasses: Set<ReliabilityLatencyClass> = arm.id == .continuation
-                ? Set(ReliabilityLatencyClass.allCases) : [.initial]
+            let expectedClasses: Set<ReliabilityLatencyClass> = switch arm.id {
+            case .stableBotRepeated, .stableBotDistinct: [.initial, .botRest]
+            case .continuation: [.initial, .originalEdit, .followup]
+            default: [.initial]
+            }
             try require(arm.latencyByClass.count == expectedClasses.count &&
                 Set(arm.latencyByClass.map(\.kind)) == expectedClasses,
                 prefix + "latencyClasses")

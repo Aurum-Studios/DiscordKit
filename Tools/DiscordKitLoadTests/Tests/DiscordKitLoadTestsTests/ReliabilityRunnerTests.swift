@@ -266,14 +266,18 @@ struct ReliabilityRunnerTests {
         histogramCount: Int = 4) -> ReliabilityArmReport {
         ReliabilityArmReport(id: id, configuredRounds: 4, eligible: 4, deliberatelyBlocked: 0,
             confirmed: confirmed, definiteRejection: 0, definitelyUnsent: 0, expired: 0,
-            uncertain: 0, peerSends: id == .continuation ? 12 : 4,
-            sendsPerEligible: id == .continuation ? 3 : 1, duplicateEffects: duplicateEffects,
+            uncertain: 0, peerSends: id == .continuation ? 12 :
+                (id == .stableBotRepeated || id == .stableBotDistinct ? 8 : 4),
+            sendsPerEligible: id == .continuation ? 3 :
+                (id == .stableBotRepeated || id == .stableBotDistinct ? 2 : 1),
+            duplicateEffects: duplicateEffects,
             earlySends: 0, expiredSends: 0, firstSuccessOrdinal: 1,
             lastSuccessOrdinal: 4, firstMissOrdinal: nil, progressSequenceStart: 10,
             progressSequenceEnd: progressSequenceEnd, generationStart: 1,
             generationEnd: generationEnd, peakQueue: 1, maximumQueue: maximumQueue,
             peakMetadata: 8, maximumMetadata: 4_096, dailyConfirmed: dailyConfirmed,
-            latencyByClass: (id == .continuation ? ReliabilityLatencyClass.allCases : [.initial])
+            latencyByClass: (id == .continuation ? [.initial, .originalEdit, .followup] :
+                (id == .stableBotRepeated || id == .stableBotDistinct ? [.initial, .botRest] : [.initial]))
                 .map { ReliabilityLatencyReport(kind: $0, distribution: histogram(count: histogramCount)) },
             postUnblockProbeSucceeded: true, finalShardSucceeded: true, ownersAfterStop: ownersAfterStop)
     }
