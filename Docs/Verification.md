@@ -9,6 +9,32 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 8 T28 has **local offline** progress and joined-shutdown qualification at
+clean implementation `8e7f1dce7b858ee0a5ea979c334dd0df9e582677` (tree
+`4f14e19951b64895407ae2a75fa0b41b55307ffd`) on Apple Swift
+6.4.2/macOS arm64. The plan's named six-suite selector passed 94 tests;
+separately selected first-miss, effect and admission controls passed 16;
+held dependency controls passed 11 plus independent held-connect and retry
+selectors; real NIO physical-pool/body controls passed four. The first-miss
+tests compare a confirmed earlier command with a later held or failed command
+on the same READY socket, covering raw and ordered ingestion, local and shared
+admission, handler, initial HTTP, original edit, follow-up, missed heartbeat
+recovery and lease validation. Joined cleanup, no replacement before held
+lease release, quiet-shard behavior, full bounded sink loss, telemetry-off
+effect parity and separate HTTP authorities have focused checks. The
+[T28 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-8-t28--bounded-progress-and-joined-shutdown)
+separates failed/incomplete early controls from passing exact-candidate logs.
+
+Public source/API inputs were frozen at `3d47bfac83ee034233196235becc4a6790f7c214`.
+Fresh symbol graphs and curated reference at `dc32c5b29560e5173e13a823676e8f5d6b4a7310`
+passed a strict local 36-module DocC archive; the later diff to the tested
+implementation changes only tests. Full curation reported zero drift at
+`8e7f1dce`, source preflight covered 12 components/34 root targets and 32
+examples, and copyright/diff checks passed. These are local results, not
+hosted Swift 6.4.1, other-platform, real Discord, seven-day, consumer or
+release qualification. T29–T30 and independent review of the complete
+candidate remain open.
+
 Phase 7 T27's evaluated SwiftPM graph audit now checks the documented
 Mermaid direct edges; its exact `c53f322e5b6dac4130cb01062e8e9971a4af234f`
 product passed the 37-test selector and graph audit. T27b's exact
@@ -21,7 +47,7 @@ archive. Independent focused read-only reviews accepted both product
 commits. The [Phase 7 exit evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-7-exit--cross-slice-reconciliation)
 keeps the first cold root test-module failure and the successful second
 export separate. Visual Mermaid appearance and hosted Swift 6.4.1
-remain unverified; Phase 8 T28–T30 has not begun.
+remain unverified; the separate T28 local result is recorded above.
 
 Phase 7 T26b's local fake-provider checks require schema-2 Certification
 proof, the selected macOS TestCore and shipped-source build IDs, matching

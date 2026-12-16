@@ -12,8 +12,8 @@ copyright:end -->
 - Expose bounded bot, client, shard and HTTP progress snapshots with the first
   missing interaction stage, independent initial/continuation rate authority
   samples, effect certainty and joined shutdown ownership. The host still owns
-  durable checkpointing and operator access. Local T28 qualification is in
-  progress; hosted and consumer acceptance remain pending.
+  durable checkpointing and operator access. T28 has scoped local qualification;
+  hosted and consumer acceptance remain pending.
   [Progress checklist](Logging.md#bot-progress-snapshots)
 
 - Bind release preparation and publication to a schema-2 source API decision,

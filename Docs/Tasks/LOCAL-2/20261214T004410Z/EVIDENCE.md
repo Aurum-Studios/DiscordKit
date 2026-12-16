@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · Acceptance and evidence ledger
 
-[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Phase 7 exit evidence](#phase-7-exit--cross-slice-reconciliation)
+[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [T28 local evidence](#phase-8-t28--bounded-progress-and-joined-shutdown)
 
 ## Review coverage
 
@@ -4317,3 +4317,127 @@ Knowledge Base auto-review rejection remain distinct, visible limits.
 The authoritative current shipped release, hosted Swift 6.4.1,
 external/native/device/consumer/sustained/release qualification and
 Phase 8 tasks remain open.
+
+## Phase 8 T28 — bounded progress and joined shutdown
+
+**Entry and source identity.** The sole implementation writer resumed clean
+`impl/LOCAL2` at the sealed Phase 7 tip
+`eca8f0cf6f8bd62c3b3b4ee00dd491005d383b1c`. Standard `main` stayed
+clean at `ba8fbca7a5ce75215bca20a478b6f4aba99275de`; `rev/LOCAL2`
+stayed clean and pinned to accepted Phase 6 `930e30a29bfe7042c9adcc85d307740eb41236a3`.
+T28 source/API inputs froze at `3d47bfac83ee034233196235becc4a6790f7c214`.
+Separate reviewed DocC curation was cherry-picked at
+`dc32c5b29560e5173e13a823676e8f5d6b4a7310`. The final **clean tested
+implementation** is `8e7f1dce7b858ee0a5ea979c334dd0df9e582677`, tree
+`4f14e19951b64895407ae2a75fa0b41b55307ffd`; the diff from `dc32c5b2`
+through that tested commit contains only the lease test and its warning
+correction. Final records are a documentation-only descendant to be sealed after
+this evidence and their exact SHA is recorded in the Git-common handoff.
+
+The [private T28 manifest](STATE.md#phase-8-t28-local-exit--progress-and-joined-shutdown)
+is at `air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase8-t28-receipts/manifest.json`,
+SHA-256 `d7a681ca0676763bc97f23144b3e47553c9a2a150e1914000c5e8df08b4e22dd`.
+It rehashes 25 retained logs against their original bytes and records each
+command, exit, tested SHA when clean, result and supersession. Its explicit
+status distribution is **21 passed, three failed, one incomplete**; failed
+and incomplete controls are not candidate passes. No generated site, symbol
+graphs, runtime store, credential or test cache is committed.
+
+### Exact clean implementation checks
+
+All commands below ran from `impl/LOCAL2` on macOS arm64, Apple Swift 6.4.2,
+with `--force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 2 --no-parallel`. The long filter
+must be interpreted by its actual discovered tests, not by the names written
+in the command. The final candidate's raw logs are separate from focused
+predecessor checks.
+
+| Check at `8e7f1dce` | Result | Retained log SHA-256 |
+| --- | --- | --- |
+| `--filter 'BotProgressTests\|LifecycleTests\|DiagnosticTests\|RESTCleanupOwnerTests\|DiscordIntervalTimingTests\|TransportContractTests'` (plan's exact T28 selector) | Exit 0; **94 tests/ten suites**. | `local2-t28-final-six-8e7f.log` `9b022ad9fe2be129df74ba1a1036201bbbd1b9b2558882b704a5eb39b517e256` |
+| `--filter 'BotProgressTests\|BotFirstMissBoundaryTests\|BotFirstMissInfrastructureTests\|BotFirstMissLeaseTests\|fifthCommandWithFourDeferredOwners\|deadlineSharedCapacityUsesPrivateSlot\|serviceHTTPCallbacksAndContinuations\|normalServiceLocalRefusalLeavesPending\|normalServiceSecondWriteLossStaysIndeterminate\|deadlinePolicyKeepsOriginalReceiptTiming\|deadlineExpiredReceiptIsUnserved'` | Exit 0; **16 tests/seven suites**. Both new first-miss suites and the lease suite were actually discovered. | `local2-t28-final-firstmiss-8e7f.log` `2030c83ee5507ce6f1471accdc1a51de4edfec54c73b1f0b5322a451a30a971a` |
+| Held receive/connect/body/shared read/projection/deferral/autocomplete/renewal/cleanup selector in manifest | Exit 0; **11 tests/seven suites**. Discovery inspection found held connect absent from this long-filter run. | `local2-t28-final-held-8e7f.log` `f6512bddaa3885880dd2f8f907a2cd20108ea4e818858e58e56e759469a20cb6` |
+| `--filter 'stopDuringHeldConnectJoinsDial'` | Exit 0; **one test/one suite**, separately discovered and joined. | `local2-t28-final-held-connect-8e7f.log` `690d63ff5be85b037bf74df0f70ba5933054bdf2d413d0bc400ed91d8b090801` |
+| `--filter 'stopDuringRetryBackoffJoinsSleep'` | Exit 0; **one test/one suite**, separately discovered and joined. | `local2-t28-final-retry-8e7f.log` `f171f0220362c4c008bb9940617716cc4fe311f269c23e3e57e685e977b69916` |
+| Actual NIO pool/held-body filter in manifest | Exit 0; **four tests/one suite**, including two retained-body cases. | `local2-t28-final-nio-8e7f.log` `b6b7a46ea09dc4b5e984a0f27580f76b2a79d2e969bd1d01138064c3b745791f` |
+| `python3 Tools/ci/curate_docc.py --repository . --check` | Exit 0; all public modules, `changedFiles=0`. Initial default-sandbox manifest subprocess denial was rerun with task-owned compiler/cache access; it was not a curation result. | `local2-t28-final-curate-8e7f.log` `145b98eb2ef395dd95e00b95cbb293ba179306dd735227708eee02d3a0557b83` |
+| `python3 Tools/ci/preflight.py source --output /private/tmp/local2-t28-final-preflight-8e7f` | Exit 0; 12 components, 34 root targets, 32 DocC example listings; declared-target source inventory, **not** discovered test leaves or certification. | `local2-t28-final-preflight-8e7f.log` `f44db0da12447be50d63a03dac5cf010ccb171967729ef85f6df016dea6b82f0` |
+
+`python3 Scripts/sync_copyright.py` passed with 213 inline and 4,486
+central/independent notices; `git diff --check eca8f0cf..8e7f1dce` and
+`git show --check 8e7f1dce` passed on the clean candidate. SwiftPM emits its
+existing native build-system deprecation warning; a removed new test-only
+unnecessary-`try` warning is not counted as a remaining product failure.
+
+### First miss, finite progress and joined owner controls
+
+| Boundary and control | Observable outcome at tested implementation |
+| --- | --- |
+| Quiet READY shard | `quietShardDoesNotInventMissingTransition` reports ready generation, zero trusted receipts/offers, no invented failure or active age. Sample and event sequences remain distinct; concurrent samples do not reuse an unsaturated sequence. |
+| Previous confirmed command → handler | `BotFirstMissBoundaryTests.readyPriorSuccessThenFirstMiss(.handler)` holds the second routed callback before effect, keeps the same ready socket generation, then records `.invocationCompleted/.ownerFailure`. One earlier initial callback remains confirmed, with no duplicate effect after release. |
+| Previous confirmed command → initial HTTP | The `.http` arm holds the second exact-token POST and returns complete 400. The active initial effect ages one virtual second while the socket stays ready; its first miss is `.initialResponse/.definiteRejection`, and the body closes once. |
+| Previous confirmed command → original edit and follow-up | The `.originalEdit` and separate follow-up arms hold their own continuation HTTP owner and return complete 400. Both record `.continuation/.definiteRejection` with independent effect counts and no replay. The follow-up arm first completes its deferred original edit, as the responder requires. Telemetry off/on runs have equal peer sends, terminal outcomes and zero owner/queue/body residue. |
+| Previous four confirmed commands → local and shared admission | `fifthCommandWithFourDeferredOwners` and `deadlineSharedCapacityUsesPrivateSlot` compare the same ready socket generation, preserve four confirmed initial callbacks and four real route starts, and record `.admission/.localHandlersFull` or `.admission/.sharedHandlersFull` before one private busy reply. The reply's later confirmation does not erase the first normal-admission miss. The dispatcher emits admission success only after local/shared permits are held; router entry has its own later stage. |
+| Previous confirmed command → raw and ordered ingestion | `BotFirstMissInfrastructureTests.readyPriorSuccessThenIngestionQueueFails` holds the second command and advances the injected clock one second with actual queued frames on the same ready generation. Raw and split ordered gauges/bytes/oldest age remain separate. Runtime safe stages/categories are `.rawQueue/.gatewayEventCapacityExceeded` and `.transfer/.clientOrderedTransferCapacityExceeded`, not a guessed generic client failure. The second invocation's adapter cancellation is a distinct first missing interaction completion; all queue and lease owners join. |
+| Previous confirmed command → missed ACK/recovery | `readyPriorSuccessThenMissedACKJoinsSecondCommand` holds a second command, misses an actual scheduled heartbeat ACK and exhausts the configured replacement budget. The heartbeat log preserves the first signal; runtime terminal category is `.gatewayRetryLimitExceeded` after policy, not a fabricated original `.gatewayMissedHeartbeatACK` result. The same generation is checked before retirement; command cancellation and joined release are separate observations. |
+| Previous confirmed command → lease validation | `BotFirstMissLeaseTests.priorConfirmedThenHeldValidationFailsClosed` holds a real validation result after a confirmed callback, refuses competing replacement while the lease is retained, then releases the gate. Runtime reports client-stage `.shardOwnershipCoordinatorUnavailable` and joins local owners; no new command or socket is replayed. A separately held successful release proves replacement is admitted only after release completes. |
+| Supervised Stop and external dependency | `stopWaitsForOwnedCleanup` holds lease release or final client cleanup after live READY, cancels one shutdown waiter, advances the injected progress clock three seconds and proves the owner remains joining. A second same-shard acquire fails before release and succeeds after it. Joined terminal samples report no local owners; `leaseReleaseFailureIsPreserved` separately retains a failed **remote** lease and reports cleanup failure instead of claiming remote release. `requestStop()` is the nonjoining callback operation; `shutdown()` is for an outside owner. |
+| HTTP, sink, counter and malformed controls | Separate ordinary/initial/continuation rate snapshots sample 0/1/2 active grants without invoking token factories; optional pool samplers return three independent actual-owner values and reject malformed negative counts. A full one-entry interval sink reports one drop; a disabled/unknown sink reports nil rather than false zero. The bounded active-effect age returns nil with `activeEffects>0` when its cap fills, and retry counters saturate at `UInt64.max`. Scripted complete 429 then failed second write counts one logical uncertain outcome and exactly one real retry. A locally refused initial callback records `.preflightDenied` with zero peer sends. Untrusted public copies, malformed command input, typed diagnostics and redacted sentinel controls remain in the named selectors. |
+
+The independent held-owner selector at clean `8e7f1dce` discovered 11 exact
+tests covering private offer, projection, shared HTTP read, response body,
+autocomplete, connect winner, lease renewal and external cleanup. A discovered
+name audit found `stopDuringHeldConnectJoinsDial` absent from that long filter;
+it and `stopDuringRetryBackoffJoinsSleep` passed as separate one-test runs at
+the same SHA. The actual NIO owner tests observed `connectionCounts()` at
+active/idle, held response-body and close/reuse boundaries; the bot's optional
+`BotHTTPPoolSnapshot` reads injected physical owners and never treats rate
+`activeCount` as sockets. Foundation/custom pool state remains nil unless its
+owner supplies an equivalent reader. Host ring retention, durable checkpoints,
+operator access, settings/storage latency, journal continuity, management
+authorization and process incarnation remain host responsibilities. No file
+export is performed synchronously from heartbeat or response paths.
+
+### Failed controls, documentation and exclusions
+
+The first `firstMissingTransitionIsVisible` behavioral control compiled at the
+Phase 7 tip and failed because the actual private-overflow diagnostic lacked
+the prior successful stage. A preceding compile-only missing-API attempt was
+diagnostic, not the behavioral red. That pre-fix tool output had no retained raw
+log; the subsequent public stage/reason, real READY overflow and quiet control
+passed. Four later retained controls in the private manifest are explicitly
+nonpassing or incomplete:
+
+| Initial observation | Resolution and retained distinction |
+| --- | --- |
+| `local2-t28-effect-controls.log`: six tests/two suites, two issues. | The initial retry counter charged both adapter entry and the returned head for one physical send. `HTTPSubmissionEvidence` now counts the first possible-send transition only and restores proven no-send preflights. `local2-t28-effect-controls-r2.log` passed; final first-miss/effect selector at `8e7f1dce` passed. |
+| `local2-t28-raw-ordered-first.log`: two tests/one suite, three issues. | The raw queue's future frame lacked interaction-only receipt age, and the test incorrectly expected generic `.client` instead of the existing refined `.rawQueue`/`.transfer` stages. A separate non-authorizing all-frame ingestion age and exact stage assertion repaired it; `local2-t28-raw-ordered-r3.log` and final selector passed. An intermediate misapplied test edit failed compilation and was corrected before the passing rerun. |
+| `local2-t28-shared-admission-firstmiss.log`: one test, 64-second time-limit issue. | Deferring the first four commands selected the fixture's eight-permit default, so the fifth did not refuse. Explicit four-permit shared capacity restored the intended hold; `local2-t28-shared-admission-r2.log` and final selector passed. No production shared-limit change was made for this fixture error. |
+| `local2-t28-continuation-firstmiss.log`: interrupted exit 130, no terminal test result. | The new follow-up fixture attempted `followup` before completing a deferred original response, so its held HTTP step was never reached. The required original edit now completes first; `local2-t28-followup-contract-fixed.log` and final selector passed. A helper stack sample showed an idle run loop, not a proved product deadlock. |
+
+Initial managed-shell Swift/DocC cache denials were rerun with task-owned
+compiler/cache access and are not product reds. The raw failed/incomplete logs
+remain in the private manifest with `superseded_by`; they are not counted in
+the final 94/16/11+1+1/4 test totals. Separate real-provider and hosted gates
+have not run.
+
+The fresh public graph producer at `3d47bfac` passed; the reviewed DocC
+catalog commit `dc32c5b2` curated BotDSL, Client, Gateway, HTTP and Logging
+references without changing source. Its strict `--archive-only --jobs 2`
+procedure built root, Macros and Extensions test prerequisites, converted
+**33 + 1 + 2 public modules** once each and merged a 36-module local archive
+at `.build/DiscordKitLibrary-t28.doccarchive` (about 258 MiB). Rendered JSON
+abstracts/navigation for the new progress, runtime, rate, shard, interval and
+pool symbols were inspected; 32 source-backed examples passed. The archive
+log SHA-256 is `ee545683d550eeb3df8da963cda44877f9b645ccff1c293e15530b548e0ff54f`.
+Full curation at clean tested `8e7f1dce` found zero drift. The diff from
+`dc32c5b2` to `8e7f1dce` changes only tests, so the DocC product inputs are
+identical; a final record-only descendant must be checked for the same fact.
+Compiler deprecation and existing generated reference notes are separate from
+strict DocC warning-as-error conversion. The local result does not qualify
+hosted Swift 6.4.1, Linux/Windows/Apple devices, real Discord/host telemetry,
+uninterrupted seven-day operation, MiniCarson consumer adoption, external
+stores, release certification or publication. T29–T30 and independent review
+of the complete candidate remain open. No tracker/Knowledge Base operation,
+external service write, push, merge, deployment or MiniCarson change occurred
+in T28.

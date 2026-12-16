@@ -165,8 +165,11 @@ qualification on the same `impl/LOCAL2` lineage. The latest tested product
 is `ebbb591ee0df02bfd436e5498bc194b8e8decd58`; its clean-export cold
 DocC run merged 36 modules. See the [Phase 7 exit state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md#phase-7-exit-and-phase-8-entry)
 and [evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-7-exit--cross-slice-reconciliation).
-Phase 8 T28–T30, hosted Swift 6.4.1 qualification, authoritative shipped
-release verification, consumer and release acceptance remain open.
+Phase 8 T28 has scoped local implementation and qualification at clean
+`8e7f1dce7b858ee0a5ea979c334dd0df9e582677`; its first-miss, joined-owner
+and DocC receipts are in the [T28 evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-8-t28--bounded-progress-and-joined-shutdown).
+T29–T30, hosted Swift 6.4.1 qualification, authoritative shipped-release
+verification, consumer and release acceptance remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All

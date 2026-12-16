@@ -12,11 +12,14 @@ copyright:end -->
   accepted the sealed Phase 6 `930e30a29bfe7042c9adcc85d307740eb41236a3`
   predecessor. Phase 7 T26, T26b, T27 and T27b are complete locally on
   `impl/LOCAL2`; each product commit has focused independent review. The
-  latest tested product `ebbb591ee0df02bfd436e5498bc194b8e8decd58`
-  passed the cold 36-module DocC procedure. Phase 8 T28–T30, hosted
-  Swift 6.4.1 and sustained qualification, authoritative shipped-release
-  verification, consumer adoption and release remain open.
-  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-7-exit--cross-slice-reconciliation)
+  Phase 7 product `ebbb591ee0df02bfd436e5498bc194b8e8decd58`
+  passed the cold 36-module DocC procedure. Phase 8 T28 progress snapshots
+  and joined shutdown passed scoped local qualification at clean
+  `8e7f1dce7b858ee0a5ea979c334dd0df9e582677`; its refreshed public
+  reference passed a strict 36-module archive. T29–T30, hosted Swift 6.4.1
+  and sustained qualification, authoritative shipped-release verification,
+  consumer adoption and release remain open.
+  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-8-t28--bounded-progress-and-joined-shutdown)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

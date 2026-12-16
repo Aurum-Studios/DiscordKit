@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the [Phase 7 exit and Phase 8 entry](#phase-7-exit-and-phase-8-entry).
+See the [Phase 8 T28 local exit](#phase-8-t28-local-exit--progress-and-joined-shutdown).
 Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
@@ -1320,3 +1320,94 @@ phase-owned temporary output were released after receipt verification;
 no owned compiler or watcher remains. No T28–T30 implementation, tracker,
 Knowledge Base, external provider write, push, merge, real preparation or
 publication, deployment or MiniCarson change occurred in Phase 7.
+
+## Phase 8 T28 local exit — progress and joined shutdown
+
+The user authorized T28–T30 and later gated stages for this same run. The
+LOCAL-2 coordinator rechecked clean `impl/LOCAL2` at Phase 7 exit
+`eca8f0cf6f8bd62c3b3b4ee00dd491005d383b1c`, clean standard `main` at
+approved base `ba8fbca7a5ce75215bca20a478b6f4aba99275de`, and clean
+`rev/LOCAL2` pinned to accepted Phase 6
+`930e30a29bfe7042c9adcc85d307740eb41236a3`. No ongoing Git operation
+or competing implementation writer was identified. Host process enumeration
+was unavailable in the initial managed sandbox; subsequent owned test sessions
+were identified and joined. Phase 7's compatible implementation `.build` and
+Git-common receipts were retained under the LOCAL-2 coordinator.
+
+T28 product and guide work remained on `impl/LOCAL2`. Source/API inputs froze
+at `3d47bfac83ee034233196235becc4a6790f7c214`; its additive public
+snapshots expose per-stage saturating counts, first-miss stage/reason,
+observation time/generation, distinct admission and effect certainty, actual
+optional HTTP pool owners and sequential client/shard/rate authority gauges.
+The source graph keeps bounded active-effect age without retaining completed
+command history. A full external sink reports its own dropped observations;
+nil means that loss authority is unavailable. The runtime reports the owner
+still joining, first safe original failure, actual caller cancellation and
+completed owner-close boundaries. The final **tested implementation** is clean
+`8e7f1dce7b858ee0a5ea979c334dd0df9e582677`, tree
+`4f14e19951b64895407ae2a75fa0b41b55307ffd`.
+
+The [T28 evidence](EVIDENCE.md#phase-8-t28--bounded-progress-and-joined-shutdown)
+maps each first-miss/cleanup control and preserves failed/incomplete earlier
+attempts separately. On the exact clean tested implementation, the plan's
+six-suite native selector passed **94 tests/ten suites**; new first-miss,
+effect and admission controls passed **16 tests/seven suites**; the held-owner
+matrix passed **11 tests/seven suites**, with held connect and retry sleeper
+each passing separately **one test/one suite** after discovered-name review;
+real NIO physical-pool/body controls passed **four tests/one suite**. The
+real READY tests retain a prior confirmed command and compare the same socket
+generation before handler, HTTP, continuation, admission, raw/ordered queue,
+missed-heartbeat and lease failures. A held external lease validation or
+release prevents replacement until the injected owner returns; shutdown then
+joins local children. Test effect counts and resource receipts do not infer
+unknown remote mutation outcomes or turn a quiet queue into health.
+
+Fresh public graphs at source `3d47bfac` and curated reference commit
+`dc32c5b29560e5173e13a823676e8f5d6b4a7310` produced a strict local
+**36-module** merged DocC archive. Its rendered new type/member navigation
+and 32 source-backed examples were inspected. The later diff through the
+tested `8e7f1dce` contains only tests. Full DocC curation at that tested SHA
+reported zero changed files. Source preflight passed 12 components/34 root
+targets/32 example listings; copyright sync and complete Phase 7-to-T28
+`git diff --check` passed. The archive is local Apple Swift 6.4.2 evidence,
+not hosted Swift 6.4.1 or publication.
+
+The coordinator retains the clean `impl/LOCAL2` ref/worktree, compatible
+`.build` including the local 258 MiB DocC archive, and the 25 byte/hash-verified
+Git-common T28 logs at
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase8-t28-receipts/`.
+Its `manifest.json` SHA-256 is
+`d7a681ca0676763bc97f23144b3e47553c9a2a150e1914000c5e8df08b4e22dd`;
+it names exact commands, tested SHAs, counts, statuses and superseding receipts.
+Child metric, boundary, infrastructure, DocC and lease worktrees were released
+after clean/patch-ID/readability checks; each path and worktree registration
+was absent on read-back. The coordinator owns these recovery-only local refs,
+whose reviewed commits were cherry-picked into `impl/LOCAL2` rather than
+included by ancestry:
+
+| Recovery ref | Exact retained tip | Cleanup trigger |
+| --- | --- | --- |
+| `codex/local2-t28-metrics` | `f8371fd2e9fa5619ebea8f2d3c25720de45b933c` | T28 record seal and patch-ID/source inclusion read-back. |
+| `codex/local2-t28-boundaries` | `eb91820200566f5ff3bc620ec4e73a93687d82e3` | T28 record seal and reviewed fixture inclusion read-back. |
+| `codex/local2-t28-infrastructure` | `36094bcf519d948441db382290a0cf4309e7e21f` | T28 record seal and reviewed raw/ordered fixture inclusion read-back. |
+| `codex/local2-t28-docc` | `dfb12f5607778e06151589f8d5f41b9c745649d1` | T28 record seal, DocC content and rendered archive read-back. |
+| `codex/local2-t28-lease` | `bd3469cda46eece087689c8136178421ecc3308b` | T28 record seal and reviewed lease-fixture inclusion read-back. |
+
+The coordinator must check unique work and use the owning safe-retirement
+procedure before deleting each non-ancestor cherry-pick source ref; an
+ordinary nonforced branch deletion may refuse it. If inclusion or ownership
+is uncertain, retain the exact ref through final candidate review and name
+the remaining owner/trigger there. The
+`rev/LOCAL2` predecessor remains pinned at accepted Phase 6 until the final
+complete-candidate review handoff. The user's standard `main` remains clean
+and untouched. No tracker or Knowledge Base operation, external provider
+write, push, merge, deployment, release or MiniCarson change occurred in T28.
+
+**Next action** — Seal this record-only descendant and write its exact SHA/tree
+to a separate Git-common T28 handoff. Then T29's finite 40,961-round local
+reliability runner and fail-closed report validation begins in the same
+`impl/LOCAL2` lineage under the user authorization. T30 complete-candidate
+audit, independent review, documentation review, integration, hosted chain,
+named approval, release, seven-day consumer adoption and rollout remain
+separate gates. Do not advance `rev/LOCAL2` before the verified final review
+handoff or treat local T28 checks as certification.
