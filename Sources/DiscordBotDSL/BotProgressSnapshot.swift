@@ -246,6 +246,8 @@ public struct BotProgressSnapshot: Sendable {
     public let privateBufferedEvents: Int
     /// Current private subscription envelope bytes.
     public let privateBufferedBytes: Int
+    /// Current private input subscriptions, including an idle subscription that still owns its queue.
+    public let privateSubscriptions: Int
     /// Current router tasks, including callbacks still joining.
     public let activeHandlers: Int
     /// Initial callback tasks retaining their special admission credit.
@@ -297,6 +299,7 @@ public struct BotProgressSnapshot: Sendable {
     ///   - lastFailure: Last closed incomplete-boundary reason, if any.
     ///   - privateBufferedEvents: Current private queue count.
     ///   - privateBufferedBytes: Current private queue bytes.
+    ///   - privateSubscriptions: Current private input subscription owners.
     ///   - activeHandlers: Current router tasks.
     ///   - initialHandlers: Current initial-credit tasks.
     ///   - runGeneration: Single-use adapter preparation generation.
@@ -310,7 +313,8 @@ public struct BotProgressSnapshot: Sendable {
         lastSuccessfulTransition: BotProgressStage?, stageSuccesses: [BotProgressStage: UInt64],
         lastStageSuccessAt: [BotProgressStage: Duration], lastFailureStage: BotProgressStage?,
         lastFailure: BotProgressFailure?,
-        privateBufferedEvents: Int, privateBufferedBytes: Int, activeHandlers: Int,
+        privateBufferedEvents: Int, privateBufferedBytes: Int, privateSubscriptions: Int,
+        activeHandlers: Int,
         initialHandlers: Int, runGeneration: UInt64, client: ClientSnapshot?, scheduling: SchedulingSnapshot?,
         initialScheduling: SchedulingSnapshot?, continuationScheduling: SchedulingSnapshot?,
         diagnosticLoss: UInt64?) {
@@ -326,6 +330,7 @@ public struct BotProgressSnapshot: Sendable {
         self.lastFailure = lastFailure
         self.privateBufferedEvents = privateBufferedEvents
         self.privateBufferedBytes = privateBufferedBytes
+        self.privateSubscriptions = privateSubscriptions
         self.activeHandlers = activeHandlers
         self.initialHandlers = initialHandlers
         self.runGeneration = runGeneration

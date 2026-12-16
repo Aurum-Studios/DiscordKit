@@ -325,12 +325,13 @@ authority; never create a token-scoped client to obtain one.
 
 For a first missed command, capture the prior successful stage counts and the
 first failed stage/reason while the client still reports the same ready socket
-generation. Check private offers and buffer bytes, router/initial owners, and
+generation. Check private offers, buffered bytes and `privateSubscriptions` (an
+idle subscription can still own its queue), router/initial owners, and
 the separate HTTP authority samples before interpreting a quiet queue as health.
 Then await `BotRuntime.shutdown()` from outside owned callbacks and resample
-queue, handler, rate and shard ownership. `requestStop()` is the nonjoining
-operation for an owned callback. A nil diagnostic-loss count means that the
-external bounded sink did not provide its own loss reader; zero cannot be
+queue, private subscription, handler, rate and shard ownership. `requestStop()`
+is the nonjoining operation for an owned callback. A nil diagnostic-loss count
+means that the external bounded sink did not provide its own loss reader; zero cannot be
 inferred from a full or disabled sink. Hosts own any durable checkpoint,
 ring retention, operator access and management authorization.
 

@@ -1166,7 +1166,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             stageSuccesses: state.stageSuccesses, lastStageSuccessAt: state.lastStageSuccessAt,
             lastFailureStage: state.lastFailureStage, lastFailure: state.lastFailure,
             privateBufferedEvents: queue.bufferedEvents,
-            privateBufferedBytes: queue.bufferedBytes, activeHandlers: handlers,
+            privateBufferedBytes: queue.bufferedBytes, privateSubscriptions: queue.subscriptions,
+            activeHandlers: handlers,
             initialHandlers: initial, runGeneration: generation, client: client,
             scheduling: scheduling.ordinary, initialScheduling: scheduling.initial,
             continuationScheduling: scheduling.continuation, diagnosticLoss: nil)

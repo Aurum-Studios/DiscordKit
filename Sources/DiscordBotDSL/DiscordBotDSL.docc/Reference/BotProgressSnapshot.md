@@ -32,6 +32,7 @@
 - ``DiscordBotDSL/BotProgressSnapshot/privateBufferedBytes``
 - ``DiscordBotDSL/BotProgressSnapshot/privateBufferedEvents``
 - ``DiscordBotDSL/BotProgressSnapshot/privateOffers``
+- ``DiscordBotDSL/BotProgressSnapshot/privateSubscriptions``
 - ``DiscordBotDSL/BotProgressSnapshot/runGeneration``
 - ``DiscordBotDSL/BotProgressSnapshot/sampleSequence``
 - ``DiscordBotDSL/BotProgressSnapshot/scheduling``

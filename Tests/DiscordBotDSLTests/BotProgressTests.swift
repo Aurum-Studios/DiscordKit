@@ -95,6 +95,7 @@ struct BotProgressTests {
         }
         let missed = await adapter.progressSnapshot()
         #expect(missed.privateBufferedEvents == 0)
+        #expect(missed.privateSubscriptions == 1)
         #expect(missed.interactionReceipts == 2)
         #expect(missed.privateOffers == 1)
         #expect(missed.lastSuccessfulTransition == .privateOffer)
@@ -116,6 +117,8 @@ struct BotProgressTests {
         let samples = await [concurrentA, concurrentB]
         #expect(samples[0].sampleSequence != samples[1].sampleSequence)
         await adapter.cancel()
+        let stopped = await adapter.progressSnapshot()
+        #expect(stopped.privateSubscriptions == 0)
         await client.shutdown()
     }
 
