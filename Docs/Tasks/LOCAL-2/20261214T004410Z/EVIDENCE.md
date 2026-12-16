@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · Acceptance and evidence ledger
 
-[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Latest correction](#sixth-phase-1-review-repair) · [Accepted checkpoint](#accepted-phase-01-checkpoint)
+[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Latest T26 evidence](#phase-7-t26--shipped-source-api-decision)
 
 ## Review coverage
 
@@ -3808,3 +3808,168 @@ remain open. The tested product/test SHA is `ffda7e35`; the exact sealed
 records descendant and its full-SHA offline link check are in the post-commit
 Git-common handoff. Request a fresh independent **read-only** Phase 6 review
 of that sealed SHA/base; do not self-accept or begin Phase 7.
+
+## Phase 7 T26 — shipped source API decision
+
+The Phase 6 independent review receipt in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase6-review-accepted.md`
+accepted sealed `930e30a29bfe7042c9adcc85d307740eb41236a3` against
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. T26 alone follows on
+`impl/LOCAL2`; the product, fixture, CI and documentation commit is
+`b2b44ae9c948d4cc7aa37184fd22ed496a393a84`, tree
+`87e455dd6feb6082c19494c70cc7b323cc881e2a`. The standard `main`
+checkout and pinned `rev/LOCAL2` predecessor were not advanced.
+
+**Red.** Before the repair, `test_shipped_baseline_is_required` failed with
+`AssertionError: '0.20.0' != '2.0.0'`: the macOS public API lane used only
+pre-1.0 evidence. A fresh local `v1.1.69` tag export was built on Apple
+Swift 6.4.2/Xcode 27.2, macOS arm64, target `arm64-apple-macosx14.0`;
+`git rev-parse 'v1.1.69^{commit}'` gave
+`8bfc38b5d6956340442cb7e92e66678f25176846` and tree
+`786e9d2b1fb71d54174ec6f724e07010bfe1c0fa`. Its lock SHA-256 was
+`dd6c86faf979e3b991553d84ae0b378105629a3a010d71f842ed84dda9bf263c`.
+The first cold graph command built the library but could not load
+`DiscordKitPackageTests`; `swift build --build-tests` in that same export
+then allowed 37 graph shards to emit. The tag snapshot contained 33 runtime
+modules and 14,859 public symbols. Against the pre-T26 candidate graph
+labeled 1.2.0, `api_baseline.py check` exited 1 with
+`APICompatibilityError` and retained a failed comparison JSON with
+`requiredIncrement: major`, 150 additions, four changed fingerprints,
+181 added relationships and zero removals. This red comparison was not
+relabeled as passing evidence.
+
+**Reviewed source changes.** The clean T26 2.0.0 graph has the same 33
+runtime modules, 15,009 public symbols and 20,522 relationships, compared
+with 20,341 on the tag. The passed comparison has 150 added symbols,
+five changed fingerprints, 181 added relationships, no removed symbols,
+modules or relationships, and `requiredIncrement: major`. Every added
+symbol was listed by module, path and kind. The 44 new enum cases comprise
+38 in BotDSL, one Client, one HTTP, one Models (`MessageEmbedType.audio`),
+two RPC and one Voice. The 181 edges comprise 133 `memberOf`, 43
+`conformsTo`, three `requirementOf` and two `defaultImplementationOf`.
+The three new requirements are the expiry-aware `RateLimitStore.reserve`
+and submission-gated `HTTPTransport.execute`, both with default witnesses,
+and `VoiceAuthorizationFailure.isPending`. Other additions are the
+documented deadline/overload and progress surfaces, transport gates, media,
+OAuth and RPC types and methods from earlier phases.
+
+The five changed fingerprints were inspected against both raw symbol graphs.
+`ActivityClient.init(applicationID:host:transport:clock:limits:)`,
+`GatewayInteractionAdapter.init(...serializesPerShard:failurePolicy:...)`,
+`InProcessRateLimitStore.init(policy:)` and
+`RPCClient.init(applicationID:clock:connector:...maximumPayloadBytes:)`
+retain their external labels but now have the `convenience` declaration
+modifier as they delegate to new overloads. `RESTClient.init(...userAgent:...)`
+changes the default identification from 0.19.0 to 2.0.0; explicit overrides
+remain accepted. The conservative checker treats all five as changed,
+regardless of which direct calls still compile. The
+[release line](../../../Release/release-line.json) seals the canonical
+comparison SHA-256 `41653a0ef94ebfbf11242fd3785bd946497c90e902ed3145a90164b75f75445f`
+and an explicit major migration decision. Later public graph changes
+require review and a new line.
+
+**External consumer migration.** Nine current fixture source hashes match
+between the tag and candidate compiler receipts. The shipped tag compiles
+the exhaustive embed switch, previous Gateway adapter call, policy/store/
+coordinator initializers, injected `RateLimitStore` and `HTTPTransport`
+conformers, both bare stored method references and typed references. The
+candidate still compiles those initializers and conformers; only the old
+exhaustive switch fails for missing `.audio`, and bare `store.reserve`
+and `rates.acquire` fail with their specific overload ambiguities.
+Explicitly typed forms compile; the migrated switch returns
+`true false` for audio/article. Missing-module, unrelated-error and
+extra-enum-diagnostic controls are rejected. The source snapshots and
+shipped compiler receipt are committed as
+`Docs/Release/{api-baseline-1.1.69,consumer-1.1.69,release-line}.json`.
+Their canonical snapshot, path-neutral graph and consumer digests match
+the release line; a second export-root test changes location and
+documentation URIs without changing the graph anchor. The raw archive is
+hashed separately for byte integrity.
+
+**CI contract.** A macOS `MacBuildPrevious` sibling starts after platform
+qualification, builds the verified tag from an isolated `DiscordKit` export
+with two Swift workers, and publishes `previous-release/{producer.json,
+previous.json,shipped.json,graphs.tar.gz}`. Its work has one 145-minute
+elapsed budget inside a 150-minute job and uses the repository's process-group
+supervisor for child compilation, graph and fixture steps. Every native test
+lane waits for this producer in the all-builds-before-tests barrier. macOS
+TestCore receives its exact selected dependency build ID, checks it with
+candidate SHA/tree, chain ID, tag/tree, compiler/SDK/target and all artifact
+digests, then publishes the seven-file `api-compatibility/` decision bundle.
+The decision contains the verified prior producer receipt digest, current
+policy/lock digests, both graph snapshot digests, fixture digest, required
+increment and reviewed migration. A local scripted producer from the
+pre-T26 parent was interrupted after its line became obsolete; its child
+compiler was joined and its partial export removed. The corrected local
+producer completed, with its separate receipt bound to that parent. A
+second supervised producer entered at clean `b2b44ae9`, compiled the tag's
+test modules, emitted 37 shards, checked the nine fixtures, and passed the
+exact candidate SHA/tree, source lock, reviewed graph and toolchain checks.
+Its raw graph archive SHA-256 is
+`08d7c4b31bf2529d9722c2b5eeabb7916475ce47594991aa0f8c459ba7d29fab`;
+the `producer.json` file SHA-256 is
+`a3335c4e1b754a69c0362fd9262a0cc68a4cddd5c25ee01dd20d549772eb4e0c`.
+The seven-file local decision bundle rederived as `passed` with
+`candidateCommit=b2b44ae9`, `requiredIncrement=major` and canonical
+producer digest
+`503736a9612843fb71fbed5a147ff89a457ff336865dad5c82e96b3fb7bb7427`.
+Its decision file SHA-256 is
+`daa2fae20466a2d8942e2bfdcde011c182905141720d5e9b97077bd59c8f92c7`.
+Only this task-record prose changed in the implementation checkout after
+the producer's clean entry; product, fixture, policy and line inputs stayed
+unchanged. The local artifact is not a hosted TeamCity receipt.
+
+Java 21.0.11 and Maven 3.9.16 generated the TeamCity 2026.2 Kotlin DSL
+successfully at the product commit. The retained generation log has SHA-256
+`789598430a38d00e4a825d85623c11d0233cde7ca5685013470e49d7f2caa40c`;
+the version log has SHA-256
+`3f2bc1a98d15546ff0fdcb248457ad5bd6e51fbb50ba6cecc77a44503c69deb4`.
+Generated `MacBuildPrevious`, `MacTestRoot01` and `Certification` XML
+have SHA-256 values `83da484bc79310f1cd77ebab6933a033040dc92039fba051ad58a151e116f7a6`,
+`36579730fed6c51ec4be7ffc542787f06ed606c9ef3a12890a5fb9d4a33884c8`
+and `3febe81cc050e8998ef2092012b695360e6049a9971114700c0016e0cb40c57b`.
+Generated TestCore XML contains
+`env.DISCORDKIT_PREVIOUS_BUILD_ID=%dep.RootProjectId_MacBuildPrevious.discordkit.build.id%`,
+the same-chain prior artifact rule and the decision publication rule.
+Certification includes the new producer prerequisite; T26b must still
+transport and validate the decision before promotion.
+
+**Sealed-source local checks.** At `b2b44ae9`, `test_api_baseline.py`
+passed 15, `test_release_compatibility.py` passed five and
+`test_teamcity_native.py` passed five. The focused native
+`RESTClientTests` suite passed 18/18, including default identification and
+the explicit override. The fresh candidate graph emitted 37 shards; the
+sealed candidate snapshot and passed comparison SHA-256 values are
+`fc0b62aa195c1827574d58bc29ca372c106817ae51d2bd50faf403e97d5f3d5a`
+and `c09ebcc0d9d0d941b2933d6f9ebc9546c57fef6bba80be87344bd0df5e22ae00`.
+The candidate fixture receipt SHA-256 is
+`9d642c0282b6685e2eed19dff70f73ba198fb936c7006ea2bf307fe845210bde`.
+The focused Swift log SHA-256 is
+`45bcca9f047b33cdcf01d779bb15a20b6f24565f65686f484b61a3ba59969a55`.
+Source preflight passed 12 components and 34 root targets and checked 32
+DocC example listings at the product commit; its log SHA-256 is
+`f44db0da12447be50d63a03dac5cf010ccb171967729ef85f6df016dea6b82f0`.
+`Scripts/sync_copyright.py --apply` and the subsequent check passed
+209 inline and 4,471 central/independent notices. `git show --check`,
+staged `git diff --check` and parent-to-product `git diff --check` passed.
+The exact local proof and producer artifacts, supervised command receipts,
+red comparison and validation logs were copied to Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t26-receipts/`.
+All 36 regular files (30,007,531 bytes) rehashed after copying. The
+`manifest.json` SHA-256 is
+`404492f662654b2bad8ff1a54923728e73f430e15cdee692069ee40f10ec1917`.
+The product source and release policy did not change during this copy.
+The temporary tag export, obsolete prior-parent proof and task-owned
+scratch were released after the producer stopped and the copied manifest
+rehash passed. The compatible implementation `.build` and Git-common
+receipt archive remain with the LOCAL-2 coordinator for T26b.
+
+The attempted offline `Scripts/youtrack_knowledge_base.py verify --root .`
+was **rejected by automatic approval review**: it invoked a Knowledge Base
+script while this task prohibits Knowledge Base operations. It was not run
+or retried. The remaining gaps are the authoritative current shipped release
+checkpoint; hosted Swift 6.4.1 baseline and TestCore execution (the local
+line binds Swift 6.4.2/Xcode 27.2); Linux/Windows, device and binary API
+qualification; T26b promotion gates; and all Phase 8, sustained, consumer,
+live and release gates. No tracker or provider write, push, merge, real
+preparation/publication, deployment or MiniCarson change was made.

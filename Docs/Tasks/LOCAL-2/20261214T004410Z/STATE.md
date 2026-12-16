@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [Phase 4 review repair](#phase-4-review-repair). Earlier checkpoints below are historical.
+See the latest [Phase 7 T26 handoff](#phase-7-t26-local-source-api-decision). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -1085,3 +1085,51 @@ handoff. **Next: fresh independent read-only `discordkit-review` of that
 exact candidate against `ba8fbca7`; do not self-accept.** Phase 7 has not
 begun. Tracker, provider, push, merge, integration, publication, deployment,
 consumer and release operations were not performed.
+
+## Phase 7 T26 local source API decision
+
+The independent Phase 6 review accepted clean, sealed
+`930e30a29bfe7042c9adcc85d307740eb41236a3` against accepted Phase 5
+`b6d3d9d1290f7ac9ee21ab30bca841859c57375e` and approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Its exact read-only
+receipt remains in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase6-review-accepted.md`.
+The user authorized Phase 7 T26–T27b in plan order after that gate. T26
+resumed the same `impl/LOCAL2` checkout and run with the coordinator's
+exclusive writer handoff; `rev/LOCAL2` stayed pinned to the Phase 6 commit
+and the standard `main` stayed at the approved base.
+
+T26's coherent source, test, CI, static release-line and documentation commit
+is `b2b44ae9c948d4cc7aa37184fd22ed496a393a84`, tree
+`87e455dd6feb6082c19494c70cc7b323cc881e2a`. The
+[T26 ledger](EVIDENCE.md#phase-7-t26--shipped-source-api-decision) records the
+red 0.20.0 baseline and rejected 1.2.0 comparison, green 2.0.0 graph and
+consumer migration, all five reviewed changed fingerprints, added enums and
+protocol requirements, same-chain prior-release producer, checked Kotlin
+DSL and exact-SHA focused checks. A local seven-file
+`api-compatibility/` decision passed for that product SHA and tree.
+The product commit was clean before the receipt-only record update.
+
+The local shipped anchor is `v1.1.69` peeled to
+`8bfc38b5d6956340442cb7e92e66678f25176846`. This does not verify the
+authoritative current shipped release at a later release checkpoint.
+The local line uses Apple Swift 6.4.2/Xcode 27.2; TeamCity's provisioned
+Swift 6.4.1 requires a separately reviewed same-toolchain baseline and
+decision before hosted certification. No hosted job, provider mutation,
+live preparation or publication was attempted. The offline Knowledge Base
+verification command was rejected by automatic approval review because
+this task forbids Knowledge Base operations; it was not retried.
+
+**Next action** — Continue on this same `impl/LOCAL2` lineage with T26b
+only, then T27 and T27b, as the user authorized. T26b must bind the
+macOS TestCore decision and prior producer bundle through Certification,
+preparation and publication using fake providers for local tests, then run
+the specified local CI contract. Do not run real preparation or publication.
+Keep `rev/LOCAL2` and its worktree as the accepted Phase 6 predecessor
+through Phase 7 inclusion; keep `impl/LOCAL2` and compatible `.build`
+for the next writer. The task-owned T26 temporary tag export and obsolete
+scratch were removed after the Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t26-receipts/`
+manifest is verified. No tracker, Knowledge Base,
+external provider write, push, merge, release, deployment or MiniCarson
+operation belongs to this handoff.
