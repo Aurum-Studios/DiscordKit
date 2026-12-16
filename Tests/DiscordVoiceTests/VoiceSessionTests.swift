@@ -2128,6 +2128,7 @@ struct VoiceSessionTests {
         let run = Task { try await owner.run() }
         defer { run.cancel() }
         try await socket.waitForRead(4)
+        try await waitForPhase(owner, .ready)
         let selection = try VoiceMediaSinkWants(fallback: 0)
 
         let alreadyCancelled = Task {
@@ -2135,7 +2136,8 @@ struct VoiceSessionTests {
             try await owner.setMediaSinkWants(selection)
         }
         await #expect(throws: CancellationError.self) { try await alreadyCancelled.value }
-        #expect(await socket.recorded().0.map(\.opcode) == [0, 1, 5])
+        let startupOpcodes = await socket.recorded().0.map(\.opcode)
+        #expect(startupOpcodes == [0, 1, 5])
 
         let writeEntered = TestBarrier()
         let finishWrite = TestBarrier(onWaitScheduled: { writeEntered.open() })

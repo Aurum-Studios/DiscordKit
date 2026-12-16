@@ -105,11 +105,11 @@ private actor LeaseBoundaryStore: ShardLeaseStore {
     /// Holds mandatory remote cleanup until the test releases it, then removes only
     /// the exact ticket so final zero ownership is independently observable.
     /// - Parameter lease: Ticket selected by the shard's joined cleanup.
-    /// - Throws: Original production release failure.
+    /// - Throws: No error from this scripted backing; the signature preserves the store contract.
     func release(_ lease: ShardLease<ManualClock>) async throws {
         releaseEntered.open()
         await releaseGate.wait()
-        try await backing.release(lease)
+        await backing.release(lease)
     }
 
     /// Reads the independent authoritative record count.
