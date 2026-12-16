@@ -40,6 +40,22 @@ enum ReliabilityFaultID: String, Codable, CaseIterable, Hashable, Sendable {
     case reconnect
     case quiescence
     case renewedProbe
+
+    /// Fixed scripted receipt/terminal partition for one injection and recovery.
+    /// Rejection and uncertainty are never relabeled as successful fault effects.
+    var expected: (blocked: Int, eligible: Int, confirmed: Int,
+        rejected: Int, uncertain: Int) {
+        switch self {
+        case .storageHold, .handlerHold, .missedACK, .reconnect:
+            (1, 1, 1, 0, 0)
+        case .rate429:
+            (0, 2, 1, 1, 0)
+        case .ambiguousWrite:
+            (0, 2, 1, 0, 1)
+        case .quiescence, .renewedProbe:
+            (0, 1, 1, 0, 0)
+        }
+    }
 }
 
 /// Fixed receipt-to-confirmation populations retained independently by effect family.
@@ -184,16 +200,29 @@ struct ReliabilityIdentity: Codable, Equatable, Sendable {
     /// - Throws: Missing Git, dirty source, unreadable executable or lockfile.
     static func capture() throws -> Self {
         let root = LoadPaths.packageDirectory.deletingLastPathComponent().deletingLastPathComponent()
-        guard try git(["status", "--porcelain", "--untracked-files=all"], root: root).isEmpty else {
-            throw ReliabilityValidationFailure.invalidReport("dirtySource")
-        }
         guard let executable = CommandLine.arguments.first, !executable.isEmpty else {
             throw ReliabilityValidationFailure.invalidReport("executablePath")
         }
-        return Self(sourceCommit: try git(["rev-parse", "HEAD"], root: root),
-            sourceTree: try git(["rev-parse", "HEAD^{tree}"], root: root),
-            lockSHA256: try sha256(LoadPaths.packageDirectory.appendingPathComponent("Package.resolved")),
-            executableSHA256: try sha256(URL(fileURLWithPath: executable).resolvingSymlinksInPath()),
+        return try capture(repository: root, executable: URL(fileURLWithPath: executable),
+            lockfile: LoadPaths.packageDirectory.appendingPathComponent("Package.resolved"))
+    }
+
+    /// Captures one explicit local fixture or process identity with the same fail-closed
+    /// path used by the public zero-argument runtime entry.
+    /// - Parameters:
+    ///   - repository: Clean Git checkout whose HEAD and tree own source input.
+    ///   - executable: Actual launched process image or an isolated test file.
+    ///   - lockfile: Exact resolved dependency input for that executable.
+    /// - Returns: Independently read Git, pin and executable identities.
+    /// - Throws: Dirty source, missing file, command failure or hashing error.
+    static func capture(repository: URL, executable: URL, lockfile: URL) throws -> Self {
+        guard try git(["status", "--porcelain", "--untracked-files=all"], root: repository).isEmpty else {
+            throw ReliabilityValidationFailure.invalidReport("dirtySource")
+        }
+        return Self(sourceCommit: try git(["rev-parse", "HEAD"], root: repository),
+            sourceTree: try git(["rev-parse", "HEAD^{tree}"], root: repository),
+            lockSHA256: try sha256(lockfile),
+            executableSHA256: try sha256(executable.resolvingSymlinksInPath()),
             compiler: try command("/usr/bin/swift", ["--version"]),
             operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString)
     }
@@ -245,6 +274,17 @@ struct ReliabilityIdentity: Codable, Equatable, Sendable {
     }
 }
 
+/// Process-local continuity facts for a duration run; external host monitoring
+/// must still establish that one process and its stores stayed uninterrupted.
+struct ReliabilityContinuity: Codable, Sendable {
+    let startProcessID: Int32
+    let endProcessID: Int32
+    let startedAtUTC: String
+    let endedAtUTC: String
+    let monotonicSeconds: Double
+    let restartCount: Int
+}
+
 /// Bounded opt-in report whose validator must reject a hollow exit-zero run.
 struct ReliabilityReport: Codable, Sendable {
     let schemaVersion: Int
@@ -259,6 +299,7 @@ struct ReliabilityReport: Codable, Sendable {
     let checkpoints: [ReliabilityCheckpoint]
     let finalOwners: Int
     let identity: ReliabilityIdentity
+    var continuity: ReliabilityContinuity? = nil
 
     /// Bounds partial output even when cancellation or failure prevents qualification.
     /// A failed run may omit arms, but it cannot contain unlimited rows or arbitrary text.
@@ -270,7 +311,9 @@ struct ReliabilityReport: Codable, Sendable {
               (status == .complete) == (processExitCode == 0),
               arms.count <= ReliabilityArmID.allCases.count, weeks.count <= 2,
               faults.count <= ReliabilityFaultID.allCases.count, checkpoints.count <= 121,
-              identity.compiler.utf8.count <= 4_096, identity.operatingSystem.utf8.count <= 1_024
+              identity.compiler.utf8.count <= 4_096, identity.operatingSystem.utf8.count <= 1_024,
+              (continuity?.startedAtUTC.utf8.count ?? 0) <= 64,
+              (continuity?.endedAtUTC.utf8.count ?? 0) <= 64
         else { throw ReliabilityValidationFailure.invalidReport("structure") }
         let encoded = try JSONEncoder().encode(self)
         guard encoded.count <= 1_048_576 else {
@@ -299,6 +342,23 @@ struct ReliabilityReport: Codable, Sendable {
         if let requestedDurationSeconds {
             try require(expectedRounds >= max(1, requestedDurationSeconds / 120),
                 "durationEligible")
+            guard let continuity else {
+                throw ReliabilityValidationFailure.invalidReport("durationContinuity")
+            }
+            let dates = ISO8601DateFormatter()
+            guard let start = dates.date(from: continuity.startedAtUTC),
+                  let end = dates.date(from: continuity.endedAtUTC) else {
+                throw ReliabilityValidationFailure.invalidReport("durationContinuity")
+            }
+            try require(continuity.startProcessID > 0 &&
+                continuity.endProcessID == continuity.startProcessID &&
+                continuity.restartCount == 0 &&
+                continuity.monotonicSeconds.isFinite &&
+                continuity.monotonicSeconds >= Double(requestedDurationSeconds) &&
+                end >= start,
+                "durationContinuity")
+        } else {
+            try require(continuity == nil, "roundsContinuity")
         }
         try require(arms.count == ReliabilityArmID.allCases.count, "armCount")
         try require(Set(arms.map(\.id)).count == arms.count &&
@@ -387,6 +447,7 @@ struct ReliabilityReport: Codable, Sendable {
             Set(faults.map(\.id)).count == faults.count &&
             Set(faults.map(\.id)) == Set(ReliabilityFaultID.allCases), "faultIdentity")
         for fault in faults {
+            let policy = fault.id.expected
             var terminalTotal = 0
             for count in [fault.terminalConfirmed, fault.terminalRejected,
                 fault.terminalUnsent, fault.terminalExpired, fault.terminalUncertain] {
@@ -396,11 +457,14 @@ struct ReliabilityReport: Codable, Sendable {
                 terminalTotal = next
             }
             try require(fault.expected == 1 && fault.observed == fault.expected &&
-                fault.deliberatelyBlocked == 1 && fault.logicalReceipts == 2 &&
-                fault.eligibleReceipts == 1 && terminalTotal == fault.eligibleReceipts &&
-                fault.terminalConfirmed == 1 && fault.terminalRejected == 0 &&
+                fault.deliberatelyBlocked == policy.blocked &&
+                fault.logicalReceipts == policy.blocked + policy.eligible &&
+                fault.eligibleReceipts == policy.eligible &&
+                terminalTotal == fault.eligibleReceipts &&
+                fault.terminalConfirmed == policy.confirmed &&
+                fault.terminalRejected == policy.rejected &&
                 fault.terminalUnsent == 0 && fault.terminalExpired == 0 &&
-                fault.terminalUncertain == 0 && fault.firstEligibleProbeSucceeded &&
+                fault.terminalUncertain == policy.uncertain && fault.firstEligibleProbeSucceeded &&
                 fault.duplicateEffects == 0 && fault.earlySends == 0 &&
                 fault.expiredSends == 0, "fault.\(fault.id)")
         }

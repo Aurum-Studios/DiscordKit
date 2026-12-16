@@ -57,6 +57,30 @@ struct ReliabilityRunnerTests {
             earlySends: 0, expiredSends: 0)
         invalid = Self.fixture(faults: faultMismatch)
         #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        var uncertainRelabeled = valid.faults
+        let ambiguous = try #require(uncertainRelabeled.firstIndex { $0.id == .ambiguousWrite })
+        uncertainRelabeled[ambiguous] = ReliabilityFaultReport(id: .ambiguousWrite,
+            expected: 1, observed: 1, deliberatelyBlocked: 0,
+            logicalReceipts: 2, eligibleReceipts: 2,
+            terminalConfirmed: 2, terminalRejected: 0, terminalUnsent: 0,
+            terminalExpired: 0, terminalUncertain: 0,
+            firstEligibleProbeSucceeded: true, duplicateEffects: 0,
+            earlySends: 0, expiredSends: 0)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(faults: uncertainRelabeled).validate()
+        }
+        var rejectionRelabeled = valid.faults
+        let rate = try #require(rejectionRelabeled.firstIndex { $0.id == .rate429 })
+        rejectionRelabeled[rate] = ReliabilityFaultReport(id: .rate429,
+            expected: 1, observed: 1, deliberatelyBlocked: 0,
+            logicalReceipts: 2, eligibleReceipts: 2,
+            terminalConfirmed: 2, terminalRejected: 0, terminalUnsent: 0,
+            terminalExpired: 0, terminalUncertain: 0,
+            firstEligibleProbeSucceeded: true, duplicateEffects: 0,
+            earlySends: 0, expiredSends: 0)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(faults: rejectionRelabeled).validate()
+        }
         #expect(valid.processExitCode == 0)
     }
 
@@ -136,6 +160,59 @@ struct ReliabilityRunnerTests {
         }
     }
 
+    /// Exact Git/tree, pin and executable bytes are read back independently;
+    /// changing the binary changes its digest and dirty source refuses capture.
+    /// - Throws: Temporary Git fixture, hashing or unexpected identity failure.
+    @Test func identityCaptureRejectsDirtyAndMovedInputs() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let source = directory.appendingPathComponent("DiscordKit", isDirectory: true)
+        let executable = directory.appendingPathComponent("runner.bin")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lock = source.appendingPathComponent("Package.resolved")
+        try Data("pinned input\n".utf8).write(to: lock)
+        try Data("first binary\n".utf8).write(to: executable)
+        try Self.git(["init", "-q"], root: source)
+        try Self.git(["add", "Package.resolved"], root: source)
+        try Self.git(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "pin input"], root: source)
+        let first = try ReliabilityIdentity.capture(repository: source,
+            executable: executable, lockfile: lock)
+        #expect(first.sourceCommit.utf8.count == 40 && first.sourceTree.utf8.count == 40)
+        #expect(first.lockSHA256.utf8.count == 64 && first.executableSHA256.utf8.count == 64)
+        #expect(try ReliabilityIdentity.capture(repository: source,
+            executable: executable, lockfile: lock) == first)
+        try Data("different binary\n".utf8).write(to: executable)
+        let moved = try ReliabilityIdentity.capture(repository: source,
+            executable: executable, lockfile: lock)
+        #expect(moved.sourceCommit == first.sourceCommit && moved.sourceTree == first.sourceTree)
+        #expect(moved.executableSHA256 != first.executableSHA256)
+        try Data("changed pin\n".utf8).write(to: lock)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try ReliabilityIdentity.capture(repository: source,
+                executable: executable, lockfile: lock)
+        }
+    }
+
+    /// Runs one fixed local Git command against only the disposable fixture.
+    /// - Parameters:
+    ///   - arguments: Literal local Git operation for fixture setup.
+    ///   - root: Owned temporary repository, never the user's checkout.
+    /// - Throws: Launch or nonzero Git exit.
+    private static func git(_ arguments: [String], root: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-C", root.path] + arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw ReliabilityValidationFailure.invalidReport("fixtureGit")
+        }
+    }
+
     /// Supplies one complete two-day-small fixture with all fixed arm identities.
     /// - Parameters:
     ///   - arms: Optional mutated arm set, default all required distinct arms.
@@ -155,13 +232,7 @@ struct ReliabilityRunnerTests {
             processExitCode: processExitCode ?? (status == .complete ? 0 : 1),
             arms: arms ?? ReliabilityArmID.allCases.map { arm($0) },
             weeks: weeks ?? [week(false), week(true)],
-            faults: faults ?? ReliabilityFaultID.allCases.map { ReliabilityFaultReport(id: $0,
-                expected: 1, observed: 1, deliberatelyBlocked: 1,
-                logicalReceipts: 2, eligibleReceipts: 1,
-                terminalConfirmed: 1, terminalRejected: 0, terminalUnsent: 0,
-                terminalExpired: 0, terminalUncertain: 0,
-                firstEligibleProbeSucceeded: true, duplicateEffects: 0,
-                earlySends: 0, expiredSends: 0) },
+            faults: faults ?? ReliabilityFaultID.allCases.map { fault($0) },
             checkpoints: checkpoints ?? [
                 ReliabilityCheckpoint(phase: .start, completedRounds: 0, wallSeconds: 0, peakRSSBytes: 1,
                     liveRSSBytes: nil, descriptors: nil, threads: nil, activeOwners: 0,
@@ -217,6 +288,30 @@ struct ReliabilityRunnerTests {
         var value = BoundedHistogram(configuration: configuration)
         value.record(1_000_000, count: UInt64(count))
         return value.snapshot()
+    }
+
+    /// Supplies the independently expected blocked and terminal counts for each
+    /// fixed fault instead of treating rejection or uncertainty as success.
+    /// - Parameter id: One named fault schedule entry.
+    /// - Returns: Fully reconciled one-injection offline control.
+    private static func fault(_ id: ReliabilityFaultID) -> ReliabilityFaultReport {
+        let blocked: Int, eligible: Int, confirmed: Int, rejected: Int, uncertain: Int
+        switch id {
+        case .storageHold, .handlerHold, .missedACK, .reconnect:
+            (blocked, eligible, confirmed, rejected, uncertain) = (1, 1, 1, 0, 0)
+        case .rate429:
+            (blocked, eligible, confirmed, rejected, uncertain) = (0, 2, 1, 1, 0)
+        case .ambiguousWrite:
+            (blocked, eligible, confirmed, rejected, uncertain) = (0, 2, 1, 0, 1)
+        case .quiescence, .renewedProbe:
+            (blocked, eligible, confirmed, rejected, uncertain) = (0, 1, 1, 0, 0)
+        }
+        return ReliabilityFaultReport(id: id, expected: 1, observed: 1,
+            deliberatelyBlocked: blocked, logicalReceipts: blocked + eligible,
+            eligibleReceipts: eligible, terminalConfirmed: confirmed,
+            terminalRejected: rejected, terminalUnsent: 0, terminalExpired: 0,
+            terminalUncertain: uncertain, firstEligibleProbeSucceeded: true,
+            duplicateEffects: 0, earlySends: 0, expiredSends: 0)
     }
     /// Binds one distinct virtual week with daily progress and complete ACKs.
     /// - Parameter learned: Whether the server supplied learned rate headers.
