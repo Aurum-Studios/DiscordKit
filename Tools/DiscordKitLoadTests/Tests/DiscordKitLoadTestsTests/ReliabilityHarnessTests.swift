@@ -242,6 +242,15 @@ struct ReliabilityHarnessTests {
         }
     }
 
+    /// A route that never registers its release wait reaches a finite missing-park terminal.
+    /// - Throws: An unbounded driver wait or an unrelated terminal category.
+    @Test func missingRecoveryParkFailsClosed() async throws {
+        await #expect(throws: ReliabilityRecoveryControlFailure.missingPark) {
+            try await ReliabilityRunner().runArm(.noHeaders, rounds: 3,
+                recoveryControl: .neverPark)
+        }
+    }
+
     /// A real extra peer GET while the route is held violates the exact pre-release send count.
     /// - Throws: An unexpected terminal category or unjoined cleanup.
     @Test func earlyRecoveryPeerSendFailsClosed() async throws {

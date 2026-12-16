@@ -47,12 +47,12 @@ struct ReliabilityAliasProbeResult: Sendable, Equatable {
 
 /// Test-only recovery fault controls; ordinary qualification always selects normal release.
 enum ReliabilityRecoveryControl: Equatable, Sendable {
-    case normal, withholdRelease, sendEarly
+    case normal, withholdRelease, sendEarly, neverPark
 }
 
 /// Exact control failure observed before any incomplete arm can be reported as successful.
 enum ReliabilityRecoveryControlFailure: Error, Equatable, Sendable {
-    case heldWithoutRelease, earlyPeerSend
+    case missingPark, heldWithoutRelease, earlyPeerSend
 }
 
 /// A finite offline runner; incomplete work returns a failed report after joined cleanup.
@@ -319,7 +319,9 @@ struct ReliabilityRunner: Sendable {
             routes: [CommandRoute(key: .command(name: "probe"), handler: { context in
                 let ordinal = Int(context.interaction.id.rawValue)
                 do {
-                    if ordinal == heldOrdinal { try await recoveryGate?.park() }
+                    if ordinal == heldOrdinal && recoveryControl != .neverPark {
+                        try await recoveryGate?.park()
+                    }
                     try await context.responder.deferResponse(ephemeral: true)
                     try await progress.confirmed(.initial, ordinal: ordinal)
                     if hasBotEffect {
@@ -433,7 +435,14 @@ struct ReliabilityRunner: Sendable {
                 let selectedShard = (ordinal - 1) % sockets.count
                 try await sockets[selectedShard].emit(Self.commandFrame(ordinal: ordinal))
                 if ordinal == heldOrdinal, let recoveryGate {
-                    try await recoveryGate.waitUntilParked()
+                    do {
+                        try await Self.waitFor("held handler registration",
+                            timeout: recoveryControl == .neverPark ? .milliseconds(50) : .seconds(10)) {
+                            await recoveryGate.isParked()
+                        }
+                    } catch LoadFailure.unexpectedResponse {
+                        throw ReliabilityRecoveryControlFailure.missingPark
+                    }
                     if recoveryControl == .withholdRelease {
                         throw ReliabilityRecoveryControlFailure.heldWithoutRelease
                     }
@@ -767,10 +776,12 @@ struct ReliabilityRunner: Sendable {
     /// Waits for one actual scripted boundary with a finite wall-clock diagnostic cutoff.
     /// - Parameters:
     ///   - label: Fixed nonsecret boundary name for a local failure.
+    ///   - timeout: Positive finite host-time bound; defaults to ten seconds.
     ///   - predicate: Actor-owned fact sampled without advancing the runtime clock.
     /// - Throws: Cancellation or a finite missing-boundary fixture error.
-    private static func waitFor(_ label: String, _ predicate: @Sendable () async -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+    private static func waitFor(_ label: String, timeout: Duration = .seconds(10),
+                                _ predicate: @Sendable () async -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
         while !(await predicate()) {
             guard ContinuousClock.now < deadline else { throw LoadFailure.unexpectedResponse }
             try Task.checkCancellation()
@@ -1235,6 +1246,15 @@ private final class ReliabilitySuspension: @unchecked Sendable {
     private var result: Result<Void, any Error>?
     private var continuation: CheckedContinuation<Void, any Error>?
 
+    /// Reports only a previously published successful boundary, never a cancelled wait.
+    var completedSuccessfully: Bool {
+        lock.withLock {
+            guard let result else { return false }
+            if case .success = result { return true }
+            return false
+        }
+    }
+
     /// Waits until either virtual advancement or caller cancellation resolves this timer.
     /// - Parameter onRegistered: Optional synchronous signal after the waiter is stored.
     /// - Throws: Cancellation when it wins the single completion race.
@@ -1352,9 +1372,9 @@ private actor ReliabilityRecoveryGate {
         released = true
     }
 
-    /// Joins the point where the route has registered its release wait.
-    /// - Throws: Cancellation if the driver stops before that boundary.
-    func waitUntilParked() async throws { try await parked.wait() }
+    /// Reads the exact registered-success signal without adding a second indefinite waiter.
+    /// - Returns: True only after the route stored its release continuation.
+    func isParked() -> Bool { parked.completedSuccessfully }
 
     /// Resolves the one held route; repeated release cannot create another owner.
     func release() { releaseSignal.resolve(.success(())) }
