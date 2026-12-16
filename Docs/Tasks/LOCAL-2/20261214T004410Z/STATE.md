@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [Phase 7 T27 handoff](#phase-7-t27-manifest-checked-architecture).
+See the latest [Phase 7 T27b handoff](#phase-7-t27b-cold-docc-qualification).
 Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
@@ -1221,3 +1221,49 @@ receipt verification. T28–T30 and all hosted, live-provider, integration,
 publication and acceptance gates remain open.
 No tracker, Knowledge Base, provider write, push, merge, release, deployment
 or MiniCarson operation was performed for T27.
+
+## Phase 7 T27b cold DocC qualification
+
+T27b/AC-R23b followed clean T27 record tip
+`aa4e48bc27c9186093885a50f5397ffc9665fa57` in the same local run.
+The sole implementation writer committed the cold graph prerequisites,
+behavior tests and four affected guides at
+`ebbb591ee0df02bfd436e5498bc194b8e8decd58`, tree
+`9c9e2f7b9e7f19b07661de524a18bdd8ce0e13b2`. A separate
+independent read-only focused review accepted that exact clean product
+commit with no confirmed AC-R23b blocker; its Git-common receipt is
+`20261214T004410Z-phase7-t27b-focused-review.md`.
+
+The [T27b evidence](EVIDENCE.md#phase-7-t27b--cold-docc-from-a-clean-export)
+distinguishes the failed unit control and first cold export from the
+passing second export. The first Apple Swift 6.4.2 export failed on a
+missing **root** `DiscordKitPackageTests` module before authoring
+conversion; a separate root `--build-tests` then made graph emission pass.
+The new fresh-graph branch prepares root and both nested authoring test
+modules, while sealed inputs and `--skip-symbol-graphs` remain fail-closed.
+The second `git archive` export named `DiscordKit` started without root or
+nested `.build`, then the published `--archive-only --jobs 2` command
+completed strict **33 root + one macro + two extension** conversion and
+merged 36 modules. The host admitted one compiler job and used Apple
+Swift 6.4.2/Xcode 27.2. All module landing/data pages, changed authoring
+guide, umbrella, representative symbol pages and 32 examples were checked.
+The exact 13-log Git-common receipt manifest SHA-256 is
+`530a2c4a3be5719210ac7774bbf5453e6a942130791285a06aceeb91b5897827`.
+
+**Next action** — Seal this record-only descendant, store its exact SHA in
+a Git-common handoff, and return checkout ownership to the LOCAL-2
+coordinator for the **Phase 7 exit reconciliation and Phase 8 entry
+handoff only**. Do not start T28 or any other Phase 8 work. Keep clean
+`rev/LOCAL2` pinned at accepted Phase 6
+`930e30a29bfe7042c9adcc85d307740eb41236a3` until inclusion and
+ownership cleanup are verified. Keep the user's standard `main` clean at
+approved `ba8fbca7a5ce75215bca20a478b6f4aba99275de`. The LOCAL-2
+coordinator retains the implementation ref, compatible `.build` and
+Git-common T26–T27b receipts for the remaining authorized local handoff.
+The T27b writer releases its isolated cold-export build output after
+receipt verification. Hosted Swift 6.4.1, authoritative current shipped
+identity, provider, consumer, sustained and release gates remain open.
+The T27 visual Mermaid preview remains unavailable under the local
+browser policy. No tracker, Knowledge Base, external provider write, push,
+merge, real preparation/publication, deployment or MiniCarson operation
+was performed for T27b.

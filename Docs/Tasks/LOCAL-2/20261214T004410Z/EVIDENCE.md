@@ -4170,3 +4170,108 @@ reproduction, hosted Swift 6.4.1, provider, consumer or release acceptance.
 T27b and Phase 8 remain open. No tracker, Knowledge Base, external provider
 write, push, merge, real preparation/publication, deployment or MiniCarson
 operation was performed.
+
+## Phase 7 T27b — cold DocC from a clean export
+
+**Entry and product.** T27b/AC-R23b follows T27 record tip
+`aa4e48bc27c9186093885a50f5397ffc9665fa57`. The clean source,
+test and documentation commit is
+`ebbb591ee0df02bfd436e5498bc194b8e8decd58`, tree
+`9c9e2f7b9e7f19b07661de524a18bdd8ce0e13b2`. The fresh local
+graph branch now runs a bounded pinned native `swift build --build-tests`
+for the root, Macros and Extensions packages immediately before each
+package's graph emission. This prepares SwiftPM `PackageTests` modules
+without executing tests. The sealed-input and `--skip-symbol-graphs`
+branches continue to require their supplied artifacts and never fall
+back to a local build. The graph emitter's atomic replacement path is
+unchanged. BuildingDocumentation, Setup, Publishing-Documentation and
+CI give the copyable cold archive command and distinguish hosted inputs.
+
+**Red unit and cold execution.** Before the fix, the required
+`test_cold_authoring_graphs_prepare_test_modules` failed in the 14-test
+`test_documentation_site.py` selector: zero native `--build-tests`
+commands were scheduled where two nested package preparations were first
+expected. The final design also prepares the root after the cold
+execution exposed its earlier prerequisite. A first `git archive` export
+from `aa4e48bc` was named `DiscordKit` and verified to have no root or
+nested `.build`. Its initial command was blocked at manifest evaluation
+by the managed shell's `sandbox-exec` restriction; that diagnostic is
+retained separately and is **not** the product red result. With local
+SwiftPM sandbox access and task-owned `CLANG_MODULE_CACHE_PATH`, the same
+published command exited 1 during the **root** symbol graph step:
+
+```sh
+python3 Tools/ci/build_documentation_site.py --archive-only --jobs 2
+```
+
+Apple Swift 6.4.2/Xcode 27.2 reported `Failed to emit symbol graph for
+'DiscordKitPackageTests': Couldn't load module 'DiscordKitPackageTests'
+in the current SDK and search paths.` It did not reach root DocC
+conversion or the historical Macros failure. A separate root
+`swift build --package-path <first-export>/DiscordKit --build-tests
+--force-resolved-versions --build-system native
+--disable-experimental-prebuilts --jobs 1` passed in 319.98 seconds;
+the same root `swift package ... dump-symbol-graph` then passed.
+The prior review's nested `DiscordDSLMacrosPackageTests` failure remains
+a historical 6.4.2 observation, not a result inferred for this first
+export or hosted 6.4.1.
+
+**Green controls at clean `ebbb591e`.** The named
+`python3 -m unittest discover -s Tools/ci -p 'test_documentation_site.py'`
+selector passed **15/15**. It asserts root/Macros/Extensions prebuild
+ordering and admitted job propagation, plus rejection of a failed nested
+build without stale-graph fallback. Existing cases cover sealed inputs,
+`--skip-symbol-graphs`, missing/malformed/stale graphs, output ownership
+and no fallback. The matching `test_emit_symbol_graphs.py` selector passed
+**10/10**, including exact pinned build command and atomic replacement
+failures. `python3 Tools/ci/preflight.py source --output
+/private/tmp/local2-t27b-preflight-clean` passed 12 components/34 root
+targets and checked 32 DocC example listings. The standalone examples
+check passed 32; copyright sync passed 210 inline and 4,471
+central/independent notices. `git show --check ebbb591e` and the
+T27-to-product `git diff --check` passed with a clean checkout.
+
+**Second clean export.** A new `git archive` export of exact product
+`ebbb591e` was again named `DiscordKit` and verified before execution
+to have no root or nested `.build`; neither export contained a tracked
+`.build` path. The published command above, with only a task-owned
+Clang module cache environment override, **passed**. The helper admitted
+one compiler job from the requested limit of two. The log shows exactly
+three ordered `--build-tests`/graph pairs. Root test-module build took
+515.64 seconds. Compiler-produced graphs passed strict curation and
+DocC conversion for **33 root, one Macros and two Extensions public
+modules**, each once. The merged `DiscordKitLibrary.doccarchive`
+contained exactly **36** modules against evaluated package manifests.
+
+The archive inspection checked the umbrella landing page; all 36 module
+landing and data pages; representative symbol pages under DiscordKit,
+DiscordDSLMacros, DiscordBotExtensions and DiscordCommandExtensions; and
+the changed BuildingDocumentation JSON and HTML, including its new
+`--build-tests`, `PackageTests` and restored-graph guidance. The same cold
+run verified 32 source-backed example listings. DocC conversion used
+strict diagnostics; Swift compiler deprecation and native build-system
+warnings remain separate from DocC warning-as-error status. This is
+local Apple Swift 6.4.2/macOS arm64 evidence, not a hosted Swift 6.4.1
+result or a publication.
+
+The 13 red, green, compiler, export identity and archive inspection logs
+were copied to Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t27b-receipts/`.
+Every file was rehashed against its manifest. `manifest.json` SHA-256 is
+`530a2c4a3be5719210ac7774bbf5453e6a942130791285a06aceeb91b5897827`;
+the first cold failure and second cold pass log SHA-256 values are
+`ebf2cc2c1c5b1217656c55569e9e53c3ba0a001c1410e7fbd775ec22d109040c`
+and `8cf07045b1e2386f16b14f2b3d6905b98dd25587109b9880447208b134aaff7c`.
+The archive inspection log SHA-256 is
+`dc8565fff24505e0f8fd86f1112934c17a01825d579808a6bf4796205e5c578e`.
+
+An independent focused read-only review accepted exact clean product
+`ebbb591e` with no confirmed AC-R23b blocker. Its separate Git-common
+`20261214T004410Z-phase7-t27b-focused-review.md` SHA-256 is
+`cea85effb746f8f6b7d565b00a9f5d9d763340bda6e12e5bca42d3382ae1041d`.
+T26–T27b cross-slice reconciliation and the exact sealed records
+descendant belong in the Phase 7 coordinator handoff. Phase 8 has not
+started. Hosted, live-provider, consumer, sustained and release
+qualification remain open. No tracker, Knowledge Base, external provider
+write, push, merge, real preparation/publication, deployment or
+MiniCarson operation was performed.
