@@ -615,9 +615,16 @@ class CandidateAuditChecks(unittest.TestCase):
         self.base_commit = self.git("rev-parse", "HEAD")
         (self.root / "guide.md").write_text("Reviewed current guide and exclusion scope.\n")
         (self.root / ".gitignore").write_text(".build/\n")
+        (self.root / "Package.resolved").write_text('{"pins":[]}\n')
+        load_lock = self.root / "Tools" / "DiscordKitLoadTests" / "Package.resolved"
+        load_lock.parent.mkdir(parents=True)
+        load_lock.write_text('{"pins":[{"identity":"finite-runner"}]}\n')
         source = self.root / "Tests" / "FooTests.swift"
         source.parent.mkdir(parents=True)
-        source.write_text("@Test func testSuccess() {}\n")
+        self.source_text = ("@Test func testSuccess() {}\n"
+                            "@Test(.enabled(if: false)) func testOptInOne() {}\n"
+                            "@Test(.enabled(if: false)) func testOptInTwo() {}\n")
+        source.write_text(self.source_text)
         line = {"schemaVersion": 1, "candidate": {"stableBase": "2.0.0"},
                 "previous": {"tag": "v1.1.69", "revision": "a" * 40},
                 "migration": {"requiredIncrement": "major"},
@@ -627,22 +634,28 @@ class CandidateAuditChecks(unittest.TestCase):
         self.line = self.root / "Docs" / "Release" / "release-line.json"
         self.write_json(self.line, line)
         self.test_id = "Tests/FooTests.swift::testSuccess"
+        self.optin_one = "Tests/FooTests.swift::testOptInOne"
+        self.optin_two = "Tests/FooTests.swift::testOptInTwo"
+        self.exclusions = {self.optin_one: "opt-in one not provisioned",
+                           self.optin_two: "opt-in two not provisioned"}
+        self.test_ids = sorted([self.test_id, self.optin_one, self.optin_two])
         self.policy = {"schemaVersion": 1, "protocols": {"REST": "10"},
             "requiredCheckIDs": ["build", "live"], "candidateAudit": {
                 "releaseVersion": "2.0.0", "runID": "20261214T004410Z",
                 "approvedBase": self.base_commit,
                 "requiredFindingIDs": ["AC-R01", "P4-D1"],
-                "requiredTestIDs": [self.test_id],
+                "requiredTestIDs": self.test_ids,
+                "requiredValidatorTestIDs": [],
                 "requiredCandidateGateJobs": {
                     "root-default-build": "build",
                     "root-default-test": "test",
                     "root-native-build": "build",
                     "root-native-list": "list",
                     "root-native-test": "test"},
-                "findingTestBindings": {"AC-R01": [self.test_id]},
+                "findingTestBindings": {"AC-R01": self.test_ids},
                 "nonTestReceiptTypes": {"P4-D1": "selector-provenance"},
                 "allowedUnverifiedFindingIDs": [],
-                "allowedTestExclusions": []}}
+                "allowedTestExclusions": self.exclusions}}
         self.policy_path = self.root / "Tools" / "DiscordKitTools" / "release-policy.json"
         self.write_json(self.policy_path, self.policy)
         result_source = Path(__file__).resolve().parents[3] / "Tools" / "ci" / "test_results.py"
@@ -685,6 +698,7 @@ class CandidateAuditChecks(unittest.TestCase):
             "status": "passed", "exitCode": 0,
             "discoveredTestIDs": [self.test_id],
             "passedTestIDs": [self.test_id], "excludedTestIDs": [],
+            "exclusionReasons": {},
             "leaves": [{"leafID": self.test_id + "#1",
                         "methodID": self.test_id,
                         "displayName": "testSuccess()", "status": "passed"}],
@@ -722,26 +736,46 @@ class CandidateAuditChecks(unittest.TestCase):
         self.receipts["check-build"] = {"path": check_receipt.name,
             "bytes": check_receipt.stat().st_size,
             "sha256": self.digest(check_receipt)}
-        self.native_leaf = "FixtureTests.Suite/testSuccess()"
+        self.native_leaves = {
+            self.test_id: "FixtureTests.Suite/testSuccess()",
+            self.optin_one: "FixtureTests.Suite/testOptInOne()",
+            self.optin_two: "FixtureTests.Suite/testOptInTwo()"}
+        self.native_leaf = self.native_leaves[self.test_id]
+        self.native_exclusions = {self.native_leaves[method]: reason for
+                                  method, reason in self.exclusions.items()}
         native_events = self.artifacts / "root-native-events.jsonl"
-        raw_leaf = self.native_leaf + "/FooTests.swift:1:1"
+        raw_leaves = {method: leaf + f"/FooTests.swift:{index}:1" for
+                      index, (method, leaf) in enumerate(
+                          self.native_leaves.items(), 1)}
         events = [
             {"version": "6.4.0", "kind": "test",
              "payload": {"id": "FixtureTests.Suite", "kind": "suite"}},
-            {"version": "6.4.0", "kind": "test",
-             "payload": {"id": raw_leaf, "kind": "function",
-                         "isParameterized": False}},
+            *({"version": "6.4.0", "kind": "test",
+               "payload": {"id": raw, "kind": "function",
+                           "isParameterized": False,
+                           "sourceLocation": {
+                               "fileID": "FixtureTests/FooTests.swift",
+                               "filePath": "/fixture/Tests/FooTests.swift",
+                               "line": 1, "column": 1}}}
+              for raw in raw_leaves.values()),
             *({"version": "6.4.0", "kind": "event", "payload": payload}
               for payload in ({"kind": "runStarted"},
                               {"kind": "testStarted", "testID": "FixtureTests.Suite"},
-                              {"kind": "testStarted", "testID": raw_leaf},
-                              {"kind": "testEnded", "testID": raw_leaf},
+                              {"kind": "testStarted",
+                               "testID": raw_leaves[self.test_id]},
+                              {"kind": "testEnded",
+                               "testID": raw_leaves[self.test_id]},
+                              {"kind": "testSkipped",
+                               "testID": raw_leaves[self.optin_one]},
+                              {"kind": "testSkipped",
+                               "testID": raw_leaves[self.optin_two]},
                               {"kind": "testEnded", "testID": "FixtureTests.Suite"},
                               {"kind": "runEnded"})),
         ]
         native_events.write_text("".join(json.dumps(item) + "\n" for item in events))
         native_result = audit.candidate_audit.structured_results(self.root).reconcile(
-            [self.native_leaf], native_events, exclusions={})
+            sorted(self.native_leaves.values()), native_events,
+            exclusions=self.native_exclusions)
         native_result_path = self.artifacts / "root-native-result.json"
         self.write_json(native_result_path, native_result)
         self.native_events_item = {"path": native_events.name,
@@ -750,6 +784,23 @@ class CandidateAuditChecks(unittest.TestCase):
         self.native_result_item = {"path": native_result_path.name,
             "bytes": native_result_path.stat().st_size,
             "sha256": self.digest(native_result_path)}
+        default_events = self.artifacts / "root-default-events.jsonl"
+        default_events.write_text(native_events.read_text())
+        default_result = self.artifacts / "root-default-result.json"
+        self.write_json(default_result, native_result)
+        default_list = self.artifacts / "root-default-list.stdout"
+        default_list.write_text("testedCommit=" + self.product_commit + "\n"
+                                "jobID=root-default-list\n" +
+                                "\n".join(sorted(self.native_leaves.values())) + "\n")
+        self.default_events_item = {"path": default_events.name,
+            "bytes": default_events.stat().st_size,
+            "sha256": self.digest(default_events)}
+        self.default_result_item = {"path": default_result.name,
+            "bytes": default_result.stat().st_size,
+            "sha256": self.digest(default_result)}
+        self.default_list_item = {"path": default_list.name,
+            "bytes": default_list.stat().st_size,
+            "sha256": self.digest(default_list)}
         self.gate_jobs = []
         native_scratch = str((self.artifacts / "scratch" / "native-root").resolve())
         for identifier, kind in audit.candidate_audit.REQUIRED_CANDIDATE_GATES:
@@ -759,19 +810,23 @@ class CandidateAuditChecks(unittest.TestCase):
             if kind == "build":
                 lines += ["Build complete!"]
             elif kind == "list":
-                lines += [self.native_leaf]
+                lines += sorted(self.native_leaves.values())
             elif kind == "test":
                 lines += ["◇ Test testSuccess() started.",
                           "✔ Test testSuccess() passed after 0.001 seconds.",
-                          "✔ Test run with 1 test in 1 suite passed."]
+                          "➜ Test testOptInOne() skipped.",
+                          "➜ Test testOptInTwo() skipped.",
+                          "✔ Test run with 1 test in 1 suite passed.",
+                          "✔ Test run with 2 tests in 1 suite passed."]
             raw.write_text("\n".join(lines) + "\n")
             argv = shlex.split(audit.candidate_audit.GATE_COMMANDS[identifier])
             if identifier.startswith("root-native-"):
                 argv += ["--scratch-path", native_scratch]
-                if identifier == "root-native-test":
-                    argv += ["--event-stream-version", "6.4",
-                             "--event-stream-output-path",
-                             str(native_events.resolve())]
+            if identifier in {"root-default-test", "root-native-test"}:
+                event_path = (default_events if identifier ==
+                              "root-default-test" else native_events)
+                argv += ["--event-stream-version", "6.4",
+                         "--event-stream-output-path", str(event_path.resolve())]
             record = {"schemaVersion": 1, "jobID": identifier,
                       "kind": kind, "testedCommit": self.product_commit,
                       "status": "passed", "exitCode": 0,
@@ -779,25 +834,36 @@ class CandidateAuditChecks(unittest.TestCase):
                       "rawLog": {"path": raw.name, "bytes": raw.stat().st_size,
                                  "sha256": self.digest(raw)}}
             if kind == "list":
-                record["discoveredTestIDs"] = [self.test_id]
+                record["discoveredTestIDs"] = self.test_ids
                 record["executedTestIDs"] = []
-                record["expectedLeaves"] = [self.native_leaf]
-                record["methodBindings"] = {self.test_id: [self.native_leaf]}
+                record["expectedLeaves"] = sorted(self.native_leaves.values())
+                record["methodBindings"] = {method: [leaf] for method, leaf in
+                                            self.native_leaves.items()}
             elif identifier == "root-native-test":
-                record["discoveredTestIDs"] = [self.test_id]
-                record["expectedLeaves"] = [self.native_leaf]
+                record["discoveredTestIDs"] = self.test_ids
+                record["expectedLeaves"] = sorted(self.native_leaves.values())
+                record["excludedLeaves"] = self.native_exclusions
                 record["eventStream"] = self.native_events_item
                 record["eventStreamPath"] = str(native_events.resolve())
                 record["structuredResult"] = self.native_result_item
-            elif kind == "test":
-                record["runner"] = "swift-testing"
-                record["discoveredTestIDs"] = [self.test_id]
-                record["passedTestIDs"] = [self.test_id]
-                record["excludedTestIDs"] = []
-                record["leaves"] = [{"leafID": self.test_id + "#" + identifier,
-                                     "methodID": self.test_id,
-                                     "displayName": "testSuccess()",
-                                     "status": "passed"}]
+            elif identifier == "root-default-test":
+                record["discoveredTestIDs"] = self.test_ids
+                record["expectedLeaves"] = sorted(self.native_leaves.values())
+                record["excludedLeaves"] = self.native_exclusions
+                record["eventStream"] = self.default_events_item
+                record["eventStreamPath"] = str(default_events.resolve())
+                record["structuredResult"] = self.default_result_item
+                record["producer"] = {
+                    "testedCommit": self.product_commit,
+                    "status": "passed", "exitCode": 0,
+                    "argv": shlex.split(audit.candidate_audit.DEFAULT_LIST_COMMAND),
+                    "command": audit.candidate_audit.DEFAULT_LIST_COMMAND,
+                    "rawLog": self.default_list_item,
+                    "discoveredTestIDs": self.test_ids,
+                    "executedTestIDs": [],
+                    "expectedLeaves": sorted(self.native_leaves.values()),
+                    "methodBindings": {method: [leaf] for method, leaf in
+                                       self.native_leaves.items()}}
             if identifier.startswith("root-native-"):
                 record["scratchPath"] = native_scratch
             receipt_path = self.artifacts / (identifier + ".json")
@@ -807,30 +873,35 @@ class CandidateAuditChecks(unittest.TestCase):
                 "bytes": receipt_path.stat().st_size,
                 "sha256": self.digest(receipt_path)}
             self.gate_jobs.append({"id": identifier, "kind": kind,
-                                   "testIDs": [self.test_id] if kind != "build" else [],
+                                   "testIDs": self.test_ids if kind != "build" else [],
                                    **({"scratchPath": native_scratch}
                                       if identifier.startswith("root-native-") else {}),
                                    "receiptID": receipt_id})
         for name, value in (
             ("APPROVED_BASE", self.base_commit),
-            ("FINDING_COUNT", 2), ("TEST_COUNT", 1), ("CHECK_COUNT", 2),
+            ("FINDING_COUNT", 2), ("TEST_COUNT", 3), ("CHECK_COUNT", 2),
             ("FINDING_SET_SHA256", hashlib.sha256(
                 "\n".join(sorted(self.policy["candidateAudit"]["requiredFindingIDs"])).encode()
             ).hexdigest()),
-            ("TEST_SET_SHA256", hashlib.sha256(self.test_id.encode()).hexdigest()),
+            ("TEST_SET_SHA256", hashlib.sha256(
+                "\n".join(self.test_ids).encode()).hexdigest()),
+            ("VALIDATOR_TEST_IDS", frozenset()),
             ("CHECK_SET_SHA256", hashlib.sha256("build\nlive".encode()).hexdigest()),
             ("BINDING_MAP_SHA256", hashlib.sha256(json.dumps(
                 self.policy["candidateAudit"]["findingTestBindings"],
                 sort_keys=True, separators=(",", ":")).encode()).hexdigest()),
             ("ALLOWED_UNVERIFIED", frozenset()),
+            ("ALLOWED_TEST_EXCLUSIONS", tuple(sorted(self.exclusions.items()))),
             ("NON_TEST_RECEIPTS", (("P4-D1", "selector-provenance"),)),
             ("REQUIRED_LOCAL_PASSES", frozenset({"build"}))):
             binding = patch.object(audit.candidate_audit, name, value)
             binding.start()
             self.addCleanup(binding.stop)
         self.inventory = {"schemaVersion": 1, "testedProductCommit": self.product_commit,
-            "discoveredTestIDs": [self.test_id], "passedTestIDs": [self.test_id],
-            "excludedTestIDs": [], "receiptIDs": ["positive"],
+            "discoveredTestIDs": self.test_ids, "passedTestIDs": [self.test_id],
+            "excludedTestIDs": sorted(self.exclusions),
+            "exclusionReasons": self.exclusions,
+            "receiptIDs": ["positive"],
             "candidateGateJobs": self.gate_jobs,
             "jobs": [{"id": "swift-root", "status": "passed",
                       "testIDs": [self.test_id], "receiptID": "positive"}]}
@@ -840,7 +911,7 @@ class CandidateAuditChecks(unittest.TestCase):
             "testedProductCommit": self.product_commit, "findings": [
                 {"id": "AC-R01", "status": "passed", "testedCommit": self.product_commit,
                  "resolutionStatus": "resolved", "pendingLocalDefect": False,
-                 "verification": {"kind": "test", "testIDs": [self.test_id],
+                 "verification": {"kind": "test", "testIDs": self.test_ids,
                                   "receiptIDs": ["positive"]},
                  "negativeControl": {"disposition": "observed_rejected_behavior",
                                      "receiptIDs": ["negative"],
@@ -852,7 +923,9 @@ class CandidateAuditChecks(unittest.TestCase):
                                      "observedOutcome": "rejected"},
                  "correctiveDisposition": "committed", "correctiveCommits": [self.product_commit],
                  "documentation": ["guide.md"],
-                 "exclusions": {"disposition": "explicit_none", "claims": []}},
+                 "exclusions": {"disposition": "listed",
+                                "claims": sorted(self.exclusions),
+                                "reason": "Two opt-in oracle leaves are unprovisioned"}},
                 {"id": "P4-D1", "status": "passed", "testedCommit": self.product_commit,
                  "resolutionStatus": "resolved", "pendingLocalDefect": False,
                  "verification": {"kind": "non_test", "receiptType": "selector-provenance",
@@ -917,7 +990,7 @@ class CandidateAuditChecks(unittest.TestCase):
                                      {"receiptID": "check-build"}]},
                        {"id": "live", "status": "unverified", "scope": "live Discord",
                         "reason": "No approved live run", "excludedClaims": ["live"]}],
-            "globalExclusions": ["hosted-swift-6.4.1-api"],
+            "globalExclusions": ["hosted-swift-6.4.1-api", *sorted(self.exclusions)],
             "claims": [{"id": "local-build", "description": "local source only",
                         "checkIDs": ["build"]}],
             "candidateAudit": {
@@ -1021,6 +1094,79 @@ class CandidateAuditChecks(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n")
 
+    def local_load_fixture(self):
+        """Create a compact complete finite-run receipt for identity and count mutations."""
+        executable = self.artifacts / "finite-runner.bin"
+        executable.write_bytes(b"offline finite runner fixture\n")
+        lock = self.digest(self.root / "Tools" / "DiscordKitLoadTests" /
+                           "Package.resolved")
+        report = {"schemaVersion": 1, "status": "complete",
+            "processExitCode": 0, "requestedRounds": 40_961, "finalOwners": 0,
+            "identity": {"sourceCommit": self.product_commit,
+                         "sourceTree": self.product_tree,
+                         "lockSHA256": lock,
+                         "executableSHA256": self.digest(executable),
+                         "compiler": "Apple Swift version 6.4.2"},
+            "arms": [{"id": identifier, "configuredRounds": 40_961,
+                      "eligible": 40_961, "confirmed": 40_961,
+                      "sendsPerEligible":
+                          audit.candidate_audit.RELIABILITY_ARM_SENDS[identifier],
+                      "peerSends": 40_961 *
+                          audit.candidate_audit.RELIABILITY_ARM_SENDS[identifier],
+                      **{key: 0 for key in (
+                          "definiteRejection", "definitelyUnsent", "uncertain",
+                          "expired", "duplicateEffects", "earlySends",
+                          "expiredSends", "ownersAfterStop")}}
+                     for identifier in audit.candidate_audit.RELIABILITY_ARMS],
+            "weeks": [{"eligibleCommands": 5040, "confirmedCommands": 5040,
+                       "scheduledHeartbeats": 20160, "heartbeatACKs": 20160,
+                       "ownersAfterStop": 0} for _ in range(2)],
+            "faults": [{"id": identifier, "expected": 1, "observed": 1,
+                        "eligibleReceipts": 1, "logicalReceipts": 1,
+                        "deliberatelyBlocked": 0, "terminalConfirmed": 1,
+                        "peerSends":
+                            audit.candidate_audit.RELIABILITY_FAULT_SENDS[identifier],
+                        "firstEligibleProbeSucceeded": True,
+                        **{key: 0 for key in (
+                            "terminalRejected", "terminalUnsent",
+                            "terminalExpired", "terminalUncertain",
+                            "duplicateEffects", "earlySends", "expiredSends")}}
+                       for identifier in audit.candidate_audit.RELIABILITY_FAULTS],
+            "checkpoints": [{"phase": "steady", "wallSeconds": float(index),
+                             "completedEligibleOperations": 286727,
+                             "activeOwners": 0, "queued": 0}
+                            for index in range(14)],
+            "resourcePlateau": {"rss": "withinPolicy"}}
+        report["checkpoints"][8]["phase"] = "quiescence"
+        report["checkpoints"][9]["phase"] = "quiescence"
+        report["checkpoints"][9]["wallSeconds"] = 11.0
+        report_path = self.artifacts / "finite-report.json"
+        self.write_json(report_path, report)
+        stdout = self.artifacts / "finite-stdout.json"
+        stdout.write_bytes(report_path.read_bytes())
+        manifest_path = self.artifacts / "finite-manifest.json"
+        self.write_json(manifest_path, {"sourceCommit": self.product_commit,
+            "sourceTree": self.product_tree, "lockSHA256": lock,
+            "requestedRoundsPerArm": 40_961,
+            "armOrder": list(audit.candidate_audit.RELIABILITY_ARMS),
+            "faultSchedule": list(audit.candidate_audit.RELIABILITY_FAULTS),
+            "virtualWeekPair": {"commandsPerArm": 5040,
+                                "scheduledACKsPerArm": 20160}})
+        verifier = self.artifacts / "finite-verifier.log"
+        verifier.write_text("sourceCommit=" + self.product_commit + "\n"
+                            "sourceTree=" + self.product_tree + "\n"
+                            "reportSHA256=" + self.digest(report_path) + "\n"
+                            "result=passed\n")
+        receipt = {"checkID": "local-load", "testedCommit": self.product_commit,
+                   "executableSHA256": self.digest(executable),
+                   "lockSHA256": lock}
+        for key, path in (("reliabilityReport", report_path), ("stdout", stdout),
+                          ("manifest", manifest_path), ("executable", executable),
+                          ("verifierLog", verifier)):
+            receipt[key] = {"path": path.name, "bytes": path.stat().st_size,
+                            "sha256": self.digest(path)}
+        return receipt, report, report_path, stdout
+
     def validate(self, *, report=None, seal=None):
         """Exercise the same schema dispatcher as the release CLI."""
         return audit.validate_report(self.root, report or self.report, self.policy,
@@ -1044,7 +1190,99 @@ class CandidateAuditChecks(unittest.TestCase):
 
     def test_complete_candidate_fixture_and_non_test_receipt(self):
         """A real candidate lineage and named P4-D1 receipt pass exact audit."""
-        self.assertEqual(self.validate()["candidateAudit"]["findings"], 2)
+        qualified = self.validate()["candidateAudit"]
+        self.assertEqual(qualified["findings"], 2)
+        self.assertEqual(qualified["passedTests"], 1)
+        self.assertEqual(qualified["excludedTests"], sorted(self.exclusions))
+        load_receipt, complete_load, load_path, load_stdout = (
+            self.local_load_fixture())
+        audit.candidate_audit.validate_local_load_receipt(
+            load_receipt, self.product_commit, self.product_tree,
+            self.root, self.artifacts)
+        root_lock = self.digest(self.root / "Package.resolved")
+        self.assertNotEqual(root_lock, load_receipt["lockSHA256"])
+        wrong_lock_report = copy.deepcopy(complete_load)
+        wrong_lock_report["identity"]["lockSHA256"] = root_lock
+        manifest_path = self.artifacts / "finite-manifest.json"
+        correct_manifest = json.loads(manifest_path.read_text())
+        wrong_lock_manifest = copy.deepcopy(correct_manifest)
+        wrong_lock_manifest["lockSHA256"] = root_lock
+        self.write_json(load_path, wrong_lock_report)
+        load_stdout.write_bytes(load_path.read_bytes())
+        self.write_json(manifest_path, wrong_lock_manifest)
+        wrong_lock_receipt = copy.deepcopy(load_receipt)
+        wrong_lock_receipt["lockSHA256"] = root_lock
+        for key, path in (("reliabilityReport", load_path),
+                          ("stdout", load_stdout),
+                          ("manifest", manifest_path)):
+            wrong_lock_receipt[key]["bytes"] = path.stat().st_size
+            wrong_lock_receipt[key]["sha256"] = self.digest(path)
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                wrong_lock_receipt, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        self.write_json(manifest_path, correct_manifest)
+        self.write_json(load_path, complete_load)
+        load_stdout.write_bytes(load_path.read_bytes())
+        stale_load = copy.deepcopy(complete_load)
+        stale_load["identity"]["sourceCommit"] = "f" * 40
+        self.write_json(load_path, stale_load)
+        load_stdout.write_bytes(load_path.read_bytes())
+        for key, path in (("reliabilityReport", load_path),
+                          ("stdout", load_stdout)):
+            load_receipt[key]["bytes"] = path.stat().st_size
+            load_receipt[key]["sha256"] = self.digest(path)
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                load_receipt, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        hollow_load = copy.deepcopy(complete_load)
+        hollow_load["arms"][0]["confirmed"] = 40_960
+        self.write_json(load_path, hollow_load)
+        load_stdout.write_bytes(load_path.read_bytes())
+        for key, path in (("reliabilityReport", load_path),
+                          ("stdout", load_stdout)):
+            load_receipt[key]["bytes"] = path.stat().st_size
+            load_receipt[key]["sha256"] = self.digest(path)
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                load_receipt, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        false_send = copy.deepcopy(complete_load)
+        false_send["faults"][2]["peerSends"] = 1
+        self.write_json(load_path, false_send)
+        load_stdout.write_bytes(load_path.read_bytes())
+        for key, path in (("reliabilityReport", load_path),
+                          ("stdout", load_stdout)):
+            load_receipt[key]["bytes"] = path.stat().st_size
+            load_receipt[key]["sha256"] = self.digest(path)
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                load_receipt, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        self.write_json(load_path, complete_load)
+        load_stdout.write_bytes(load_path.read_bytes())
+        for key, path in (("reliabilityReport", load_path),
+                          ("stdout", load_stdout)):
+            load_receipt[key]["bytes"] = path.stat().st_size
+            load_receipt[key]["sha256"] = self.digest(path)
+        no_verifier = copy.deepcopy(load_receipt)
+        no_verifier.pop("verifierLog")
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                no_verifier, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        swapped_executable = copy.deepcopy(load_receipt)
+        executable = self.artifacts / "finite-runner.bin"
+        executable.write_bytes(b"different executable with the same claimed run\n")
+        swapped_executable["executable"] = {
+            "path": executable.name, "bytes": executable.stat().st_size,
+            "sha256": self.digest(executable)}
+        swapped_executable["executableSHA256"] = self.digest(executable)
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                swapped_executable, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
         structure = audit.candidate_audit.validate_structure(
             self.root, self.report, self.policy)
         self.assertEqual([item["findingID"] for item in
@@ -1105,9 +1343,117 @@ class CandidateAuditChecks(unittest.TestCase):
             audit.validate_report(self.root, missing_row, contracted,
                                   seal=self.seal,
                                   evidence_root=self.artifacts)
+        misplaced_validator = copy.deepcopy(self.policy)
+        misplaced_validator["candidateAudit"]["requiredValidatorTestIDs"] = [
+            self.test_id]
+        with self.assertRaisesRegex(ValueError, "candidatePolicyPinned"):
+            audit.candidate_audit.policy_block(misplaced_validator)
 
     def test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests(self):
         """One named test belongs to exactly one passed inventory job."""
+        reasonless = copy.deepcopy(self.report)
+        inventory = copy.deepcopy(self.inventory)
+        inventory["exclusionReasons"].pop(self.optin_one)
+        self.write_json(self.inventory_path, inventory)
+        reasonless["candidateAudit"]["testInventory"]["sha256"] = (
+            self.digest(self.inventory_path))
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(report=reasonless)
+        self.write_json(self.inventory_path, self.inventory)
+        skip_as_pass = copy.deepcopy(self.report)
+        inventory = copy.deepcopy(self.inventory)
+        inventory["passedTestIDs"] = self.test_ids
+        inventory["excludedTestIDs"] = []
+        inventory["exclusionReasons"] = {}
+        self.write_json(self.inventory_path, inventory)
+        skip_as_pass["candidateAudit"]["testInventory"]["sha256"] = (
+            self.digest(self.inventory_path))
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(report=skip_as_pass)
+        self.write_json(self.inventory_path, self.inventory)
+        native_path = self.artifacts / "root-native-test.json"
+        native_original = json.loads(native_path.read_text())
+        native_missing = copy.deepcopy(native_original)
+        native_missing["excludedLeaves"].pop(self.native_leaves[self.optin_two])
+        self.write_json(native_path, native_missing)
+        stale_native = copy.deepcopy(self.seal)
+        stale_native["receiptIndex"]["gate-root-native-test"] = {
+            "path": native_path.name, "bytes": native_path.stat().st_size,
+            "sha256": self.digest(native_path)}
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            self.validate(seal=stale_native)
+        self.write_json(native_path, native_original)
+        default_raw = self.artifacts / "root-default-test.raw.log"
+        default_path = self.artifacts / "root-default-test.json"
+        default_original_raw = default_raw.read_text()
+        default_original = json.loads(default_path.read_text())
+        default_raw.write_text(default_original_raw.replace(
+            "➜ Test testOptInTwo() skipped.\n", ""))
+        default_missing = copy.deepcopy(default_original)
+        default_missing["rawLog"] = {"path": default_raw.name,
+            "bytes": default_raw.stat().st_size,
+            "sha256": self.digest(default_raw)}
+        self.write_json(default_path, default_missing)
+        stale_default = copy.deepcopy(self.seal)
+        stale_default["receiptIndex"]["gate-root-default-test"] = {
+            "path": default_path.name, "bytes": default_path.stat().st_size,
+            "sha256": self.digest(default_path)}
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            self.validate(seal=stale_default)
+        default_raw.write_text(default_original_raw)
+        self.write_json(default_path, default_original)
+        default_raw.write_text(default_original_raw.replace(
+            "✔ Test testSuccess() passed after 0.001 seconds.\n", ""))
+        without_human_pass = copy.deepcopy(default_original)
+        without_human_pass["rawLog"] = {
+            "path": default_raw.name, "bytes": default_raw.stat().st_size,
+            "sha256": self.digest(default_raw)}
+        self.write_json(default_path, without_human_pass)
+        witnessed = copy.deepcopy(self.seal)
+        witnessed["receiptIndex"]["gate-root-default-test"] = {
+            "path": default_path.name, "bytes": default_path.stat().st_size,
+            "sha256": self.digest(default_path)}
+        self.assertEqual(self.validate(seal=witnessed)["candidateAudit"]["findings"], 2)
+        default_raw.write_text(default_original_raw)
+        self.write_json(default_path, default_original)
+        producer_raw = self.artifacts / "root-default-list.stdout"
+        original_producer = producer_raw.read_text()
+        producer_raw.write_text(original_producer.replace(
+            self.native_leaves[self.optin_one] + "\n", ""))
+        missing_producer = copy.deepcopy(default_original)
+        missing_producer["producer"]["rawLog"] = {
+            "path": producer_raw.name, "bytes": producer_raw.stat().st_size,
+            "sha256": self.digest(producer_raw)}
+        self.write_json(default_path, missing_producer)
+        stale_default["receiptIndex"]["gate-root-default-test"] = {
+            "path": default_path.name, "bytes": default_path.stat().st_size,
+            "sha256": self.digest(default_path)}
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            self.validate(seal=stale_default)
+        producer_raw.write_text(original_producer)
+        self.write_json(default_path, default_original)
+        default_events = self.artifacts / "root-default-events.jsonl"
+        original_events = default_events.read_text()
+        changed_events = [json.loads(line) for line in original_events.splitlines()]
+        for entry in changed_events:
+            payload = entry.get("payload", {})
+            if entry.get("kind") == "test" and payload.get("kind") == "function" and \
+                    "testOptInOne" in payload.get("id", ""):
+                payload["sourceLocation"]["filePath"] = "/fixture/Tests/OtherTests.swift"
+        default_events.write_text("".join(json.dumps(item) + "\n"
+                                          for item in changed_events))
+        wrong_source = copy.deepcopy(default_original)
+        wrong_source["eventStream"] = {
+            "path": default_events.name, "bytes": default_events.stat().st_size,
+            "sha256": self.digest(default_events)}
+        self.write_json(default_path, wrong_source)
+        stale_default["receiptIndex"]["gate-root-default-test"] = {
+            "path": default_path.name, "bytes": default_path.stat().st_size,
+            "sha256": self.digest(default_path)}
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            self.validate(seal=stale_default)
+        default_events.write_text(original_events)
+        self.write_json(default_path, default_original)
         duplicate = copy.deepcopy(self.report)
         inventory = copy.deepcopy(self.inventory)
         inventory["jobs"].append({"id": "swift-again", "status": "passed",
@@ -1130,7 +1476,7 @@ class CandidateAuditChecks(unittest.TestCase):
         source.write_text("// @Test func testSuccess() {}\nfunc testSuccess() {}\n")
         with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
             self.validate()
-        source.write_text("@Test func testSuccess() {}\n")
+        source.write_text(self.source_text)
         job_path = self.artifacts / "positive.log"
         original = json.loads(job_path.read_text())
         stale = copy.deepcopy(original)

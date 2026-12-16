@@ -34,8 +34,25 @@ CHECK_SET_SHA256 = "67c1d9d78fb1adb5e910b584869afe14618b385b5c5c600df40367330b8e
 BINDING_MAP_SHA256 = "264b17c09e68313f8f25be4261cb75f19ceb413ff5feb4eddbdb4b5cb7df000a"
 FINDING_COUNT = 77
 TEST_COUNT = 129
+VALIDATOR_TEST_IDS = frozenset({
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_candidate_hash_api_decision_and_control_cannot_disappear",
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_complete_candidate_fixture_and_non_test_receipt",
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_correction_ancestry_and_observation_receipt_are_required",
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests",
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_missing_or_foreign_external_seal_rejects",
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_pending_defect_and_unreviewed_api_baseline_cannot_pass",
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_portable_source_archive_requires_actual_evidence_bytes",
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_required_test_id_and_row_cannot_be_withheld",
+    "Tools/DiscordKitTools/scripts/test_release_check.py::test_schema_one_cannot_claim_2_0_0",
+})
 CHECK_COUNT = 31
 ALLOWED_UNVERIFIED = frozenset({"AC-V04"})
+ALLOWED_TEST_EXCLUSIONS = (
+    ("Tests/DiscordMLSTests/MLSLibDAVESelectionTests.swift::selectsEitherApplicableCandidate",
+     "opt-in DISCORDKIT_LIBDAVE_SESSION_ORACLE not provisioned"),
+    ("Tests/DiscordMLSTests/MLSNativeDAVEInteropTests.swift::initialCandidateAcceptedByMLSpp",
+     "opt-in DISCORDKIT_DAVE_INTEROP_EXECUTABLE not provisioned"),
+)
 NON_TEST_RECEIPTS = (("AC-V03", "candidate-aggregate"),
                      ("AC-V04", "hosted-handoff"),
                      ("P4-D1", "selector-provenance"),
@@ -60,11 +77,23 @@ GATE_COMMANDS = {
     "root-native-list": "swift test list --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build",
     "root-native-test": "swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build --no-parallel",
 }
+DEFAULT_LIST_COMMAND = "swift test list --force-resolved-versions --jobs 2 --skip-build"
 NEGATIVE_MATRIX_COMMAND = (
     "python3 Tools/DiscordKitTools/scripts/release_check.py negative-matrix "
     "--repository . --report Docs/Release/release-2.0.0-report.json"
 )
 FINAL_DOC_CHECKS = ("t26-api", "t27-documentation", "cold-docc", "links")
+RELIABILITY_ARMS = ("bucketAndRemaining", "bucketOnly", "remainingOnly",
+                    "noHeaders", "stableBotRepeated", "stableBotDistinct",
+                    "continuation", "aliasMigration", "hotPartition",
+                    "mixedShards")
+RELIABILITY_ARM_SENDS = dict(zip(RELIABILITY_ARMS,
+                                 (1, 1, 1, 1, 2, 2, 3, 2, 2, 1)))
+RELIABILITY_FAULTS = ("storageHold", "handlerHold", "rate429",
+                      "ambiguousWrite", "missedACK", "reconnect",
+                      "quiescence", "renewedProbe")
+RELIABILITY_FAULT_SENDS = dict(zip(RELIABILITY_FAULTS,
+                                   (1, 1, 3, 2, 1, 1, 1, 1)))
 
 
 def require(condition, reason):
@@ -163,8 +192,17 @@ def policy_block(policy):
                                       separators=(",", ":")).encode()).hexdigest() ==
                 BINDING_MAP_SHA256, "candidatePolicyPinned")
     allowed = unique_strings(block.get("allowedUnverifiedFindingIDs", []), "candidatePolicy")
-    skipped = unique_strings(block.get("allowedTestExclusions", []), "candidatePolicy")
-    require(allowed == ALLOWED_UNVERIFIED and not skipped,
+    skipped = block.get("allowedTestExclusions")
+    require(isinstance(skipped, dict) and
+            tuple(sorted(skipped.items())) == ALLOWED_TEST_EXCLUSIONS and
+            allowed == ALLOWED_UNVERIFIED,
+            "candidatePolicyPinned")
+    validator_tests = unique_strings(block.get("requiredValidatorTestIDs"),
+                                     "candidatePolicy")
+    mapped = {name for names in bindings.values() for name in names}
+    require(validator_tests == VALIDATOR_TEST_IDS and
+            validator_tests.isdisjoint(mapped) and
+            mapped.union(validator_tests) == tests,
             "candidatePolicyPinned")
     gates = block.get("requiredCandidateGateJobs")
     require(isinstance(gates, dict) and
@@ -409,6 +447,12 @@ def validate_structure(repository, report, policy):
     discovered = unique_strings(inventory.get("discoveredTestIDs"), "candidateTestInventory")
     passed = unique_strings(inventory.get("passedTestIDs"), "candidateTestInventory")
     excluded = unique_strings(inventory.get("excludedTestIDs"), "candidateTestInventory")
+    exclusion_reasons = inventory.get("exclusionReasons")
+    require(isinstance(exclusion_reasons, dict) and
+            set(exclusion_reasons) == excluded and
+            all(block["allowedTestExclusions"].get(test) == reason for
+                test, reason in exclusion_reasons.items()),
+            "candidateTestInventory")
     required_tests = set(block["requiredTestIDs"])
     for test in required_tests:
         path, name = test.split("::", 1)
@@ -417,8 +461,10 @@ def validate_structure(repository, report, policy):
     require(required_tests.issubset(discovered) and passed.issubset(discovered) and
             excluded.issubset(discovered) and not passed.intersection(excluded) and
             required_tests.issubset(passed.union(excluded)) and
-            required_tests.intersection(excluded).issubset(
-                block.get("allowedTestExclusions", [])), "candidateTestInventory")
+            required_tests.intersection(excluded) ==
+                set(block["allowedTestExclusions"]) and
+            excluded.issubset(set(report.get("globalExclusions", []))),
+            "candidateTestInventory")
     jobs = inventory.get("jobs")
     require(isinstance(jobs, list) and jobs and len(jobs) <= 128 and
             all(isinstance(job, dict) for job in jobs), "candidateTestInventory")
@@ -454,7 +500,7 @@ def validate_structure(repository, report, policy):
         gate_by_id[identifier] = gate
         selected = unique_strings(gate.get("testIDs", []), "candidateNativeGate")
         require((not selected if kind == "build" else
-                 bool(selected) and selected.issubset(passed)),
+                 bool(selected) and selected.issubset(passed.union(excluded))),
                 "candidateNativeGate")
         receipt = receipt_ids([gate.get("receiptID")], "candidateNativeGate")
         receipt_id = next(iter(receipt))
@@ -465,6 +511,10 @@ def validate_structure(repository, report, policy):
     require(set(gate_by_id) == set(block["requiredCandidateGateJobs"]) and
             set(gate_by_id["root-native-list"]["testIDs"]) ==
                 set(gate_by_id["root-native-test"]["testIDs"]),
+            "candidateNativeGate")
+    require(all(excluded.issubset(set(gate_by_id[identifier]["testIDs"]))
+                for identifier in ("root-default-test", "root-native-list",
+                                   "root-native-test")),
             "candidateNativeGate")
     scratch = {gate_by_id[identifier].get("scratchPath") for identifier in
                ("root-native-build", "root-native-list", "root-native-test")}
@@ -494,11 +544,14 @@ def validate_structure(repository, report, policy):
         verification = row.get("verification")
         require(isinstance(verification, dict), "candidateVerification")
         kind = verification.get("kind")
+        row_excluded = set()
         if kind == "test":
             names = unique_strings(verification.get("testIDs"), "candidateVerification")
             require(names == set(block["findingTestBindings"].get(identifier, [])) and
-                    names.issubset(passed if status == "passed" else excluded),
+                    names.issubset(passed.union(excluded)) and
+                    (status != "passed" or bool(names.intersection(passed))),
                     "candidateVerification")
+            row_excluded = names.intersection(excluded)
             bound_tests.update(names)
         elif kind == "non_test":
             require(block.get("nonTestReceiptTypes", {}).get(identifier) ==
@@ -551,11 +604,18 @@ def validate_structure(repository, report, policy):
             require(limits["disposition"] == "listed" and identifier in claims,
                     "candidateExclusions")
             unverified.append(identifier)
-    require(bound_tests == required_tests, "candidateTestBindings")
+        if row_excluded:
+            require(limits["disposition"] == "listed" and
+                    row_excluded.issubset(claims), "candidateExclusions")
+    require(bound_tests == required_tests.difference(VALIDATOR_TEST_IDS),
+            "candidateTestBindings")
     require(not set(unverified).intersection(claim.get("id") for claim in
                 report.get("claims", [])), "candidateExclusions")
     return {"findings": len(rows), "requiredTests": len(required_tests),
             "passedTests": len(required_tests.intersection(passed)),
+            "excludedTests": sorted(excluded),
+            "exclusionReasons": exclusion_reasons,
+            "validatorTests": len(VALIDATOR_TEST_IDS),
             "unverifiedFindings": sorted(unverified),
             "receiptIDs": sorted(receipts),
             "correctiveCommits": sorted(corrective_commits),
@@ -671,7 +731,7 @@ def validate_local_git_seal(repository, seal, structure, evidence_root=None):
                         structure["testedProductCommit"], candidate).splitlines()
     manifest = seal.get("documentationDiff")
     require(changed and isinstance(manifest, dict) and
-            set(changed) == set(manifest), "candidateSealDocumentation")
+            set(changed) == set(manifest), "candidateSealDocumentation:paths")
     for relative in changed:
         path = Path(relative)
         reviewed_json = {seal["reportPath"], seal["ledgerPath"],
@@ -687,9 +747,10 @@ def validate_local_git_seal(repository, seal, structure, evidence_root=None):
              relative.startswith("Sources/") and ".docc/" in relative and
                  path.suffix == ".md")
         )
-        require(allowed and digest(tracked_blob(repository, candidate,
-                                                 relative)) ==
-                manifest[relative], "candidateSealDocumentation")
+        require(allowed, "candidateSealDocumentation:" + relative)
+        require(digest(tracked_blob(repository, candidate, relative)) ==
+                manifest[relative],
+                "candidateSealDocumentation:" + relative)
     if candidate != structure["testedProductCommit"]:
         validate_final_documentation(seal, structure, evidence_root)
 
@@ -873,10 +934,13 @@ def archive_file_digests(archive):
     return observed
 
 
-def validate_job_receipt(path, job, tested, evidence_root):
-    """Reconcile one disjoint job's tested SHA, leaves and native raw pass lines."""
+def validate_job_receipt(path, job, tested, evidence_root, *, exclusions=None):
+    """Reconcile one job's passed and predeclared skipped test leaves."""
     record = read_json(path)
     expected = set(job["testIDs"])
+    exclusions = {} if exclusions is None else exclusions
+    require(isinstance(exclusions, dict) and set(exclusions).issubset(expected),
+            "candidateTestInventory")
     require(isinstance(record, dict) and record.get("schemaVersion") == 1 and
             record.get("jobID") == job["id"] and
             record.get("testedCommit") == tested and
@@ -887,8 +951,11 @@ def validate_job_receipt(path, job, tested, evidence_root):
             unique_strings(record.get("discoveredTestIDs"),
                            "candidateTestInventory") == expected and
             unique_strings(record.get("passedTestIDs"),
-                           "candidateTestInventory") == expected and
-            record.get("excludedTestIDs") == [], "candidateTestInventory")
+                           "candidateTestInventory") == expected.difference(exclusions) and
+            unique_strings(record.get("excludedTestIDs"),
+                           "candidateTestInventory") == set(exclusions) and
+            record.get("exclusionReasons") == exclusions,
+            "candidateTestInventory")
     leaves = record.get("leaves")
     require(isinstance(leaves, list) and leaves and len(leaves) <= 10_000 and
             all(isinstance(leaf, dict) for leaf in leaves),
@@ -906,24 +973,53 @@ def validate_job_receipt(path, job, tested, evidence_root):
                 identity not in leaf_ids and method in expected and
                 identity.startswith(method + "#") and
                 isinstance(display, str) and display and
-                leaf.get("status") == "passed", "candidateTestInventory")
+                leaf.get("status") == ("skipped" if method in exclusions else
+                                       "passed") and
+                (method not in exclusions or leaf.get("reason") ==
+                 exclusions[method]), "candidateTestInventory")
         leaf_ids.add(identity)
         methods.add(method)
         if record["runner"] == "swift-testing":
             started = "◇ Test " + display + " started."
             passed = "✔ Test " + display + " passed"
-            observed = any(started in line for line in lines) and any(
-                passed in line for line in lines)
+            skipped = "➜ Test " + display + " skipped."
+            if method in exclusions:
+                observed = any(skipped in line for line in lines) and not any(
+                    passed in line for line in lines)
+            else:
+                observed = any(started in line for line in lines) and any(
+                    passed in line for line in lines) and not any(
+                    skipped in line for line in lines)
         elif record["runner"] == "python-unittest":
-            observed = any(line.startswith(display) and line.rstrip().endswith("... ok")
+            observed = method not in exclusions and any(
+                line.startswith(display) and line.rstrip().endswith("... ok")
                            for line in lines)
         else:
-            observed = any(re.fullmatch(r"ok [1-9][0-9]* - " +
+            observed = method not in exclusions and any(
+                re.fullmatch(r"ok [1-9][0-9]* - " +
                                          re.escape(display), line.strip())
                            for line in lines)
         require(observed, "candidateTestInventory")
     require(methods == expected, "candidateTestInventory")
     if record["runner"] == "swift-testing":
+        by_display = {}
+        for leaf in leaves:
+            display = leaf["displayName"]
+            tally = by_display.setdefault(display, {"passed": 0, "skipped": 0})
+            tally[leaf["status"]] += 1
+        for display, tally in by_display.items():
+            require(not (tally["passed"] and tally["skipped"]),
+                    "candidateTestInventory")
+            started = sum(line.startswith("◇ Test " + display + " started.")
+                          for line in lines)
+            passed_count = sum(line.startswith("✔ Test " + display + " passed")
+                               for line in lines)
+            skipped_count = sum(line.startswith("➜ Test " + display + " skipped.")
+                                for line in lines)
+            require(started == tally["passed"] and
+                    passed_count == tally["passed"] and
+                    skipped_count == tally["skipped"],
+                    "candidateTestInventory")
         counts = re.findall(r"Test run with ([0-9]+) tests? in [0-9]+ suites? passed",
                             "\n".join(lines))
     elif record["runner"] == "python-unittest":
@@ -932,7 +1028,8 @@ def validate_job_receipt(path, job, tested, evidence_root):
     else:
         counts = re.findall(r"^# tests ([0-9]+)$", "\n".join(lines),
                             flags=re.MULTILINE)
-    require(len(counts) == 1 and int(counts[0]) == len(leaves),
+    require(counts and all(int(value) > 0 for value in counts) and
+            sum(int(value) for value in counts) == len(leaves),
             "candidateTestInventory")
     return leaf_ids
 
@@ -949,7 +1046,58 @@ def structured_results(repository):
     return module
 
 
-def validate_gate_receipt(repository, path, gate, tested, evidence_root):
+def native_source_locations(repository, events, expected):
+    """Bind canonical Swift leaf IDs to actual event definition source files."""
+    canonical = structured_results(repository).canonical_id
+    locations = {}
+    with Path(events).open("rb") as stream:
+        for raw in stream:
+            require(len(raw) <= 1_048_576, "candidateNativeGate")
+            try:
+                record = json.loads(raw)
+            except (ValueError, UnicodeError) as error:
+                raise ValueError("candidateNativeGate") from error
+            if record.get("kind") != "test":
+                continue
+            payload = record.get("payload")
+            if not isinstance(payload, dict) or payload.get("kind") != "function":
+                continue
+            identity = canonical(payload.get("id"))
+            source = payload.get("sourceLocation")
+            require(identity not in locations and isinstance(source, dict) and
+                    isinstance(source.get("filePath"), str),
+                    "candidateNativeGate")
+            locations[identity] = source["filePath"].replace("\\", "/")
+    require(set(locations) == expected, "candidateNativeGate")
+    return locations
+
+
+def producer_list(raw, record, gate):
+    """Reconcile one complete SwiftPM list output with source-method bindings."""
+    leaves = unique_strings(record.get("expectedLeaves"),
+                            "candidateNativeGate")
+    lines = Path(raw).read_text().splitlines()
+    discovered = [line.strip() for line in lines if re.fullmatch(
+        r"[A-Za-z_][A-Za-z0-9_]*[./]\S.*", line.strip())]
+    bindings = record.get("methodBindings")
+    require(leaves and sorted(discovered) == sorted(leaves) and
+            len(discovered) == len(set(discovered)) and
+            isinstance(bindings, dict) and
+            set(bindings) == set(gate["testIDs"]) and
+            record.get("discoveredTestIDs") == sorted(gate["testIDs"]) and
+            record.get("executedTestIDs") == [],
+            "candidateNativeGate")
+    for method_id, names in bindings.items():
+        selected = unique_strings(names, "candidateNativeGate")
+        method = method_id.split("::", 1)[1]
+        require(selected and selected.issubset(leaves) and
+                all(name.rsplit("/", 1)[-1].startswith(method + "(")
+                    for name in selected), "candidateNativeGate")
+    return {"leaves": leaves, "bindings": bindings}
+
+
+def validate_gate_receipt(repository, path, gate, tested, evidence_root,
+                          exclusion_reasons):
     """Verify exact default/native argv, producer leaves and structured execution."""
     record = read_json(path)
     require(isinstance(record, dict), "candidateNativeGate")
@@ -959,14 +1107,14 @@ def validate_gate_receipt(repository, path, gate, tested, evidence_root):
         scratch = gate["scratchPath"]
         require(record.get("scratchPath") == scratch, "candidateNativeGate")
         expected_argv += ["--scratch-path", scratch]
-        if identifier == "root-native-test":
-            event_path = record.get("eventStreamPath")
-            require(isinstance(event_path, str) and Path(event_path).is_absolute(),
-                    "candidateNativeGate")
-            expected_argv += ["--event-stream-version", "6.4",
-                              "--event-stream-output-path", event_path]
     else:
         require(record.get("scratchPath") is None, "candidateNativeGate")
+    if identifier in {"root-default-test", "root-native-test"}:
+        event_path = record.get("eventStreamPath")
+        require(isinstance(event_path, str) and Path(event_path).is_absolute(),
+                "candidateNativeGate")
+        expected_argv += ["--event-stream-version", "6.4",
+                          "--event-stream-output-path", event_path]
     require(isinstance(record, dict) and record.get("schemaVersion") == 1 and
             record.get("jobID") == identifier and
             record.get("kind") == gate["kind"] and
@@ -983,36 +1131,34 @@ def validate_gate_receipt(repository, path, gate, tested, evidence_root):
     require("testedCommit=" + tested in lines and
             "jobID=" + identifier in lines and "result=passed" in lines,
             "candidateNativeGate")
+    producer_info = None
     if identifier == "root-default-test":
-        return validate_job_receipt(path, {"id": gate["id"],
-                                           "testIDs": gate["testIDs"]},
-                                    tested, evidence_root)
+        producer = record.get("producer")
+        require(isinstance(producer, dict) and
+                producer.get("testedCommit") == tested and
+                producer.get("status") == "passed" and
+                producer.get("exitCode") == 0 and
+                producer.get("argv") == shlex.split(DEFAULT_LIST_COMMAND) and
+                producer.get("command") == DEFAULT_LIST_COMMAND,
+                "candidateNativeGate")
+        producer_raw = external_file(evidence_root,
+                                     producer.get("rawLog"),
+                                     "candidateNativeGate")
+        require(producer_raw.stat().st_size <= 16_777_216,
+                "candidateNativeGate")
+        producer_lines = producer_raw.read_text().splitlines()
+        require("testedCommit=" + tested in producer_lines and
+                "jobID=root-default-list" in producer_lines,
+                "candidateNativeGate")
+        producer_info = producer_list(producer_raw, producer, gate)
     if gate["kind"] == "build":
         require(not record.get("discoveredTestIDs") and
                 not record.get("executedTestIDs") and
                 any("Build complete!" in line for line in lines),
                 "candidateNativeGate")
-        return set()
+        return {"leaves": set()}
     if gate["kind"] == "list":
-        leaves = unique_strings(record.get("expectedLeaves"),
-                                "candidateNativeGate")
-        discovered = [line.strip() for line in lines if re.fullmatch(
-            r"[A-Za-z_][A-Za-z0-9_]*[./]\S.*", line.strip())]
-        bindings = record.get("methodBindings")
-        require(leaves and sorted(discovered) == sorted(leaves) and
-                len(discovered) == len(set(discovered)) and
-                isinstance(bindings, dict) and
-                set(bindings) == set(gate["testIDs"]) and
-                record.get("discoveredTestIDs") == sorted(gate["testIDs"]) and
-                record.get("executedTestIDs") == [],
-                "candidateNativeGate")
-        for method_id, names in bindings.items():
-            selected = unique_strings(names, "candidateNativeGate")
-            method = method_id.split("::", 1)[1]
-            require(selected and selected.issubset(leaves) and
-                    all(name.rsplit("/", 1)[-1].startswith(method + "(")
-                        for name in selected), "candidateNativeGate")
-        return leaves
+        return producer_list(raw, record, gate)
     require(gate["kind"] == "test" and
             record.get("discoveredTestIDs") == sorted(gate["testIDs"]),
             "candidateNativeGate")
@@ -1024,16 +1170,37 @@ def validate_gate_receipt(repository, path, gate, tested, evidence_root):
                                 "candidateNativeGate")
     expected = unique_strings(record.get("expectedLeaves"),
                               "candidateNativeGate")
+    if producer_info is not None:
+        require(expected == producer_info["leaves"],
+                "candidateNativeGate")
+    excluded_leaves = record.get("excludedLeaves")
+    require(isinstance(excluded_leaves, dict) and
+            set(excluded_leaves).issubset(expected) and
+            all(isinstance(reason, str) and reason in
+                exclusion_reasons.values() for reason in
+                excluded_leaves.values()), "candidateNativeGate")
     require(expected, "candidateNativeGate")
     try:
         reconciled = structured_results(repository).reconcile(
-            sorted(expected), events, exclusions={})
+            sorted(expected), events, exclusions=excluded_leaves)
     except ValueError as error:
         raise ValueError("candidateNativeGate") from error
     require(read_json(result_path) == reconciled and
             reconciled["counts"]["executed"] > 0,
             "candidateNativeGate")
-    return expected
+    if producer_info is not None:
+        counts = re.findall(
+            r"Test run with ([0-9]+) tests? in [0-9]+ suites? passed",
+            "\n".join(lines))
+        require(counts and all(int(value) > 0 for value in counts) and
+                sum(int(value) for value in counts) == len(expected) and
+                sum(line.startswith("➜ Test ") and line.endswith(" skipped.")
+                    for line in lines) == len(excluded_leaves),
+                "candidateNativeGate")
+    return {"leaves": expected, "excluded": excluded_leaves,
+            "bindings": producer_info["bindings"] if producer_info else None,
+            "sourceLocations": native_source_locations(
+                repository, events, expected)}
 
 
 def validate_api_receipt(path, expected, evidence_root):
@@ -1056,7 +1223,8 @@ def validate_api_receipt(path, expected, evidence_root):
             "apiComparison=major" in lines, "candidateAPIReceipt")
 
 
-def validate_check_receipt(path, check_id, tested, evidence_root):
+def validate_check_receipt(path, check_id, tested, tree, repository,
+                           evidence_root):
     """Bind a passed local gate to a separate measured command log and SHA."""
     record = read_json(path)
     require(isinstance(record, dict) and record.get("schemaVersion") == 1 and
@@ -1074,6 +1242,113 @@ def validate_check_receipt(path, check_id, tested, evidence_root):
     require("testedCommit=" + tested in lines and
             "checkID=" + check_id in lines and
             "result=passed" in lines, "candidateCheckEvidence")
+    if check_id == "local-load":
+        validate_local_load_receipt(record, tested, tree, repository,
+                                    evidence_root)
+
+
+def validate_local_load_receipt(record, tested, tree, repository,
+                                evidence_root):
+    """Reject a stale or hollow finite 40,961-round local qualification."""
+    report_path = external_file(evidence_root, record.get("reliabilityReport"),
+                                "candidateLocalLoad")
+    stdout_path = external_file(evidence_root, record.get("stdout"),
+                                "candidateLocalLoad")
+    manifest_path = external_file(evidence_root, record.get("manifest"),
+                                  "candidateLocalLoad")
+    executable = external_file(evidence_root, record.get("executable"),
+                               "candidateLocalLoad")
+    verifier = external_file(evidence_root, record.get("verifierLog"),
+                             "candidateLocalLoad")
+    report, manifest = read_json(report_path), read_json(manifest_path)
+    identity = report.get("identity") if isinstance(report, dict) else None
+    require(digest(stdout_path) == digest(report_path) and
+            stdout_path.stat().st_size == report_path.stat().st_size and
+            isinstance(identity, dict) and report.get("schemaVersion") == 1 and
+            report.get("status") == "complete" and
+            report.get("processExitCode") == 0 and
+            report.get("requestedRounds") == 40_961 and
+            report.get("finalOwners") == 0 and
+            identity.get("sourceCommit") == tested and
+            identity.get("sourceTree") == tree and
+            identity.get("lockSHA256") == digest(safe_file(
+                repository, "Tools/DiscordKitLoadTests/Package.resolved",
+                "candidateLocalLoad")) and
+            identity.get("executableSHA256") == digest(executable) and
+            record.get("executableSHA256") == identity["executableSHA256"] and
+            record.get("lockSHA256") == identity["lockSHA256"] and
+            "Swift version 6.4.2" in identity.get("compiler", "") and
+            isinstance(manifest, dict) and
+            manifest.get("sourceCommit") == tested and
+            manifest.get("sourceTree") == tree and
+            manifest.get("lockSHA256") == identity["lockSHA256"] and
+            manifest.get("requestedRoundsPerArm") == 40_961 and
+            manifest.get("armOrder") == list(RELIABILITY_ARMS) and
+            manifest.get("faultSchedule") == list(RELIABILITY_FAULTS) and
+            manifest.get("virtualWeekPair") ==
+                {"commandsPerArm": 5040, "scheduledACKsPerArm": 20160},
+            "candidateLocalLoad")
+    arms = report.get("arms")
+    require(isinstance(arms, list) and len(arms) == len(RELIABILITY_ARMS) and
+            [arm.get("id") for arm in arms] == list(RELIABILITY_ARMS),
+            "candidateLocalLoad")
+    for arm in arms:
+        require(all(arm.get(key) == 40_961 for key in
+                    ("configuredRounds", "eligible", "confirmed")) and
+                arm.get("peerSends") ==
+                    40_961 * RELIABILITY_ARM_SENDS[arm["id"]] and
+                arm.get("sendsPerEligible") ==
+                    RELIABILITY_ARM_SENDS[arm["id"]] and
+                all(arm.get(key) == 0 for key in
+                    ("definiteRejection", "definitelyUnsent", "uncertain",
+                     "expired", "duplicateEffects", "earlySends",
+                     "expiredSends", "ownersAfterStop")),
+                "candidateLocalLoad")
+    weeks = report.get("weeks")
+    require(isinstance(weeks, list) and len(weeks) == 2 and
+            all(week.get("eligibleCommands") == 5040 and
+                week.get("confirmedCommands") == 5040 and
+                week.get("scheduledHeartbeats") == 20160 and
+                week.get("heartbeatACKs") == 20160 and
+                week.get("ownersAfterStop") == 0 for week in weeks),
+            "candidateLocalLoad")
+    faults = report.get("faults")
+    require(isinstance(faults, list) and
+            [fault.get("id") for fault in faults] == list(RELIABILITY_FAULTS),
+            "candidateLocalLoad")
+    for fault in faults:
+        require(fault.get("expected") == fault.get("observed") and
+                fault.get("expected", 0) > 0 and
+                fault.get("eligibleReceipts") == sum(fault.get(key, 0) for key in
+                    ("terminalConfirmed", "terminalRejected", "terminalUnsent",
+                     "terminalExpired", "terminalUncertain")) and
+                fault.get("logicalReceipts") == fault.get("eligibleReceipts") +
+                    fault.get("deliberatelyBlocked", -1) and
+                fault.get("firstEligibleProbeSucceeded") is True and
+                fault.get("peerSends") ==
+                    RELIABILITY_FAULT_SENDS[fault["id"]] and
+                all(fault.get(key) == 0 for key in
+                    ("duplicateEffects", "earlySends", "expiredSends")),
+                "candidateLocalLoad")
+    checkpoints = report.get("checkpoints")
+    require(isinstance(checkpoints, list) and len(checkpoints) == 14 and
+            checkpoints[8].get("phase") == "quiescence" and
+            checkpoints[9].get("phase") == "quiescence" and
+            checkpoints[8].get("completedEligibleOperations") ==
+                checkpoints[9].get("completedEligibleOperations") and
+            checkpoints[9].get("wallSeconds", 0) -
+                checkpoints[8].get("wallSeconds", 0) >= 2 and
+            all(checkpoint.get("activeOwners") == 0 and
+                checkpoint.get("queued") == 0 for checkpoint in
+                checkpoints[8:10]) and
+            report.get("resourcePlateau", {}).get("rss") == "withinPolicy",
+            "candidateLocalLoad")
+    lines = verifier.read_text().splitlines()
+    require("sourceCommit=" + tested in lines and
+            "sourceTree=" + tree in lines and
+            "reportSHA256=" + digest(report_path) in lines and
+            "result=passed" in lines,
+            "candidateLocalLoad")
 
 
 def validate_aggregate_receipt(path, expected, evidence_root):
@@ -1147,6 +1422,8 @@ def validate_seal(repository, report, structure, seal, evidence_root):
         if check_id is not None:
             validate_check_receipt(receipt, check_id,
                                    structure["testedProductCommit"],
+                                   structure["testedProductTree"],
+                                   repository,
                                    evidence_root)
         job = structure["jobReceipts"].get(name)
         if job is not None:
@@ -1160,7 +1437,7 @@ def validate_seal(repository, report, structure, seal, evidence_root):
         if gate is not None:
             gate_leaves[gate["id"]] = validate_gate_receipt(
                 repository, receipt, gate, structure["testedProductCommit"],
-                evidence_root)
+                evidence_root, structure["exclusionReasons"])
         control = structure["negativeControls"].get(name)
         if control is not None:
             try:
@@ -1183,10 +1460,27 @@ def validate_seal(repository, report, structure, seal, evidence_root):
                     observation.get("exitCode") == 0 and
                     observation.get("rawLog") == aggregate["rawLog"],
                     "candidateNegativeControl")
-    require(gate_leaves.get("root-native-list") and
-            gate_leaves["root-native-list"] ==
-                gate_leaves.get("root-native-test") and
-            gate_leaves.get("root-default-test"), "candidateNativeGate")
+    native_list = gate_leaves.get("root-native-list")
+    native_test = gate_leaves.get("root-native-test")
+    default_test = gate_leaves.get("root-default-test")
+    require(native_list and native_test and default_test and
+            native_list["leaves"] and
+            native_list["leaves"] == native_test["leaves"] and
+            default_test["leaves"], "candidateNativeGate")
+    for producer, execution in ((native_list, native_test),
+                                (default_test, default_test)):
+        expected_exclusions = {}
+        for method, reason in structure["exclusionReasons"].items():
+            names = producer["bindings"].get(method)
+            require(isinstance(names, list) and len(names) == 1,
+                    "candidateNativeGate")
+            expected_exclusions[names[0]] = reason
+        require(execution["excluded"] == expected_exclusions,
+                "candidateNativeGate")
+        for method, names in producer["bindings"].items():
+            source = method.split("::", 1)[0]
+            require(all(execution["sourceLocations"].get(name, "").endswith(
+                "/" + source) for name in names), "candidateNativeGate")
     if seal["kind"] == "local_git":
         validate_local_git_seal(repository, seal, structure, evidence_root)
     else:
@@ -1209,6 +1503,8 @@ def validate_candidate(repository, report, policy, seal, evidence_root):
     return {"findings": structure["findings"],
             "requiredTests": structure["requiredTests"],
             "passedTests": structure["passedTests"],
+            "excludedTests": structure["excludedTests"],
+            "exclusionReasons": structure["exclusionReasons"],
             "negativeMutations": len(structure["negativeMatrix"]["results"]),
             "unverifiedFindings": structure["unverifiedFindings"],
             "seal": sealed}
