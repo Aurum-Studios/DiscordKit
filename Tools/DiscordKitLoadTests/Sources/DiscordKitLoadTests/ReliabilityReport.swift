@@ -548,6 +548,7 @@ struct ReliabilityReport: Codable, Sendable {
     /// Rejects incomplete, inconsistent, stale or resource-retaining local evidence.
     /// Counters describe one fixed population per arm; intentionally blocked fault
     /// work is counted separately and never dilutes an eligible denominator.
+    /// Every finite checkpoint is ownerless and unqueued; arm and final samples follow joined work.
     /// - Throws: A fixed field name for the first violated invariant.
     func validate() throws {
         try validateStructure()
@@ -581,7 +582,7 @@ struct ReliabilityReport: Codable, Sendable {
             let prefix = "arm.\(arm.id.rawValue)."
             try require(arm.configuredRounds == expectedRounds && arm.eligible == expectedRounds,
                 prefix + "eligible")
-            try require(arm.deliberatelyBlocked >= 0 && arm.confirmed == arm.eligible &&
+            try require(arm.deliberatelyBlocked == 0 && arm.confirmed == arm.eligible &&
                 arm.definiteRejection == 0 && arm.definitelyUnsent == 0 &&
                 arm.expired == 0 && arm.uncertain == 0, prefix + "terminal")
             let expectedSends = switch arm.id {
@@ -722,6 +723,23 @@ struct ReliabilityReport: Codable, Sendable {
             try require((checkpoints.last?.wallSeconds ?? 0) >= Double(requestedDurationSeconds),
                 "wallDuration")
         }
+        if expectedRounds == 40_961 {
+            try require(checkpoints.count == 14, "fullCheckpointCount")
+            for index in checkpoints.indices {
+                let expectedPhase: ReliabilityCheckpointPhase
+                let completed: Int
+                switch index {
+                case 0: (expectedPhase, completed) = (.start, 0)
+                case 1...7: (expectedPhase, completed) = (.steady, index * expectedRounds)
+                case 8...9: (expectedPhase, completed) = (.quiescence, 7 * expectedRounds)
+                case 10...12: (expectedPhase, completed) = (.recovery, (index - 2) * expectedRounds)
+                default: (expectedPhase, completed) = (.final, eligibleTotal)
+                }
+                try require(checkpoints[index].phase == expectedPhase &&
+                    checkpoints[index].completedEligibleOperations == completed,
+                    "fullCheckpoint.\(index)")
+            }
+        }
         if expectedRounds >= 8 {
             try require(checkpoints.count >= 10 && checkpoints.contains { $0.phase == .steady } &&
                 checkpoints.contains { $0.phase == .recovery }, "periodicCheckpoints")
@@ -759,8 +777,8 @@ struct ReliabilityReport: Codable, Sendable {
             try require(checkpoint.completedEligibleOperations >= 0 &&
                 checkpoint.completedEligibleOperations <= eligibleTotal &&
                 checkpoint.wallSeconds.isFinite && checkpoint.wallSeconds >= 0 &&
-                checkpoint.peakRSSBytes > 0 && checkpoint.activeOwners >= 0 &&
-                checkpoint.queued >= 0 && metadataValid &&
+                checkpoint.peakRSSBytes > 0 && checkpoint.activeOwners == 0 &&
+                checkpoint.queued == 0 && metadataValid &&
                 (checkpoint.liveRSSBytes.map { $0 > 0 && $0 <= checkpoint.peakRSSBytes } ?? true) &&
                 (checkpoint.descriptors.map { $0 >= 0 } ?? true) &&
                 (checkpoint.threads.map { $0 >= 0 } ?? true) &&

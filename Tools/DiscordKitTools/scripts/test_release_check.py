@@ -1214,7 +1214,7 @@ class CandidateAuditChecks(unittest.TestCase):
                       "peerSends": 40_961 *
                           audit.candidate_audit.RELIABILITY_ARM_SENDS[identifier],
                       **{key: 0 for key in (
-                          "definiteRejection", "definitelyUnsent", "uncertain",
+                          "deliberatelyBlocked", "definiteRejection", "definitelyUnsent", "uncertain",
                           "expired", "duplicateEffects", "earlySends",
                           "expiredSends", "ownersAfterStop")}}
                      for identifier in audit.candidate_audit.RELIABILITY_ARMS],
@@ -1239,14 +1239,20 @@ class CandidateAuditChecks(unittest.TestCase):
                             "terminalUnsent", "terminalExpired",
                             "duplicateEffects", "earlySends", "expiredSends")}}
                        for identifier in audit.candidate_audit.RELIABILITY_FAULTS],
-            "checkpoints": [{"phase": "steady", "wallSeconds": float(index),
-                             "completedEligibleOperations": 286727,
-                             "activeOwners": 0, "queued": 0}
+            "checkpoints": [{"phase": ("start" if index == 0 else
+                             "steady" if index < 8 else
+                             "quiescence" if index < 10 else
+                             "recovery" if index < 13 else "final"),
+                             "wallSeconds": float(index if index < 9 else index + 1),
+                             "completedEligibleOperations": (0 if index == 0 else
+                                 index * 40_961 if index < 8 else
+                                 7 * 40_961 if index < 10 else
+                                 (index - 2) * 40_961 if index < 13 else
+                                 10 * 40_961),
+                             "activeOwners": 0, "queued": 0,
+                             "metadataRows": 4 if (1 <= index <= 7 or 10 <= index <= 12) else None}
                             for index in range(14)],
             "resourcePlateau": {"rss": "withinPolicy"}}
-        report["checkpoints"][8]["phase"] = "quiescence"
-        report["checkpoints"][9]["phase"] = "quiescence"
-        report["checkpoints"][9]["wallSeconds"] = 11.0
         report_path = self.artifacts / "finite-report.json"
         self.write_json(report_path, report)
         stdout = self.artifacts / "finite-stdout.json"
@@ -1402,6 +1408,37 @@ class CandidateAuditChecks(unittest.TestCase):
         audit.candidate_audit.validate_local_load_receipt(
             load_receipt, self.product_commit, self.product_tree,
             self.root, self.artifacts)
+        verifier_log = self.artifacts / "finite-verifier.log"
+        original_verifier_log = verifier_log.read_text()
+        for section, index, field, value in (
+                ("checkpoints", 0, "activeOwners", 1),
+                ("checkpoints", 1, "activeOwners", 1),
+                ("checkpoints", 10, "queued", 9),
+                ("checkpoints", 13, "queued", 1),
+                ("checkpoints", 1, "completedEligibleOperations", 40_960),
+                ("arms", 0, "deliberatelyBlocked", 1)):
+            hollow = copy.deepcopy(complete_load)
+            hollow[section][index][field] = value
+            self.write_json(load_path, hollow)
+            load_stdout.write_bytes(load_path.read_bytes())
+            verifier_log.write_text("sourceCommit=" + self.product_commit + "\n"
+                "sourceTree=" + self.product_tree + "\n"
+                "reportSHA256=" + self.digest(load_path) + "\n"
+                "result=passed\n")
+            hollow_receipt = copy.deepcopy(load_receipt)
+            for key, path in (("reliabilityReport", load_path),
+                              ("stdout", load_stdout),
+                              ("verifierLog", verifier_log)):
+                hollow_receipt[key]["bytes"] = path.stat().st_size
+                hollow_receipt[key]["sha256"] = self.digest(path)
+            with self.subTest(section=section, index=index, field=field):
+                with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+                    audit.candidate_audit.validate_local_load_receipt(
+                        hollow_receipt, self.product_commit, self.product_tree,
+                        self.root, self.artifacts)
+        self.write_json(load_path, complete_load)
+        load_stdout.write_bytes(load_path.read_bytes())
+        verifier_log.write_text(original_verifier_log)
         manifest_path = self.artifacts / "finite-manifest.json"
         correct_manifest = json.loads(manifest_path.read_text())
         wrong_seed = copy.deepcopy(correct_manifest)

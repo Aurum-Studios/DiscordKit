@@ -86,6 +86,13 @@ structurally bounded partial evidence and exit nonzero. A qualifying report
 must carry independently captured source commit/tree, lockfile, executable,
 compiler and OS identities.
 
+Every finite checkpoint requires zero active owners and queued operations:
+start is before work, and arm exits, both idle boundaries and final follow joined work.
+The 40,961-round release profile also requires the exact fourteen checkpoint
+phases and global completion positions; smaller fixture reports retain their
+separate bounded periodic rules. Normal arms cannot report deliberately blocked
+work as a successful eligible operation.
+
 The ten-arm report uses one eligible denominator across its fixed arms. The
 virtual-week and fault rows have separate denominators and must reconcile their
 own actual sends and terminal outcomes. A first missing ordinal, duplicate,

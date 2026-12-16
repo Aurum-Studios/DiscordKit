@@ -221,6 +221,9 @@ in each of ten arms, measured physical sends and terminal outcomes, daily
 progress, first recovery and final per-shard probes, per-class bounded latency,
 resource checkpoints and zero joined owners. Checkpoints count the global
 ten-arm eligible population; week and fault work have separate denominators.
+The complete 40,961-round profile must have fourteen ordered boundary samples
+at the exact cumulative arm counts; every finite checkpoint reports zero live
+owners and queued operations, including the start and final boundaries.
 The report records unavailable OS measurements explicitly. Its validator
 rejects unmeasured RSS plateau evidence for a full rounds run.
 Registered handler release to first eligible confirmation is a measured

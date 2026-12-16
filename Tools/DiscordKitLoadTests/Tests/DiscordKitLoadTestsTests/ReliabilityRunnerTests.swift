@@ -286,6 +286,21 @@ struct ReliabilityRunnerTests {
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(rounds: 8, checkpoints: withoutRSS, plateau: measured).validate()
         }
+
+        let full = Self.fullRoundsFixture()
+        try full.validate()
+        for (index, field, value) in [(0, "activeOwners", 1),
+                                      (1, "activeOwners", 1),
+                                      (10, "queued", 9),
+                                      (13, "queued", 1),
+                                      (1, "completedEligibleOperations", 40_960)] {
+            let hollow = try Self.finiteMutation(full, section: "checkpoints",
+                index: index, field: field, value: value)
+            #expect(throws: ReliabilityValidationFailure.self) { try hollow.validate() }
+        }
+        let blockedArm = try Self.finiteMutation(full, section: "arms", index: 0,
+            field: "deliberatelyBlocked", value: 1)
+        #expect(throws: ReliabilityValidationFailure.self) { try blockedArm.validate() }
     }
 
     /// One seconds-scale schedule validates a persistent-session report without
@@ -536,6 +551,58 @@ struct ReliabilityRunnerTests {
                 compiler: "/usr/bin/swift\nSwift test fixture", operatingSystem: "offline fixture"))
         report.resourcePlateau = plateau
         return report
+    }
+
+    /// Supplies the exact fourteen boundary positions produced by ten 40,961-round arms.
+    /// - Returns: A complete synthetic full-profile report with ownerless joined boundaries.
+    private static func fullRoundsFixture() -> ReliabilityReport {
+        let rounds = 40_961
+        let samples = (0...13).map { index -> ReliabilityCheckpoint in
+            let phase: ReliabilityCheckpointPhase = switch index {
+            case 0: .start
+            case 1...7: .steady
+            case 8...9: .quiescence
+            case 10...12: .recovery
+            default: .final
+            }
+            let completed = switch index {
+            case 0: 0
+            case 1...7: index * rounds
+            case 8...9: 7 * rounds
+            case 10...12: (index - 2) * rounds
+            default: 10 * rounds
+            }
+            let wall = index < 9 ? Double(index) : Double(index + 1)
+            return ReliabilityCheckpoint(phase: phase,
+                completedEligibleOperations: completed, wallSeconds: wall,
+                peakRSSBytes: 100, liveRSSBytes: 100, descriptors: 10,
+                threads: 10, activeOwners: 0, queued: 0,
+                oldestQueueAgeMilliseconds: nil,
+                metadataRows: phase == .steady || phase == .recovery ? 4 : nil)
+        }
+        return fixture(rounds: rounds, checkpoints: samples,
+            plateau: ReliabilityPlateauEvidence(rss: .withinPolicy,
+                descriptors: .withinPolicy, threads: .withinPolicy))
+    }
+
+    /// Changes one encoded full-profile field while retaining every other qualifying input.
+    /// - Parameters:
+    ///   - report: Complete source report.
+    ///   - section: Fixed report array containing the selected arm or checkpoint.
+    ///   - index: One member of the selected array.
+    ///   - field: Scalar field to contradict without changing identity or population.
+    ///   - value: Deliberately invalid integer replacement.
+    /// - Returns: Decoded report with only the requested field altered.
+    /// - Throws: Unexpected fixture serialization or missing selected array.
+    private static func finiteMutation(_ report: ReliabilityReport, section: String,
+        index: Int, field: String, value: Int) throws -> ReliabilityReport {
+        let encoded = try JSONEncoder().encode(report)
+        var object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var rows = try #require(object[section] as? [[String: Any]])
+        rows[index][field] = value
+        object[section] = rows
+        return try JSONDecoder().decode(ReliabilityReport.self,
+            from: JSONSerialization.data(withJSONObject: object))
     }
 
     /// Constructs a two-second real-clock report shape without claiming that a

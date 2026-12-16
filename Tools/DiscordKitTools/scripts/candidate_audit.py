@@ -80,7 +80,8 @@ CORRECTION_COMMITS = {
     "T30-C10": ("9e948a45b68a8328f689a316b6d5af7af8c51753",
                 "4efd5818fcd611501e0de3b2a3c3182323624d8d",
                 "89e29f8b25a2f34969e912d56a819c96a08e0a51",
-                "173addb65ccf64db3de852e3580b1f076e1859f5"),
+                "173addb65ccf64db3de852e3580b1f076e1859f5",
+                "19ba758d1564dc55f565886015253449c00269e9"),
     "T30-C11": ("4eea1d79f6765979919c3d59771be0b8086ad461",),
 }
 CORRECTION_GUIDES = {
@@ -235,7 +236,7 @@ RELIABILITY_FAULT_TERMINALS = {
     "quiescence": (0, 1, 1, 0, 0, None),
     "renewedProbe": (0, 1, 1, 0, 0, None),
 }
-RELIABILITY_VERIFIER_SHA256 = "8f9e8290e5af5efba34b3d9e6ea794bc185a1f90ec2ef2b021e42640e78ac4b1"
+RELIABILITY_VERIFIER_SHA256 = "75ef7775beb6cf4ef6b2dec84cdce3600aebc3a5962079df8a12d9c627e8cc8e"
 
 
 def require(condition, reason):
@@ -1787,7 +1788,7 @@ def validate_local_load_receipt(record, tested, tree, repository,
                 arm.get("sendsPerEligible") ==
                     RELIABILITY_ARM_SENDS[arm["id"]] and
                 all(arm.get(key) == 0 for key in
-                    ("definiteRejection", "definitelyUnsent", "uncertain",
+                    ("deliberatelyBlocked", "definiteRejection", "definitelyUnsent", "uncertain",
                      "expired", "duplicateEffects", "earlySends",
                      "expiredSends", "ownersAfterStop")),
                 "candidateLocalLoad")
@@ -1829,16 +1830,21 @@ def validate_local_load_receipt(record, tested, tree, repository,
                     ("duplicateEffects", "earlySends", "expiredSends")),
                 "candidateLocalLoad")
     checkpoints = report.get("checkpoints")
+    phases = (["start"] + ["steady"] * 7 + ["quiescence"] * 2 +
+              ["recovery"] * 3 + ["final"])
+    counts = ([0] + [index * 40_961 for index in range(1, 8)] +
+              [7 * 40_961] * 2 +
+              [index * 40_961 for index in range(8, 11)] + [409_610])
     require(isinstance(checkpoints, list) and len(checkpoints) == 14 and
-            checkpoints[8].get("phase") == "quiescence" and
-            checkpoints[9].get("phase") == "quiescence" and
+            [row.get("phase") for row in checkpoints] == phases and
+            [row.get("completedEligibleOperations") for row in checkpoints] == counts and
+            all(type(row.get("activeOwners")) is int and row["activeOwners"] == 0 and
+                type(row.get("queued")) is int and row["queued"] == 0
+                for row in checkpoints) and
             checkpoints[8].get("completedEligibleOperations") ==
                 checkpoints[9].get("completedEligibleOperations") and
             checkpoints[9].get("wallSeconds", 0) -
                 checkpoints[8].get("wallSeconds", 0) >= 2 and
-            all(checkpoint.get("activeOwners") == 0 and
-                checkpoint.get("queued") == 0 for checkpoint in
-                checkpoints[8:10]) and
             report.get("resourcePlateau", {}).get("rss") == "withinPolicy",
             "candidateLocalLoad")
     lines = verifier.read_text().splitlines()
