@@ -10,6 +10,9 @@ import datetime as dt
 import hashlib
 import json
 from pathlib import Path
+import shutil
+import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -591,6 +594,382 @@ class DevelopmentPackageChecks(unittest.TestCase):
         self.policy["consumers"][relative]["developmentPackages"]["Support"] = "Tools/Unknown"
         with self.assertRaisesRegex(ValueError, "unaudited development"):
             audit.validate_consumer(self.root, relative, manifest, self.policy)
+
+
+class CandidateAuditChecks(unittest.TestCase):
+    """Reject hollow 2.0.0 candidate coverage while preserving historical reports."""
+
+    def setUp(self):
+        """Create one real two-commit Git fixture and an external post-commit seal."""
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        base = Path(self.temporary.name)
+        self.root, self.artifacts = base / "candidate", base / "artifacts"
+        self.root.mkdir()
+        self.artifacts.mkdir()
+        self.git("init", "-q")
+        (self.root / "guide.md").write_text("Reviewed current guide and exclusion scope.\n")
+        source = self.root / "Tests" / "FooTests.swift"
+        source.parent.mkdir(parents=True)
+        source.write_text("@Test func testSuccess() {}\n")
+        line = {"schemaVersion": 1, "candidate": {"stableBase": "2.0.0"},
+                "previous": {"tag": "v1.1.69", "revision": "a" * 40},
+                "migration": {"requiredIncrement": "major"},
+                "toolchain": {"compiler": "Apple Swift version 6.4.2",
+                              "sdk": "MacOSX27.2.sdk",
+                              "target": "arm64-apple-macosx14.0"}}
+        self.line = self.root / "Docs" / "Release" / "release-line.json"
+        self.write_json(self.line, line)
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "tested product")
+        self.product_commit = self.git("rev-parse", "HEAD")
+        self.product_tree = self.git("rev-parse", "HEAD^{tree}")
+        self.review_path = self.root / "Docs" / "Release" / "api-decision.json"
+        self.write_json(self.review_path, {
+            "schemaVersion": 1, "testedProductCommit": self.product_commit,
+            "releaseVersion": "2.0.0", "lineSHA256": self.digest(self.line),
+            "scope": "local_swift_6_4_2",
+            "baseline": {"status": "local_anchor_only", "tag": "v1.1.69",
+                         "revision": "a" * 40},
+            "toolchain": line["toolchain"],
+            "hostedSwift641": {"status": "unverified",
+                               "exclusion": "hosted-swift-6.4.1-api"}})
+        self.test_id = "Tests/FooTests.swift::testSuccess"
+        self.receipts = {}
+        for name in ("positive", "negative", "selector", "selector-negative", "api-decision"):
+            path = self.artifacts / (name + ".log")
+            path.write_text("Observed offline " + name + "\n")
+            self.receipts[name] = {"path": path.name, "bytes": path.stat().st_size,
+                                   "sha256": self.digest(path)}
+        self.policy = {"schemaVersion": 1, "protocols": {"REST": "10"},
+            "requiredCheckIDs": ["build", "live"], "candidateAudit": {
+                "releaseVersion": "2.0.0", "runID": "20261214T004410Z",
+                "approvedBase": self.product_commit,
+                "requiredFindingIDs": ["AC-R01", "P4-D1"],
+                "requiredTestIDs": [self.test_id],
+                "nonTestReceiptTypes": {"P4-D1": "selector-provenance"},
+                "allowedUnverifiedFindingIDs": []}}
+        self.inventory = {"schemaVersion": 1, "testedProductCommit": self.product_commit,
+            "discoveredTestIDs": [self.test_id], "passedTestIDs": [self.test_id],
+            "excludedTestIDs": [], "receiptIDs": ["positive"],
+            "jobs": [{"id": "swift-root", "status": "passed",
+                      "testIDs": [self.test_id], "receiptID": "positive"}]}
+        self.inventory_path = self.root / "Docs" / "Release" / "test-inventory.json"
+        self.write_json(self.inventory_path, self.inventory)
+        self.ledger = {"schemaVersion": 1, "runID": "20261214T004410Z",
+            "testedProductCommit": self.product_commit, "findings": [
+                {"id": "AC-R01", "status": "passed", "testedCommit": self.product_commit,
+                 "resolutionStatus": "resolved", "pendingLocalDefect": False,
+                 "verification": {"kind": "test", "testIDs": [self.test_id],
+                                  "receiptIDs": ["positive"]},
+                 "negativeControl": {"disposition": "observed_rejected_behavior",
+                                     "receiptIDs": ["negative"],
+                                     "witnessID": self.test_id,
+                                     "testedCommit": self.product_commit,
+                                     "observedOutcome": "rejected"},
+                 "correctiveDisposition": "committed", "correctiveCommits": [self.product_commit],
+                 "documentation": ["guide.md"],
+                 "exclusions": {"disposition": "explicit_none", "claims": []}},
+                {"id": "P4-D1", "status": "passed", "testedCommit": self.product_commit,
+                 "resolutionStatus": "resolved", "pendingLocalDefect": False,
+                 "verification": {"kind": "non_test", "receiptType": "selector-provenance",
+                                  "receiptIDs": ["selector"]},
+                 "negativeControl": {"disposition": "observed_rejected_behavior",
+                                     "receiptIDs": ["selector-negative"],
+                                     "witnessID": "selector-provenance",
+                                     "testedCommit": self.product_commit,
+                                     "observedOutcome": "rejected"},
+                 "correctiveDisposition": "committed", "correctiveCommits": [self.product_commit],
+                 "documentation": ["guide.md"],
+                 "exclusions": {"disposition": "explicit_none", "claims": []}}]}
+        self.ledger_path = self.root / "Docs" / "Tasks" / "LOCAL-2" / "coverage.json"
+        self.write_json(self.ledger_path, self.ledger)
+        for name, control in (("negative", self.ledger["findings"][0]["negativeControl"]),
+                              ("selector-negative",
+                               self.ledger["findings"][1]["negativeControl"])):
+            path = self.artifacts / (name + ".log")
+            self.write_json(path, {"schemaVersion": 1,
+                "witnessID": control["witnessID"],
+                "testedCommit": self.product_commit,
+                "observedOutcome": "rejected", "command": "fixture negative control",
+                "exitCode": 1})
+            self.receipts[name] = {"path": path.name, "bytes": path.stat().st_size,
+                                   "sha256": self.digest(path)}
+        self.report_path = self.root / "Docs" / "Release" / "release-2.0.0-report.json"
+        self.report = {"schemaVersion": 2, "releaseVersion": "2.0.0",
+            "verifiedOn": "2026-12-16", "protocols": {"REST": "10"},
+            "checks": [{"id": "build", "status": "passed", "scope": "local source",
+                        "evidence": [{"path": "guide.md",
+                                      "sha256": self.digest(self.root / "guide.md")}]},
+                       {"id": "live", "status": "unverified", "scope": "live Discord",
+                        "reason": "No approved live run", "excludedClaims": ["live"]}],
+            "globalExclusions": ["hosted-swift-6.4.1-api"],
+            "claims": [{"id": "local-build", "description": "local source only",
+                        "checkIDs": ["build"]}],
+            "candidateAudit": {
+                "runID": "20261214T004410Z", "approvedBase": self.product_commit,
+                "testedProductCommit": self.product_commit,
+                "testedProductTree": self.product_tree,
+                "reportPath": "Docs/Release/release-2.0.0-report.json",
+                "coverageLedger": {"path": "Docs/Tasks/LOCAL-2/coverage.json",
+                                   "sha256": self.digest(self.ledger_path)},
+                "testInventory": {"path": "Docs/Release/test-inventory.json",
+                                  "sha256": self.digest(self.inventory_path)},
+                "apiDecision": {"line": {"path": "Docs/Release/release-line.json",
+                                          "sha256": self.digest(self.line)},
+                                "review": {"path": "Docs/Release/api-decision.json",
+                                           "sha256": self.digest(self.review_path)},
+                                "candidateCommit": self.product_commit,
+                                "baselineTag": "v1.1.69", "requiredIncrement": "major",
+                                "receiptID": "api-decision"},
+                "sealKind": "external"}}
+        self.write_json(self.report_path, self.report)
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "candidate records")
+        self.candidate_commit = self.git("rev-parse", "HEAD")
+        self.candidate_tree = self.git("rev-parse", "HEAD^{tree}")
+        changed = self.git("diff", "--name-only", self.product_commit,
+                           self.candidate_commit).splitlines()
+        self.seal = {"schemaVersion": 1, "kind": "local_git",
+            "runID": "20261214T004410Z", "approvedBase": self.product_commit,
+            "testedProductCommit": self.product_commit,
+            "testedProductTree": self.product_tree,
+            "candidateCommit": self.candidate_commit, "candidateTree": self.candidate_tree,
+            "reportSHA256": self.digest(self.report_path),
+            "ledgerSHA256": self.digest(self.ledger_path),
+            "testInventorySHA256": self.digest(self.inventory_path),
+            "apiLineSHA256": self.digest(self.line),
+            "apiReviewSHA256": self.digest(self.review_path),
+            "reportPath": "Docs/Release/release-2.0.0-report.json",
+            "ledgerPath": "Docs/Tasks/LOCAL-2/coverage.json",
+            "testInventoryPath": "Docs/Release/test-inventory.json",
+            "apiLinePath": "Docs/Release/release-line.json",
+            "apiReviewPath": "Docs/Release/api-decision.json",
+            "documentationDiffPaths": changed,
+            "receiptIndex": self.receipts}
+
+    def git(self, *arguments):
+        """Run one literal local Git command in this disposable fixture repository."""
+        result = subprocess.run(["git", "-C", str(self.root), *arguments],
+                                capture_output=True, text=True, check=True)
+        return result.stdout.strip()
+
+    @staticmethod
+    def digest(path):
+        """Hash exact fixture bytes rather than trusting a report-side claim."""
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    @staticmethod
+    def write_json(path, value):
+        """Write one bounded sorted fixture object below its temporary Git root."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n")
+
+    def validate(self, *, report=None, seal=None):
+        """Exercise the same schema dispatcher as the release CLI."""
+        return audit.validate_report(self.root, report or self.report, self.policy,
+                                     seal=self.seal if seal is None else seal,
+                                     evidence_root=self.artifacts)
+
+    def test_schema_one_cannot_claim_2_0_0(self):
+        """Historical schema one remains valid but cannot bypass the 2.0.0 audit."""
+        historical = {"schemaVersion": 1, "releaseVersion": "2.0.0",
+            "verifiedOn": "2026-12-16", "protocols": {"REST": "10"},
+            "checks": self.report["checks"], "claims": self.report["claims"]}
+        with self.assertRaisesRegex(ValueError, "Candidate release requires schema 2"):
+            audit.validate_report(self.root, historical, self.policy)
+
+    def test_complete_candidate_fixture_and_non_test_receipt(self):
+        """A real two-commit candidate and named P4-D1 receipt pass exact audit."""
+        self.assertEqual(self.validate()["candidateAudit"]["findings"], 2)
+
+    def test_required_test_id_and_row_cannot_be_withheld(self):
+        """Independent policy IDs reject a missing passed test or finding row."""
+        missing_test = copy.deepcopy(self.report)
+        inventory = copy.deepcopy(self.inventory)
+        inventory["passedTestIDs"] = []
+        self.write_json(self.inventory_path, inventory)
+        missing_test["candidateAudit"]["testInventory"]["sha256"] = self.digest(self.inventory_path)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(report=missing_test)
+        self.write_json(self.inventory_path, self.inventory)
+        missing_row = copy.deepcopy(self.report)
+        ledger = copy.deepcopy(self.ledger)
+        ledger["findings"].pop()
+        self.write_json(self.ledger_path, ledger)
+        missing_row["candidateAudit"]["coverageLedger"]["sha256"] = self.digest(self.ledger_path)
+        with self.assertRaisesRegex(ValueError, "candidateFindings"):
+            self.validate(report=missing_row)
+
+    def test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests(self):
+        """One named test belongs to exactly one passed inventory job."""
+        duplicate = copy.deepcopy(self.report)
+        inventory = copy.deepcopy(self.inventory)
+        inventory["jobs"].append({"id": "swift-again", "status": "passed",
+                                  "testIDs": [self.test_id], "receiptID": "positive"})
+        self.write_json(self.inventory_path, inventory)
+        duplicate["candidateAudit"]["testInventory"]["sha256"] = self.digest(
+            self.inventory_path)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(report=duplicate)
+        omitted = copy.deepcopy(self.report)
+        inventory = copy.deepcopy(self.inventory)
+        inventory["jobs"] = []
+        self.write_json(self.inventory_path, inventory)
+        omitted["candidateAudit"]["testInventory"]["sha256"] = self.digest(
+            self.inventory_path)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(report=omitted)
+
+    def test_candidate_hash_api_decision_and_control_cannot_disappear(self):
+        """Identity, reviewed major decision and one negative control are mandatory."""
+        foreign = copy.deepcopy(self.report)
+        foreign["candidateAudit"]["testedProductCommit"] = "f" * 40
+        with self.assertRaisesRegex(ValueError, "candidateIdentity"):
+            self.validate(report=foreign)
+        no_api = copy.deepcopy(self.report)
+        no_api["candidateAudit"].pop("apiDecision")
+        with self.assertRaisesRegex(ValueError, "candidateAPI"):
+            self.validate(report=no_api)
+        no_control = copy.deepcopy(self.report)
+        ledger = copy.deepcopy(self.ledger)
+        ledger["findings"][0]["negativeControl"]["receiptIDs"] = []
+        self.write_json(self.ledger_path, ledger)
+        no_control["candidateAudit"]["coverageLedger"]["sha256"] = self.digest(self.ledger_path)
+        with self.assertRaisesRegex(ValueError, "candidateNegativeControl"):
+            self.validate(report=no_control)
+
+    def test_pending_defect_and_unreviewed_api_baseline_cannot_pass(self):
+        """A passed local row and local API decision both need closed review state."""
+        pending = copy.deepcopy(self.report)
+        ledger = copy.deepcopy(self.ledger)
+        ledger["findings"][0]["pendingLocalDefect"] = True
+        self.write_json(self.ledger_path, ledger)
+        pending["candidateAudit"]["coverageLedger"]["sha256"] = self.digest(
+            self.ledger_path)
+        with self.assertRaisesRegex(ValueError, "candidateFindingStatus"):
+            self.validate(report=pending)
+        self.write_json(self.ledger_path, self.ledger)
+        unreviewed = copy.deepcopy(self.report)
+        review = json.loads(self.review_path.read_text())
+        review["hostedSwift641"] = {"status": "reviewed"}
+        self.write_json(self.review_path, review)
+        unreviewed["candidateAudit"]["apiDecision"]["review"]["sha256"] = (
+            self.digest(self.review_path))
+        with self.assertRaisesRegex(ValueError, "candidateAPI"):
+            self.validate(report=unreviewed)
+
+    def test_correction_ancestry_and_observation_receipt_are_required(self):
+        """A hex-like correction and a synthetic unobserved receipt cannot qualify."""
+        structure = audit.candidate_audit.validate_structure(
+            self.root, self.report, self.policy)
+        foreign = copy.deepcopy(structure)
+        foreign["correctiveCommits"] = ["f" * 40]
+        with self.assertRaisesRegex(ValueError, "candidateSealAncestry"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, self.seal, foreign)
+        wrong_base = copy.deepcopy(self.seal)
+        wrong_base["approvedBase"] = "f" * 40
+        with self.assertRaisesRegex(ValueError, "candidateSealAncestry"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, wrong_base, structure)
+        observation = self.artifacts / "negative.log"
+        observation.write_text("Unstructured claimed rejection\n")
+        altered = copy.deepcopy(self.seal)
+        altered["receiptIndex"]["negative"] = {
+            "path": observation.name, "bytes": observation.stat().st_size,
+            "sha256": self.digest(observation)}
+        with self.assertRaisesRegex(ValueError, "candidateNegativeControl"):
+            self.validate(seal=altered)
+
+    def test_missing_or_foreign_external_seal_rejects(self):
+        """A report cannot provide its own final commit or silently omit its seal."""
+        with self.assertRaisesRegex(ValueError, "candidateSeal"):
+            audit.validate_report(self.root, self.report, self.policy,
+                                  seal=None, evidence_root=self.artifacts)
+        foreign = copy.deepcopy(self.seal)
+        foreign["candidateCommit"] = "f" * 40
+        with self.assertRaisesRegex(ValueError, "candidateSealIdentity"):
+            self.validate(seal=foreign)
+
+    def test_portable_source_archive_requires_actual_evidence_bytes(self):
+        """An export without .git needs an explicit archive, manifest and seal."""
+        portable = Path(self.temporary.name) / "portable"
+        shutil.copytree(self.root, portable, ignore=shutil.ignore_patterns(".git"))
+        names = sorted(path.relative_to(portable).as_posix() for path in
+                       portable.rglob("*") if path.is_file())
+        archive = self.artifacts / "source.tar.gz"
+        with tarfile.open(archive, "w:gz") as source:
+            for name in names:
+                source.add(portable / name, arcname="DiscordKit-2.0.0/" + name)
+        manifest = {"sourceCommit": self.candidate_commit,
+                    "sourceTree": self.candidate_tree,
+                    "archiveSHA256": self.digest(archive),
+                    "certificationBuildID": "42",
+                    "files": {name: self.digest(portable / name) for name in names}}
+        manifest_path = self.artifacts / "source-manifest.json"
+        self.write_json(manifest_path, manifest)
+        provider = copy.deepcopy(self.seal)
+        provider["kind"] = "provider_archive"
+        provider.pop("documentationDiffPaths")
+        certificate_path = self.artifacts / "certification.json"
+        self.write_json(certificate_path, {
+            "schemaVersion": 2, "status": "passed", "buildId": "42",
+            "revision": self.candidate_commit,
+            "documentationArchiveSHA256": "b" * 64,
+            "prerequisites": {"Linux": "41", "Mac": "40"},
+            "apiCompatibility": {"status": "passed",
+                "decision": {"stableBase": "2.0.0",
+                             "candidateCommit": self.candidate_commit}}})
+        provider["certificationReceipt"] = {"path": certificate_path.name,
+            "bytes": certificate_path.stat().st_size,
+            "sha256": self.digest(certificate_path)}
+        readback_path = self.artifacts / "teamcity-readback.json"
+        self.write_json(readback_path, {
+            "provider": "teamcity", "buildTypeId": "DiscordKit_Certification",
+            "defaultBranch": True, "status": "SUCCESS", "buildId": "42",
+            "buildNumber": "7", "revision": self.candidate_commit,
+            "certificationSHA256": self.digest(certificate_path),
+            "sourceArchiveSHA256": self.digest(archive)})
+        provider["providerReadBack"] = {"path": readback_path.name,
+            "bytes": readback_path.stat().st_size,
+            "sha256": self.digest(readback_path)}
+        provider["sourceArchive"] = {"path": archive.name,
+            "bytes": archive.stat().st_size, "sha256": self.digest(archive)}
+        provider["archiveManifest"] = {"path": manifest_path.name,
+            "bytes": manifest_path.stat().st_size,
+            "sha256": self.digest(manifest_path)}
+        missing_readback = copy.deepcopy(provider)
+        missing_readback.pop("providerReadBack")
+        with self.assertRaisesRegex(ValueError, "candidateSealProvider"):
+            audit.validate_report(portable, self.report, self.policy,
+                                  seal=missing_readback,
+                                  evidence_root=self.artifacts)
+        result = audit.validate_report(portable, self.report, self.policy,
+                                       seal=provider, evidence_root=self.artifacts)
+        self.assertEqual(result["candidateAudit"]["seal"]["kind"],
+                         "provider_archive")
+        with tarfile.open(archive, "w:gz") as source:
+            for name in names[:-1]:
+                source.add(portable / name, arcname="DiscordKit-2.0.0/" + name)
+        manifest["archiveSHA256"] = self.digest(archive)
+        self.write_json(manifest_path, manifest)
+        readback = json.loads(readback_path.read_text())
+        readback["sourceArchiveSHA256"] = self.digest(archive)
+        self.write_json(readback_path, readback)
+        provider["providerReadBack"] = {"path": readback_path.name,
+            "bytes": readback_path.stat().st_size,
+            "sha256": self.digest(readback_path)}
+        provider["sourceArchive"] = {"path": archive.name,
+            "bytes": archive.stat().st_size, "sha256": self.digest(archive)}
+        provider["archiveManifest"] = {"path": manifest_path.name,
+            "bytes": manifest_path.stat().st_size,
+            "sha256": self.digest(manifest_path)}
+        with self.assertRaisesRegex(ValueError, "candidateSealProvider"):
+            audit.validate_report(portable, self.report, self.policy,
+                                  seal=provider, evidence_root=self.artifacts)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,610 @@
+#!/usr/bin/env python3
+# File: Tools/DiscordKitTools/scripts/candidate_audit.py
+# Created by Carson Rau.
+# Copyright (c) 2026 Aurum Studios.
+# https://aurum-studios.com
+
+"""Fail-closed 2.0.0 candidate coverage and separate local/provider seal validation.
+
+The committed report names a tested source ancestor and hash-bound evidence,
+never its own final commit. A post-commit seal supplies that final identity.
+Neither an external seal nor a local pass is independent provider attestation.
+"""
+
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import zipfile
+
+
+def require(condition, reason):
+    """Reject one absent or contradictory candidate invariant with a fixed category."""
+    if not condition:
+        raise ValueError(reason)
+
+
+def hex_field(value, width, reason):
+    """Require one lowercase fixed-width Git object or SHA-256 digest."""
+    require(isinstance(value, str) and re.fullmatch("[0-9a-f]{" + str(width) + "}", value), reason)
+    return value
+
+
+def unique_strings(values, reason, *, maximum=10_000):
+    """Require a bounded array of nonempty, distinct strings."""
+    require(isinstance(values, list) and len(values) <= maximum and
+            all(isinstance(item, str) and item for item in values) and
+            len(values) == len(set(values)), reason)
+    return set(values)
+
+
+def read_json(path):
+    """Read one UTF-8 JSON object without accepting duplicate keys."""
+    def unique(pairs):
+        """Reject a duplicate JSON key instead of silently keeping its last value."""
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "candidateDuplicateJSON")
+            result[key] = value
+        return result
+    path = Path(path)
+    require(path.stat().st_size <= 4_194_304, "candidateEvidenceSize")
+    return json.loads(path.read_text(), object_pairs_hook=unique)
+
+
+def safe_file(root, relative, reason):
+    """Resolve one existing relative file without traversal or symlink escape."""
+    require(isinstance(relative, str) and relative and not Path(relative).is_absolute() and
+            ".." not in Path(relative).parts, reason)
+    root = Path(root).resolve()
+    path = (root / relative).resolve()
+    require(path.is_relative_to(root) and path.is_file(), reason)
+    return path
+
+
+def digest(path):
+    """Hash exact file bytes without trusting a report-side digest claim."""
+    checksum = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1_048_576), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def evidence_file(root, item, reason):
+    """Verify one in-repository evidence path and exact lowercase SHA-256."""
+    require(isinstance(item, dict), reason)
+    path = safe_file(root, item.get("path"), reason)
+    hex_field(item.get("sha256"), 64, reason)
+    require(digest(path) == item["sha256"], reason)
+    return path
+
+
+def policy_block(policy):
+    """Load the independent required finding/test sets and non-test receipt kinds."""
+    block = policy.get("candidateAudit")
+    require(isinstance(block, dict) and block.get("releaseVersion") == "2.0.0", "candidatePolicy")
+    require(isinstance(block.get("runID"), str) and
+            re.fullmatch("[0-9]{8}T[0-9]{6}Z", block["runID"]), "candidatePolicy")
+    hex_field(block.get("approvedBase"), 40, "candidatePolicy")
+    findings = unique_strings(block.get("requiredFindingIDs"), "candidatePolicy")
+    tests = unique_strings(block.get("requiredTestIDs"), "candidatePolicy")
+    require(findings and tests and all(test.count("::") == 1 and
+            not test.startswith("::") and not test.endswith("::") for test in tests),
+            "candidatePolicy")
+    non_test = block.get("nonTestReceiptTypes", {})
+    require(isinstance(non_test, dict) and all(identifier in findings and
+            isinstance(kind, str) and kind for identifier, kind in non_test.items()),
+            "candidatePolicy")
+    allowed = unique_strings(block.get("allowedUnverifiedFindingIDs", []), "candidatePolicy")
+    skipped = unique_strings(block.get("allowedTestExclusions", []), "candidatePolicy")
+    require(allowed.issubset(findings) and skipped.issubset(tests), "candidatePolicy")
+    return block
+
+
+def receipt_ids(values, reason):
+    """Bound named external receipt references without accepting pending placeholders."""
+    ids = unique_strings(values, reason, maximum=512)
+    require(ids and all(re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]{0,127}", value)
+                        for value in ids), reason)
+    return ids
+
+
+def validate_structure(repository, report, policy):
+    """Validate each local finding, observed control and required test before sealing."""
+    block = policy_block(policy)
+    audit = report.get("candidateAudit")
+    require(isinstance(audit, dict), "candidateAudit")
+    require(audit.get("runID") == block["runID"] and
+            audit.get("approvedBase") == block["approvedBase"] and
+            audit.get("sealKind") == "external", "candidateIdentity")
+    tested = hex_field(audit.get("testedProductCommit"), 40, "candidateIdentity")
+    tree = hex_field(audit.get("testedProductTree"), 40, "candidateIdentity")
+    require(isinstance(audit.get("reportPath"), str) and audit["reportPath"],
+            "candidateIdentity")
+
+    api = audit.get("apiDecision")
+    require(isinstance(api, dict), "candidateAPI")
+    require(api.get("candidateCommit") == tested, "candidateIdentity")
+    require(api.get("requiredIncrement") == "major" and
+            isinstance(api.get("baselineTag"), str) and api["baselineTag"], "candidateAPI")
+    line = read_json(evidence_file(repository, api.get("line"), "candidateAPI"))
+    require(isinstance(line, dict) and
+            line.get("candidate", {}).get("stableBase") == "2.0.0" and
+            line.get("migration", {}).get("requiredIncrement") == "major" and
+            line.get("previous", {}).get("tag") == api["baselineTag"], "candidateAPI")
+    review = read_json(evidence_file(repository, api.get("review"), "candidateAPI"))
+    require(isinstance(review, dict) and review.get("schemaVersion") == 1 and
+            review.get("testedProductCommit") == tested and
+            review.get("releaseVersion") == "2.0.0" and
+            review.get("lineSHA256") == api["line"]["sha256"] and
+            review.get("scope") == "local_swift_6_4_2" and
+            review.get("baseline", {}).get("status") == "local_anchor_only" and
+            review.get("baseline", {}).get("tag") == api["baselineTag"] and
+            review.get("baseline", {}).get("revision") ==
+                line.get("previous", {}).get("revision") and
+            review.get("toolchain") == line.get("toolchain") and
+            "Swift version 6.4.2" in review["toolchain"].get("compiler", "") and
+            isinstance(review["toolchain"].get("sdk"), str) and
+            isinstance(review["toolchain"].get("target"), str) and
+            review.get("hostedSwift641", {}).get("status") in
+                {"unverified", "reviewed"}, "candidateAPI")
+    hosted = review["hostedSwift641"]
+    if hosted["status"] == "unverified":
+        require(hosted.get("exclusion") == "hosted-swift-6.4.1-api" and
+                hosted["exclusion"] in report.get("globalExclusions", []) and
+                not any(claim.get("id") == "hosted-swift-6.4.1-api" for claim in
+                        report.get("claims", [])), "candidateAPI")
+    else:
+        require(isinstance(hosted.get("authoritativeBaselineTag"), str) and
+                hosted["authoritativeBaselineTag"].strip() and
+                isinstance(hosted.get("receiptID"), str) and
+                hosted["receiptID"].strip(), "candidateAPI")
+    receipts = receipt_ids([api.get("receiptID")], "candidateAPI")
+    if hosted["status"] == "reviewed":
+        receipts.update(receipt_ids([hosted["receiptID"]], "candidateAPI"))
+
+    ledger = read_json(evidence_file(repository, audit.get("coverageLedger"),
+                                     "candidateLedger"))
+    require(isinstance(ledger, dict) and ledger.get("schemaVersion") == 1 and
+            ledger.get("runID") == block["runID"] and
+            ledger.get("testedProductCommit") == tested, "candidateLedger")
+    rows = ledger.get("findings")
+    require(isinstance(rows, list) and all(isinstance(row, dict) for row in rows),
+            "candidateFindings")
+    ids = [row.get("id") for row in rows]
+    require(len(ids) == len(set(ids)) and
+            set(ids) == set(block["requiredFindingIDs"]), "candidateFindings")
+
+    inventory = read_json(evidence_file(repository, audit.get("testInventory"),
+                                        "candidateTestInventory"))
+    require(isinstance(inventory, dict) and inventory.get("schemaVersion") == 1 and
+            inventory.get("testedProductCommit") == tested, "candidateTestInventory")
+    discovered = unique_strings(inventory.get("discoveredTestIDs"), "candidateTestInventory")
+    passed = unique_strings(inventory.get("passedTestIDs"), "candidateTestInventory")
+    excluded = unique_strings(inventory.get("excludedTestIDs"), "candidateTestInventory")
+    required_tests = set(block["requiredTestIDs"])
+    for test in required_tests:
+        path, name = test.split("::", 1)
+        source = safe_file(repository, path, "candidateTestInventory")
+        require(name in source.read_text(), "candidateTestInventory")
+    require(required_tests.issubset(discovered) and passed.issubset(discovered) and
+            excluded.issubset(discovered) and not passed.intersection(excluded) and
+            required_tests.issubset(passed.union(excluded)) and
+            required_tests.intersection(excluded).issubset(
+                block.get("allowedTestExclusions", [])), "candidateTestInventory")
+    jobs = inventory.get("jobs")
+    require(isinstance(jobs, list) and jobs and len(jobs) <= 128 and
+            all(isinstance(job, dict) for job in jobs), "candidateTestInventory")
+    job_ids, assigned = set(), set()
+    for job in jobs:
+        name = job.get("id")
+        require(isinstance(name, str) and name and name not in job_ids and
+                job.get("status") == "passed", "candidateTestInventory")
+        job_ids.add(name)
+        selected = unique_strings(job.get("testIDs"), "candidateTestInventory")
+        require(selected and not selected.intersection(assigned),
+                "candidateTestInventory")
+        assigned.update(selected)
+        receipts.update(receipt_ids([job.get("receiptID")], "candidateTestInventory"))
+    require(assigned == passed, "candidateTestInventory")
+    receipts.update(receipt_ids(inventory.get("receiptIDs"), "candidateTestInventory"))
+
+    bound_tests, unverified, corrective_commits, controls = set(), [], set(), {}
+    for row in rows:
+        identifier = row["id"]
+        status = row.get("status")
+        require(status in {"passed", "unverified"} and
+                (status == "passed" or identifier in
+                 block.get("allowedUnverifiedFindingIDs", [])), "candidateFindingStatus")
+        expected_resolution = ({"resolved", "characterized_nondefect"}
+                               if status == "passed" and
+                               identifier.startswith("AC-V") else
+                               {"resolved"} if status == "passed" else
+                               {"pending_external"})
+        require(row.get("resolutionStatus") in expected_resolution and
+                row.get("pendingLocalDefect") is False,
+                "candidateFindingStatus")
+        require(row.get("testedCommit") == tested and
+                not row.get("missingFields"), "candidateIdentity")
+        verification = row.get("verification")
+        require(isinstance(verification, dict), "candidateVerification")
+        kind = verification.get("kind")
+        if kind == "test":
+            names = unique_strings(verification.get("testIDs"), "candidateVerification")
+            require(names and names.issubset(required_tests) and
+                    names.issubset(passed if status == "passed" else excluded),
+                    "candidateVerification")
+            bound_tests.update(names)
+        elif kind == "non_test":
+            require(block.get("nonTestReceiptTypes", {}).get(identifier) ==
+                    verification.get("receiptType"), "candidateNonTest")
+        else:
+            raise ValueError("candidateVerification")
+        receipts.update(receipt_ids(verification.get("receiptIDs"), "candidateVerification"))
+
+        control = row.get("negativeControl")
+        require(isinstance(control, dict), "candidateNegativeControl")
+        if status == "unverified" and control.get("disposition") == "explicit_unavailable":
+            require(isinstance(control.get("reason"), str) and
+                    control["reason"].strip() and
+                    control.get("receiptIDs") == [], "candidateNegativeControl")
+        else:
+            require(control.get("disposition") in
+                    {"observed_rejected_behavior", "observed_characterization"},
+                    "candidateNegativeControl")
+            control_ids = receipt_ids(control.get("receiptIDs"),
+                                      "candidateNegativeControl")
+            require(len(control_ids) == 1 and
+                    isinstance(control.get("witnessID"), str) and
+                    control["witnessID"].strip() and
+                    control.get("testedCommit") == tested and
+                    control.get("observedOutcome") ==
+                        ("rejected" if control["disposition"] ==
+                         "observed_rejected_behavior" else "characterized"),
+                    "candidateNegativeControl")
+            receipts.update(control_ids)
+            control_id = next(iter(control_ids))
+            require(control_id not in controls, "candidateNegativeControl")
+            controls[control_id] = control
+        disposition = row.get("correctiveDisposition")
+        commits = row.get("correctiveCommits")
+        require(disposition in {"committed", "characterized_no_change"} and
+                isinstance(commits, list), "candidateCorrectiveCommit")
+        if disposition == "committed":
+            require(row.get("resolutionStatus") == "resolved" and
+                    commits and all(isinstance(value, str) and
+                    re.fullmatch("[0-9a-f]{40}", value) for value in commits),
+                    "candidateCorrectiveCommit")
+            corrective_commits.update(commits)
+        else:
+            require((status == "unverified" or
+                     row.get("resolutionStatus") == "characterized_nondefect") and
+                    not commits and
+                    isinstance(row.get("noChangeReason"), str) and
+                    row["noChangeReason"].strip(), "candidateCorrectiveCommit")
+        guides = row.get("documentation")
+        require(isinstance(guides, list) and guides and
+                all(isinstance(value, str) and value for value in guides),
+                "candidateDocumentation")
+        for guide in guides:
+            safe_file(repository, guide, "candidateDocumentation")
+        limits = row.get("exclusions")
+        require(isinstance(limits, dict) and
+                limits.get("disposition") in {"explicit_none", "listed"} and
+                isinstance(limits.get("claims"), list), "candidateExclusions")
+        claims = limits["claims"]
+        if limits["disposition"] == "explicit_none":
+            require(not claims, "candidateExclusions")
+        else:
+            require(claims and all(isinstance(value, str) and value for value in claims) and
+                    isinstance(limits.get("reason"), str) and limits["reason"].strip(),
+                    "candidateExclusions")
+        if status == "unverified":
+            require(limits["disposition"] == "listed" and identifier in claims,
+                    "candidateExclusions")
+            unverified.append(identifier)
+    require(bound_tests == required_tests, "candidateTestBindings")
+    require(not set(unverified).intersection(claim.get("id") for claim in
+                report.get("claims", [])), "candidateExclusions")
+    return {"findings": len(rows), "requiredTests": len(required_tests),
+            "passedTests": len(required_tests.intersection(passed)),
+            "unverifiedFindings": sorted(unverified),
+            "receiptIDs": sorted(receipts),
+            "correctiveCommits": sorted(corrective_commits),
+            "negativeControls": controls,
+            "testedProductCommit": tested, "testedProductTree": tree,
+            "ledgerSHA256": audit["coverageLedger"]["sha256"],
+            "testInventorySHA256": audit["testInventory"]["sha256"],
+            "apiLineSHA256": api["line"]["sha256"],
+            "apiReviewSHA256": api["review"]["sha256"]}
+
+
+def git_value(repository, *arguments):
+    """Read one bounded local Git identity without a shell or network."""
+    try:
+        result = subprocess.run(["git", "-C", str(repository), *arguments],
+                                capture_output=True, text=True, check=True, timeout=10)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise ValueError("candidateSealIdentity") from error
+    require(len(result.stdout.encode("utf-8")) <= 4096, "candidateSealIdentity")
+    return result.stdout.strip()
+
+
+def external_file(root, item, reason):
+    """Verify a portable sidecar artifact beneath the selected evidence root."""
+    require(isinstance(item, dict), reason)
+    path = safe_file(root, item.get("path"), reason)
+    expected = hex_field(item.get("sha256"), 64, reason)
+    size = item.get("bytes")
+    require(isinstance(size, int) and not isinstance(size, bool) and
+            0 <= size <= 1_073_741_824 and path.stat().st_size == size and
+            digest(path) == expected, reason)
+    return path
+
+
+def validate_local_git_seal(repository, seal, structure):
+    """Bind the external receipt to current HEAD and a documentation-only ancestor diff."""
+    candidate = hex_field(seal.get("candidateCommit"), 40, "candidateSealIdentity")
+    tree = hex_field(seal.get("candidateTree"), 40, "candidateSealIdentity")
+    require(git_value(repository, "rev-parse", "HEAD") == candidate and
+            git_value(repository, "rev-parse", "HEAD^{tree}") == tree and
+            git_value(repository, "rev-parse",
+                      structure["testedProductCommit"] + "^{tree}") ==
+                structure["testedProductTree"] and
+            not git_value(repository, "status", "--porcelain", "--untracked-files=all"),
+            "candidateSealIdentity")
+    ancestors = ([seal["approvedBase"], structure["testedProductCommit"]] +
+                 structure["correctiveCommits"])
+    for ancestor in ancestors:
+        try:
+            require(git_value(repository, "cat-file", "-t", ancestor) == "commit",
+                    "candidateSealAncestry")
+            subprocess.run(["git", "-C", str(repository), "merge-base", "--is-ancestor",
+                            ancestor, structure["testedProductCommit"]],
+                           capture_output=True, check=True, timeout=10)
+        except (ValueError, OSError, subprocess.CalledProcessError,
+                subprocess.TimeoutExpired) as error:
+            raise ValueError("candidateSealAncestry") from error
+    try:
+        subprocess.run(["git", "-C", str(repository), "merge-base", "--is-ancestor",
+                        structure["testedProductCommit"], candidate],
+                       capture_output=True, check=True, timeout=10)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise ValueError("candidateSealAncestry") from error
+    changed = git_value(repository, "diff", "--name-only",
+                        structure["testedProductCommit"], candidate).splitlines()
+    require(changed and all(path.startswith("Docs/") and
+            path.endswith((".md", ".json")) for path in changed),
+            "candidateSealAncestry")
+    require(seal.get("documentationDiffPaths") == changed, "candidateSealAncestry")
+
+
+def validate_provider_seal(repository, seal, evidence_root, structure):
+    """Bind a portable archive and recorded TeamCity read-back to exact bytes."""
+    certificate_path = external_file(evidence_root,
+                                     seal.get("certificationReceipt"),
+                                     "candidateSealProvider")
+    certification = read_json(certificate_path)
+    require(isinstance(certification, dict) and
+            set(certification) == {"schemaVersion", "status", "buildId", "revision",
+                                   "documentationArchiveSHA256", "prerequisites",
+                                   "apiCompatibility"} and
+            certification.get("schemaVersion") == 2 and
+            certification.get("status") == "passed" and
+            isinstance(certification.get("buildId"), str) and
+            re.fullmatch("[1-9][0-9]*", certification["buildId"]) and
+            certification.get("revision") == seal.get("candidateCommit") and
+            re.fullmatch("[0-9a-f]{64}",
+                         certification.get("documentationArchiveSHA256", "")) and
+            isinstance(certification.get("prerequisites"), dict) and
+            certification["prerequisites"] and
+            len(set(certification["prerequisites"].values())) ==
+                len(certification["prerequisites"]) and
+            isinstance(certification.get("apiCompatibility"), dict) and
+            certification["apiCompatibility"].get("status") == "passed" and
+            certification["apiCompatibility"].get("decision", {}).get(
+                "stableBase") == "2.0.0" and
+            certification["apiCompatibility"].get("decision", {}).get(
+                "candidateCommit") == seal.get("candidateCommit"),
+            "candidateSealProvider")
+    readback = read_json(external_file(evidence_root,
+                                       seal.get("providerReadBack"),
+                                       "candidateSealProvider"))
+    require(isinstance(readback, dict) and readback.get("provider") == "teamcity" and
+            readback.get("buildTypeId") == "DiscordKit_Certification" and
+            readback.get("defaultBranch") is True and
+            readback.get("status") == "SUCCESS" and
+            readback.get("buildId") == certification["buildId"] and
+            readback.get("revision") == seal.get("candidateCommit") and
+            readback.get("certificationSHA256") == digest(certificate_path) and
+            isinstance(readback.get("buildNumber"), str) and
+            re.fullmatch("[1-9][0-9]*", readback["buildNumber"]),
+            "candidateSealProvider")
+    archive = external_file(evidence_root, seal.get("sourceArchive"),
+                            "candidateSealProvider")
+    manifest_path = external_file(evidence_root, seal.get("archiveManifest"),
+                                  "candidateSealProvider")
+    manifest = read_json(manifest_path)
+    require(isinstance(manifest, dict) and
+            manifest.get("sourceCommit") == seal.get("candidateCommit") and
+            manifest.get("sourceTree") == seal.get("candidateTree") and
+            manifest.get("archiveSHA256") == digest(archive) and
+            manifest.get("certificationBuildID") == certification["buildId"] and
+            readback.get("sourceArchiveSHA256") == digest(archive) and
+            isinstance(manifest.get("files"), dict), "candidateSealProvider")
+    for name in ("reportPath",):
+        relative = seal.get(name)
+        require(isinstance(relative, str), "candidateSealProvider")
+    required = {seal["reportPath"]: seal["reportSHA256"],
+                seal["ledgerPath"]: structure["ledgerSHA256"],
+                seal["testInventoryPath"]: structure["testInventorySHA256"],
+                seal["apiLinePath"]: structure["apiLineSHA256"],
+                seal["apiReviewPath"]: structure["apiReviewSHA256"]}
+    actual = archive_file_digests(archive)
+    exported = {}
+    root = Path(repository).resolve()
+    for path in root.rglob("*"):
+        if path.is_dir():
+            continue
+        relative = path.relative_to(root).as_posix()
+        require(not path.is_symlink() and path.is_file() and
+                not relative.startswith(".git/") and
+                len(exported) < 100_000, "candidateSealProvider")
+        exported[relative] = digest(path)
+    require(actual == exported == manifest["files"] and
+            all(exported.get(relative) == expected for relative, expected in
+                required.items()), "candidateSealProvider")
+
+
+def archive_file_digests(archive):
+    """Hash every regular file in a bounded one-root source tar or ZIP archive."""
+    observed = {}
+    total = 0
+    prefix = None
+
+    def accept(name, size, reader):
+        """Bind one root-prefixed regular member without extracting it to disk."""
+        nonlocal total, prefix
+        pieces = name.split("/", 1)
+        require(len(pieces) == 2 and pieces[0] and pieces[1] and
+                ".." not in Path(pieces[1]).parts and
+                not Path(pieces[1]).is_absolute(), "candidateSealProvider")
+        if prefix is None:
+            prefix = pieces[0]
+        require(pieces[0] == prefix, "candidateSealProvider")
+        relative = pieces[1]
+        require(relative not in observed and size <= 268_435_456 and
+                total + size <= 1_073_741_824,
+                "candidateSealProvider")
+        total += size
+        remaining, checksum = size, hashlib.sha256()
+        while remaining:
+            data = reader.read(min(remaining, 1_048_576))
+            require(data, "candidateSealProvider")
+            checksum.update(data)
+            remaining -= len(data)
+        observed[relative] = checksum.hexdigest()
+
+    try:
+        if zipfile.is_zipfile(archive):
+            with zipfile.ZipFile(archive) as source:
+                members = source.infolist()
+                require(len(members) <= 100_000, "candidateSealProvider")
+                for member in members:
+                    if not member.is_dir():
+                        with source.open(member) as reader:
+                            accept(member.filename, member.file_size, reader)
+        else:
+            with tarfile.open(archive, mode="r:*") as source:
+                members = source.getmembers()
+                require(len(members) <= 100_000, "candidateSealProvider")
+                for member in members:
+                    if member.isfile():
+                        reader = source.extractfile(member)
+                        require(reader is not None, "candidateSealProvider")
+                        with reader:
+                            accept(member.name, member.size, reader)
+                    elif not member.isdir():
+                        raise ValueError("candidateSealProvider")
+    except (OSError, tarfile.TarError, zipfile.BadZipFile,
+            RuntimeError, EOFError) as error:
+        raise ValueError("candidateSealProvider") from error
+    return observed
+
+
+def validate_seal(repository, report, structure, seal, evidence_root):
+    """Verify the post-commit sidecar without putting final SHA inside the report."""
+    require(isinstance(seal, dict) and
+            seal.get("schemaVersion") == 1 and
+            seal.get("kind") in {"local_git", "provider_archive"},
+            "candidateSeal")
+    audit = report["candidateAudit"]
+    require(seal.get("runID") == audit["runID"] and
+            seal.get("approvedBase") == audit["approvedBase"] and
+            seal.get("testedProductCommit") == structure["testedProductCommit"] and
+            seal.get("testedProductTree") == structure["testedProductTree"],
+            "candidateSealIdentity")
+    report_path = safe_file(repository, audit["reportPath"], "candidateSeal")
+    require(read_json(report_path) == report, "candidateSealDigest")
+    expected_paths = {
+        "reportPath": audit["reportPath"],
+        "ledgerPath": audit["coverageLedger"]["path"],
+        "testInventoryPath": audit["testInventory"]["path"],
+        "apiLinePath": audit["apiDecision"]["line"]["path"],
+        "apiReviewPath": audit["apiDecision"]["review"]["path"],
+    }
+    for key, value in expected_paths.items():
+        require(seal.get(key) == value, "candidateSealIdentity")
+    require(seal.get("reportSHA256") == digest(report_path) and
+            seal.get("ledgerSHA256") == structure["ledgerSHA256"] and
+            seal.get("testInventorySHA256") == structure["testInventorySHA256"] and
+            seal.get("apiLineSHA256") == structure["apiLineSHA256"] and
+            seal.get("apiReviewSHA256") == structure["apiReviewSHA256"],
+            "candidateSealDigest")
+    require(evidence_root is not None, "candidateSealReceipts")
+    index = seal.get("receiptIndex")
+    require(isinstance(index, dict) and
+            set(index) == set(structure["receiptIDs"]), "candidateSealReceipts")
+    for name, entry in index.items():
+        require(isinstance(name, str) and
+                re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name),
+                "candidateSealReceipts")
+        receipt = external_file(evidence_root, entry, "candidateSealReceipts")
+        control = structure["negativeControls"].get(name)
+        if control is not None:
+            try:
+                observation = read_json(receipt)
+            except (ValueError, OSError) as error:
+                raise ValueError("candidateNegativeControl") from error
+            require(isinstance(observation, dict) and
+                    observation.get("schemaVersion") == 1 and
+                    observation.get("witnessID") == control["witnessID"] and
+                    observation.get("testedCommit") == control["testedCommit"] and
+                    observation.get("observedOutcome") ==
+                        control["observedOutcome"] and
+                    isinstance(observation.get("command"), str) and
+                    observation["command"].strip() and
+                    isinstance(observation.get("exitCode"), int) and
+                    not isinstance(observation["exitCode"], bool) and
+                    (observation["exitCode"] != 0 if
+                     control["disposition"] == "observed_rejected_behavior" else
+                     observation["exitCode"] == 0),
+                    "candidateNegativeControl")
+    if seal["kind"] == "local_git":
+        validate_local_git_seal(repository, seal, structure)
+    else:
+        validate_provider_seal(repository, seal, evidence_root, structure)
+    return {"kind": seal["kind"], "candidateCommit": seal["candidateCommit"],
+            "candidateTree": seal["candidateTree"],
+            "verificationScope": ("local_git_ancestry_and_evidence" if
+                                  seal["kind"] == "local_git" else
+                                  "portable_bytes_and_recorded_provider_readback"),
+            "verifiedReceipts": len(index)}
+
+
+def validate_candidate(repository, report, policy, seal, evidence_root):
+    """Require structure and a separate exact seal for a 2.0.0 local candidate."""
+    structure = validate_structure(repository, report, policy)
+    require(seal is not None, "candidateSeal")
+    sealed = validate_seal(repository, report, structure, seal, evidence_root)
+    return {"findings": structure["findings"],
+            "requiredTests": structure["requiredTests"],
+            "passedTests": structure["passedTests"],
+            "unverifiedFindings": structure["unverifiedFindings"],
+            "seal": sealed}
+
+
+def default_seal_path(repository, run_id):
+    """Locate a local Git-common seal; an archive must pass an explicit portable seal."""
+    try:
+        common = git_value(repository, "rev-parse", "--git-common-dir")
+    except ValueError as error:
+        raise ValueError("candidateSeal") from error
+    root = Path(common)
+    if not root.is_absolute():
+        root = Path(repository) / root
+    return root.resolve() / "air-workflow" / "handoffs" / "LOCAL-2" / (
+        run_id + "-phase8-t30-seal.json")

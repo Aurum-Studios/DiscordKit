@@ -21,6 +21,8 @@ import subprocess
 import tempfile
 from urllib.parse import urlparse
 
+import candidate_audit
+
 
 def require(condition, message):
     """Raise ValueError with a non-secret diagnostic when an invariant is false."""
@@ -616,15 +618,20 @@ def validate_authoring_package(repository, relative, manifest, policy, resolved)
             "resolvedPackages": len(pins), "runtimeTargets": sorted(name for name in selected if "/" not in name)}
 
 
-def validate_report(repository, report, policy):
+def validate_report(repository, report, policy, *, seal=None, evidence_root=None):
     """Check report completeness, exact evidence hashes and exclusions for unavailable gates.
 
     Passed evidence is traceability, not independent attestation. Every claim must
     depend solely on passed gates; unavailable gates name claims that stay absent.
     Failed gates and missing required checks always reject the release record.
     """
-    require(report.get("schemaVersion") == 1, "Unsupported release report")
+    schema = report.get("schemaVersion")
+    require(schema in {1, 2}, "Unsupported release report")
     require(re.fullmatch(r"\d+\.\d+\.\d+", report.get("releaseVersion", "")), "Invalid release version")
+    require(not (schema == 1 and report["releaseVersion"] == "2.0.0"),
+            "Candidate release requires schema 2")
+    require(schema != 2 or report["releaseVersion"] == "2.0.0",
+            "Schema 2 is reserved for the 2.0.0 candidate")
     verified = iso_date(report.get("verifiedOn"))
     require(report.get("protocols") == policy["protocols"], "Protocol-version report mismatch")
     checks = report.get("checks", [])
@@ -661,7 +668,11 @@ def validate_report(repository, report, policy):
         require(claim.get("description") and claim.get("checkIDs"), "Support claim lacks scope or gate references")
         require(isinstance(claim["checkIDs"], list) and all(isinstance(value, str) and value for value in claim["checkIDs"]), "Malformed claim gate references")
         require(all(value in by_id and by_id[value]["status"] == "passed" for value in claim["checkIDs"]), "Claim depends on unavailable gate")
-    return {"releaseVersion": report["releaseVersion"], "verifiedOn": str(verified), "passed": sum(check["status"] == "passed" for check in checks), "unverified": sum(check["status"] == "unverified" for check in checks), "claims": len(claims), "excludedClaims": sorted(excluded)}
+    result = {"releaseVersion": report["releaseVersion"], "verifiedOn": str(verified), "passed": sum(check["status"] == "passed" for check in checks), "unverified": sum(check["status"] == "unverified" for check in checks), "claims": len(claims), "excludedClaims": sorted(excluded)}
+    if schema == 2:
+        result["candidateAudit"] = candidate_audit.validate_candidate(
+            repository, report, policy, seal, evidence_root)
+    return result
 
 
 def official_url(value):
@@ -739,6 +750,10 @@ def main():
     parser.add_argument("--repository", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--policy", default="Tools/DiscordKitTools/release-policy.json")
     parser.add_argument("--report", default="Docs/Release/publication-report.json")
+    parser.add_argument("--seal", type=Path,
+                        help="External candidate seal JSON; required for source archives")
+    parser.add_argument("--evidence-root", type=Path,
+                        help="Root of hash-bound external candidate receipts")
     parser.add_argument("--record", default="Docs/Release/maintenance.json")
     parser.add_argument("--as-of", type=iso_date, default=dt.date.today())
     args = parser.parse_args()
@@ -761,7 +776,16 @@ def main():
                     read_json(local_file(repository, relative + "/Package.resolved")))
                     for relative in sorted(policy["authoringPackages"])}
         elif args.command == "report":
-            result = validate_report(repository, read_json(local_file(repository, args.report)), policy)
+            report = read_json(local_file(repository, args.report))
+            seal_path = args.seal
+            if report.get("schemaVersion") == 2 and seal_path is None:
+                seal_path = candidate_audit.default_seal_path(
+                    repository, report.get("candidateAudit", {}).get("runID", ""))
+            seal = read_json(seal_path) if seal_path is not None else None
+            evidence_root = args.evidence_root or (
+                seal_path.parent if seal_path is not None else None)
+            result = validate_report(repository, report, policy, seal=seal,
+                                     evidence_root=evidence_root)
         else:
             result = validate_maintenance(repository, read_json(local_file(repository, args.record)), args.as_of, policy)
         print(json.dumps(result, sort_keys=True))
