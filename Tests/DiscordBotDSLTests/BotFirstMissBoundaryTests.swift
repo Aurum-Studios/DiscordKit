@@ -142,15 +142,45 @@ private actor FirstMissRoute {
     }
 }
 
-/// Final peer and owner counts from one telemetry setting and one held boundary.
+/// One complete error body whose close and retained bytes are checked after the owner joins.
+private actor FirstMissErrorBody {
+    private var data: Data?
+    private var closes = 0
+
+    /// Stores one bounded, synthetic API error response until EOF or explicit close.
+    /// - Parameter data: Complete body bytes, with no credentials or customer content.
+    init(_ data: Data) { self.data = data }
+
+    /// Transfers the body once; the next read reports natural EOF.
+    /// - Returns: The original bytes once, then nil.
+    func take() -> Data? { defer { data = nil }; return data }
+
+    /// Counts each stream-close callback and discards any unread bytes.
+    func close() {
+        closes += 1
+        data = nil
+    }
+
+    /// Reports exact body-close calls and bytes still held by this test peer.
+    /// - Returns: Close count and retained byte count after the owner has joined.
+    func snapshot() -> (closes: Int, retainedBytes: Int) { (closes, data?.count ?? 0) }
+}
+
+/// Final peer and independently sampled local-resource counts for one telemetry setting.
 private struct FirstMissResult: Equatable, Sendable {
     let initialPosts: Int
     let confirmed: UInt64
     let rejected: UInt64
     let duplicateEffects: Int
     let missingPeerSends: Int
-    let retainedOwners: Int
-    let sentinelLeaks: Int
+    let trackedOwnerResidue: Int
+    let retainedQueueEntries: Int
+    let retainedQueueBytes: Int
+    let reservedEventCapacity: Int
+    let reservedByteCapacity: Int
+    let errorBodyCloseCalls: Int
+    let errorBodyBytes: Int
+    let socketLeaseAndTimerResidue: Int
 }
 
 /// Exercises the first missing command after an actual ready, confirmed callback.
@@ -168,9 +198,13 @@ struct BotFirstMissBoundaryTests {
         #expect(without == with)
         #expect(without.confirmed == 1)
         #expect(without.duplicateEffects == 0 && without.missingPeerSends == 0)
-        #expect(without.retainedOwners == 0 && without.sentinelLeaks == 0)
+        #expect(without.trackedOwnerResidue == 0 && without.socketLeaseAndTimerResidue == 0)
+        #expect(without.retainedQueueEntries == 0 && without.retainedQueueBytes == 0)
+        #expect(without.reservedEventCapacity == 0 && without.reservedByteCapacity == 0)
+        #expect(without.errorBodyBytes == 0)
         #expect(without.initialPosts == (mode == .http ? 2 : 1))
         #expect(without.rejected == (mode == .http ? 1 : 0))
+        #expect(without.errorBodyCloseCalls == (mode == .http ? 1 : 0))
     }
 
     /// Composes the real client, shard, lease, BotRuntime, command router and typed REST.
@@ -185,6 +219,8 @@ struct BotFirstMissBoundaryTests {
         let clock = ManualClock()
         let ready = TestBarrier(), httpHeld = TestBarrier(), secondFailure = TestBarrier()
         let socket = FirstMissSocket(), route = FirstMissRoute(mode: mode)
+        let rejectionBody = FirstMissErrorBody(
+            Data(#"{"code":50035,"message":"invalid synthetic response"}"#.utf8))
         let discovery = #"{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#
         let botHTTP = try ScriptedHTTPTransport(steps: [{ _ in
             HTTPResponse(status: 200, body: try RequestBody(bytes: Data(discovery.utf8),
@@ -199,15 +235,16 @@ struct BotFirstMissBoundaryTests {
                 guard request.method == "POST" else { throw TestSupportFailure.scripted("second response method") }
                 httpHeld.open()
                 try await route.release.wait()
-                return HTTPResponse(status: 400, body: try RequestBody(
-                    bytes: Data(#"{"code":50035,"message":"invalid synthetic response"}"#.utf8),
-                    contentType: "application/json").makeStream())
+                return HTTPResponse(status: 400, body: try BodyStream(maximumChunkBytes: 4_096,
+                    next: { await rejectionBody.take() }, close: { await rejectionBody.close() }))
             }
         ])
         let token = try BotToken("local2-first-miss-sentinel")
         let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 1)
         let authority = try GatewayHandlerAuthority(maximumActiveHandlers: 2, maximumWaitingHandlers: 2)
         let admission = try InteractionAcknowledgementAdmission()
+        let budget = try ClientResourceBudget()
+        let publicHub = GatewayEventHub(configuration: try .init())
         let ordinary = RateLimitCoordinator(clock: clock)
         let initial = RateLimitCoordinator(clock: clock)
         let bot = RESTClient(credential: .bot(token), identity: .init(), transport: botHTTP,
@@ -230,8 +267,8 @@ struct BotFirstMissBoundaryTests {
                 leaseLifetime: .seconds(60))),
             services: ServiceContext(rest: bot), transport: ScriptedWebSocketTransport(connection: socket),
             clock: clock, leases: leases,
-            authority: .init(botID: .init(rawValue: 42), clock: clock, budget: .init()),
-            events: GatewayEventHub(configuration: .init()))
+            authority: .init(botID: .init(rawValue: 42), clock: clock, budget: budget),
+            events: publicHub)
         let commands = try CommandCompilation.compile(ExistingCommandFamily(
             id: "local2-first-miss", definitions: [.slash(name: "probe", description: "Offline probe") {}],
             routes: [CommandRoute(key: .command(name: "probe"), handler: { context in
@@ -311,7 +348,10 @@ struct BotFirstMissBoundaryTests {
         await initial.close()
         await ordinary.close()
         let handlers = await authority.snapshot(), ack = await admission.snapshot()
-        let schedule = await initial.snapshot(), final = await adapter.progressSnapshot()
+        let schedule = await initial.snapshot(), ordinarySchedule = await ordinary.snapshot()
+        let final = await adapter.progressSnapshot(), privateHub = await adapter.snapshot()
+        let publicQueue = await publicHub.snapshot(), allocated = await budget.snapshot()
+        let body = await rejectionBody.snapshot()
         let posts = await initialHTTP.executionCount
         let confirmed = final.effects[.initial]?.confirmed ?? 0
         let rejected = final.effects[.initial]?.definiteRejections ?? 0
@@ -319,8 +359,9 @@ struct BotFirstMissBoundaryTests {
         let retainedLeases = await leases.retainedLeaseCount()
         let socketClosed = await socket.isClosed()
         #expect(handlers.activeHandlers == 0 && handlers.waitingHandlers == 0)
-        #expect(ack.activeCount == 0 && schedule.activeCount == 0)
+        #expect(ack.activeCount == 0 && schedule.activeCount == 0 && ordinarySchedule.activeCount == 0)
         #expect(schedule.queuedCount == 0 && schedule.reservedMetadataCount == 0)
+        #expect(ordinarySchedule.queuedCount == 0 && ordinarySchedule.reservedMetadataCount == 0)
         #expect(final.activeHandlers == 0 && final.initialHandlers == 0)
         #expect(final.oldestActiveAge == nil)
         #expect(retainedLeases == 0)
@@ -329,9 +370,18 @@ struct BotFirstMissBoundaryTests {
             confirmed: confirmed, rejected: rejected,
             duplicateEffects: max(0, posts - expectedPosts),
             missingPeerSends: max(0, expectedPosts - posts),
-            retainedOwners: handlers.activeHandlers + handlers.waitingHandlers + ack.activeCount
-                + schedule.activeCount + final.activeHandlers + final.initialHandlers,
-            sentinelLeaks: retainedLeases + clock.pendingSleepCount + (socketClosed ? 0 : 1))
+            trackedOwnerResidue: handlers.activeHandlers + handlers.waitingHandlers + ack.activeCount
+                + schedule.activeCount + ordinarySchedule.activeCount
+                + final.activeHandlers + final.initialHandlers + privateHub.subscriptions
+                + publicQueue.subscriptions + publicQueue.waitingConsumers
+                + allocated.clients + allocated.shards,
+            retainedQueueEntries: schedule.queuedCount + ordinarySchedule.queuedCount
+                + privateHub.bufferedEvents + publicQueue.bufferedEvents,
+            retainedQueueBytes: schedule.queuedBytes + ordinarySchedule.queuedBytes
+                + privateHub.bufferedBytes + publicQueue.bufferedBytes,
+            reservedEventCapacity: allocated.rawEvents, reservedByteCapacity: allocated.rawBytes,
+            errorBodyCloseCalls: body.closes, errorBodyBytes: body.retainedBytes,
+            socketLeaseAndTimerResidue: retainedLeases + clock.pendingSleepCount + (socketClosed ? 0 : 1))
     }
 
     /// A valid READY from the only scripted Gateway generation.
