@@ -182,6 +182,7 @@ def validate_generated(builds, prefix):
                 "release build has automatic trigger: " + name)
         options = named_values(build, ".//options/option", "name", "value")
         params = named_values(build, ".//parameters/param", "name", "value")
+        same_chain_artifact(build, cert_id, "certification.json")
         require(options.get("branchFilter") == "+:<default>" and
                 options.get("allowPersonalBuildTriggering") == "false" and
                 params.get("env.RELEASE_VERSION") == "%release.version%" and
@@ -390,6 +391,12 @@ class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
                 .find("revisionRule").set("name", "latestSuccessful")),
             ("missing Prepare dependency", lambda b: remove(b["PublishGitHubRelease"],
                 ".//dependencies/depend-on[@sourceBuildTypeId='" + self.prefix + "_PrepareRelease']")),
+            ("Prepare certification artifact loses same chain", lambda b: artifact_dependency(
+                b["PrepareRelease"], "Certification", "certification.json")
+                .find("revisionRule").set("name", "latestSuccessful")),
+            ("Publish certification artifact loses same chain", lambda b: artifact_dependency(
+                b["PublishGitHubRelease"], "Certification", "certification.json")
+                .find("revisionRule").set("name", "latestSuccessful")),
             ("wrong producer handoff", lambda b: set_named(b["MacTestRoot01"],
                 ".//parameters/param", "env.DISCORDKIT_PREVIOUS_BUILD_ID", "value", "%dep.foreign%")),
             ("missing TestCore API publication", lambda b: set_named(b["MacTestRoot01"],
