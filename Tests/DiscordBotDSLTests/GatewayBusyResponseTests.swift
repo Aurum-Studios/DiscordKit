@@ -122,6 +122,10 @@ struct GatewayBusyResponseTests {
             try await fixture.evidence.firstFourRouted.wait()
             #expect(await fixture.initialHTTP.executionCount == 4)
             #expect(await fixture.admission.snapshot().activeCount == 0)
+            let prior = await fixture.adapter.progressSnapshot()
+            let generation = try #require(prior.client?.shards.first?.socketGeneration)
+            #expect(prior.client?.ready == true && prior.effects[.initial]?.confirmed == 4)
+            #expect(prior.firstMissingStage == nil)
             fixture.releaseHTTP.open()
             fixture.socket.allowFifth.open()
             try await fixture.socket.fifthRead.wait()
@@ -130,6 +134,11 @@ struct GatewayBusyResponseTests {
             #expect(fixture.evidence.routes.sorted() == [1, 2, 3, 4])
             #expect(fixture.evidence.deadlineOutcomes == [
                 GatewayInteractionDeadlineOutcome(reason: .localHandlersFull, delivery: .responded)])
+            let missed = await fixture.adapter.progressSnapshot()
+            #expect(missed.client?.ready == true)
+            #expect(missed.client?.shards.first?.socketGeneration == generation)
+            #expect(missed.firstMissingStage == .admission && missed.firstMissingReason == .localHandlersFull)
+            #expect(missed.admission?.routeStarts == 4 && missed.admission?.refused == 1)
         }
         await fixture.expectJoined()
     }

@@ -262,6 +262,8 @@ public struct GatewayEventHandlerDispatcher: Sendable {
     private let timing: OperationTiming?
     /// Independent detailed observer; nil performs no interval clock reads or callbacks.
     private let intervals: DiscordIntervalTiming?
+    /// Optional prompt counter hook after exact local/shared normal admission.
+    private let admissionObserver: (@Sendable () -> Void)?
     /// True preserves subscription order within each complete shard identity.
     private let serializesPerShard: Bool
 
@@ -271,9 +273,12 @@ public struct GatewayEventHandlerDispatcher: Sendable {
     ///   - authority: Optional shared process callback limit.
     ///   - timing: Optional prompt content-free observer; nil performs no timing work.
     ///   - intervals: Optional owner-boundary intervals; disabled observation performs no interval work.
+    ///   - admissionObserver: Optional prompt nonthrowing hook called after normal permits are held.
     public init(configuration: GatewayEventHandlerConfiguration, authority: GatewayHandlerAuthority? = nil,
-                timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil) {
-        self.init(configuration: configuration, authority: authority, serializesPerShard: true, timing: timing, intervals: intervals)
+                timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil,
+                admissionObserver: (@Sendable () -> Void)? = nil) {
+        self.init(configuration: configuration, authority: authority, serializesPerShard: true,
+            timing: timing, intervals: intervals, admissionObserver: admissionObserver)
     }
 
     /// Stores explicit scheduling bounds and an optional shared aggregate callback authority.
@@ -284,13 +289,16 @@ public struct GatewayEventHandlerDispatcher: Sendable {
     ///     without changing task, retained-event, retained-byte or shared authority limits.
     ///   - timing: Optional synchronous observer; enabled callbacks retain only numeric clock offsets.
     ///   - intervals: Optional synchronous detailed observer shared by queue, admission and handler intervals.
+    ///   - admissionObserver: Optional prompt nonthrowing hook called after normal permits are held.
     public init(configuration: GatewayEventHandlerConfiguration, authority: GatewayHandlerAuthority? = nil,
-                serializesPerShard: Bool, timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil) {
+                serializesPerShard: Bool, timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil,
+                admissionObserver: (@Sendable () -> Void)? = nil) {
         self.configuration = configuration
         self.authority = authority
         self.serializesPerShard = serializesPerShard
         self.timing = timing
         self.intervals = intervals
+        self.admissionObserver = admissionObserver
     }
 
     /// Consumes one owned subscription until completion, cancellation, admission failure, or user error.
@@ -403,6 +411,7 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                         pendingIntervals?.remove(at: index).end()
                         active[event.shard, default: 0] += 1
                         activeCount += 1
+                        admissionObserver?()
                         group.addTask {
                             try await invoke(event, parent: runContext, handler: handler)
                             return .handled(event.shard, event.retainedByteCount)
@@ -467,6 +476,7 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                             }
                             active[event.shard, default: 0] += 1
                             activeCount += 1
+                            admissionObserver?()
                             group.addTask {
                                 let refusal = try await invokeDeadline(event, parent: runContext, policy: deadline)
                                 if let refusal { return .declined(event, refusal) }
@@ -483,6 +493,7 @@ public struct GatewayEventHandlerDispatcher: Sendable {
                                await tryImmediateSharedAdmission(parent: runContext) {
                                 active[event.shard, default: 0] += 1
                                 activeCount += 1
+                                admissionObserver?()
                                 group.addTask {
                                     try await invoke(event, parent: runContext, sharedPermitAlreadyHeld: true, handler: handler)
                                     return .handled(event.shard, event.retainedByteCount)

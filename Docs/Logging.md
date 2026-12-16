@@ -361,6 +361,15 @@ joined transport's exact submission evidence; a nil retry count for an edit
 or follow-up means the current continuation service did not expose one.
 `activeEffects > 0` with nil `oldestActiveAge` means the fixed age ledger filled,
 not that work is idle. The separate internal loss counter reports that condition.
+The `.admission` success stage is emitted only after the dispatcher claims its
+local and shared normal permits; `.routeStarted` follows only after the exact
+router admits its handler. Deadline-mode refusals retain the first closed
+local/shared/router/credit/retention/expiry obstruction. The legacy busy path
+uses `normalAdmissionUnavailable` when it cannot prove which normal permit
+was missing. A refused busy callback may itself confirm an initial response;
+that does not erase the original first-miss admission stage. Original edits
+and follow-ups remain separate effect families, with an indeterminate result
+never authorizing replay.
 
 ## Event coverage and privacy
 

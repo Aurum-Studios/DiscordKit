@@ -17,6 +17,8 @@ public enum BotProgressStage: String, Sendable, Equatable, Hashable {
     case privateOffer = "private_offer"
     /// A bounded envelope decoded and passed application and command-shape validation.
     case validatedInteraction = "validated_interaction"
+    /// Local and shared handler admission completed before exact route entry.
+    case admission = "admission"
     /// A command entered its route after local and shared handler admission.
     case routeStarted = "route_started"
     /// An initial callback received a definite terminal outcome.
@@ -34,11 +36,12 @@ public enum BotProgressStage: String, Sendable, Equatable, Hashable {
         case .interactionReceipt: 0
         case .privateOffer: 1
         case .validatedInteraction: 2
-        case .routeStarted: 3
-        case .initialResponse: 4
-        case .continuation: 5
-        case .invocationCompleted: 6
-        case .cleanupCompleted: 7
+        case .admission: 3
+        case .routeStarted: 4
+        case .initialResponse: 5
+        case .continuation: 6
+        case .invocationCompleted: 7
+        case .cleanupCompleted: 8
         }
     }
 }
@@ -64,6 +67,28 @@ public enum BotProgressFailure: String, Sendable, Equatable {
     case definitelyUnsent
     /// Local bounded rate admission refused before transport handoff.
     case preflightDenied
+    /// Legacy busy policy could not claim normal local/shared admission; its precise owner is unavailable.
+    case normalAdmissionUnavailable
+    /// Local handler task capacity refused this invocation before route entry.
+    case localHandlersFull
+    /// Shared process handler permit capacity refused before route entry.
+    case sharedHandlersFull
+    /// The exact command router refused its finite handler slot.
+    case routerFull
+    /// All configured initial-response handler credits were held.
+    case initialHandlersFull
+    /// Bounded retained event or byte capacity could not preserve admission.
+    case retainedCapacity
+    /// Same-shard serialization still owned the preceding callback.
+    case serialShardOccupied
+    /// Required earlier ordered projection had not completed.
+    case predecessorIncomplete
+    /// Original receipt window expired before handler entry.
+    case expiredBeforeEntry
+    /// Socket or ordered-projection generation lost its authority.
+    case invalidGeneration
+    /// The invocation has no supported fixed-shape busy refusal.
+    case unsupportedRefusal
     /// The injected rate authority failed closed before transport handoff.
     case authorityUnavailable
     /// The original response or token window elapsed before confirmation.
@@ -189,7 +214,7 @@ public struct BotProgressSnapshot: Sendable {
     /// Deepest successful transition seen in this local run; lower stages on later
     /// invocations do not erase evidence of earlier completed work.
     public let lastSuccessfulTransition: BotProgressStage?
-    /// Saturating success counts per fixed stage, with at most eight keys.
+    /// Saturating success counts per fixed stage, with at most nine keys.
     public let stageSuccesses: [BotProgressStage: UInt64]
     /// Last monotonic adapter-clock offset of success at each fixed stage.
     public let lastStageSuccessAt: [BotProgressStage: Duration]

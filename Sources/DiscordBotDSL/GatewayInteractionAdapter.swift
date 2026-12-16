@@ -119,7 +119,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     /// Sequential client reads are optional until trusted preparation installs its receiver.
     private var sampleClient: (@Sendable () async -> ClientSnapshot?)?
     /// Fixed-size run-local evidence shared with admitted callbacks; never retains input.
-    private let progress = BotProgressLedger()
+    private let progress: BotProgressLedger
     /// Sampling itself is actor serialized and never changes admission or effects.
     private var progressSamples: UInt64 = 0
 
@@ -151,9 +151,11 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         maximumConcurrentHandlers: Int = 64, maximumDefinitionBytes: Int = 1_048_576,
         limits: JSONLimits = .default, failurePolicy: GatewayInvocationFailurePolicy = .failFast,
         failureObserver: BotFailureObserver? = nil, timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil) throws {
+        let progressClock = InteractionClock(clock), progressLedger = BotProgressLedger()
+        self.progress = progressLedger
         self.applicationID = applicationID
         self.services = services
-        self.clock = InteractionClock(clock)
+        self.clock = progressClock
         self.transportClock = clock
         self.admission = admission
         self.limits = limits
@@ -169,7 +171,9 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             maximumBufferedEvents: maximumPendingInteractions, maximumBufferedBytes: maximumPendingBytes,
             maximumEventsPerSubscription: maximumPendingInteractions, maximumBytesPerSubscription: maximumPendingBytes))
         handlerAuthority = authority
-        dispatcher = GatewayEventHandlerDispatcher(configuration: configuration, authority: authority, timing: timing, intervals: intervals)
+        dispatcher = GatewayEventHandlerDispatcher(configuration: configuration, authority: authority,
+            timing: timing, intervals: intervals,
+            admissionObserver: { progressLedger.succeeded(.admission, at: progressClock.now) })
     }
 
     /// Validates a finite command host and stores shared authorities without invoking injected work.
@@ -250,9 +254,11 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         limits: JSONLimits = .default, serializesPerShard: Bool, overloadPolicy: GatewayInteractionOverloadPolicy,
         failurePolicy: GatewayInvocationFailurePolicy = .failFast, failureObserver: BotFailureObserver? = nil,
         timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil) throws {
+        let progressClock = InteractionClock(clock), progressLedger = BotProgressLedger()
+        self.progress = progressLedger
         self.applicationID = applicationID
         self.services = services
-        self.clock = InteractionClock(clock)
+        self.clock = progressClock
         self.transportClock = clock
         self.admission = admission
         self.limits = limits
@@ -269,7 +275,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             maximumEventsPerSubscription: maximumPendingInteractions, maximumBytesPerSubscription: maximumPendingBytes))
         handlerAuthority = authority
         dispatcher = GatewayEventHandlerDispatcher(configuration: configuration, authority: authority,
-            serializesPerShard: serializesPerShard, timing: timing, intervals: intervals)
+            serializesPerShard: serializesPerShard, timing: timing, intervals: intervals,
+            admissionObserver: { progressLedger.succeeded(.admission, at: progressClock.now) })
     }
 
     /// Selects bounded deadline-aware trusted intake while preserving the separate legacy policies.
@@ -306,9 +313,11 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         guard deadlinePolicy.maximumInitialHandlers <= configuration.maximumConcurrentHandlers else {
             throw DiscordError.validation(.invalidValue)
         }
+        let progressClock = InteractionClock(clock), progressLedger = BotProgressLedger()
+        self.progress = progressLedger
         self.applicationID = applicationID
         self.services = services
-        self.clock = InteractionClock(clock)
+        self.clock = progressClock
         transportClock = clock
         self.admission = admission
         self.limits = limits
@@ -327,7 +336,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             maximumEventsPerSubscription: maximumPendingInteractions, maximumBytesPerSubscription: maximumPendingBytes))
         handlerAuthority = authority
         dispatcher = GatewayEventHandlerDispatcher(configuration: configuration, authority: authority,
-            serializesPerShard: serializesPerShard, timing: timing, intervals: intervals)
+            serializesPerShard: serializesPerShard, timing: timing, intervals: intervals,
+            admissionObserver: { progressLedger.succeeded(.admission, at: progressClock.now) })
     }
 
     /// Explicitly reconciles this catalog through the existing bot REST service and managed-name owner.
@@ -563,10 +573,12 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         }, handle: { event in
             try await self.deadlineHandle(event)
         }, refuse: { event, reason in
+            self.progress.failed(.admission, reason: Self.progressAdmissionReason(reason))
             self.progress.beginRefusal()
             defer { self.progress.endRefusal() }
             try await self.deadlineRefuse(event, reason: reason)
         }, unserved: { reason in
+            self.progress.failed(.admission, reason: Self.progressAdmissionReason(reason))
             self.progress.drop(expired: reason == .expiredBeforeExecution)
             observer?(GatewayInteractionDeadlineOutcome(reason: Self.deadlineReason(reason), delivery: nil))
         })
@@ -872,6 +884,25 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         }
     }
 
+    /// Preserves the first exact admission obstruction without payload or callback text.
+    /// - Parameter reason: Package scheduler's closed local/shared/continuity decision.
+    /// - Returns: Stable public progress reason at the admission boundary.
+    private nonisolated static func progressAdmissionReason(_ reason: GatewayEventHandlerDeadlineReason)
+        -> BotProgressFailure {
+        switch reason {
+        case .predecessorIncomplete: .predecessorIncomplete
+        case .serialShardOccupied: .serialShardOccupied
+        case .localHandlersFull: .localHandlersFull
+        case .sharedHandlersFull: .sharedHandlersFull
+        case .routerFull: .routerFull
+        case .initialHandlersFull: .initialHandlersFull
+        case .retainedCapacity: .retainedCapacity
+        case .expiredBeforeExecution: .expiredBeforeEntry
+        case .invalidGeneration: .invalidGeneration
+        case .unsupportedRefusal: .unsupportedRefusal
+        }
+    }
+
     /// Creates a refusal policy for this single run, retaining only the existing immutable service authorities.
     /// - Returns: Nil for the legacy queue, or a policy for trusted overloaded application commands.
     /// - Throws: A model validation error if the fixed reply cannot be constructed.
@@ -895,6 +926,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             default: return false
             }
         }, refuse: { event in
+            progress.failed(.admission, reason: .normalAdmissionUnavailable)
             progress.beginRefusal()
             defer { progress.endRefusal() }
             // Sample the typed origin before reading receipt age so scheduling cannot extend the window.
@@ -912,7 +944,11 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                 receivedAt: responseNow - age, intervals: intervals)
             try await Self.sendBusy(message, responder: responder, evidence: evidence, clock: transportClock,
                                     deadline: deadlines.initial, observe: observe, failureObserver: observer)
-        }, drop: { _ in progress.drop(expired: false); observe?(.capacityExceeded) })
+        }, drop: { _ in
+            progress.failed(.admission, reason: .retainedCapacity)
+            progress.drop(expired: false)
+            observe?(.capacityExceeded)
+        })
     }
 
     /// Validates the exact trusted event before any refused callback can acquire a response owner.
