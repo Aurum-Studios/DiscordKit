@@ -1101,7 +1101,8 @@ class CandidateAuditChecks(unittest.TestCase):
         lock = self.digest(self.root / "Tools" / "DiscordKitLoadTests" /
                            "Package.resolved")
         report = {"schemaVersion": 1, "status": "complete",
-            "processExitCode": 0, "requestedRounds": 40_961, "finalOwners": 0,
+            "processExitCode": 0, "requestedRounds": 40_961,
+            "seed": 29, "finalOwners": 0,
             "identity": {"sourceCommit": self.product_commit,
                          "sourceTree": self.product_tree,
                          "lockSHA256": lock,
@@ -1119,17 +1120,24 @@ class CandidateAuditChecks(unittest.TestCase):
                           "expiredSends", "ownersAfterStop")}}
                      for identifier in audit.candidate_audit.RELIABILITY_ARMS],
             "weeks": [{"eligibleCommands": 5040, "confirmedCommands": 5040,
+                       "learnedHeaders": bool(index),
+                       "dailyConfirmed": [720] * 7,
                        "scheduledHeartbeats": 20160, "heartbeatACKs": 20160,
-                       "ownersAfterStop": 0} for _ in range(2)],
+                       "finalGeneration": 1,
+                       "ownersAfterStop": 0} for index in range(2)],
             "faults": [{"id": identifier, "expected": 1, "observed": 1,
-                        "eligibleReceipts": 1, "logicalReceipts": 1,
-                        "deliberatelyBlocked": 0, "terminalConfirmed": 1,
+                        "eligibleReceipts": audit.candidate_audit.RELIABILITY_FAULT_TERMINALS[identifier][1],
+                        "logicalReceipts": sum(audit.candidate_audit.RELIABILITY_FAULT_TERMINALS[identifier][:2]),
+                        "deliberatelyBlocked": audit.candidate_audit.RELIABILITY_FAULT_TERMINALS[identifier][0],
+                        "terminalConfirmed": audit.candidate_audit.RELIABILITY_FAULT_TERMINALS[identifier][2],
+                        "terminalRejected": audit.candidate_audit.RELIABILITY_FAULT_TERMINALS[identifier][3],
+                        "terminalUncertain": audit.candidate_audit.RELIABILITY_FAULT_TERMINALS[identifier][4],
+                        "outcomeReason": audit.candidate_audit.RELIABILITY_FAULT_TERMINALS[identifier][5],
                         "peerSends":
                             audit.candidate_audit.RELIABILITY_FAULT_SENDS[identifier],
                         "firstEligibleProbeSucceeded": True,
                         **{key: 0 for key in (
-                            "terminalRejected", "terminalUnsent",
-                            "terminalExpired", "terminalUncertain",
+                            "terminalUnsent", "terminalExpired",
                             "duplicateEffects", "earlySends", "expiredSends")}}
                        for identifier in audit.candidate_audit.RELIABILITY_FAULTS],
             "checkpoints": [{"phase": "steady", "wallSeconds": float(index),
@@ -1144,9 +1152,21 @@ class CandidateAuditChecks(unittest.TestCase):
         self.write_json(report_path, report)
         stdout = self.artifacts / "finite-stdout.json"
         stdout.write_bytes(report_path.read_bytes())
+        verifier_script = self.artifacts / "finite-verifier.py"
+        verifier_script.write_text("#!/usr/bin/env python3\nprint('fixture verifier')\n")
         manifest_path = self.artifacts / "finite-manifest.json"
+        argv = ["/fixture/swift", "run", "--package-path",
+                "Tools/DiscordKitLoadTests", "--force-resolved-versions",
+                "--jobs", "2", "-c", "release", "DiscordKitLoadTests",
+                "--scenario", "reliability", "--rounds", "40961",
+                "--report-path", str(report_path.resolve())]
         self.write_json(manifest_path, {"sourceCommit": self.product_commit,
             "sourceTree": self.product_tree, "lockSHA256": lock,
+            "seed": 29, "roundsQuiescenceSeconds": 2,
+            "argv": argv, "compilerPath": argv[0],
+            "compilerVersion": "Apple Swift version 6.4.2",
+            "reportPath": str(report_path.resolve()),
+            "verifierSHA256": self.digest(verifier_script),
             "requestedRoundsPerArm": 40_961,
             "armOrder": list(audit.candidate_audit.RELIABILITY_ARMS),
             "faultSchedule": list(audit.candidate_audit.RELIABILITY_FAULTS),
@@ -1158,11 +1178,13 @@ class CandidateAuditChecks(unittest.TestCase):
                             "reportSHA256=" + self.digest(report_path) + "\n"
                             "result=passed\n")
         receipt = {"checkID": "local-load", "testedCommit": self.product_commit,
+                   "command": shlex.join(argv),
                    "executableSHA256": self.digest(executable),
                    "lockSHA256": lock}
         for key, path in (("reliabilityReport", report_path), ("stdout", stdout),
                           ("manifest", manifest_path), ("executable", executable),
-                          ("verifierLog", verifier)):
+                          ("verifierLog", verifier),
+                          ("verifierScript", verifier_script)):
             receipt[key] = {"path": path.name, "bytes": path.stat().st_size,
                             "sha256": self.digest(path)}
         return receipt, report, report_path, stdout
@@ -1199,12 +1221,24 @@ class CandidateAuditChecks(unittest.TestCase):
         audit.candidate_audit.validate_local_load_receipt(
             load_receipt, self.product_commit, self.product_tree,
             self.root, self.artifacts)
+        manifest_path = self.artifacts / "finite-manifest.json"
+        correct_manifest = json.loads(manifest_path.read_text())
+        wrong_seed = copy.deepcopy(correct_manifest)
+        wrong_seed["seed"] = 30
+        self.write_json(manifest_path, wrong_seed)
+        wrong_seed_receipt = copy.deepcopy(load_receipt)
+        wrong_seed_receipt["manifest"] = {
+            "path": manifest_path.name, "bytes": manifest_path.stat().st_size,
+            "sha256": self.digest(manifest_path)}
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                wrong_seed_receipt, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        self.write_json(manifest_path, correct_manifest)
         root_lock = self.digest(self.root / "Package.resolved")
         self.assertNotEqual(root_lock, load_receipt["lockSHA256"])
         wrong_lock_report = copy.deepcopy(complete_load)
         wrong_lock_report["identity"]["lockSHA256"] = root_lock
-        manifest_path = self.artifacts / "finite-manifest.json"
-        correct_manifest = json.loads(manifest_path.read_text())
         wrong_lock_manifest = copy.deepcopy(correct_manifest)
         wrong_lock_manifest["lockSHA256"] = root_lock
         self.write_json(load_path, wrong_lock_report)
@@ -1239,6 +1273,31 @@ class CandidateAuditChecks(unittest.TestCase):
         hollow_load = copy.deepcopy(complete_load)
         hollow_load["arms"][0]["confirmed"] = 40_960
         self.write_json(load_path, hollow_load)
+        load_stdout.write_bytes(load_path.read_bytes())
+        for key, path in (("reliabilityReport", load_path),
+                          ("stdout", load_stdout)):
+            load_receipt[key]["bytes"] = path.stat().st_size
+            load_receipt[key]["sha256"] = self.digest(path)
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                load_receipt, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        wrong_week = copy.deepcopy(complete_load)
+        wrong_week["weeks"][1]["learnedHeaders"] = False
+        self.write_json(load_path, wrong_week)
+        load_stdout.write_bytes(load_path.read_bytes())
+        for key, path in (("reliabilityReport", load_path),
+                          ("stdout", load_stdout)):
+            load_receipt[key]["bytes"] = path.stat().st_size
+            load_receipt[key]["sha256"] = self.digest(path)
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                load_receipt, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        wrong_fault = copy.deepcopy(complete_load)
+        wrong_fault["faults"][2]["terminalRejected"] = 0
+        wrong_fault["faults"][2]["terminalUncertain"] = 1
+        self.write_json(load_path, wrong_fault)
         load_stdout.write_bytes(load_path.read_bytes())
         for key, path in (("reliabilityReport", load_path),
                           ("stdout", load_stdout)):
@@ -1351,6 +1410,42 @@ class CandidateAuditChecks(unittest.TestCase):
 
     def test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests(self):
         """One named test belongs to exactly one passed inventory job."""
+        positive_raw = self.artifacts / "positive.raw.log"
+        positive_receipt_path = self.artifacts / "positive.log"
+        original_raw = positive_raw.read_text()
+        original_receipt = json.loads(positive_receipt_path.read_text())
+
+        def positive_with_line(replacement):
+            """Bind one changed Swift pass line to exact nested and seal hashes."""
+            positive_raw.write_text(original_raw.replace(
+                "✔ Test testSuccess() passed after 0.001 seconds.",
+                replacement))
+            receipt = copy.deepcopy(original_receipt)
+            receipt["rawLog"] = {"path": positive_raw.name,
+                                 "bytes": positive_raw.stat().st_size,
+                                 "sha256": self.digest(positive_raw)}
+            self.write_json(positive_receipt_path, receipt)
+            seal = copy.deepcopy(self.seal)
+            seal["receiptIndex"]["positive"] = {
+                "path": positive_receipt_path.name,
+                "bytes": positive_receipt_path.stat().st_size,
+                "sha256": self.digest(positive_receipt_path)}
+            return seal
+
+        parameterized = positive_with_line(
+            "✔ Test testSuccess() with 2 test cases passed after 0.001 seconds.")
+        self.assertEqual(self.validate(seal=parameterized)["candidateAudit"]["findings"], 2)
+        zero_cases = positive_with_line(
+            "✔ Test testSuccess() with 0 test cases passed after 0.001 seconds.")
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(seal=zero_cases)
+        duplicate_case = positive_with_line(
+            "✔ Test testSuccess() with 2 test cases passed after 0.001 seconds.\n"
+            "✔ Test testSuccess() with 2 test cases passed after 0.001 seconds.")
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(seal=duplicate_case)
+        positive_raw.write_text(original_raw)
+        self.write_json(positive_receipt_path, original_receipt)
         reasonless = copy.deepcopy(self.report)
         inventory = copy.deepcopy(self.inventory)
         inventory["exclusionReasons"].pop(self.optin_one)

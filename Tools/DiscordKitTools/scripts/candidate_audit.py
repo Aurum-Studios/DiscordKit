@@ -94,6 +94,16 @@ RELIABILITY_FAULTS = ("storageHold", "handlerHold", "rate429",
                       "quiescence", "renewedProbe")
 RELIABILITY_FAULT_SENDS = dict(zip(RELIABILITY_FAULTS,
                                    (1, 1, 3, 2, 1, 1, 1, 1)))
+RELIABILITY_FAULT_TERMINALS = {
+    "storageHold": (1, 1, 1, 0, 0, None),
+    "handlerHold": (1, 1, 1, 0, 0, None),
+    "rate429": (0, 2, 1, 1, 0, "completeHTTP429"),
+    "ambiguousWrite": (0, 2, 1, 0, 1, "unknownMutationOutcome"),
+    "missedACK": (1, 1, 1, 0, 0, None),
+    "reconnect": (1, 1, 1, 0, 0, None),
+    "quiescence": (0, 1, 1, 0, 0, None),
+    "renewedProbe": (0, 1, 1, 0, 0, None),
+}
 
 
 def require(condition, reason):
@@ -981,14 +991,13 @@ def validate_job_receipt(path, job, tested, evidence_root, *, exclusions=None):
         methods.add(method)
         if record["runner"] == "swift-testing":
             started = "◇ Test " + display + " started."
-            passed = "✔ Test " + display + " passed"
             skipped = "➜ Test " + display + " skipped."
             if method in exclusions:
                 observed = any(skipped in line for line in lines) and not any(
-                    passed in line for line in lines)
+                    swift_pass_cases(line, display) is not None for line in lines)
             else:
                 observed = any(started in line for line in lines) and any(
-                    passed in line for line in lines) and not any(
+                    swift_pass_cases(line, display) is not None for line in lines) and not any(
                     skipped in line for line in lines)
         elif record["runner"] == "python-unittest":
             observed = method not in exclusions and any(
@@ -1012,8 +1021,12 @@ def validate_job_receipt(path, job, tested, evidence_root, *, exclusions=None):
                     "candidateTestInventory")
             started = sum(line.startswith("◇ Test " + display + " started.")
                           for line in lines)
-            passed_count = sum(line.startswith("✔ Test " + display + " passed")
-                               for line in lines)
+            prefixed = [line for line in lines if line.startswith(
+                "✔ Test " + display)]
+            passed_cases = [swift_pass_cases(line, display) for line in prefixed]
+            require(all(count is not None for count in passed_cases),
+                    "candidateTestInventory")
+            passed_count = len(passed_cases)
             skipped_count = sum(line.startswith("➜ Test " + display + " skipped.")
                                 for line in lines)
             require(started == tally["passed"] and
@@ -1032,6 +1045,22 @@ def validate_job_receipt(path, job, tested, evidence_root, *, exclusions=None):
             sum(int(value) for value in counts) == len(leaves),
             "candidateTestInventory")
     return leaf_ids
+
+
+def swift_pass_cases(line, display):
+    """Parse one exact Swift Testing success line and positive case count."""
+    base = "✔ Test " + display
+    if re.fullmatch(re.escape(base) + r" passed after .+\.", line):
+        return 1
+    match = re.fullmatch(re.escape(base) +
+                         r" with ([0-9]+) test case(s?) passed after .+\.", line)
+    if match is None:
+        return None
+    count = int(match.group(1))
+    if count == 0 or (count == 1 and match.group(2) == "s") or (
+            count > 1 and match.group(2) != "s"):
+        return None
+    return count
 
 
 def structured_results(repository):
@@ -1260,6 +1289,9 @@ def validate_local_load_receipt(record, tested, tree, repository,
                                "candidateLocalLoad")
     verifier = external_file(evidence_root, record.get("verifierLog"),
                              "candidateLocalLoad")
+    verifier_script = external_file(evidence_root,
+                                    record.get("verifierScript"),
+                                    "candidateLocalLoad")
     report, manifest = read_json(report_path), read_json(manifest_path)
     identity = report.get("identity") if isinstance(report, dict) else None
     require(digest(stdout_path) == digest(report_path) and
@@ -1268,6 +1300,7 @@ def validate_local_load_receipt(record, tested, tree, repository,
             report.get("status") == "complete" and
             report.get("processExitCode") == 0 and
             report.get("requestedRounds") == 40_961 and
+            report.get("seed") == 29 and
             report.get("finalOwners") == 0 and
             identity.get("sourceCommit") == tested and
             identity.get("sourceTree") == tree and
@@ -1283,10 +1316,27 @@ def validate_local_load_receipt(record, tested, tree, repository,
             manifest.get("sourceTree") == tree and
             manifest.get("lockSHA256") == identity["lockSHA256"] and
             manifest.get("requestedRoundsPerArm") == 40_961 and
+            manifest.get("seed") == 29 and
+            manifest.get("roundsQuiescenceSeconds") == 2 and
+            manifest.get("verifierSHA256") == digest(verifier_script) and
             manifest.get("armOrder") == list(RELIABILITY_ARMS) and
             manifest.get("faultSchedule") == list(RELIABILITY_FAULTS) and
             manifest.get("virtualWeekPair") ==
                 {"commandsPerArm": 5040, "scheduledACKsPerArm": 20160},
+            "candidateLocalLoad")
+    argv = manifest.get("argv")
+    suffix = ["run", "--package-path", "Tools/DiscordKitLoadTests",
+              "--force-resolved-versions", "--jobs", "2", "-c", "release",
+              "DiscordKitLoadTests", "--scenario", "reliability", "--rounds",
+              "40961", "--report-path", manifest.get("reportPath")]
+    require(isinstance(argv, list) and len(argv) == len(suffix) + 1 and
+            isinstance(argv[0], str) and Path(argv[0]).is_absolute() and
+            argv[0] == manifest.get("compilerPath") and
+            isinstance(manifest.get("reportPath"), str) and
+            Path(manifest["reportPath"]).is_absolute() and
+            argv[1:] == suffix and
+            "Swift version 6.4.2" in manifest.get("compilerVersion", "") and
+            record.get("command") == shlex.join(argv),
             "candidateLocalLoad")
     arms = report.get("arms")
     require(isinstance(arms, list) and len(arms) == len(RELIABILITY_ARMS) and
@@ -1306,10 +1356,14 @@ def validate_local_load_receipt(record, tested, tree, repository,
                 "candidateLocalLoad")
     weeks = report.get("weeks")
     require(isinstance(weeks, list) and len(weeks) == 2 and
+            [week.get("learnedHeaders") for week in weeks] ==
+                [False, True] and
             all(week.get("eligibleCommands") == 5040 and
                 week.get("confirmedCommands") == 5040 and
+                week.get("dailyConfirmed") == [720] * 7 and
                 week.get("scheduledHeartbeats") == 20160 and
                 week.get("heartbeatACKs") == 20160 and
+                week.get("finalGeneration") == 1 and
                 week.get("ownersAfterStop") == 0 for week in weeks),
             "candidateLocalLoad")
     faults = report.get("faults")
@@ -1317,6 +1371,12 @@ def validate_local_load_receipt(record, tested, tree, repository,
             [fault.get("id") for fault in faults] == list(RELIABILITY_FAULTS),
             "candidateLocalLoad")
     for fault in faults:
+        terminals = (fault.get("deliberatelyBlocked"),
+                     fault.get("eligibleReceipts"),
+                     fault.get("terminalConfirmed"),
+                     fault.get("terminalRejected"),
+                     fault.get("terminalUncertain"),
+                     fault.get("outcomeReason"))
         require(fault.get("expected") == fault.get("observed") and
                 fault.get("expected", 0) > 0 and
                 fault.get("eligibleReceipts") == sum(fault.get(key, 0) for key in
@@ -1327,6 +1387,7 @@ def validate_local_load_receipt(record, tested, tree, repository,
                 fault.get("firstEligibleProbeSucceeded") is True and
                 fault.get("peerSends") ==
                     RELIABILITY_FAULT_SENDS[fault["id"]] and
+                terminals == RELIABILITY_FAULT_TERMINALS[fault["id"]] and
                 all(fault.get(key) == 0 for key in
                     ("duplicateEffects", "earlySends", "expiredSends")),
                 "candidateLocalLoad")
