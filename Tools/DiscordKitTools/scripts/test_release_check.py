@@ -893,6 +893,8 @@ class CandidateAuditChecks(unittest.TestCase):
             ("ALLOWED_UNVERIFIED", frozenset()),
             ("ALLOWED_TEST_EXCLUSIONS", tuple(sorted(self.exclusions.items()))),
             ("NON_TEST_RECEIPTS", (("P4-D1", "selector-provenance"),)),
+            ("RELIABILITY_VERIFIER_SHA256", hashlib.sha256(
+                b"#!/usr/bin/env python3\nprint('fixture verifier')\n").hexdigest()),
             ("REQUIRED_LOCAL_PASSES", frozenset({"build"}))):
             binding = patch.object(audit.candidate_audit, name, value)
             binding.start()
@@ -1331,6 +1333,23 @@ class CandidateAuditChecks(unittest.TestCase):
             audit.candidate_audit.validate_local_load_receipt(
                 no_verifier, self.product_commit, self.product_tree,
                 self.root, self.artifacts)
+        verifier_script = self.artifacts / "finite-verifier.py"
+        original_script = verifier_script.read_bytes()
+        verifier_script.write_bytes(b"#!/usr/bin/env python3\nprint('pretend pass')\n")
+        substitute_manifest = copy.deepcopy(correct_manifest)
+        substitute_manifest["verifierSHA256"] = self.digest(verifier_script)
+        self.write_json(manifest_path, substitute_manifest)
+        swapped_verifier = copy.deepcopy(load_receipt)
+        for key, path in (("manifest", manifest_path),
+                          ("verifierScript", verifier_script)):
+            swapped_verifier[key] = {"path": path.name,
+                "bytes": path.stat().st_size, "sha256": self.digest(path)}
+        with self.assertRaisesRegex(ValueError, "candidateLocalLoad"):
+            audit.candidate_audit.validate_local_load_receipt(
+                swapped_verifier, self.product_commit, self.product_tree,
+                self.root, self.artifacts)
+        verifier_script.write_bytes(original_script)
+        self.write_json(manifest_path, correct_manifest)
         swapped_executable = copy.deepcopy(load_receipt)
         executable = self.artifacts / "finite-runner.bin"
         executable.write_bytes(b"different executable with the same claimed run\n")

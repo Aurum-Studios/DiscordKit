@@ -104,6 +104,7 @@ RELIABILITY_FAULT_TERMINALS = {
     "quiescence": (0, 1, 1, 0, 0, None),
     "renewedProbe": (0, 1, 1, 0, 0, None),
 }
+RELIABILITY_VERIFIER_SHA256 = "8f9e8290e5af5efba34b3d9e6ea794bc185a1f90ec2ef2b021e42640e78ac4b1"
 
 
 def require(condition, reason):
@@ -1318,7 +1319,8 @@ def validate_local_load_receipt(record, tested, tree, repository,
             manifest.get("requestedRoundsPerArm") == 40_961 and
             manifest.get("seed") == 29 and
             manifest.get("roundsQuiescenceSeconds") == 2 and
-            manifest.get("verifierSHA256") == digest(verifier_script) and
+            manifest.get("verifierSHA256") == digest(verifier_script) ==
+                RELIABILITY_VERIFIER_SHA256 and
             manifest.get("armOrder") == list(RELIABILITY_ARMS) and
             manifest.get("faultSchedule") == list(RELIABILITY_FAULTS) and
             manifest.get("virtualWeekPair") ==
