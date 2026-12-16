@@ -34,6 +34,8 @@ public struct GatewayEventHandlerConfiguration: Sendable {
 public struct GatewayHandlerAuthoritySnapshot: Sendable {
     public let activeHandlers: Int
     public let waitingHandlers: Int
+    /// Definitive `acquire` capacity refusals, excluding nonblocking `tryAcquire` misses.
+    public let refusedHandlers: UInt64
 }
 
 /// FIFO process-local callback authority shared across independently supervised clients.
@@ -52,6 +54,7 @@ public actor GatewayHandlerAuthority {
     private let maximumActiveHandlers: Int
     private let maximumWaitingHandlers: Int
     private var activeHandlers = 0
+    private var refusedHandlers: UInt64 = 0
     /// Optional slots let handoff release the oldest continuation without shifting every live waiter.
     private var waiters: [Waiter?] = []
     /// Slots before this index are nil; the suffix contains only live FIFO requests.
@@ -75,7 +78,8 @@ public actor GatewayHandlerAuthority {
     /// Reports active callback permits and bounded admission waiters atomically.
     /// - Returns: Counters shared across all dispatchers using this authority.
     public func snapshot() -> GatewayHandlerAuthoritySnapshot {
-        GatewayHandlerAuthoritySnapshot(activeHandlers: activeHandlers, waitingHandlers: waitingCount)
+        GatewayHandlerAuthoritySnapshot(activeHandlers: activeHandlers, waitingHandlers: waitingCount,
+            refusedHandlers: refusedHandlers)
     }
 
     /// Acquires one aggregate callback permit with cancellation-safe FIFO waiting.
@@ -87,7 +91,10 @@ public actor GatewayHandlerAuthority {
             activeHandlers += 1
             return
         }
-        guard waitingCount < maximumWaitingHandlers else { throw GatewayEventDeliveryFailure.handlerCapacityExceeded }
+        guard waitingCount < maximumWaitingHandlers else {
+            if refusedHandlers < UInt64.max { refusedHandlers += 1 }
+            throw GatewayEventDeliveryFailure.handlerCapacityExceeded
+        }
         try await withCheckedThrowingContinuation { continuation in
             waiters.append(Waiter(id: id, continuation: continuation))
         }

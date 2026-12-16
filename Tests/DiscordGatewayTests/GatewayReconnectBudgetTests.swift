@@ -427,7 +427,9 @@ struct GatewayReconnectBudgetTests {
             let first = Task { await fixture.shard.stop() }
             try await fixture.waitUntil { closeGate.waitingCount == 1 }
             let second = Task { await fixture.shard.stop() }
-            #expect(await fixture.shard.snapshot().phase == .draining)
+            let closing = await fixture.shard.snapshot()
+            #expect(closing.phase == .draining && closing.retirementReason == .stop)
+            #expect(closing.closeStartedAt != nil && closing.closeJoinedAt == nil)
             #expect(await socket.closed)
             #expect(await socket.closeCalls == 1)
             #expect(await fixture.transport.connectionCount == 1)
@@ -435,6 +437,8 @@ struct GatewayReconnectBudgetTests {
             await first.value; await second.value
             try await run.value
             #expect(await socket.closeCalls == 1)
+            let joined = await fixture.shard.snapshot()
+            #expect(joined.closeJoinedAt != nil && joined.lastCloseJoinDuration != nil)
         }
     }
 

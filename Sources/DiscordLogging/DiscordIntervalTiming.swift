@@ -200,6 +200,12 @@ public struct DiscordIntervalTiming: Sendable {
     private let clockDomain: UInt64
     private let sink: @Sendable (DiscordIntervalEvent) -> Void
     private let now: @Sendable () -> Duration
+    /// Caller-owned bounded sink accounting; nil means this observer cannot know retention loss.
+    private let lossReader: (@Sendable () -> UInt64?)?
+
+    /// Reads the caller's current saturating loss count, or nil when no bounded sink supplied one.
+    /// This invokes only the supplied synchronous reader and never infers loss from emitted IDs.
+    public var droppedObservations: UInt64? { lossReader?() }
 
     /// Configures one observer without reading its instrumentation clock or invoking its sink.
     /// - Parameters:
@@ -217,6 +223,24 @@ public struct DiscordIntervalTiming: Sendable {
         self.clockDomain = clockDomain
         self.sink = sink
         self.now = now
+        lossReader = nil
+    }
+
+    /// Configures interval emission with explicit caller-owned bounded-sink loss accounting.
+    /// The reader must be prompt, concurrent-safe and must not reenter an observed owner.
+    /// - Parameters:
+    ///   - clockDomain: Run-local identity for one clock and origin.
+    ///   - sink: Prompt, bounded synchronous endpoint consumer.
+    ///   - now: Nonnegative clock-local offset, supplied from the same origin as `clockDomain`.
+    ///   - droppedObservations: Synchronous saturating count from that same sink; nil means unavailable.
+    public init(clockDomain: UInt64, sink: @escaping @Sendable (DiscordIntervalEvent) -> Void,
+                now: @escaping @Sendable () -> Duration,
+                droppedObservations: @escaping @Sendable () -> UInt64?) {
+        source = IntervalIdentitySource()
+        self.clockDomain = clockDomain
+        self.sink = sink
+        self.now = now
+        lossReader = droppedObservations
     }
 
     /// Starts an actual interval and emits its begin endpoint after capturing the clock.

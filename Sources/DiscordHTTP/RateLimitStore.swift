@@ -432,15 +432,33 @@ public final class InProcessRateLimitStore<Instant: InstantProtocol>: RateLimitS
     /// Captures finite ownership and metadata counts across the fixed partition set.
     /// - Returns: Store counts; queue ownership belongs to the coordinator.
     public func snapshot() async -> SchedulingSnapshot {
-        var metadata = 0, reserved = 0
+        await detailedSnapshot(at: nil)
+    }
+
+    /// Samples concrete partition classifications at the caller's monotonic instant.
+    /// Reclamation is unknown when no instant is supplied by an owning coordinator.
+    /// - Parameter now: The coordinator's observation instant, or nil for the protocol snapshot.
+    /// - Returns: Bounded current occupancy and row classes without route or identity labels.
+    func detailedSnapshot(at now: Instant?) async -> SchedulingSnapshot {
+        var metadata = 0, reserved = 0, learned = 0, pinned = 0, largest = 0
+        var reclaimable = 0
         for partition in partitions {
-            let usage = await partition.usage()
+            let usage = await partition.usage(at: now)
             metadata += usage.committed
             reserved += usage.credits
+            learned += usage.learned
+            pinned += usage.pinned
+            largest = max(largest, usage.committed + usage.credits)
+            reclaimable += usage.reclaimable ?? 0
         }
-        return SchedulingSnapshot(queuedCount: 0, queuedBytes: 0,
-                                  activeCount: await ownership.count(), metadataCount: metadata,
-                                  reservedMetadataCount: reserved)
+        var result = SchedulingSnapshot(queuedCount: 0, queuedBytes: 0,
+            activeCount: await ownership.count(), metadataCount: metadata,
+            reservedMetadataCount: reserved)
+        result.maximumPartitionOccupancy = largest
+        result.learnedRows = learned
+        result.pinnedRows = pinned
+        result.reclaimableRows = now == nil ? nil : reclaimable
+        return result
     }
 
     /// Permanently refuses new grants after an accepted response cannot be reconciled.
@@ -962,10 +980,17 @@ private actor RateLimitPartition<Instant: InstantProtocol> where Instant.Duratio
     ///   - capacity: Positive metadata slots assigned to this partition.
     init(policy: SchedulingPolicy, capacity: Int) { self.policy = policy; self.capacity = capacity }
 
-    /// Recomputes the finite union so shared credits survive whichever owner releases first.
-    /// - Returns: Actual rows and worst additional growth still promised to live attempts.
-    func usage() -> (committed: Int, credits: Int) {
-        (metadataCount(), credits(for: pinnedKeys()))
+    /// Recomputes finite row classes without retaining any route or credential label.
+    /// - Parameter now: Shared clock instant for pressure reclamation, or nil when unavailable.
+    /// - Returns: Materialized rows, promised credits and bounded classifications.
+    func usage(at now: Instant?) -> (committed: Int, credits: Int, learned: Int, pinned: Int, reclaimable: Int?) {
+        let pins = pinnedKeys()
+        let pinned = pins.filter { budgets[$0] != nil || aliases[$0] != nil }.count
+        let reclaimable = now.map { instant in
+            Set(reclaimableGroups(at: instant, preserving: pins).flatMap { $0 }).count
+        }
+        return (metadataCount(), credits(for: pins), budgets.values.filter(\.learned).count,
+            pinned, reclaimable)
     }
 
     /// Returns each logical scope exactly once even when several active owners share a row.

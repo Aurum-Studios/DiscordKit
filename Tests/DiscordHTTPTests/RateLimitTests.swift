@@ -9,6 +9,29 @@ import Foundation
 import Testing
 @testable import DiscordHTTP
 
+/// Adversarial clock used only to prove that a diagnostic sample rejects regression.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private final class RegressingRateClock: Clock, @unchecked Sendable {
+    typealias Instant = ManualClock.Instant
+    private let lock = NSLock()
+    private var current = Instant()
+
+    /// Reads the fixture-selected instant under its lock.
+    var now: Instant { lock.withLock { current } }
+    /// The virtual clock reports one nanosecond precision.
+    var minimumResolution: Duration { .nanoseconds(1) }
+
+    /// Deliberately supplies no sleeper: the regression test invokes snapshots only.
+    /// - Parameters:
+    ///   - deadline: Unused test deadline.
+    ///   - tolerance: Unused scheduling tolerance.
+    func sleep(until deadline: Instant, tolerance: Duration?) async throws {}
+
+    /// Sets a possibly earlier instant without waking any work.
+    /// - Parameter offset: New clock-local offset.
+    func set(_ offset: Duration) { lock.withLock { current = Instant(offset: offset) } }
+}
+
 /// Virtual-time conformance coverage for shared authority and bounded queue ownership.
 @Suite struct RateLimitTests {
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
@@ -46,6 +69,63 @@ import Testing
         case .retry(let date): #expect(date == expected)
         case .admitted: Issue.record("Unexpected admission before budget reset")
         }
+    }
+
+    /// Samples current row classes and grant age while separating local refusal from authority loss.
+    /// - Throws: Unexpected virtual-time, grant, response or cleanup failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func progressSnapshotKeepsRateEvidenceScoped() async throws {
+        let legacy = SchedulingSnapshot(queuedCount: 0, queuedBytes: 0, activeCount: 0,
+            metadataCount: 0)
+        #expect(legacy.maximumPartitionOccupancy == nil && legacy.rateHeadersPresent == nil)
+        #expect(legacy.preflightDenials == 0 && !legacy.authorityUnavailable)
+        let clock = ManualClock(), coordinator = RateLimitCoordinator(clock: clock)
+        let request = RateLimitRequest(identity: .init(), route: "GET /progress", majorResource: "1")
+        let initial = await coordinator.snapshot()
+        #expect(initial.rateHeadersPresent == nil && initial.oldestGrantAge == nil)
+        #expect(initial.observedAt == .zero && initial.sampleSequence == 1)
+        #expect(initial.maximumPartitionOccupancy == 0 && initial.learnedRows == 0)
+        await #expect(throws: RateLimitFailure.invalidRequest) {
+            _ = try await coordinator.acquire(.init(identity: request.identity, route: request.route, queuedBytes: -1))
+        }
+        let refused = await coordinator.snapshot()
+        #expect(refused.preflightDenials == 1 && !refused.authorityUnavailable && !refused.closed)
+        let grant = try await coordinator.acquire(request)
+        let held = await coordinator.snapshot()
+        #expect(held.oldestGrantAge == .zero)
+        #expect((held.pinnedRows ?? 0) > 0 && (held.maximumPartitionOccupancy ?? 0) > 0)
+        try clock.advance(by: .milliseconds(1))
+        let aged = await coordinator.snapshot()
+        #expect(aged.oldestGrantAge == .milliseconds(1) && aged.observedAt == .milliseconds(1))
+        try await coordinator.complete(grant, status: 200, headers: [
+            .init(name: "X-RateLimit-Limit", value: "2"),
+            .init(name: "X-RateLimit-Remaining", value: "1"),
+            .init(name: "X-RateLimit-Reset-After", value: "1")])
+        let completed = await coordinator.snapshot()
+        #expect(completed.oldestGrantAge == nil && completed.pinnedRows == 0)
+        #expect(completed.rateHeadersPresent == true && (completed.learnedRows ?? 0) > 0)
+        #expect(completed.reclaimableRows != nil)
+        try clock.advance(by: .seconds(3_600))
+        #expect((await coordinator.snapshot().reclaimableRows ?? 0) > 0)
+        let headerFree = try await coordinator.acquire(request)
+        try await coordinator.complete(headerFree, status: 204, headers: [])
+        #expect(await coordinator.snapshot().rateHeadersPresent == false)
+        await coordinator.invalidateRateEvidence()
+        let unavailable = await coordinator.snapshot()
+        #expect(unavailable.authorityUnavailable && !unavailable.closed)
+        #expect(unavailable.preflightDenials == 1)
+        await coordinator.close()
+        #expect(await coordinator.snapshot().closed)
+    }
+
+    /// A regressed injected clock invalidates the sample time rather than inventing zero age.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func progressSampleRejectsClockRegression() async {
+        let clock = RegressingRateClock(), coordinator = RateLimitCoordinator(clock: clock)
+        #expect(await coordinator.snapshot().observedAt == .zero)
+        clock.set(.seconds(-1))
+        let regressed = await coordinator.snapshot()
+        #expect(regressed.observedAt == nil && regressed.sampleSequence == 2)
     }
 
     /// Verifies opaque identity reuse, conservative cold discovery and fractional reset headers.

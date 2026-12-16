@@ -261,6 +261,7 @@ struct EventHandlerTests {
     @Test func sharedAuthorityCapacityAndPermitTransfer() async throws {
         let authority = try GatewayHandlerAuthority(maximumActiveHandlers: 1, maximumWaitingHandlers: 1)
         let dispatcher = GatewayEventHandlerDispatcher(configuration: try .init(), authority: authority)
+        #expect(await authority.snapshot().refusedHandlers == 0)
         let hubs = try (0..<3).map { _ in GatewayEventHub(configuration: try .init()) }
         var subscriptions: [GatewayEventSubscription] = []
         for hub in hubs { subscriptions.append(try await hub.subscribe()) }
@@ -283,6 +284,7 @@ struct EventHandlerTests {
         let c = Task { try await dispatcher.run(subscription: third) { _ in Issue.record("Excess callback executed") } }
         await hubs[2].publish(try makeDeliveryEvent(1))
         await #expect(throws: GatewayEventDeliveryFailure.handlerCapacityExceeded) { try await c.value }
+        #expect(await authority.snapshot().refusedHandlers == 1)
         blocked.open()
         try await transferred.wait()
         await hubs[0].finish()

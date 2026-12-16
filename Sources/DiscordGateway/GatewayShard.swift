@@ -77,6 +77,8 @@ public struct GatewayShardConfiguration: Sendable {
 /// Nonsecret operational state; it deliberately excludes token, session ID, URL and payloads.
 /// A sampled waiting age is distinct from READY and carries no automatic retry policy.
 public struct GatewayShardSnapshot: Sendable {
+    /// Clock-local offset when this actor sampled its own state, nil before run or on regression.
+    public let observedAt: Duration?
     public let phase: GatewayPhase
     public let socketGeneration: UInt64
     public let sequence: Int64?
@@ -97,6 +99,25 @@ public struct GatewayShardSnapshot: Sendable {
     /// Transmitted ambiguous guild/family scopes unavailable until replacement.
     public let poisonedRequestScopes: Int
     public let applicationWrites: Int
+    /// Age since the last confirmed scheduled heartbeat write, nil before the first write.
+    public let lastScheduledHeartbeatAge: Duration?
+    /// Age of the confirmed scheduled heartbeat still awaiting ACK, nil when none is pending.
+    public let pendingHeartbeatACKAge: Duration?
+    /// Age since the most recently received heartbeat ACK in this socket generation.
+    public let lastHeartbeatACKAge: Duration?
+    /// Bounded local renewal state; it does not assert a remote lease-store commit.
+    public let renewalStage: GatewayRenewalStage
+    /// First retirement origin of this socket generation, nil while it remains live.
+    public let retirementReason: GatewayRetirementReason?
+    /// Current local replacement allowance while the run is live; shared Identify quota is separate.
+    public let reconnectCreditsRemaining: Int
+    /// Clock-local offsets of the latest owner close initiation and observed joined completion.
+    /// `closeGeneration` may precede `socketGeneration` after a successful replacement.
+    public let closeGeneration: UInt64?
+    public let closeStartedAt: Duration?
+    public let closeJoinedAt: Duration?
+    /// Time spent awaiting the latest close from its start through observed join.
+    public let lastCloseJoinDuration: Duration?
 
     /// Applies a caller-selected positive readiness alert threshold to this snapshot.
     /// - Parameter threshold: Strictly positive age to flag; nonpositive values return false.
@@ -105,6 +126,16 @@ public struct GatewayShardSnapshot: Sendable {
         guard threshold > .zero, let awaitingReadyFor else { return false }
         return awaitingReadyFor >= threshold
     }
+}
+
+/// Content-free local renewal states; an uncertain remote commit never becomes an idle success.
+public enum GatewayRenewalStage: String, Sendable, Equatable {
+    case idle, renewing, joining, uncertain
+}
+
+/// The first reason this socket generation retired, independent of later Stop requests.
+public enum GatewayRetirementReason: String, Sendable, Equatable {
+    case stop, cancellation, failure
 }
 
 /// First terminal origin fixes whether a later Stop may replace a peer or owner failure.
@@ -266,6 +297,16 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// Successful authentication write time in the injected clock domain; never a retry timer.
     private var awaitingReadySince: C.Instant?
     private var heartbeatPending = false
+    /// Captured only after the explicit run starts; inert construction does not read the clock.
+    private var observationOrigin: C.Instant?
+    private var lastScheduledHeartbeatAt: C.Instant?
+    private var pendingHeartbeatSince: C.Instant?
+    private var lastHeartbeatACKAt: C.Instant?
+    private var closeStartedAt: C.Instant?
+    private var closeJoinedAt: C.Instant?
+    private var closeGeneration: UInt64?
+    private var retriesUsed = 0
+    private var renewalJoiners = 0
     /// Optional bounded same-generation certificate; absent under the compatible total-run default.
     private var recoveryHealth: GatewayRecoveryHealth<C.Instant>?
     private struct QueuedEvent: Sendable {
@@ -344,6 +385,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         guard !running, state.phase == .disconnected else { throw GatewayFailure.alreadyRunning }
         try Task.checkCancellation()
         running = true
+        observationOrigin = clock.now
         let interval = intervals?.begin(.gatewaySession, stage: .operation)
         sessionContext = interval?.context
         defer { sessionContext = nil }
@@ -420,7 +462,10 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         DiscordLog.makeLogger("gateway.session").debug("Gateway shard stop requested", metadata: ["dk.event": "gateway.shard.stop_requested"])
         let neverStarted = !running && state.phase == .disconnected
         retire(generation: generation, at: clock.now, draining: true)
-        await closingConnection?.value
+        if let closingConnection {
+            await closingConnection.value
+            recordCloseJoin()
+        }
         if neverStarted { _ = try? state.apply(.closed) }
     }
 
@@ -428,17 +473,59 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// Readiness age is sampled from the injected clock only after a confirmed auth write.
     /// - Returns: Current lifecycle/generation/sequence, readiness age and bounded event accounting.
     public func snapshot() -> GatewayShardSnapshot {
+        let now = clock.now
         let awaitingReadyFor: Duration?
         if (state.phase == .identifying || state.phase == .resuming),
            retiredGeneration != generation, let awaitingReadySince {
-            awaitingReadyFor = max(.zero, awaitingReadySince.duration(to: clock.now))
+            awaitingReadyFor = max(.zero, awaitingReadySince.duration(to: now))
         } else { awaitingReadyFor = nil }
-        return GatewayShardSnapshot(phase: state.phase, socketGeneration: generation, sequence: sequence,
+        let renewalStage: GatewayRenewalStage = uncertainRenewalFailure != nil ? .uncertain
+            : renewalJoiners > 0 ? .joining : renewal != nil ? .renewing : .idle
+        let retirementReason: GatewayRetirementReason? = switch retirementOrigin {
+        case .some(.stop): .stop
+        case .some(.cancellation): .cancellation
+        case .some(.failure): .failure
+        case nil: nil
+        }
+        return GatewayShardSnapshot(observedAt: observationOrigin.flatMap { validElapsed(from: $0, to: now) },
+            phase: state.phase, socketGeneration: generation, sequence: sequence,
             hasResumableSession: sessionID != nil && sequence != nil && resumeURL != nil,
             awaitingReadyFor: awaitingReadyFor, bufferedEvents: events.count, bufferedBytes: bufferedBytes,
             pendingRequests: requests.pending.count, reservedRequestKeys: requests.reservedRequestKeys,
             submittedRequestKeys: requests.submittedRequestKeys, retiredRequestKeys: requests.retiredRequestKeys,
-            poisonedRequestScopes: requests.poisonedRequestScopes, applicationWrites: applicationWrites)
+            poisonedRequestScopes: requests.poisonedRequestScopes, applicationWrites: applicationWrites,
+            lastScheduledHeartbeatAge: lastScheduledHeartbeatAt.flatMap { validElapsed(from: $0, to: now) },
+            pendingHeartbeatACKAge: pendingHeartbeatSince.flatMap { validElapsed(from: $0, to: now) },
+            lastHeartbeatACKAge: lastHeartbeatACKAt.flatMap { validElapsed(from: $0, to: now) },
+            renewalStage: renewalStage, retirementReason: retirementReason,
+            reconnectCreditsRemaining: running ? max(0, configuration.maximumReconnectAttempts - retriesUsed) : 0,
+            closeGeneration: closeGeneration,
+            closeStartedAt: closeStartedAt.flatMap { start in
+                observationOrigin.flatMap { validElapsed(from: $0, to: start) }
+            },
+            closeJoinedAt: closeJoinedAt.flatMap { joined in
+                observationOrigin.flatMap { validElapsed(from: $0, to: joined) }
+            },
+            lastCloseJoinDuration: closeStartedAt.flatMap { start in
+                closeJoinedAt.flatMap { validElapsed(from: start, to: $0) }
+            })
+    }
+
+    /// Rejects clock regression rather than inventing a zero-duration age or close.
+    /// - Parameters:
+    ///   - start: Earlier owner event in the injected clock domain.
+    ///   - end: Current sample or observed join in the same domain.
+    /// - Returns: Nonnegative elapsed time, or nil when the clock moved backward.
+    private func validElapsed(from start: C.Instant, to end: C.Instant) -> Duration? {
+        let elapsed = start.duration(to: end)
+        return elapsed >= .zero ? elapsed : nil
+    }
+
+    /// Records only the first observed completion of the current close owner.
+    /// Repeated Stop callers may join the same task without extending its reported duration.
+    private func recordCloseJoin() {
+        guard closeStartedAt != nil, closeJoinedAt == nil else { return }
+        closeJoinedAt = clock.now
     }
 
     /// Checks that an offered interaction still belongs to a live ready socket generation.
@@ -653,6 +740,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             generation += 1
             retiredGeneration = nil
             awaitingReadySince = nil
+            lastScheduledHeartbeatAt = nil
+            pendingHeartbeatSince = nil
+            lastHeartbeatACKAt = nil
             retirementOrigin = nil
             DiscordLog.makeLogger("gateway.session").debug("Gateway connection attempt started", metadata: ["dk.event": "gateway.connection.started"])
             requests.reset(); sentAt.removeAll(); presenceSentAt.removeAll()
@@ -678,7 +768,10 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                 let healthySession = recoveryHealth?.permitsReset(at: clock.now) ?? false
                 let socket = connection
                 let code = await (socket as? any WebSocketSessionConnection)?.peerCloseCode()
-                await closingConnection?.value
+                if let closingConnection {
+                    await closingConnection.value
+                    recordCloseJoin()
+                }
                 closingConnection = nil
                 // A failed dial has no socket to invalidate a previously validated Resume session.
                 // An established generic socket still requires a fresh Identify after ordinary close.
@@ -705,7 +798,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                     return
                 }
                 try Task.checkCancellation()
-                if healthySession { retries = 0 }
+                if healthySession { retries = 0; retriesUsed = 0 }
                 guard retries < configuration.maximumReconnectAttempts else { throw GatewayFailure.retryLimitExceeded }
                 if reconnectInterval == nil {
                     reconnectInterval = intervals?.begin(.gatewaySession, stage: .reconnect, parent: sessionContext)
@@ -716,6 +809,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                     cap *= 2
                 }
                 retries += 1
+                retriesUsed = retries
                 DiscordLog.makeLogger("gateway.session").warning("Gateway connection retry scheduled", metadata: ["dk.event": "gateway.connection.retry", "dk.attempt": .stringConvertible(retries)])
                 try await waitForRetryOrStop(cap * jitter())
             }
@@ -916,6 +1010,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         case 11:
             recoveryHealth?.acknowledgeHeartbeat()
             heartbeatPending = false
+            pendingHeartbeatSince = nil
+            lastHeartbeatACKAt = clock.now
             heartbeatInterval?.end(); heartbeatInterval = nil
             DiscordLog.makeLogger("gateway.heartbeat").trace("Gateway heartbeat acknowledged", metadata: ["dk.event": "gateway.heartbeat.acknowledged"])
         case 10: throw GatewayFailure.invalidPayload
@@ -996,9 +1092,13 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             requests.reset()
             wakeRenewalWaiters()
             heartbeatPending = false
+            pendingHeartbeatSince = nil
             heartbeatInterval?.end(draining ? .cancelled : .failed)
             heartbeatInterval = nil
             if let socket = connection {
+                closeGeneration = active
+                closeStartedAt = instant
+                closeJoinedAt = nil
                 closingConnection = Task {
                     if draining { await socket.close() }
                     else if let session = socket as? any WebSocketSessionConnection {
@@ -1106,8 +1206,13 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         }
         // Start only at adapter-confirmed write completion. An ACK already received before
         // confirmation has no honest measurable confirmation-to-ACK interval.
-        if observeHeartbeat, heartbeatPending {
-            heartbeatInterval = intervals?.begin(.gatewaySession, stage: .heartbeatACK, parent: sessionContext)
+        if observeHeartbeat, running, generation == active, retiredGeneration != active {
+            let confirmedAt = clock.now
+            lastScheduledHeartbeatAt = confirmedAt
+            if heartbeatPending {
+                pendingHeartbeatSince = confirmedAt
+                heartbeatInterval = intervals?.begin(.gatewaySession, stage: .heartbeatACK, parent: sessionContext)
+            }
         }
         try await fence(active)
         DiscordLog.makeLogger("gateway.protocol").trace("Gateway outbound frame submitted", metadata: ["dk.event": "gateway.frame.sent", "dk.opcode": .stringConvertible(opcode), "dk.bytes": .stringConvertible(bytes.count)])
@@ -1244,7 +1349,9 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     /// - Parameter pending: Run-owned result indexed by its old ticket.
     /// - Returns: Original bounded authority failure, or nil for a validated live replacement.
     private func settle(_ pending: LeaseRenewal) async -> (any Error)? {
+        renewalJoiners += 1
         let result = await pending.task.value
+        renewalJoiners -= 1
         guard let current = renewal, matches(current, ticket: pending.old) else {
             return terminalOwnershipFailure
         }
@@ -1452,8 +1559,17 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         eventSignal.continuation.finish()
         requests.reset()
         let socket = connection; connection = nil
-        if let closingConnection { await closingConnection.value }
-        else { await socket?.close() }
+        if let closingConnection {
+            await closingConnection.value
+            recordCloseJoin()
+        }
+        else if let socket {
+            closeGeneration = generation
+            closeStartedAt = clock.now
+            closeJoinedAt = nil
+            await socket.close()
+            recordCloseJoin()
+        }
         closingConnection = nil
         // An externally committed replacement can return after Stop or expiry.
         // Join the run-owned operation before choosing the one ticket to release.
@@ -1477,6 +1593,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         heartbeatInterval?.end(.cancelled); heartbeatInterval = nil
         reconnectInterval?.end(interruptedOutcome); reconnectInterval = nil
         events.removeAll(); bufferedBytes = 0; heartbeatPending = false; recoveryHealth = nil
+        pendingHeartbeatSince = nil
         awaitingReadySince = nil; clearSession()
         terminalOwnershipFailure = nil
         if state.phase == .draining { _ = try? state.apply(.closed) }

@@ -31,6 +31,9 @@ struct GatewayRuntimeTests {
         try await ingested.wait()
         let snapshot = await fixture.shard.snapshot()
         #expect(snapshot.phase == .ready && snapshot.sequence == 2 && snapshot.hasResumableSession)
+        #expect(snapshot.observedAt != nil)
+        #expect(snapshot.renewalStage == .idle && snapshot.retirementReason == nil)
+        #expect(snapshot.pendingHeartbeatACKAge == nil && snapshot.closeStartedAt == nil)
         #expect(snapshot.bufferedEvents == 3 && snapshot.bufferedBytes > 0)
         #expect(await fixture.shard.drainEvents(maximum: 0).isEmpty)
         let events = await fixture.shard.drainEvents()
@@ -50,6 +53,11 @@ struct GatewayRuntimeTests {
         #expect(fixture.clock.pendingSleepCount == 0)
         #expect(await socket.closed)
         #expect(await fixture.shard.snapshot().phase == .stopped)
+        let stopped = await fixture.shard.snapshot()
+        #expect(stopped.retirementReason == .stop)
+        #expect(stopped.closeStartedAt != nil && stopped.closeJoinedAt != nil)
+        #expect(stopped.closeGeneration == stopped.socketGeneration)
+        #expect(stopped.lastCloseJoinDuration != nil && stopped.reconnectCreditsRemaining == 0)
     }
 
     /// Verifies a reconnect resumes from the last dispatch, uses its URL, and never spends a second Identify.
@@ -73,6 +81,9 @@ struct GatewayRuntimeTests {
         // Zero injected retry jitter reconnects immediately; no virtual advance is needed.
         try await ingested.wait()
         #expect(await first.reconnectCloseCount == 1)
+        let resumedState = await fixture.shard.snapshot()
+        #expect(resumedState.socketGeneration == 2 && resumedState.closeGeneration == 1)
+        #expect(resumedState.lastHeartbeatACKAge == .zero)
         let resume = try #require(await second.sent.first { $0.opcode == 6 })
         guard case .object(let data) = resume.data else { Issue.record("Resume object required"); return }
         #expect(data["session_id"] == .string("session"))
@@ -364,10 +375,14 @@ struct GatewayRuntimeTests {
         let fixture = try makeRuntime(sockets: [socket], retries: 0, onSleep: { sleepScheduled.open() }, jitter: 0)
         let task = Task { try await fixture.shard.run() }
         try await heartbeatSent.wait()
+        let pending = try await waitForRuntimeSnapshot(fixture.shard) { $0.pendingHeartbeatACKAge != nil }
+        #expect(pending.lastScheduledHeartbeatAge == .zero && pending.pendingHeartbeatACKAge == .zero)
         // Wait for actor state after the send, then schedule the next beat from the same virtual now.
         while fixture.clock.pendingSleepCount < 2 { await Task.yield() }
         try fixture.clock.advance(by: .seconds(1))
         await #expect(throws: GatewayFailure.retryLimitExceeded) { try await task.value }
+        let retired = await fixture.shard.snapshot()
+        #expect(retired.retirementReason == .failure && retired.pendingHeartbeatACKAge == nil)
         #expect(await socket.sent.filter { $0.opcode == 1 }.count == 1)
         #expect(await socket.reconnectCloseCount == 1)
         #expect(await fixture.leases.retainedLeaseCount() == 0)

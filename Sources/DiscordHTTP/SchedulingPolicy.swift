@@ -166,6 +166,10 @@ public enum RateLimitFailure: Error, Sendable, Equatable {
 
 /// Bounded, credential-free counters suitable for tests and aggregate diagnostics.
 public struct SchedulingSnapshot: Sendable, Equatable {
+    /// Coordinator-clock offset since its first sample, nil for an unclocked store or regression.
+    public internal(set) var observedAt: Duration? = nil
+    /// Saturating coordinator-local sample order, nil for a store without that owner.
+    public internal(set) var sampleSequence: UInt64? = nil
     public let queuedCount: Int
     public let queuedBytes: Int
     public let activeCount: Int
@@ -178,6 +182,29 @@ public struct SchedulingSnapshot: Sendable, Equatable {
     public internal(set) var orderedBytes = 0
     /// Rate waiters currently suspended until a future authority retry or earlier queue deadline.
     public internal(set) var parkedAttemptCount = 0
+    /// Largest current partition charge, including credits promised to live owners; nil for stores
+    /// that do not expose their partition layout. This is a sample, not a lifetime high-water mark.
+    public internal(set) var maximumPartitionOccupancy: Int? = nil
+    /// Materialized budget rows with a confirmed quota observation; nil for opaque stores.
+    public internal(set) var learnedRows: Int? = nil
+    /// Materialized budget and alias row candidates currently eligible for pressure retirement.
+    /// This is not net free capacity: retiring an alias can replace it with a retained hint.
+    /// Hints themselves are excluded because losing one changes rediscovery behavior.
+    public internal(set) var reclaimableRows: Int? = nil
+    /// Materialized rows named by an outstanding claim, counted once per unique key.
+    public internal(set) var pinnedRows: Int? = nil
+    /// Whether the latest response passed to `complete` supplied a rate header, without values.
+    /// Nil means no response has reached completion admission on this coordinator.
+    public internal(set) var rateHeadersPresent: Bool? = nil
+    /// Age of the oldest locally active grant in the coordinator's injected clock domain.
+    public internal(set) var oldestGrantAge: Duration? = nil
+    /// Local invalid-request, expired-before-queue and bounded-queue refusals, saturated.
+    public internal(set) var preflightDenials: UInt64 = 0
+    /// Whether this coordinator has lost rate authority and refuses new admissions.
+    /// A normal explicit close is reported separately by `closed`.
+    public internal(set) var authorityUnavailable = false
+    /// Whether the caller explicitly closed this coordinator to new work.
+    public internal(set) var closed = false
 
     /// Captures current aggregate resource ownership without identity labels.
     /// - Parameters:

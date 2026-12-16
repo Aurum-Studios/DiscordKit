@@ -44,6 +44,30 @@ private final class IntervalFixture: @unchecked Sendable {
     }
 }
 
+/// One retained endpoint and a saturating count of all later observations.
+private final class BoundedIntervalSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var retained = 0
+    private var dropped: UInt64 = 0
+
+    /// Counts one endpoint without retaining it after the fixed slot fills.
+    /// - Parameter event: Content-free interval endpoint, intentionally not stored.
+    func record(_ event: DiscordIntervalEvent) {
+        lock.withLock {
+            if retained == 0 { retained = 1 }
+            else if dropped < UInt64.max { dropped += 1 }
+        }
+    }
+
+    /// Reads actual sink loss without reentering an observed owner.
+    /// - Returns: Saturating number of endpoints this sink refused.
+    func loss() -> UInt64? { lock.withLock { dropped } }
+
+    /// Reads the exact retained endpoint count for this finite fixture.
+    /// - Returns: Zero before emission and one afterward.
+    func count() -> Int { lock.withLock { retained } }
+}
+
 /// Proves fixed-size propagation works at an actual actor boundary with explicit numeric context.
 private actor IntervalActor {
     /// Emits and ends an owner interval in the caller's task-local context.
@@ -59,6 +83,19 @@ private actor IntervalActor {
 /// Deterministic endpoints, concurrency, clock validity and callback-cost contracts.
 @Suite("Detailed interval model", .timeLimit(.minutes(1)))
 struct DiscordIntervalTimingTests {
+    /// A full explicitly injected sink reports real loss, while the legacy observer reports unknown.
+    @Test func boundedSinkLossIsOptionalAndCounted() {
+        let fixture = IntervalFixture(), sink = BoundedIntervalSink()
+        #expect(fixture.timing().droppedObservations == nil)
+        let timing = DiscordIntervalTiming(clockDomain: 71, sink: sink.record,
+            now: fixture.now, droppedObservations: sink.loss)
+        #expect(timing.droppedObservations == 0)
+        let interval = timing.begin(.rest, stage: .operation)
+        #expect(sink.count() == 1 && timing.droppedObservations == 0)
+        interval.end()
+        #expect(sink.count() == 1 && timing.droppedObservations == 1)
+    }
+
     /// Configuration/nil hooks do no clock work; ending repeatedly cannot overwrite the first outcome.
     @Test func disabledAndOnceOnly() {
         let fixture = IntervalFixture(), timing = fixture.timing()

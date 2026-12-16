@@ -160,6 +160,13 @@ struct LeaseReceiptControlTests {
             try clock.advance(by: .seconds(30))
             if afterCommit { try await leases.committed.wait() }
             else { try await leases.renewEntered.wait() }
+            let joinDeadline = ContinuousClock.now.advanced(by: .seconds(10))
+            var stage = await shard.snapshot().renewalStage
+            while stage != .joining && ContinuousClock.now < joinDeadline {
+                await Task.yield()
+                stage = await shard.snapshot().renewalStage
+            }
+            #expect(stage == .joining)
             await shard.stop()
             #expect(await shard.snapshot().phase != .ready)
             #expect(await backing.retainedLeaseCount() == 1)

@@ -58,6 +58,12 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     private var orderedBytes = 0
     private var orderedOperations: [UUID: RateLimitRequest] = [:]
     private var active: [UUID: RateLimitReservation<C.Instant>] = [:]
+    /// Same bounded keys as `active`; the clock stamp measures local grant ownership only.
+    private var activeGrantStarted: [UUID: C.Instant] = [:]
+    private var preflightDenials: UInt64 = 0
+    private var lastRateHeadersPresent: Bool?
+    private var samplingOrigin: C.Instant?
+    private var samplingSequence: UInt64 = 0
     /// Active owners stay in their FIFO partitions while the authority is suspended.
     private var finalizing: Set<UUID> = []
     private var admitting: Set<QueuePartition> = []
@@ -116,11 +122,17 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
                         interactionExpiresAt: C.Instant?, ordered: Bool) async throws -> RateLimitReservation<C.Instant> {
         try Task.checkCancellation()
         try ensureOpen()
-        guard request.queuedBytes >= 0 else { throw RateLimitFailure.invalidRequest }
+        guard request.queuedBytes >= 0 else {
+            countPreflightDenial()
+            throw RateLimitFailure.invalidRequest
+        }
         let now = clock.now
         let limit = now.advanced(by: policy.maximumQueueAge)
         let effectiveDeadline = min(deadline ?? limit, interactionExpiresAt ?? limit, limit)
-        guard effectiveDeadline > now else { throw RateLimitFailure.deadlineExceeded }
+        guard effectiveDeadline > now else {
+            countPreflightDenial()
+            throw RateLimitFailure.deadlineExceeded
+        }
         let waiter = Waiter(request: request, deadline: effectiveDeadline, ordered: ordered, blockedUntil: now)
         try validateQueueCapacity(request, ordered: ordered)
         let id = UUID()
@@ -174,6 +186,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
                                     ? RateLimitFailure.reservationExpired : RateLimitFailure.deadlineExceeded
                             }
                             active[reservation.id] = reservation
+                            activeGrantStarted[reservation.id] = returned
                             admitting.remove(partition)
                             notifyEligibleWaiters()
                             DiscordLog.makeLogger("http.ratelimit").trace("REST admission granted", metadata: ["dk.event": "http.admission.granted"])
@@ -226,11 +239,17 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
                                               operation: @Sendable () async throws -> Value) async throws -> Value {
         try Task.checkCancellation()
         try ensureOpen()
-        guard request.queuedBytes >= 0 else { throw RateLimitFailure.invalidRequest }
+        guard request.queuedBytes >= 0 else {
+            countPreflightDenial()
+            throw RateLimitFailure.invalidRequest
+        }
         let now = clock.now
         let effectiveDeadline = min(deadline ?? now.advanced(by: policy.maximumQueueAge),
                                     now.advanced(by: policy.maximumQueueAge))
-        guard effectiveDeadline > now else { throw RateLimitFailure.deadlineExceeded }
+        guard effectiveDeadline > now else {
+            countPreflightDenial()
+            throw RateLimitFailure.deadlineExceeded
+        }
         try validateQueueCapacity(request)
         let id = UUID()
         DiscordLog.makeLogger("http.ordering").trace("REST ordered operation queued", metadata: ["dk.event": "http.ordering.queued", "dk.queued": .stringConvertible(orderingWaiters.count + 1)])
@@ -287,8 +306,13 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         defer {
             finalizing.remove(reservation.id)
             active.removeValue(forKey: reservation.id)
+            activeGrantStarted.removeValue(forKey: reservation.id)
             recheckRelatedWaiters(after: reservation.request)
             notifyEligibleWaiters()
+        }
+        lastRateHeadersPresent = headers.contains { header in
+            let name = header.name.lowercased()
+            return name.hasPrefix("x-ratelimit-") || name == "retry-after"
         }
         let now = clock.now
         do {
@@ -318,6 +342,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         defer {
             finalizing.remove(reservation.id)
             active.removeValue(forKey: reservation.id)
+            activeGrantStarted.removeValue(forKey: reservation.id)
             recheckRelatedWaiters(after: reservation.request)
             notifyEligibleWaiters()
         }
@@ -357,14 +382,38 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
     /// Captures queue bytes/count and authority-wide active/metadata ownership.
     /// - Returns: Aggregate counters with no unbounded diagnostic label cardinality.
     public func snapshot() async -> SchedulingSnapshot {
-        let authority = await store.snapshot()
+        let now = clock.now
+        if samplingOrigin == nil { samplingOrigin = now }
+        if samplingSequence < UInt64.max { samplingSequence += 1 }
+        let sampleSequence = samplingSequence
+        let sampleAt = samplingOrigin.flatMap { origin -> Duration? in
+            let elapsed = origin.duration(to: now)
+            return elapsed >= .zero ? elapsed : nil
+        }
+        let authority: SchedulingSnapshot
+        if let local = store as? InProcessRateLimitStore<C.Instant> {
+            authority = await local.detailedSnapshot(at: now)
+        } else {
+            authority = await store.snapshot()
+        }
         var result = SchedulingSnapshot(queuedCount: waiters.count + orderingWaiters.count, queuedBytes: queuedBytes,
                                   activeCount: authority.activeCount, metadataCount: authority.metadataCount,
                                   orderedOperationsCount: orderedOperations.count)
         result.reservedMetadataCount = authority.reservedMetadataCount
+        result.observedAt = sampleAt
+        result.sampleSequence = sampleSequence
         result.orderedBytes = orderedBytes
-        let now = clock.now
         result.parkedAttemptCount = waiters.values.count { $0.continuation != nil && $0.blockedUntil > now }
+        result.maximumPartitionOccupancy = authority.maximumPartitionOccupancy
+        result.learnedRows = authority.learnedRows
+        result.reclaimableRows = authority.reclaimableRows
+        result.pinnedRows = authority.pinnedRows
+        result.rateHeadersPresent = lastRateHeadersPresent
+        let grantAges = activeGrantStarted.values.map { $0.duration(to: now) }
+        result.oldestGrantAge = grantAges.allSatisfy { $0 >= .zero } ? grantAges.max() : nil
+        result.preflightDenials = preflightDenials
+        result.authorityUnavailable = unavailable
+        result.closed = closed
         return result
     }
 
@@ -419,6 +468,7 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
               sameIdentity.count < policy.maximumQueuedRequestsPerIdentity,
               charge <= policy.maximumQueuedBytes - queuedBytes,
               charge <= policy.maximumQueuedBytesPerIdentity - identityBytes else {
+            countPreflightDenial()
             DiscordLog.makeLogger("http.ratelimit").debug("REST admission queue exhausted", metadata: ["dk.event": "http.admission.overloaded", "dk.queued": .stringConvertible(all.count)])
             throw RateLimitFailure.queueFull
         }
@@ -628,5 +678,10 @@ public actor RateLimitCoordinator<C: Clock> where C.Duration == Duration {
         }
         unavailable = true
         notifyEligibleWaiters()
+    }
+
+    /// Saturates the local refusal count without changing the existing admission outcome.
+    private func countPreflightDenial() {
+        if preflightDenials < UInt64.max { preflightDenials += 1 }
     }
 }
