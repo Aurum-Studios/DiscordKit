@@ -211,6 +211,24 @@ throughput, latency, CPU and RSS against the versioned baseline on matching
 hardware; investigate a regression greater than 10% reproduced in three runs
 before accepting it or explicitly revising the documented budget.
 
+The LOCAL-2 reliability profile adds a separate finite callback-progress gate.
+Its offline component fixtures exercise a real client/shard/lease, trusted
+BotDSL routing and typed REST through scripted peers: four rate-header shapes,
+bot-major and continuation churn, alias migration, hot-partition pressure,
+mixed shards, two complete virtual-week controls and eight distinct faults.
+The qualifying rounds-mode report must reconcile 40,961 eligible operations
+in each of ten arms, measured physical sends and terminal outcomes, daily
+progress, first recovery and final per-shard probes, per-class bounded latency,
+resource checkpoints and zero joined owners. Checkpoints count the global
+ten-arm eligible population; week and fault work have separate denominators.
+The report records unavailable OS measurements explicitly. Its validator
+rejects unmeasured RSS plateau evidence for a full rounds run.
+
+The full 40,961-round run and its source/executable-bound report are pending.
+The later uninterrupted seven-day Linux consumer adoption run needs separate
+wall-clock and external host evidence; a virtual week or local component
+selector does not qualify that adoption gate.
+
 Expose request/cache/coalescing/bulk counts, admission delay, retries, invalid
 responses, queue saturation, event lag, heartbeat delay, startup-budget use and
 ownership loss through consumer-configured diagnostics. Keep default metric

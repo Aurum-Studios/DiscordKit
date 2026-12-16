@@ -33,6 +33,51 @@ use finite offline scripts with no sockets or credentials. Cache and soak scenar
 exercise fixed-size cache and broadcast recovery workloads locally on macOS 15 or newer.
 The executable sends SwiftLog diagnostics to stderr and writes one JSON report to stdout.
 
+## LOCAL-2 reliability qualification
+
+The `--scenario reliability` parser accepts one positive `--rounds` value (at
+most 1,000,000) or one `--duration-seconds` value (at most 604,800).
+The two limits are mutually exclusive; this profile rejects transport profiles,
+burst and diagnostic overrides. Its optional `--report-path` must be nonempty
+and at most 1,024 UTF-8 bytes. Put the report outside the source checkout so
+the source identity can remain clean. The existing cache `soak` duration cap is
+still 3,600 seconds.
+
+The required, still pending local rounds-mode qualification command is:
+
+```sh
+swift run --package-path Tools/DiscordKitLoadTests --force-resolved-versions \
+  --jobs 2 -c release DiscordKitLoadTests --scenario reliability --rounds 40961
+```
+
+The finite component fixtures use a real client, Gateway shard and lease,
+trusted BotDSL route, responder and typed REST calls with bounded scripted peers.
+Separate tests cover four callback header shapes, repeated and distinct bot
+majors, initial/edit/follow-up effects, bucket alias migration, one hot rate
+partition and two physical shards. They also cover a header-free and learned
+virtual-week pair (5,040 callbacks and 20,160 observed heartbeat/ACK pairs each)
+and eight independently reconciled fault/recovery rows. Scripted peers perform
+no live Discord qualification.
+
+The schema-1 report validator requires every named arm and fault row, exact
+eligible and terminal counts, observed physical peer sends, bounded latency
+histograms by effect class, first and last progress, recovery probes, a complete
+week pair, joined zero-owner gauges and periodic checkpoints across the ten-arm
+eligible population. It rejects an exit-zero report with missing work. Reports
+are bounded to 1 MiB and 121 checkpoints; failed or cancelled runs retain
+structurally bounded partial evidence and exit nonzero. A qualifying report
+must carry independently captured source commit/tree, lockfile, executable,
+compiler and OS identities.
+
+P99 is unavailable below 10,000 observations per class under the histogram
+policy. Unsupported descriptor or thread measurements remain explicit
+`unavailable` entries rather than measured plateaus.
+
+**Qualification status:** the component selectors have passed locally, but
+the top-level runner, including continuous-duration execution, is still being
+assembled. No 40,961-round complete report, resource-plateau receipt or
+release qualification has been accepted. The continuous seven-day Linux
+adoption run is a separate pending gate.
 
 ## Shared timing sidecars
 
