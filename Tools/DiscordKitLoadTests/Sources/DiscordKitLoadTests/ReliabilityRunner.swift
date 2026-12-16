@@ -66,6 +66,14 @@ struct ReliabilityRateCloseProbeResult: Sendable, Equatable {
     let afterClose: Int
 }
 
+/// Same-token initial owner observed by a distinct continuation queue.
+struct ReliabilitySharedRateProbeResult: Sendable, Equatable {
+    let queuedWhileHeld: Bool
+    let physicalEditsBeforeRelease: Int
+    let physicalEditsAfterRelease: Int
+    let ownersAfterClose: Int
+}
+
 /// Test-only recovery fault controls; ordinary qualification always selects normal release.
 enum ReliabilityRecoveryControl: Equatable, Sendable {
     case normal, withholdRelease, sendEarly, neverPark
@@ -475,9 +483,10 @@ struct ReliabilityRunner: Sendable {
         let hasContinuation = id == .continuation
         let classes: [ReliabilityLatencyClass] = hasBotEffect ? [.initial, .botRest]
             : hasContinuation ? [.initial, .originalEdit, .followup] : [.initial]
+        let callbackPolicy = try SchedulingPolicy(reservedInitialRequests: 2)
         let selectedPolicy = id == .hotPartition
             ? SchedulingPolicy(maximumMetadata: ReliabilityPolicy.hotPartitionMetadata)
-            : SchedulingPolicy()
+            : callbackPolicy
         let clock = ReliabilityClock(), peer = ReliabilityHTTPPeer(arm: id,
             shards: mixedShards ? 2 : 1,
             strictWorkload: recoveryControl != .sendEarly)
@@ -485,8 +494,18 @@ struct ReliabilityRunner: Sendable {
         let socket = ReliabilitySocket(heartbeatMilliseconds: weekProfile ? 30_000 : 3_600_000,
             autoACK: true, progress: progress)
         let sockets = mixedShards ? [socket, ReliabilitySocket(autoACK: true, progress: progress)] : [socket]
-        let rate = RateLimitCoordinator(clock: clock, policy: selectedPolicy)
-        let initialRate = RateLimitCoordinator(clock: clock)
+        // Initial and continuation lanes keep independent FIFO owners over the same
+        // interaction-token rate authority. Only the selected hot bot-major arm owns
+        // a separate one-partition cap-eight store; callback tokens remain cap 4,096.
+        let callbackStore = InProcessRateLimitStore<ReliabilityClock.Instant>(policy: callbackPolicy)
+        let initialRate = RateLimitCoordinator(clock: clock, store: callbackStore,
+            policy: callbackPolicy)
+        let continuationRate = RateLimitCoordinator(clock: clock, store: callbackStore,
+            policy: callbackPolicy)
+        let botStore = id == .hotPartition
+            ? InProcessRateLimitStore<ReliabilityClock.Instant>(policy: selectedPolicy) : callbackStore
+        let rate = RateLimitCoordinator(clock: clock, store: botStore,
+            policy: selectedPolicy)
         let discoveryRate = RateLimitCoordinator(clock: clock)
         let token = try BotToken("reliability-local-only")
         let rest = RESTClient(credential: .bot(token), identity: .init(), transport: peer,
@@ -501,7 +520,7 @@ struct ReliabilityRunner: Sendable {
             }, continuationServices: { interaction in
                 ServiceContext(rest: RESTClient(credential: .interaction(interaction.token),
                     identity: Self.identity(for: interaction.id.rawValue), transport: peer,
-                    coordinator: rate, clock: clock))
+                    coordinator: continuationRate, clock: clock))
             })
         let budget = try ClientResourceBudget()
         let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: mixedShards ? 2 : 1)
@@ -653,13 +672,15 @@ struct ReliabilityRunner: Sendable {
                     let heldAdapter = await adapter.progressSnapshot()
                     let heldClient = await client.snapshot(), heldPublic = await hub.snapshot()
                     let heldInitial = await initialRate.snapshot(), heldBot = await rate.snapshot()
+                    let heldContinuation = await continuationRate.snapshot()
                     let heldDiscovery = await discoveryRate.snapshot()
                     peakQueue = max(peakQueue, heldClient.rawBufferedEvents,
                         heldClient.orderedBufferedEvents, heldAdapter.privateBufferedEvents,
                         heldAdapter.admission?.queued ?? 0,
                         heldAdapter.admission?.sharedWaiting ?? 0,
                         heldPublic.bufferedEvents, heldInitial.queuedCount,
-                        heldBot.queuedCount, heldDiscovery.queuedCount)
+                        heldBot.queuedCount, heldContinuation.queuedCount,
+                        heldDiscovery.queuedCount)
                     guard heldAdapter.activeHandlers > 0,
                           peakQueue <= ReliabilityPolicy.maximumQueue else {
                         throw LoadFailure.unexpectedResponse
@@ -705,9 +726,11 @@ struct ReliabilityRunner: Sendable {
                     (id == .hotPartition && ordinal.isMultiple(of: 3)) {
                     let state = await client.snapshot()
                     let scheduler = await initialRate.snapshot(), botScheduler = await rate.snapshot()
+                    let continuationScheduler = await continuationRate.snapshot()
                     let privateState = await adapter.progressSnapshot(), publicState = await hub.snapshot()
                     peakQueue = max(peakQueue, state.rawBufferedEvents,
                         state.orderedBufferedEvents, scheduler.queuedCount, botScheduler.queuedCount,
+                        continuationScheduler.queuedCount,
                         privateState.privateBufferedEvents, privateState.admission?.queued ?? 0,
                         privateState.admission?.sharedWaiting ?? 0, publicState.bufferedEvents)
                     for age in [state.oldestUnprojectedAge] +
@@ -729,7 +752,9 @@ struct ReliabilityRunner: Sendable {
                         selectedMetadata = partition
                     } else {
                         selectedMetadata = max(scheduler.metadataCount + scheduler.reservedMetadataCount,
-                            botScheduler.metadataCount + botScheduler.reservedMetadataCount)
+                            botScheduler.metadataCount + botScheduler.reservedMetadataCount,
+                            continuationScheduler.metadataCount +
+                                continuationScheduler.reservedMetadataCount)
                     }
                     peakMetadata = max(peakMetadata, selectedMetadata)
                     guard state.ready, state.shards.count == sockets.count,
@@ -752,6 +777,7 @@ struct ReliabilityRunner: Sendable {
             for socket in sockets { await socket.close() }
             _ = await owner.result
             await initialRate.close()
+            await continuationRate.close()
             await rate.close()
             await discoveryRate.close()
             throw error
@@ -759,12 +785,14 @@ struct ReliabilityRunner: Sendable {
         watchdog.cancel()
         await watchdog.value
         await initialRate.close()
+        await continuationRate.close()
         await rate.close()
         await discoveryRate.close()
         let values = await progress.snapshot(), sends = await peer.sendCounts()
         let final = await client.snapshot(), privateState = await adapter.progressSnapshot()
         let publicState = await hub.snapshot(), budgetState = await budget.snapshot()
         let scheduler = await initialRate.snapshot(), ordinary = await rate.snapshot()
+        let continuation = await continuationRate.snapshot()
         let discovery = await discoveryRate.snapshot()
         let retainedLeases = await leases.retainedLeaseCount()
         var openSockets = 0
@@ -778,7 +806,8 @@ struct ReliabilityRunner: Sendable {
         let ack = await acknowledgement.snapshot(), handler = await handlers.snapshot()
         let gate = await recoveryGate?.snapshot()
         let owners = Self.ownerResidue(client: final, adapter: privateState,
-            publicHub: publicState, budget: budgetState, rates: [scheduler, ordinary, discovery],
+            publicHub: publicState, budget: budgetState,
+            rates: [scheduler, continuation, ordinary, discovery],
             acknowledgement: ack, handlers: handler, leases: retainedLeases,
             sleepers: clock.pendingSleepCount, openSockets: openSockets,
             socketFrames: socketFrames, socketBytes: socketBytes)
@@ -813,8 +842,12 @@ struct ReliabilityRunner: Sendable {
             sent += counts.sent
             acknowledgements += counts.deliveredACKs
         }
-        let metadataRows = scheduler.metadataCount + ordinary.metadataCount + discovery.metadataCount
-        let queuedAfterStop = scheduler.queuedCount + ordinary.queuedCount + discovery.queuedCount
+        let sharedRows = max(scheduler.metadataCount, continuation.metadataCount,
+            id == .hotPartition ? 0 : ordinary.metadataCount)
+        let metadataRows = sharedRows + (id == .hotPartition ? ordinary.metadataCount : 0)
+            + discovery.metadataCount
+        let queuedAfterStop = scheduler.queuedCount + continuation.queuedCount
+            + ordinary.queuedCount + discovery.queuedCount
             + final.rawBufferedEvents + final.orderedBufferedEvents
             + privateState.privateBufferedEvents + publicState.bufferedEvents
         return (arm, sent - initialBeats, acknowledgements - initialACKs,
@@ -961,6 +994,62 @@ struct ReliabilityRunner: Sendable {
         await rate.close()
         return ReliabilityRateCloseProbeResult(beforeClose: before,
             afterClose: Self.rateResidue(await rate.snapshot()))
+    }
+
+    /// Proves a typed original edit cannot send through a separate continuation queue
+    /// while an initial-lane reservation owns the same opaque token identity's only
+    /// in-flight slot in their shared store. Globally exempt edits are not treated as
+    /// blocked by an unrelated global 429.
+    /// - Returns: Actual queued admission, peer sends and joined coordinator ownership.
+    /// - Throws: Missing shared ownership fence, early physical edit or failed handoff.
+    func probeSharedInteractionReservation() async throws -> ReliabilitySharedRateProbeResult {
+        let clock = ReliabilityClock()
+        let policy = SchedulingPolicy(maximumConcurrentRequests: 2,
+            maximumConcurrentRequestsPerIdentity: 1)
+        let store = InProcessRateLimitStore<ReliabilityClock.Instant>(policy: policy)
+        let initial = RateLimitCoordinator(clock: clock, store: store, policy: policy)
+        let continuation = RateLimitCoordinator(clock: clock, store: store, policy: policy)
+        let identity = Self.identity(for: 1)
+        let initialRequest = RateLimitRequest(identity: identity,
+            route: "POST /interactions/{interaction.id}/{interaction.token}/callback",
+            usesGlobalLimit: false)
+        let reservation = try await initial.acquire(initialRequest)
+        let token = try InteractionToken("reliability-1")
+        let peer = ReliabilityHTTPPeer()
+        let client = RESTClient(credential: .interaction(token), identity: identity,
+            transport: peer, coordinator: continuation, clock: clock,
+            retryPolicy: .init(maximumAttempts: 1))
+        let endpoint = try InteractionEndpoints.editOriginalResponse(
+            applicationID: .init(rawValue: 9), token: token,
+            request: InteractionMessageEdit(content: .value("recovered")))
+        let operation = Task { try await client.execute(endpoint) }
+        do {
+            try await Self.waitFor("shared token reservation", timeout: .seconds(1)) {
+                let sample = await continuation.snapshot(), sends = await peer.sendCounts()
+                return sample.queuedCount == 1 && sends.originalEdit == 0 &&
+                    clock.pendingSleepCount > 0
+            }
+            let before = await peer.sendCounts().originalEdit
+            try await initial.release(reservation, outcome: .notSent)
+            // The shared store's bounded capacity retry is clock-driven even after
+            // the owner releases; settle that already registered retry timer.
+            try clock.advance(by: .seconds(1))
+            _ = try await operation.value
+            let after = await peer.sendCounts().originalEdit
+            await initial.close()
+            await continuation.close()
+            return ReliabilitySharedRateProbeResult(queuedWhileHeld: true,
+                physicalEditsBeforeRelease: before, physicalEditsAfterRelease: after,
+                ownersAfterClose: Self.rateResidue(await initial.snapshot()) +
+                    Self.rateResidue(await continuation.snapshot()))
+        } catch {
+            operation.cancel()
+            _ = await operation.result
+            try? await initial.release(reservation, outcome: .notSent)
+            await initial.close()
+            await continuation.close()
+            throw error
+        }
     }
 
     /// Counts nonzero, independently observed rate ownership gauges after a coordinator joins.

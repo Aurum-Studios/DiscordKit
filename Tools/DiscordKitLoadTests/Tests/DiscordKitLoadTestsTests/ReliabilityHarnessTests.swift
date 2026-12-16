@@ -224,6 +224,16 @@ struct ReliabilityHarnessTests {
         #expect(result.afterClose == 0)
     }
 
+    /// A held initial slot queues the same-token typed edit until that owner releases it.
+    /// - Throws: A premature physical continuation send or missing post-release handoff.
+    @Test func sharedInitialReservationParksContinuation() async throws {
+        let result = try await ReliabilityRunner().probeSharedInteractionReservation()
+        #expect(result.queuedWhileHeld)
+        #expect(result.physicalEditsBeforeRelease == 0)
+        #expect(result.physicalEditsAfterRelease == 1)
+        #expect(result.ownersAfterClose == 0)
+    }
+
     /// Four real commands each follow four scheduled thirty-second heartbeat/ACK cycles.
     /// - Throws: Missing timer rearm, callback or joined owner in the small week path.
     @Test func fourCommandVirtualWeekControl() async throws {
