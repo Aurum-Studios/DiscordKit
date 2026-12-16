@@ -1060,7 +1060,15 @@ struct VoiceSessionTests {
 
     /// First observable outcome while an independently paced playback resumes.
     private enum PlaybackProgress: Sendable {
-        case sent, registeredSleep
+        case sent, registeredSleep, timedOut
+    }
+
+    /// A scripted playback never advanced to its required third physical send.
+    private enum PlaybackProgressFailure: Error {
+        /// Neither the next paced wait nor the send was observed within the finite real-time bound.
+        case stalledBeforePacingOrSend
+        /// All bounded virtual pacing gates were released without the third send.
+        case missingThirdSend
     }
 
     /// Advances only after a playback sleeper is registered, or returns if UDP already sent.
@@ -1069,7 +1077,8 @@ struct VoiceSessionTests {
     ///   - clock: Virtual clock whose short waits open after registration.
     ///   - startingSleepCount: First possible post-revocation readiness or pacing wait,
     ///     two for membership or three for socket Resume, within the five fixture gates.
-    /// - Throws: A test barrier or virtual-clock failure; every race child is canceled and joined.
+    /// - Throws: A test barrier, virtual-clock or bounded missing-send failure;
+    ///   every race child is canceled and joined.
     /// The caller observes the initial paced wait before entering this helper.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     private func advanceReauthorizedPlayback(_ udp: SessionTestDatagram, clock: SessionTestClock,
@@ -1078,12 +1087,23 @@ struct VoiceSessionTests {
             let progress = try await withThrowingTaskGroup(of: PlaybackProgress.self) { group in
                 group.addTask { try await udp.waitForSendCount(3); return .sent }
                 group.addTask { try await clock.waitForMediaSleep(sleepCount); return .registeredSleep }
+                group.addTask { try await Task.sleep(for: .seconds(2)); return .timedOut }
                 defer { group.cancelAll() }
                 return try await group.next()!
             }
-            if case .sent = progress { return }
-            try clock.base.advance(by: .milliseconds(20))
+            switch progress {
+            case .sent: return
+            case .registeredSleep: try clock.base.advance(by: .milliseconds(20))
+            case .timedOut: throw PlaybackProgressFailure.stalledBeforePacingOrSend
+            }
         }
+        let sent = try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask { try await udp.waitForSendCount(3); return true }
+            group.addTask { try await Task.sleep(for: .seconds(2)); return false }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
+        guard sent else { throw PlaybackProgressFailure.missingThirdSend }
     }
 
     /// Custom factories defer allocation until authenticated media composition and create one codec per pipeline.
@@ -2520,7 +2540,14 @@ struct VoiceSessionTests {
                                        try sessionServerFrame(9, .null)])
         let connector = SessionTestConnector([first, second]), clock = SessionTestClock()
         let sendInstants = Mutex<[Duration]>([])
-        let backend = SessionTestE2EE(tuple.identity)
+        let resumedAuthorizationEntered = TestBarrier()
+        let releaseResumedAuthorization = TestBarrier(onWaitScheduled: { resumedAuthorizationEntered.open() })
+        let backend = SessionTestE2EE(tuple.identity, beforeAuthorize: { count in
+            if socketLoss && count == 2 {
+                try? await releaseResumedAuthorization.wait()
+            }
+        })
+        defer { releaseResumedAuthorization.open() }
         let udp = SessionTestDatagram(discovery(), onAcceptedSend: { _ in
             sendInstants.withLock { $0.append(clock.now.offset) }
         })
@@ -2535,56 +2562,72 @@ struct VoiceSessionTests {
                                    samples: Array(repeating: 0.1, count: 1_920))
         for _ in 0..<2 { try await stream.write(buffer) }
         let playback = Task { try await owner.play(stream) }
-        // One frame was sent; the second owns the pending 20ms pacing wait.
-        try await clock.waitForMediaSleep(1)
-        #expect(await originalMedia.snapshot().sentPackets == 1)
-        if socketLoss {
-            await first.disconnect(code: 4015)
-            try await clock.retry.wait()
-            try clock.base.advance(by: .milliseconds(20))
-            // The invalidated frame was dropped and playback now waits for real reauthorization.
-            try await clock.waitForMediaSleep(2)
-            try clock.base.advance(by: .milliseconds(30))
-            try await second.waitForRead(3)
-            try await stream.write(buffer)
-            try await advanceReauthorizedPlayback(udp, clock: clock, startingSleepCount: 3)
-        } else {
-            await first.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("3")])])) )
-            try await first.waitForRead(5)
-            try await backend.waitForAuthorization(2)
-            try await waitForPhase(owner, .ready)
-            try await stream.write(buffer)
-            try clock.base.advance(by: .milliseconds(20))
-            try await advanceReauthorizedPlayback(udp, clock: clock, startingSleepCount: 2)
+        do {
+            // One frame was sent; the second owns the pending 20ms pacing wait.
+            try await clock.waitForMediaSleep(1)
+            #expect(await originalMedia.snapshot().sentPackets == 1)
+            if socketLoss {
+                await first.disconnect(code: 4015)
+                try await clock.retry.wait()
+                try clock.base.advance(by: .milliseconds(20))
+                // The invalidated frame was dropped and playback now waits for real reauthorization.
+                try await clock.waitForMediaSleep(2)
+                try clock.base.advance(by: .milliseconds(30))
+                try await second.waitForRead(3)
+                try await resumedAuthorizationEntered.wait()
+                #expect(await owner.snapshot().phase != .ready)
+                #expect((await udp.sentDatagrams()).count < 3)
+                #expect(!(await originalMedia.snapshot()).authorized)
+                releaseResumedAuthorization.open()
+                try await backend.waitForAuthorization(2)
+                try await waitForPhase(owner, .ready)
+                try await stream.write(buffer)
+                try await advanceReauthorizedPlayback(udp, clock: clock, startingSleepCount: 3)
+            } else {
+                await first.enqueue(try sessionServerFrame(11, .object(["user_ids": .array([.string("3")])])) )
+                try await first.waitForRead(5)
+                try await backend.waitForAuthorization(2)
+                try await waitForPhase(owner, .ready)
+                try await stream.write(buffer)
+                try clock.base.advance(by: .milliseconds(20))
+                try await advanceReauthorizedPlayback(udp, clock: clock, startingSleepCount: 2)
+            }
+            let currentMedia = try #require(await owner.mediaPipeline())
+            #expect(currentMedia === originalMedia)
+            #expect(await owner.snapshot().phase == .ready)
+            #expect(await owner.snapshot().reconnectAttempts == (socketLoss ? 1 : 0))
+            #expect(await originalMedia.snapshot().sentPackets == 2)
+            let sent = await udp.sentDatagrams()
+            try #require(sent.count == 3)
+            let firstPacket = try RTPPacket(bytes: sent[1].bytes), nextPacket = try RTPPacket(bytes: sent[2].bytes)
+            #expect(firstPacket.sequence == 0 && nextPacket.sequence == 1)
+            #expect(firstPacket.timestamp == 0)
+            let instants = sendInstants.withLock { $0 }
+            try #require(instants.count == 3)
+            let elapsed = instants[2] - instants[1]
+            let components = elapsed.components
+            let elapsedMilliseconds = components.seconds * 1_000 + components.attoseconds / 1_000_000_000_000_000
+            #expect(elapsed == .milliseconds(elapsedMilliseconds))
+            #expect((20...110).contains(elapsedMilliseconds))
+            #expect(nextPacket.timestamp == UInt32((elapsedMilliseconds * 48 / 120) * 120))
+            #expect(sent[1].bytes.suffix(4) == Data([0, 0, 0, 0]))
+            #expect(sent[2].bytes.suffix(4) == Data([0, 0, 0, 1]))
+            #expect(await udp.lifecycle().cancelledReads == 0)
+            if socketLoss { #expect(await second.recorded().0.first?.opcode == 7) }
+            await owner.stop()
+            await #expect(throws: CancellationError.self) { try await playback.value }
+            try await run.value
+            #expect(await backend.recorded().0)
+            #expect(await udp.lifecycle().closed)
+            #expect(clock.base.pendingSleepCount == 0)
+        } catch {
+            releaseResumedAuthorization.open()
+            playback.cancel()
+            await owner.stop()
+            _ = await playback.result
+            _ = await run.result
+            throw error
         }
-        try await udp.waitForSendCount(3)
-        let currentMedia = try #require(await owner.mediaPipeline())
-        #expect(currentMedia === originalMedia)
-        #expect(await owner.snapshot().phase == .ready)
-        #expect(await owner.snapshot().reconnectAttempts == (socketLoss ? 1 : 0))
-        #expect(await originalMedia.snapshot().sentPackets == 2)
-        let sent = await udp.sentDatagrams()
-        let firstPacket = try RTPPacket(bytes: sent[1].bytes), nextPacket = try RTPPacket(bytes: sent[2].bytes)
-        #expect(firstPacket.sequence == 0 && nextPacket.sequence == 1)
-        #expect(firstPacket.timestamp == 0)
-        let instants = sendInstants.withLock { $0 }
-        try #require(instants.count == 3)
-        let elapsed = instants[2] - instants[1]
-        let components = elapsed.components
-        let elapsedMilliseconds = components.seconds * 1_000 + components.attoseconds / 1_000_000_000_000_000
-        #expect(elapsed == .milliseconds(elapsedMilliseconds))
-        #expect((20...110).contains(elapsedMilliseconds))
-        #expect(nextPacket.timestamp == UInt32((elapsedMilliseconds * 48 / 120) * 120))
-        #expect(sent[1].bytes.suffix(4) == Data([0, 0, 0, 0]))
-        #expect(sent[2].bytes.suffix(4) == Data([0, 0, 0, 1]))
-        #expect(await udp.lifecycle().cancelledReads == 0)
-        if socketLoss { #expect(await second.recorded().0.first?.opcode == 7) }
-        await owner.stop()
-        await #expect(throws: CancellationError.self) { try await playback.value }
-        try await run.value
-        #expect(await backend.recorded().0)
-        #expect(await udp.lifecycle().closed)
-        #expect(clock.base.pendingSleepCount == 0)
     }
 
     /// A stalled active playback renewal honors its finite budget and caller cancellation.
