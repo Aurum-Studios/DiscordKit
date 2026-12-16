@@ -38,7 +38,12 @@ receipts and independent review are available.
 The initial default root attempt at `0fb8db14` failed the T30-C01 Voice fixture;
 the first complete LoadTests package run at clean `f6161cd1` failed the T30-C03
 and T30-C04 expectations. The earlier Tools Python run failed the T30-C02
-fixture. T30-C05 has no clean pre-fix red specific to the unbounded wait;
+fixture. The pinned T30-C03/T30-C04 LoadTests run also timed out a separate
+case and ended with SwiftPM’s `Note: Some test targets reported failures:`
+footer, while recording both exact owning-test failures. The correction audit
+accepts this footer only with that pinned raw hash, nonzero exit and each
+failed method marker; the predecessor remains failed. T30-C05 has no clean
+pre-fix red specific to the unbounded wait;
 its term-resistant negative case is a characterization on the corrected
 runner. T30-C06 and T30-C07 have separate behavioral red local validation
 logs from their isolated child worktrees. These observations are historical

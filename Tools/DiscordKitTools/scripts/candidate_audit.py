@@ -2096,12 +2096,22 @@ def validate_correction_receipt(repository, path, structure, candidate, index,
                                   observed) is not None,
                         "candidateCorrections")
             else:
+                # SwiftPM omits the run summary after the pinned LoadTests target
+                # times out; keep its exact failing method and target footer bound.
+                swiftpm_target_footer = (
+                    identifier in {"T30-C03", "T30-C04"} and
+                    expected_hash is not None and digest(raw) == expected_hash and
+                    re.search(
+                        r"(?m)^Note: Some test targets reported failures:\n"
+                        r"  - DiscordKitLoadTestsTests \(Swift Testing\)\s*\Z",
+                        observed) is not None)
                 require((re.search(r"(?m)^✘ Test " + re.escape(marker) + r"\b", observed) or
                          re.search(r"(?m)^(?:FAIL|ERROR): " + re.escape(marker) +
                                    r"\b", observed)) and
                         ("FAILED (" in observed or
                          re.search(r"Test run with [0-9]+ tests? in [0-9]+ suites? failed",
-                                   observed)), "candidateCorrections")
+                                   observed) or swiftpm_target_footer),
+                        "candidateCorrections")
         else:
             green = read_json(external_file(evidence_root, index[job_id],
                                             "candidateCorrections"))

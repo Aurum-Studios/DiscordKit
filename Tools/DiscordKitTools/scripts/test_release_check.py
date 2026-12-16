@@ -2777,9 +2777,55 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
             self.artifacts)
 
     def test_complete_correction_sidecar_binds_exact_source(self):
-        """Ten disjoint tests and four typed documentation checks bind eleven IDs."""
+        """Bind all IDs and admit only pinned failed SwiftPM target footers."""
         self.assertEqual(self.validate(), {"corrections": 11,
             "tableSHA256": self.record["table"]["sha256"]})
+
+        with_footer = copy.deepcopy(self.record)
+        for identifier in ("T30-C03", "T30-C04"):
+            entry = next(item for item in with_footer["entries"]
+                         if item["id"] == identifier)
+            marker = entry["testID"].split("::", 1)[1]
+            raw = self.artifacts / (identifier + ".red.log")
+            raw.write_text(
+                "✘ Test " + marker + "() failed after 0.001 seconds.\n"
+                "Note: Some test targets reported failures:\n"
+                "  - DiscordKitLoadTestsTests (Swift Testing)\n")
+            entry["negative"]["rawLog"] = self.item(raw)
+            audit.candidate_audit.CORRECTION_NEGATIVE_HASHES[identifier] = (
+                self.digest(raw))
+        self.assertEqual(self.validate(with_footer), {"corrections": 11,
+            "tableSHA256": self.record["table"]["sha256"]})
+
+        wrong_hash = copy.deepcopy(with_footer)
+        wrong_hash["entries"][2]["negative"]["rawLog"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "candidateCorrections"):
+            self.validate(wrong_hash)
+
+        wrong_exit = copy.deepcopy(with_footer)
+        wrong_exit["entries"][2]["negative"]["exitCode"] = 0
+        with self.assertRaisesRegex(ValueError, "candidateCorrections"):
+            self.validate(wrong_exit)
+
+        original_hash = audit.candidate_audit.CORRECTION_NEGATIVE_HASHES["T30-C03"]
+        for label, body in (
+            ("wrong-marker", "✘ Test unrelatedMethod() failed after 0.001 seconds.\n"
+             "Note: Some test targets reported failures:\n"
+             "  - DiscordKitLoadTestsTests (Swift Testing)\n"),
+            ("note-alone", "Note: Some test targets reported failures:\n"
+             "  - DiscordKitLoadTestsTests (Swift Testing)\n"),
+            ("method-alone", "✘ Test test_c03() failed after 0.001 seconds.\n"),
+        ):
+            with self.subTest(label=label):
+                raw = self.artifacts / ("T30-C03-" + label + ".red.log")
+                raw.write_text(body)
+                altered = copy.deepcopy(with_footer)
+                altered["entries"][2]["negative"]["rawLog"] = self.item(raw)
+                audit.candidate_audit.CORRECTION_NEGATIVE_HASHES["T30-C03"] = (
+                    self.digest(raw))
+                with self.assertRaisesRegex(ValueError, "candidateCorrections"):
+                    self.validate(altered)
+        audit.candidate_audit.CORRECTION_NEGATIVE_HASHES["T30-C03"] = original_hash
 
     def test_complete_sentence_cannot_hide_pending_table(self):
         """A tracked documentation descendant cannot retain a pending row state."""

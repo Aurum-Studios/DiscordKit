@@ -87,4 +87,10 @@ and native root gates enumerate only root Swift tests and their two opt-in
 skips; the eight Python skips belong only to the CI Python job. No skipped test
 is counted as passed.
 
+For the LOCAL-2 correction audit, a timed-out SwiftPM LoadTests target can end
+with `Note: Some test targets reported failures:` instead of a run summary.
+Only the pinned T30-C03 and T30-C04 predecessor logs, a nonzero exit and the
+exact failed owning-test marker satisfy this alternate footer. Their current
+source green jobs still need separate receipts.
+
 Local builds, local tests, hosted CI, native platform execution, delivered artifact verification and real external-service acceptance are separate facts. An instruction to test does not authorize production writes, outbound messages, charges, deployment or service startup. Follow the task's explicit live-action scope when such checks are authorized.
