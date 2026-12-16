@@ -25,6 +25,8 @@ import Testing
 private actor LeaseBoundaryGate {
     private var open = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Fires only after the noncancellable continuation is actually retained.
+    nonisolated let parked = TestBarrier()
 
     /// Waits for external release even when the calling task is cancelled.
     func wait() async {
@@ -32,6 +34,7 @@ private actor LeaseBoundaryGate {
         await withCheckedContinuation { continuation in
             precondition(waiters.count < 4, "fixture hold exceeded its finite owner set")
             waiters.append(continuation)
+            parked.open()
         }
     }
 
@@ -307,6 +310,7 @@ struct BotFirstMissLeaseTests {
             await leases.armValidationFailure()
             try await socket.emit(#"{"op":1,"d":null}"#)
             try await leases.validationEntered.wait()
+            try await leases.validationGate.parked.wait()
             let validationHeld = await adapter.progressSnapshot()
             #expect(validationHeld.client?.ready == true)
             #expect(validationHeld.client?.shards.first?.socketGeneration == generation)
@@ -319,6 +323,7 @@ struct BotFirstMissLeaseTests {
 
             await leases.validationGate.release()
             try await leases.releaseEntered.wait()
+            try await leases.releaseGate.parked.wait()
             #expect(await leases.retainedCount() == 1)
             #expect(await runtime.progressSnapshot().retainedOwners == 1)
             #expect(await socket.isClosed())
