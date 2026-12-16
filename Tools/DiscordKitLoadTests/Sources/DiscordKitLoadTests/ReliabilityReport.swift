@@ -430,7 +430,7 @@ struct ReliabilityReport: Codable, Sendable {
                 arm.definiteRejection == 0 && arm.definitelyUnsent == 0 &&
                 arm.expired == 0 && arm.uncertain == 0, prefix + "terminal")
             let expectedSends = switch arm.id {
-            case .stableBotRepeated, .stableBotDistinct, .aliasMigration: 2
+            case .stableBotRepeated, .stableBotDistinct, .aliasMigration, .hotPartition: 2
             case .continuation: 3
             default: 1
             }
@@ -468,7 +468,8 @@ struct ReliabilityReport: Codable, Sendable {
                     arm.dailyConfirmed.allSatisfy { $0 > 0 }),
                 prefix + "dailyProgress")
             let expectedClasses: Set<ReliabilityLatencyClass> = switch arm.id {
-            case .stableBotRepeated, .stableBotDistinct, .aliasMigration: [.initial, .botRest]
+            case .stableBotRepeated, .stableBotDistinct, .aliasMigration, .hotPartition:
+                [.initial, .botRest]
             case .continuation: [.initial, .originalEdit, .followup]
             default: [.initial]
             }

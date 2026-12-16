@@ -289,9 +289,11 @@ struct ReliabilityRunnerTests {
         ReliabilityArmReport(id: id, configuredRounds: 4, eligible: 4, deliberatelyBlocked: 0,
             confirmed: confirmed, definiteRejection: 0, definitelyUnsent: 0, expired: 0,
             uncertain: 0, peerSends: id == .continuation ? 12 :
-                (id == .stableBotRepeated || id == .stableBotDistinct || id == .aliasMigration ? 8 : 4),
+                (id == .stableBotRepeated || id == .stableBotDistinct ||
+                    id == .aliasMigration || id == .hotPartition ? 8 : 4),
             sendsPerEligible: id == .continuation ? 3 :
-                (id == .stableBotRepeated || id == .stableBotDistinct || id == .aliasMigration ? 2 : 1),
+                (id == .stableBotRepeated || id == .stableBotDistinct ||
+                    id == .aliasMigration || id == .hotPartition ? 2 : 1),
             duplicateEffects: duplicateEffects,
             earlySends: 0, expiredSends: 0, firstSuccessOrdinal: 1,
             lastSuccessOrdinal: 4, firstMissOrdinal: nil, progressSequenceStart: 10,
@@ -301,7 +303,8 @@ struct ReliabilityRunnerTests {
                 ? ReliabilityPolicy.hotPartitionMetadata : ReliabilityPolicy.maximumMetadata,
             dailyConfirmed: dailyConfirmed,
             latencyByClass: (id == .continuation ? [.initial, .originalEdit, .followup] :
-                (id == .stableBotRepeated || id == .stableBotDistinct || id == .aliasMigration
+                (id == .stableBotRepeated || id == .stableBotDistinct ||
+                    id == .aliasMigration || id == .hotPartition
                     ? [.initial, .botRest] : [.initial]))
                 .map { ReliabilityLatencyReport(kind: $0, distribution: histogram(count: histogramCount)) },
             postUnblockProbeSucceeded: true, finalShardSucceeded: true, ownersAfterStop: ownersAfterStop)
