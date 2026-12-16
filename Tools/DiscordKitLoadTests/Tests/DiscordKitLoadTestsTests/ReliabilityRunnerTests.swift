@@ -45,6 +45,15 @@ struct ReliabilityRunnerTests {
         #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
         invalid = Self.fixture(finalOwners: 1)
         #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
+        var missingRecovery = valid.arms
+        missingRecovery[0].timeToRecoveryMilliseconds = nil
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(arms: missingRecovery).validate()
+        }
+        missingRecovery[0].timeToRecoveryMilliseconds = -1
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(arms: missingRecovery).validate()
+        }
         invalid = Self.fixture(weeks: Array(valid.weeks.dropLast()))
         #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
         var faultMismatch = valid.faults
@@ -54,7 +63,8 @@ struct ReliabilityRunnerTests {
             terminalConfirmed: 1, terminalRejected: 0, terminalUnsent: 0,
             terminalExpired: 0, terminalUncertain: 0, peerSends: 1,
             firstEligibleProbeSucceeded: false, duplicateEffects: 0,
-            earlySends: 0, expiredSends: 0)
+            earlySends: 0, expiredSends: 0,
+            timeToRecoveryMilliseconds: 0.1, outcomeReason: nil)
         invalid = Self.fixture(faults: faultMismatch)
         #expect(throws: ReliabilityValidationFailure.self) { try invalid.validate() }
         var uncertainRelabeled = valid.faults
@@ -65,7 +75,8 @@ struct ReliabilityRunnerTests {
             terminalConfirmed: 2, terminalRejected: 0, terminalUnsent: 0,
             terminalExpired: 0, terminalUncertain: 0, peerSends: 2,
             firstEligibleProbeSucceeded: true, duplicateEffects: 0,
-            earlySends: 0, expiredSends: 0)
+            earlySends: 0, expiredSends: 0,
+            timeToRecoveryMilliseconds: 0.1, outcomeReason: .unknownMutationOutcome)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(faults: uncertainRelabeled).validate()
         }
@@ -77,7 +88,8 @@ struct ReliabilityRunnerTests {
             terminalConfirmed: 2, terminalRejected: 0, terminalUnsent: 0,
             terminalExpired: 0, terminalUncertain: 0, peerSends: 3,
             firstEligibleProbeSucceeded: true, duplicateEffects: 0,
-            earlySends: 0, expiredSends: 0)
+            earlySends: 0, expiredSends: 0,
+            timeToRecoveryMilliseconds: 0.1, outcomeReason: .completeHTTP429)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(faults: rejectionRelabeled).validate()
         }
@@ -85,6 +97,16 @@ struct ReliabilityRunnerTests {
         missingPeerSend[rate] = Self.fault(.rate429, peerSends: 2)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(faults: missingPeerSend).validate()
+        }
+        var wrongCause = valid.faults
+        wrongCause[rate] = Self.fault(.rate429, outcomeReason: .unknownMutationOutcome)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(faults: wrongCause).validate()
+        }
+        var missingFaultTiming = valid.faults
+        missingFaultTiming[rate] = Self.fault(.rate429, timeToRecoveryMilliseconds: nil)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(faults: missingFaultTiming).validate()
         }
         #expect(valid.processExitCode == 0)
     }
@@ -541,7 +563,8 @@ struct ReliabilityRunnerTests {
         maximumQueue: Int = ReliabilityPolicy.maximumQueue,
         dailyConfirmed: [Int]? = nil,
         histogramCount: Int? = nil) -> ReliabilityArmReport {
-        ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds, deliberatelyBlocked: 0,
+        var report = ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
+            deliberatelyBlocked: 0,
             confirmed: confirmed ?? rounds, definiteRejection: 0, definitelyUnsent: 0, expired: 0,
             uncertain: 0, peerSends: id == .continuation ? rounds * 3 :
                 (id == .stableBotRepeated || id == .stableBotDistinct ||
@@ -565,6 +588,8 @@ struct ReliabilityRunnerTests {
                 .map { ReliabilityLatencyReport(kind: $0,
                     distribution: histogram(count: histogramCount ?? rounds)) },
             postUnblockProbeSucceeded: true, finalShardSucceeded: true, ownersAfterStop: ownersAfterStop)
+        report.timeToRecoveryMilliseconds = 0.1
+        return report
     }
 
     /// Produces one exact fixed-policy bounded population for synthetic reports.
@@ -584,8 +609,12 @@ struct ReliabilityRunnerTests {
     /// - Parameters:
     ///   - id: One named fault schedule entry.
     ///   - peerSends: Optional deliberately altered physical handoff count.
+    ///   - timeToRecoveryMilliseconds: Deliberately missing or altered recovery receipt.
+    ///   - outcomeReason: Optional deliberately altered typed terminal cause.
     /// - Returns: Fully reconciled one-injection offline control.
-    private static func fault(_ id: ReliabilityFaultID, peerSends: Int? = nil) -> ReliabilityFaultReport {
+    private static func fault(_ id: ReliabilityFaultID, peerSends: Int? = nil,
+        timeToRecoveryMilliseconds: Double? = 0.1,
+        outcomeReason: ReliabilityFaultOutcomeReason? = nil) -> ReliabilityFaultReport {
         let blocked: Int, eligible: Int, confirmed: Int, rejected: Int, uncertain: Int
         switch id {
         case .storageHold, .handlerHold, .missedACK, .reconnect:
@@ -603,7 +632,10 @@ struct ReliabilityRunnerTests {
             terminalRejected: rejected, terminalUnsent: 0, terminalExpired: 0,
             terminalUncertain: uncertain, peerSends: peerSends ?? id.expected.peerSends,
             firstEligibleProbeSucceeded: true,
-            duplicateEffects: 0, earlySends: 0, expiredSends: 0)
+            duplicateEffects: 0, earlySends: 0, expiredSends: 0,
+            timeToRecoveryMilliseconds: timeToRecoveryMilliseconds,
+            outcomeReason: outcomeReason ?? (id == .rate429 ? .completeHTTP429 :
+                id == .ambiguousWrite ? .unknownMutationOutcome : nil))
     }
     /// Binds one distinct virtual week with daily progress and complete ACKs.
     /// - Parameter learned: Whether the server supplied learned rate headers.

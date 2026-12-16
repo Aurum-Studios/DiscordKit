@@ -21,6 +21,8 @@ struct ReliabilityFaultFixturesTests {
         #expect(row.terminalUnsent == 0 && row.terminalExpired == 0)
         #expect(row.terminalUncertain == 0)
         #expect(row.peerSends == ReliabilityFaultID.handlerHold.expected.peerSends)
+        #expect(row.timeToRecoveryMilliseconds.map { $0.isFinite && $0 >= 0 } == true)
+        #expect(row.outcomeReason == nil)
         #expect(row.firstEligibleProbeSucceeded)
         #expect(row.duplicateEffects == 0 && row.earlySends == 0 && row.expiredSends == 0)
     }
@@ -43,6 +45,10 @@ struct ReliabilityFaultFixturesTests {
         #expect(row.terminalUncertain == expected.uncertain)
         #expect(row.terminalUnsent == 0 && row.terminalExpired == 0)
         #expect(row.peerSends == expected.peerSends)
+        #expect(row.timeToRecoveryMilliseconds.map { $0.isFinite && $0 >= 0 } == true)
+        let reason: ReliabilityFaultOutcomeReason? = id == .rate429
+            ? .completeHTTP429 : id == .ambiguousWrite ? .unknownMutationOutcome : nil
+        #expect(row.outcomeReason == reason)
         #expect(row.firstEligibleProbeSucceeded)
         #expect(row.duplicateEffects == 0 && row.earlySends == 0 && row.expiredSends == 0)
     }
@@ -60,6 +66,8 @@ struct ReliabilityFaultFixturesTests {
         #expect(row.terminalRejected == 0 && row.terminalUncertain == 0)
         #expect(row.terminalUnsent == 0 && row.terminalExpired == 0)
         #expect(row.peerSends == id.expected.peerSends)
+        #expect(row.timeToRecoveryMilliseconds.map { $0.isFinite && $0 >= 0 } == true)
+        #expect(row.outcomeReason == nil)
         #expect(row.firstEligibleProbeSucceeded)
         #expect(row.duplicateEffects == 0 && row.earlySends == 0 && row.expiredSends == 0)
     }

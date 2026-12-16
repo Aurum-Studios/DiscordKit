@@ -97,7 +97,7 @@ struct ReliabilityFaultFixtures: Sendable {
                             channelID: .init(rawValue: 5_001), readPolicy: nil))
                     } catch {
                         if ordinal == 1, Self.isComplete429(error) {
-                            await progress.effectFailure(ordinal, rejected: true)
+                            await progress.effectFailure(ordinal, reason: .completeHTTP429)
                             return
                         }
                         throw error
@@ -110,7 +110,7 @@ struct ReliabilityFaultFixtures: Sendable {
                     if ordinal == 1, id == .ambiguousWrite,
                        let failure = error as? DiscordError,
                        case .unknownMutationOutcome(_) = failure {
-                        await progress.effectFailure(ordinal, rejected: false)
+                        await progress.effectFailure(ordinal, reason: .unknownMutationOutcome)
                         // The application acknowledges uncertainty without replaying
                         // this token; only a new interaction probes recovery.
                         return
@@ -126,6 +126,7 @@ struct ReliabilityFaultFixtures: Sendable {
             handlerConfiguration: .init(), handlerAuthority: handlers, interactions: adapter)
         let owner = Task { try await runtime.run() }
         var stage = "identify"
+        var unblockRecorded = false
         do {
             try await Self.waitFor { await socket.didIdentify() }
             stage = "ready"
@@ -182,6 +183,8 @@ struct ReliabilityFaultFixtures: Sendable {
                     let state = await client.snapshot()
                     return state.ready && state.shards.first?.socketGeneration == 2
                 }
+                try await progress.markUnblocked()
+                unblockRecorded = true
                 await hold.release()
                 stage = "blockedRoute"
                 try await Self.waitFor { await progress.snapshot().blocked == 1 }
@@ -195,6 +198,8 @@ struct ReliabilityFaultFixtures: Sendable {
                           await peer.callbackCount() == 0 else {
                         throw LoadFailure.unexpectedResponse
                     }
+                    try await progress.markUnblocked()
+                    unblockRecorded = true
                     await hold.release()
                     try await Self.waitFor { await progress.snapshot().blocked == 1 }
                 } else {
@@ -215,6 +220,8 @@ struct ReliabilityFaultFixtures: Sendable {
                         guard before.bot == 1, before.first == 0, before.second == 0 else {
                             throw LoadFailure.unexpectedResponse
                         }
+                        try await progress.markUnblocked()
+                        unblockRecorded = true
                         try clock.advance(by: .seconds(1))
                     }
                 }
@@ -222,6 +229,7 @@ struct ReliabilityFaultFixtures: Sendable {
             let probe = id == .quiescence || id == .renewedProbe ? 1 : 2
             let selected = replacement ?? socket
             stage = "recoveryProbe"
+            if !unblockRecorded { try await progress.markUnblocked() }
             if id != .rate429 {
                 try await selected.emit(Self.commandFrame(probe,
                     sequence: replacement == nil ? nil : 4))
@@ -276,6 +284,8 @@ struct ReliabilityFaultFixtures: Sendable {
             : id == .ambiguousWrite ? (first: 1, second: 1, bot: 0)
             : (first: 0, second: 1, bot: 0)
         let expectedPhysicalSends = id.expected.eligible + (id == .rate429 ? 1 : 0)
+        let expectedReason: ReliabilityFaultOutcomeReason? = id == .rate429
+            ? .completeHTTP429 : id == .ambiguousWrite ? .unknownMutationOutcome : nil
         guard retained == 0, rateAuthoritiesClosed, rateAuthorityAvailable,
               result.confirmed == 1,
               result.receipts == id.expected.blocked + id.expected.eligible,
@@ -286,6 +296,10 @@ struct ReliabilityFaultFixtures: Sendable {
               peerSends.first == expectedSends.first,
               peerSends.second == expectedSends.second,
               peerSends.bot == expectedSends.bot,
+              result.outcomeReason == expectedReason,
+              (result.timeToRecoveryMilliseconds.map {
+                  $0.isFinite && $0 >= 0 && $0 <= 60_000
+              } ?? false),
               connections == (replacement == nil ? 1 : 2) else {
             throw ReliabilityValidationFailure.invalidReport("faultFixture.\(id.rawValue).census")
         }
@@ -296,7 +310,9 @@ struct ReliabilityFaultFixtures: Sendable {
             terminalUnsent: 0, terminalExpired: 0, terminalUncertain: result.uncertain,
             peerSends: sends,
             firstEligibleProbeSucceeded: result.probeConfirmed,
-            duplicateEffects: result.duplicates, earlySends: 0, expiredSends: 0)
+            duplicateEffects: result.duplicates, earlySends: 0, expiredSends: 0,
+            timeToRecoveryMilliseconds: result.timeToRecoveryMilliseconds,
+            outcomeReason: result.outcomeReason)
     }
 
     /// Counts every independent resource owner with a public post-shutdown gauge.
@@ -485,6 +501,7 @@ private actor FaultHold {
 
 /// Fixed scalar terminal accounting for at most two distinct route receipts.
 private actor FaultProgress {
+    private let clock = ContinuousClock()
     private var receipts = 0
     private var blockedCount = 0
     private var confirmedCount = 0
@@ -493,6 +510,17 @@ private actor FaultProgress {
     private var duplicateCount = 0
     private var firstTerminal = false
     private var probeSucceeded = false
+    private var unblockAt: ContinuousClock.Instant?
+    private var timeToRecoveryMilliseconds: Double?
+    private var outcomeReason: ReliabilityFaultOutcomeReason?
+
+    /// Marks the one externally known release, reset or renewed-eligibility boundary.
+    /// The same real monotonic clock measures the eventual responder confirmation.
+    /// - Throws: A duplicate unblock marker that would conceal the first recovery delay.
+    func markUnblocked() throws {
+        guard unblockAt == nil else { throw LoadFailure.unexpectedResponse }
+        unblockAt = clock.now
+    }
 
     /// Admits only ordinal one then two, excluding replay of a failed token.
     /// - Parameter ordinal: Distinct interaction identity from the trusted socket.
@@ -517,24 +545,40 @@ private actor FaultProgress {
     func confirmed(_ ordinal: Int) {
         confirmedCount += 1
         if ordinal == 1 { firstTerminal = true }
-        if ordinal == 2 || receipts == 1 { probeSucceeded = true }
+        if ordinal == 2 || receipts == 1 {
+            if !probeSucceeded, let unblockAt {
+                let elapsed = unblockAt.duration(to: clock.now)
+                if elapsed >= .zero {
+                    let parts = elapsed.components
+                    let milliseconds = Double(parts.seconds) * 1_000
+                        + Double(parts.attoseconds) / 1_000_000_000_000_000
+                    if milliseconds.isFinite { timeToRecoveryMilliseconds = milliseconds }
+                }
+            }
+            probeSucceeded = true
+        }
     }
 
-    /// Keeps a complete 429 rejection distinct from an ambiguous physical write.
+    /// Keeps a typed complete 429 rejection distinct from an ambiguous physical write.
     /// - Parameters:
     ///   - ordinal: First route that failed.
-    ///   - rejected: True only for the scripted complete 429.
-    func effectFailure(_ ordinal: Int, rejected: Bool) {
+    ///   - reason: Closed typed failure established by the production REST result.
+    func effectFailure(_ ordinal: Int, reason: ReliabilityFaultOutcomeReason) {
         guard ordinal == 1, !firstTerminal else { duplicateCount += 1; return }
-        if rejected { rejectedCount += 1 } else { uncertainCount += 1 }
+        switch reason {
+        case .completeHTTP429: rejectedCount += 1
+        case .unknownMutationOutcome: uncertainCount += 1
+        }
+        outcomeReason = reason
         firstTerminal = true
     }
 
     /// Copies only fixed counters, with no event or payload history.
     func snapshot() -> (receipts: Int, blocked: Int, confirmed: Int, rejected: Int,
-        uncertain: Int, duplicates: Int, probeConfirmed: Bool) {
+        uncertain: Int, duplicates: Int, probeConfirmed: Bool,
+        timeToRecoveryMilliseconds: Double?, outcomeReason: ReliabilityFaultOutcomeReason?) {
         (receipts, blockedCount, confirmedCount, rejectedCount, uncertainCount,
-            duplicateCount, probeSucceeded)
+            duplicateCount, probeSucceeded, timeToRecoveryMilliseconds, outcomeReason)
     }
 }
 

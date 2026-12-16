@@ -127,6 +127,8 @@ struct ReliabilityArmReport: Codable, Sendable {
     let ownersAfterStop: Int
     /// Genuine sampled client/shard queue residence age; nil when no aged queue was observed.
     var maximumObservedQueueAgeMilliseconds: Double? = nil
+    /// Real monotonic milliseconds from the registered handler release to first eligible confirmation.
+    var timeToRecoveryMilliseconds: Double? = nil
 }
 
 /// Virtual week remains separate from the accelerated per-arm churn counts.
@@ -160,6 +162,15 @@ struct ReliabilityFaultReport: Codable, Sendable {
     let duplicateEffects: Int
     let earlySends: Int
     let expiredSends: Int
+    /// Real monotonic milliseconds from this fault's known unblock to its first eligible confirmation.
+    let timeToRecoveryMilliseconds: Double?
+    /// Closed typed cause for the rejected or uncertain first effect; nil for held/quiet faults.
+    let outcomeReason: ReliabilityFaultOutcomeReason?
+}
+
+/// Safe typed terminal cause; an unknown mutation outcome is uncertainty, not a refusal.
+enum ReliabilityFaultOutcomeReason: String, Codable, Equatable, Sendable {
+    case completeHTTP429, unknownMutationOutcome
 }
 
 /// Fixed checkpoint phase; a final-only report cannot prove periodic progress.
@@ -643,6 +654,9 @@ struct ReliabilityReport: Codable, Sendable {
             }
             try require(arm.postUnblockProbeSucceeded && arm.finalShardSucceeded,
                 prefix + "recovery")
+            try require(arm.timeToRecoveryMilliseconds.map {
+                $0.isFinite && $0 >= 0 && $0 <= 60_000
+            } ?? false, prefix + "recoveryLatency")
             try require(arm.ownersAfterStop == 0, prefix + "ownerResidue")
         }
         try require(weeks.count == 2 && Set(weeks.map(\.learnedHeaders)).count == 2, "weekPair")
@@ -658,6 +672,11 @@ struct ReliabilityReport: Codable, Sendable {
             Set(faults.map(\.id)) == Set(ReliabilityFaultID.allCases), "faultIdentity")
         for fault in faults {
             let policy = fault.id.expected
+            let expectedReason: ReliabilityFaultOutcomeReason? = switch fault.id {
+            case .rate429: .completeHTTP429
+            case .ambiguousWrite: .unknownMutationOutcome
+            default: nil
+            }
             var terminalTotal = 0
             for count in [fault.terminalConfirmed, fault.terminalRejected,
                 fault.terminalUnsent, fault.terminalExpired, fault.terminalUncertain] {
@@ -676,6 +695,10 @@ struct ReliabilityReport: Codable, Sendable {
                 fault.terminalUnsent == 0 && fault.terminalExpired == 0 &&
                 fault.terminalUncertain == policy.uncertain &&
                 fault.peerSends == policy.peerSends && fault.firstEligibleProbeSucceeded &&
+                fault.outcomeReason == expectedReason &&
+                (fault.timeToRecoveryMilliseconds.map {
+                    $0.isFinite && $0 >= 0 && $0 <= 60_000
+                } ?? false) &&
                 fault.duplicateEffects == 0 && fault.earlySends == 0 &&
                 fault.expiredSends == 0, "fault.\(fault.id)")
         }
