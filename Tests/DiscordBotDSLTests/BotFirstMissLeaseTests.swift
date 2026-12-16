@@ -380,7 +380,7 @@ struct BotFirstMissLeaseTests {
         let shard = try ShardIdentity(botID: .init(rawValue: 42),
             topologyGeneration: 0, index: 0, count: 1)
         let replacement = try await backing.acquire(shard, owner: UUID(), lifetime: .seconds(30))
-        try await backing.release(replacement)
+        await backing.release(replacement)
         #expect(await leases.retainedCount() == 0)
     }
 
