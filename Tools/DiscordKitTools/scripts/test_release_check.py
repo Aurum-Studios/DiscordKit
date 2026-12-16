@@ -614,7 +614,8 @@ class CandidateAuditChecks(unittest.TestCase):
                  "commit", "--allow-empty", "-qm", "approved base")
         self.base_commit = self.git("rev-parse", "HEAD")
         (self.root / "guide.md").write_text("Reviewed current guide and exclusion scope.\n")
-        (self.root / ".gitignore").write_text(".build/\n")
+        # Test imports can create bytecode after the product commit; it is not candidate source.
+        (self.root / ".gitignore").write_text(".build/\n__pycache__/\n")
         (self.root / "Package.resolved").write_text('{"pins":[]}\n')
         load_lock = self.root / "Tools" / "DiscordKitLoadTests" / "Package.resolved"
         load_lock.parent.mkdir(parents=True)
