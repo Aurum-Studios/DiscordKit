@@ -219,8 +219,8 @@ struct BotFirstMissBoundaryTests {
         let clock = ManualClock()
         let ready = TestBarrier(), httpHeld = TestBarrier(), secondFailure = TestBarrier()
         let socket = FirstMissSocket(), route = FirstMissRoute(mode: mode)
-        let rejectionBody = FirstMissErrorBody(
-            Data(#"{"code":50035,"message":"invalid synthetic response"}"#.utf8))
+        let rejectionBody = FirstMissErrorBody(mode == .http
+            ? Data(#"{"code":50035,"message":"invalid synthetic response"}"#.utf8) : Data())
         let discovery = #"{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#
         let botHTTP = try ScriptedHTTPTransport(steps: [{ _ in
             HTTPResponse(status: 200, body: try RequestBody(bytes: Data(discovery.utf8),
