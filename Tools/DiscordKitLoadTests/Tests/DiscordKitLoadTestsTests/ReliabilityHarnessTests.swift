@@ -116,6 +116,59 @@ struct ReliabilityHarnessTests {
         #expect(result.ownersAfterStop == 0)
     }
 
+    /// Each learned header shape passes through its own actual callback completion authority.
+    /// - Parameter arm: Bucket and remaining, bucket only, or remaining only.
+    /// - Throws: A missing content-free header observation, receipt or joined owner.
+    @Test(arguments: [ReliabilityArmID.bucketAndRemaining, .bucketOnly, .remainingOnly])
+    func eightLearnedHeaderRoundsReconcile(arm: ReliabilityArmID) async throws {
+        let result = try await ReliabilityRunner().runArm(arm, rounds: 8)
+        #expect(result.confirmed == 8)
+        #expect(result.peerSends == 8)
+        #expect(result.latencyByClass.first?.distribution.observedCount == 8)
+        #expect(result.firstMissOrdinal == nil)
+        #expect(result.ownersAfterStop == 0)
+    }
+
+    /// Typed bot-major reads and responder continuations retain every physical effect class.
+    /// - Parameter arm: Repeated major, distinct majors or three-phase continuation.
+    /// - Throws: Missing typed send, class measurement or joined owner.
+    @Test(arguments: [ReliabilityArmID.stableBotRepeated, .stableBotDistinct, .continuation])
+    func typedEffectRoundsReconcile(arm: ReliabilityArmID) async throws {
+        let result = try await ReliabilityRunner().runArm(arm, rounds: 8)
+        let sends = arm == .continuation ? 3 : 2
+        #expect(result.confirmed == 8)
+        #expect(result.peerSends == 8 * sends)
+        #expect(result.sendsPerEligible == sends)
+        #expect(result.latencyByClass.count == sends)
+        #expect(result.latencyByClass.allSatisfy { $0.distribution.observedCount == 8 })
+        #expect(result.firstMissOrdinal == nil)
+        #expect(result.ownersAfterStop == 0)
+    }
+
+    /// Seven three-major bot cohorts exercise the selected cap-eight store without refusal.
+    /// - Throws: Missing one-partition occupancy, typed peer send or joined cleanup.
+    @Test func hotMajorCohortsReconcile() async throws {
+        let result = try await ReliabilityRunner().runArm(.hotPartition, rounds: 21)
+        #expect(result.confirmed == 21)
+        #expect(result.peerSends == 42)
+        #expect(result.peakMetadata == 7)
+        #expect(result.maximumMetadata == 8)
+        #expect(result.dailyConfirmed == Array(repeating: 3, count: 7))
+        #expect(result.latencyByClass.count == 2)
+        #expect(result.latencyByClass.allSatisfy { $0.distribution.observedCount == 21 })
+        #expect(result.ownersAfterStop == 0)
+    }
+
+    /// A changed bucket on the same typed major actually defers a third send until J resets.
+    /// - Throws: Early physical handoff, missing parked owner or failed recovery.
+    @Test func aliasMigrationRetainsNewRestriction() async throws {
+        let result = try await ReliabilityRunner().probeAliasMigration()
+        #expect(result.sendsBeforeReset == 2)
+        #expect(result.earlyProbeParked)
+        #expect(result.sendsAfterReset == 3)
+        #expect(result.rateResidueAfterClose == 0)
+    }
+
     /// Nine distinct typed bot majors pressure a one-partition cap, then a tenth recovers.
     /// - Throws: Missing learned metadata refusal, unjoined reservation or recovery failure.
     @Test func typedHotMajorPressureAndRecovery() async throws {

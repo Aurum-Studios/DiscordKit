@@ -36,6 +36,14 @@ struct ReliabilityHotProbeResult: Sendable, Equatable {
     let rateResidueAfterClose: Int
 }
 
+/// One same-identity bucket migration with a refused early probe and later eligible recovery.
+struct ReliabilityAliasProbeResult: Sendable, Equatable {
+    let sendsBeforeReset: Int
+    let earlyProbeParked: Bool
+    let sendsAfterReset: Int
+    let rateResidueAfterClose: Int
+}
+
 /// A finite offline runner; incomplete work returns a failed report after joined cleanup.
 struct ReliabilityRunner: Sendable {
     private let identityProvider: @Sendable (Bool) throws -> ReliabilityIdentity
@@ -161,24 +169,37 @@ struct ReliabilityRunner: Sendable {
             callbackSends: callbacks, retainedOwners: residue)
     }
 
-    /// Exercises an interim one-shard header-free arm through real admitted callbacks.
+    /// Exercises an interim one-shard header, typed bot or continuation arm.
     /// Recovery flags remain false until independent probes are implemented.
     /// - Parameters:
-    ///   - id: Fixed arm identity; this interim slice admits only `.noHeaders`.
+    ///   - id: A fixed one-shard arm; mixed topology remains a separate fixture.
     ///   - rounds: Positive finite eligible operations, each joined before the next offer.
     /// - Returns: Actual confirmation, peer, generation, cap and latency evidence.
     /// - Throws: Unsupported arm, missing progress, typed effect failure or joined cleanup failure.
     func runArm(_ id: ReliabilityArmID, rounds: Int) async throws -> ReliabilityArmReport {
-        guard id == .noHeaders, (1...1_000_000).contains(rounds) else {
+        guard id != .mixedShards,
+              (1...1_000_000).contains(rounds) else {
             throw LoadFailure.unsupportedScenario
         }
+        let hasBotEffect = [.stableBotRepeated, .stableBotDistinct,
+            .aliasMigration, .hotPartition].contains(id)
+        let hasContinuation = id == .continuation
+        let classes: [ReliabilityLatencyClass] = hasBotEffect ? [.initial, .botRest]
+            : hasContinuation ? [.initial, .originalEdit, .followup] : [.initial]
+        let selectedPolicy = id == .hotPartition
+            ? SchedulingPolicy(maximumMetadata: ReliabilityPolicy.hotPartitionMetadata)
+            : SchedulingPolicy()
         let clock = ReliabilityClock(), peer = ReliabilityHTTPPeer(arm: id)
-        let progress = try ReliabilityArmProgress(classes: [.initial])
+        let progress = try ReliabilityArmProgress(classes: classes)
         let socket = ReliabilitySocket(autoACK: true, progress: progress)
-        let rate = RateLimitCoordinator(clock: clock), initialRate = RateLimitCoordinator(clock: clock)
+        let rate = RateLimitCoordinator(clock: clock, policy: selectedPolicy)
+        let initialRate = RateLimitCoordinator(clock: clock)
+        let discoveryRate = RateLimitCoordinator(clock: clock)
         let token = try BotToken("reliability-local-only")
         let rest = RESTClient(credential: .bot(token), identity: .init(), transport: peer,
             coordinator: rate, clock: clock)
+        let discoveryRest = RESTClient(credential: .bot(token), identity: .init(), transport: peer,
+            coordinator: discoveryRate, clock: clock)
         let services = BotServiceAdapter(services: ServiceContext(rest: rest), clock: clock,
             initialClient: { interaction in
                 RESTClient(credential: .interaction(interaction.token),
@@ -197,7 +218,7 @@ struct ReliabilityRunner: Sendable {
         let client = DiscordClient(token: token,
             configuration: try .init(intents: [], shard: .init(maximumBufferedEvents: ReliabilityPolicy.maximumQueue,
                 maximumReconnectAttempts: 0, leaseLifetime: .seconds(1_300_000))),
-            services: ServiceContext(rest: rest), transport: ReliabilitySocketTransport(socket: socket),
+            services: ServiceContext(rest: discoveryRest), transport: ReliabilitySocketTransport(socket: socket),
             clock: clock, leases: leases,
             authority: try ClientAuthority(botID: .init(rawValue: 42), clock: clock, budget: budget),
             events: hub)
@@ -208,6 +229,22 @@ struct ReliabilityRunner: Sendable {
                 do {
                     try await context.responder.deferResponse(ephemeral: true)
                     try await progress.confirmed(.initial, ordinal: ordinal)
+                    if hasBotEffect {
+                        let major = id == .stableBotRepeated || id == .aliasMigration
+                            ? UInt64(5_001) : UInt64(5_000 + ordinal)
+                        let endpoint = try MessageEndpoints.history(channelID: .init(rawValue: major),
+                            readPolicy: nil)
+                        _ = try await rest.execute(endpoint)
+                        try await progress.confirmed(.botRest, ordinal: ordinal)
+                    }
+                    if hasContinuation {
+                        _ = try await context.responder.editOriginal(
+                            InteractionMessageEdit(content: .value("edited")))
+                        try await progress.confirmed(.originalEdit, ordinal: ordinal)
+                        _ = try await context.responder.followup(
+                            InteractionMessageCreate(content: .value("followup")))
+                        try await progress.confirmed(.followup, ordinal: ordinal)
+                    }
                     let day = min(6, max(0, Int(clock.now.offset.components.seconds / 86_400)))
                     try await progress.finish(ordinal, virtualDay: day)
                 } catch {
@@ -243,7 +280,9 @@ struct ReliabilityRunner: Sendable {
             for ordinal in 1...rounds {
                 try Task.checkCancellation()
                 let span = rounds >= 7 ? 604_800.0 : Double(rounds)
-                let target = Duration.nanoseconds(Int64((Double(ordinal - 1) / Double(rounds)
+                let step = id == .hotPartition ? (ordinal - 1) / 3 : ordinal - 1
+                let steps = id == .hotPartition ? (rounds + 2) / 3 : rounds
+                let target = Duration.nanoseconds(Int64((Double(step) / Double(steps)
                     * span * 1_000_000_000).rounded(.down)))
                 try await Self.advanceVirtual(clock, to: target, socket: socket, client: client)
                 if ordinal == rounds, rounds > 1 {
@@ -253,14 +292,30 @@ struct ReliabilityRunner: Sendable {
                 try await progress.offer(ordinal)
                 try await socket.emit(Self.commandFrame(ordinal: ordinal))
                 try await progress.wait(until: ordinal)
-                if ordinal == 1 || ordinal.isMultiple(of: sampleStride) || ordinal == rounds {
-                    let state = await client.snapshot(), scheduler = await initialRate.snapshot()
+                if ordinal == 1 || ordinal.isMultiple(of: sampleStride) || ordinal == rounds ||
+                    (id == .hotPartition && ordinal.isMultiple(of: 3)) {
+                    let state = await client.snapshot()
+                    let scheduler = await initialRate.snapshot(), botScheduler = await rate.snapshot()
                     peakQueue = max(peakQueue, state.rawBufferedEvents,
-                        state.orderedBufferedEvents, scheduler.queuedCount)
-                    peakMetadata = max(peakMetadata, scheduler.metadataCount + scheduler.reservedMetadataCount)
+                        state.orderedBufferedEvents, scheduler.queuedCount, botScheduler.queuedCount)
+                    // The callback, discovery and bot stores own separate caps; sample the
+                    // selected hot bot partition or the largest ordinary authority, never their sum.
+                    let selectedMetadata: Int
+                    if id == .hotPartition {
+                        guard let partition = botScheduler.maximumPartitionOccupancy else {
+                            throw LoadFailure.unexpectedResponse
+                        }
+                        selectedMetadata = partition
+                    } else {
+                        selectedMetadata = max(scheduler.metadataCount + scheduler.reservedMetadataCount,
+                            botScheduler.metadataCount + botScheduler.reservedMetadataCount)
+                    }
+                    peakMetadata = max(peakMetadata, selectedMetadata)
                     guard state.ready, state.shards.first?.socketGeneration == generation,
+                          scheduler.rateHeadersPresent == (id != .noHeaders),
+                          (!hasBotEffect || botScheduler.rateHeadersPresent == true),
                           peakQueue <= ReliabilityPolicy.maximumQueue,
-                          peakMetadata <= ReliabilityPolicy.maximumMetadata else {
+                          peakMetadata <= selectedPolicy.maximumMetadata else {
                         throw LoadFailure.unexpectedResponse
                     }
                 }
@@ -276,34 +331,38 @@ struct ReliabilityRunner: Sendable {
             _ = await owner.result
             await initialRate.close()
             await rate.close()
+            await discoveryRate.close()
             throw error
         }
         watchdog.cancel()
         await watchdog.value
         await initialRate.close()
         await rate.close()
+        await discoveryRate.close()
         let values = await progress.snapshot(), sends = await peer.sendCounts()
         let final = await client.snapshot(), privateState = await adapter.progressSnapshot()
         let publicState = await hub.snapshot(), budgetState = await budget.snapshot()
         let scheduler = await initialRate.snapshot(), ordinary = await rate.snapshot()
+        let discovery = await discoveryRate.snapshot()
         let retainedLeases = await leases.retainedLeaseCount()
         let socketClosed = await socket.isClosed()
         let ack = await acknowledgement.snapshot(), handler = await handlers.snapshot()
         let owners = Self.ownerResidue(client: final, adapter: privateState,
-            publicHub: publicState, budget: budgetState, rates: [scheduler, ordinary],
+            publicHub: publicState, budget: budgetState, rates: [scheduler, ordinary, discovery],
             acknowledgement: ack, handlers: handler, leases: retainedLeases,
             sleepers: clock.pendingSleepCount, openSockets: socketClosed ? 0 : 1)
         return ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
             deliberatelyBlocked: 0, confirmed: values.completed, definiteRejection: 0,
             definitelyUnsent: 0, expired: 0, uncertain: 0,
             peerSends: sends.initial + sends.botREST + sends.originalEdit + sends.followup,
-            sendsPerEligible: 1, duplicateEffects: values.duplicates,
+            sendsPerEligible: hasContinuation ? 3 : hasBotEffect ? 2 : 1,
+            duplicateEffects: values.duplicates,
             earlySends: 0, expiredSends: 0, firstSuccessOrdinal: values.first,
             lastSuccessOrdinal: values.last, firstMissOrdinal: values.miss,
             progressSequenceStart: progressStart, progressSequenceEnd: progressEnd,
             generationStart: generation, generationEnd: final.shards.first?.socketGeneration ?? 0,
             peakQueue: peakQueue, maximumQueue: ReliabilityPolicy.maximumQueue,
-            peakMetadata: peakMetadata, maximumMetadata: ReliabilityPolicy.maximumMetadata,
+            peakMetadata: peakMetadata, maximumMetadata: selectedPolicy.maximumMetadata,
             dailyConfirmed: values.daily, latencyByClass: values.latency,
             postUnblockProbeSucceeded: false,
             finalShardSucceeded: false, ownersAfterStop: owners)
@@ -353,6 +412,43 @@ struct ReliabilityRunner: Sendable {
                 rateResidueAfterClose: Self.rateResidue(closed))
         } catch {
             await coordinator.close()
+            throw error
+        }
+    }
+
+    /// Learns bucket H, migrates the same typed bot route/major to J, and observes J's
+    /// zero-remaining restriction before any third peer send. A virtual reset permits
+    /// exactly one later same-route probe; the authority is joined before return.
+    /// - Returns: Actual early park, peer handoffs and post-close owner residue.
+    /// - Throws: Missing migration restriction, failed eligible probe or cleanup.
+    func probeAliasMigration() async throws -> ReliabilityAliasProbeResult {
+        let clock = ReliabilityClock(), peer = ReliabilityHTTPPeer(arm: .aliasMigration,
+            aliasControl: true)
+        let rate = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .bot(try BotToken("reliability-local-only")),
+            identity: Self.identity(for: 42), transport: peer, coordinator: rate, clock: clock)
+        let endpoint = try MessageEndpoints.history(channelID: .init(rawValue: 5_001), readPolicy: nil)
+        _ = try await client.execute(endpoint)
+        _ = try await client.execute(endpoint)
+        let third = Task { try await client.execute(endpoint) }
+        do {
+            try await Self.waitFor("alias J restriction") {
+                let sample = await rate.snapshot(), sends = await peer.sendCounts()
+                return sample.parkedAttemptCount == 1 && sends.botREST == 2 &&
+                    clock.pendingSleepCount > 0
+            }
+            let before = await peer.sendCounts().botREST
+            try clock.advance(by: .seconds(11))
+            _ = try await third.value
+            let after = await peer.sendCounts().botREST
+            await rate.close()
+            return ReliabilityAliasProbeResult(sendsBeforeReset: before,
+                earlyProbeParked: true, sendsAfterReset: after,
+                rateResidueAfterClose: Self.rateResidue(await rate.snapshot()))
+        } catch {
+            third.cancel()
+            _ = await third.result
+            await rate.close()
             throw error
         }
     }
@@ -686,6 +782,7 @@ private actor ReliabilityArmProgress {
 private actor ReliabilityHTTPPeer: HTTPTransport {
     private let arm: ReliabilityArmID?
     private let shards: Int
+    private let aliasControl: Bool
     private var callbacks = 0
     private var botRequests = 0
     private var originalEdits = 0
@@ -695,9 +792,11 @@ private actor ReliabilityHTTPPeer: HTTPTransport {
     /// - Parameters:
     ///   - arm: Optional sustained workload; nil keeps the one-command control header-free.
     ///   - shards: One or two selected production shard owners.
-    init(arm: ReliabilityArmID? = nil, shards: Int = 1) {
+    ///   - aliasControl: Fixed H-to-J zero-remaining control on the bot-major route.
+    init(arm: ReliabilityArmID? = nil, shards: Int = 1, aliasControl: Bool = false) {
         self.arm = arm
         self.shards = shards
+        self.aliasControl = aliasControl
     }
 
     /// Executes one bounded discovery or callback exchange without a network socket.
@@ -770,12 +869,15 @@ private actor ReliabilityHTTPPeer: HTTPTransport {
     /// Supplies learned bucket evidence on the bot route that actually shares an identity.
     /// Hot pressure retains a ten-second restriction so nine majors cannot be silently retired.
     private func botRateHeaders() -> [HTTPHeader] {
-        let bucket: String = arm == .aliasMigration && (botRequests / 128).isMultiple(of: 2)
-            ? "alias-a" : arm == .aliasMigration ? "alias-b" : "bot-major"
+        let bucket: String = aliasControl ? (botRequests == 1 ? "alias-a" : "alias-b")
+            : arm == .aliasMigration && (botRequests / 128).isMultiple(of: 2)
+                ? "alias-a" : arm == .aliasMigration ? "alias-b" : "bot-major"
+        let remaining = aliasControl && botRequests == 2 ? "0" : "999999"
+        let resetAfter = aliasControl || arm == .hotPartition ? "10" : "0.001"
         return [.init(name: "X-RateLimit-Bucket", value: bucket),
             .init(name: "X-RateLimit-Limit", value: "1000000"),
-            .init(name: "X-RateLimit-Remaining", value: "999999"),
-            .init(name: "X-RateLimit-Reset-After", value: arm == .hotPartition ? "10" : "0.001")]
+            .init(name: "X-RateLimit-Remaining", value: remaining),
+            .init(name: "X-RateLimit-Reset-After", value: resetAfter)]
     }
 
     /// Wraps one bounded complete synthetic JSON response for the production decoder.
