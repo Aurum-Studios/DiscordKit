@@ -359,23 +359,32 @@ def validate_structure(repository, report, policy):
             "Swift version 6.4.2" in review["toolchain"].get("compiler", "") and
             isinstance(review["toolchain"].get("sdk"), str) and
             isinstance(review["toolchain"].get("target"), str) and
-            review.get("hostedSwift641", {}).get("status") in
-                {"unverified", "reviewed"}, "candidateAPI")
+            review.get("hostedSwift641", {}).get("status") ==
+                "unverified", "candidateAPI")
     hosted = review["hostedSwift641"]
-    if hosted["status"] == "unverified":
-        require(hosted.get("exclusion") == "hosted-swift-6.4.1-api" and
-                hosted["exclusion"] in report.get("globalExclusions", []) and
-                not any(claim.get("id") == "hosted-swift-6.4.1-api" for claim in
-                        report.get("claims", [])), "candidateAPI")
-    else:
-        require(isinstance(hosted.get("authoritativeBaselineTag"), str) and
-                hosted["authoritativeBaselineTag"].strip() and
-                isinstance(hosted.get("receiptID"), str) and
-                hosted["receiptID"].strip(), "candidateAPI")
+    require(hosted.get("exclusion") == "hosted-swift-6.4.1-api" and
+            hosted["exclusion"] in report.get("globalExclusions", []) and
+            not any(claim.get("id") == "hosted-swift-6.4.1-api" for claim in
+                    report.get("claims", [])), "candidateAPI")
     receipts = receipt_ids([api.get("receiptID")], "candidateAPI")
     api_receipt_id = next(iter(receipts))
-    if hosted["status"] == "reviewed":
-        receipts.update(receipt_ids([hosted["receiptID"]], "candidateAPI"))
+    check_receipts, check_paths = {}, set()
+    for check in report.get("checks", []):
+        if check["status"] != "passed":
+            continue
+        bound = []
+        for reference in check["evidence"]:
+            if set(reference) == {"receiptID"}:
+                receipt = next(iter(receipt_ids(
+                    [reference["receiptID"]], "candidateCheckEvidence")))
+                require(receipt not in check_receipts,
+                        "candidateCheckEvidence")
+                check_receipts[receipt] = check["id"]
+                receipts.add(receipt)
+                bound.append(receipt)
+            else:
+                check_paths.add(reference["path"])
+        require(bound, "candidateCheckEvidence")
 
     ledger = read_json(evidence_file(repository, audit.get("coverageLedger"),
                                      "candidateLedger"))
@@ -561,6 +570,8 @@ def validate_structure(repository, report, policy):
             "apiLineSHA256": api["line"]["sha256"],
             "apiReviewSHA256": api["review"]["sha256"],
             "apiReceiptID": api_receipt_id,
+            "checkReceipts": check_receipts,
+            "checkPaths": sorted(check_paths),
             "apiReceiptExpected": {"testedCommit": tested,
                                    "baselineTag": api["baselineTag"],
                                    "previousRevision": line["previous"]["revision"],
@@ -629,6 +640,7 @@ def validate_local_git_seal(repository, seal, structure):
             core[4].startswith("Docs/Release/api-decision") and
             core[4].endswith(".json"), "candidateSealTrackedEvidence")
     for relative in set(core + structure["documentationPaths"] +
+                        structure["checkPaths"] +
                         ["Tools/DiscordKitTools/release-policy.json",
                          "Tools/ci/test_results.py"]):
         tracked_blob(repository, candidate, relative)
@@ -1001,6 +1013,26 @@ def validate_api_receipt(path, expected, evidence_root):
             "apiComparison=major" in lines, "candidateAPIReceipt")
 
 
+def validate_check_receipt(path, check_id, tested, evidence_root):
+    """Bind a passed local gate to a separate measured command log and SHA."""
+    record = read_json(path)
+    require(isinstance(record, dict) and record.get("schemaVersion") == 1 and
+            record.get("checkID") == check_id and
+            record.get("testedCommit") == tested and
+            record.get("status") == "passed" and
+            record.get("exitCode") == 0 and
+            isinstance(record.get("command"), str) and
+            record["command"].strip(), "candidateCheckEvidence")
+    raw = external_file(evidence_root, record.get("rawLog"),
+                        "candidateCheckEvidence")
+    require(raw.stat().st_size <= 16_777_216,
+            "candidateCheckEvidence")
+    lines = raw.read_text().splitlines()
+    require("testedCommit=" + tested in lines and
+            "checkID=" + check_id in lines and
+            "result=passed" in lines, "candidateCheckEvidence")
+
+
 def validate_aggregate_receipt(path, expected, evidence_root):
     """Read the exact 77-row observed mutation log and compare local replay."""
     record = read_json(path)
@@ -1068,6 +1100,11 @@ def validate_seal(repository, report, structure, seal, evidence_root):
         if name == structure["apiReceiptID"]:
             validate_api_receipt(receipt, structure["apiReceiptExpected"],
                                  evidence_root)
+        check_id = structure["checkReceipts"].get(name)
+        if check_id is not None:
+            validate_check_receipt(receipt, check_id,
+                                   structure["testedProductCommit"],
+                                   evidence_root)
         job = structure["jobReceipts"].get(name)
         if job is not None:
             leaves = validate_job_receipt(receipt, job,

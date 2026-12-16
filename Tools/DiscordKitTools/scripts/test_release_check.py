@@ -707,6 +707,21 @@ class CandidateAuditChecks(unittest.TestCase):
         self.receipts["api-decision"] = {
             "path": api_receipt.name, "bytes": api_receipt.stat().st_size,
             "sha256": self.digest(api_receipt)}
+        check_raw = self.artifacts / "check-build.raw.log"
+        check_raw.write_text("testedCommit=" + self.product_commit + "\n"
+                             "checkID=build\nresult=passed\n"
+                             "Build complete!\n")
+        check_receipt = self.artifacts / "check-build.json"
+        self.write_json(check_receipt, {"schemaVersion": 1,
+            "checkID": "build", "testedCommit": self.product_commit,
+            "status": "passed", "exitCode": 0,
+            "command": "swift build --force-resolved-versions --jobs 2",
+            "rawLog": {"path": check_raw.name,
+                       "bytes": check_raw.stat().st_size,
+                       "sha256": self.digest(check_raw)}})
+        self.receipts["check-build"] = {"path": check_receipt.name,
+            "bytes": check_receipt.stat().st_size,
+            "sha256": self.digest(check_receipt)}
         self.native_leaf = "FixtureTests.Suite/testSuccess()"
         native_events = self.artifacts / "root-native-events.jsonl"
         raw_leaf = self.native_leaf + "/FooTests.swift:1:1"
@@ -898,7 +913,8 @@ class CandidateAuditChecks(unittest.TestCase):
             "verifiedOn": "2026-12-16", "protocols": {"REST": "10"},
             "checks": [{"id": "build", "status": "passed", "scope": "local source",
                         "evidence": [{"path": "guide.md",
-                                      "sha256": self.digest(self.root / "guide.md")}]},
+                                      "sha256": self.digest(self.root / "guide.md")},
+                                     {"receiptID": "check-build"}]},
                        {"id": "live", "status": "unverified", "scope": "live Discord",
                         "reason": "No approved live run", "excludedClaims": ["live"]}],
             "globalExclusions": ["hosted-swift-6.4.1-api"],
@@ -1160,7 +1176,9 @@ class CandidateAuditChecks(unittest.TestCase):
         unreviewed = copy.deepcopy(self.report)
         original_review = json.loads(self.review_path.read_text())
         review = copy.deepcopy(original_review)
-        review["hostedSwift641"] = {"status": "reviewed"}
+        review["hostedSwift641"] = {"status": "reviewed",
+            "authoritativeBaselineTag": "v1.1.69",
+            "receiptID": "api-decision"}
         self.write_json(self.review_path, review)
         unreviewed["candidateAudit"]["apiDecision"]["review"]["sha256"] = (
             self.digest(self.review_path))
@@ -1244,6 +1262,23 @@ class CandidateAuditChecks(unittest.TestCase):
         stale_policy["policySHA256"] = "f" * 64
         with self.assertRaisesRegex(ValueError, "candidateSealPolicy"):
             self.validate(seal=stale_policy)
+        path_only = copy.deepcopy(self.report)
+        path_only["checks"][0]["evidence"] = [
+            path_only["checks"][0]["evidence"][0]]
+        with self.assertRaisesRegex(ValueError, "candidateCheckEvidence"):
+            self.validate(report=path_only)
+        check_path = self.artifacts / "check-build.json"
+        original_check = json.loads(check_path.read_text())
+        stale_check = copy.deepcopy(original_check)
+        stale_check["testedCommit"] = "f" * 40
+        self.write_json(check_path, stale_check)
+        altered_check = copy.deepcopy(self.seal)
+        altered_check["receiptIndex"]["check-build"] = {
+            "path": check_path.name, "bytes": check_path.stat().st_size,
+            "sha256": self.digest(check_path)}
+        with self.assertRaisesRegex(ValueError, "candidateCheckEvidence"):
+            self.validate(seal=altered_check)
+        self.write_json(check_path, original_check)
         missing_native = copy.deepcopy(self.report)
         inventory = copy.deepcopy(self.inventory)
         inventory["candidateGateJobs"] = [gate for gate in
@@ -1300,6 +1335,16 @@ class CandidateAuditChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidateSealTrackedEvidence"):
             audit.candidate_audit.tracked_blob(
                 self.root, self.candidate_commit, ".build/coverage.json")
+        filler = self.root / ".build" / "pass.txt"
+        filler.write_text("passed\n")
+        fabricated = copy.deepcopy(self.report)
+        fabricated["checks"][0]["evidence"].append(
+            {"path": ".build/pass.txt", "sha256": self.digest(filler)})
+        structure = audit.candidate_audit.validate_structure(
+            self.root, fabricated, self.policy)
+        with self.assertRaisesRegex(ValueError, "candidateSealTrackedEvidence"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, self.seal, structure)
         alternate = copy.deepcopy(self.policy)
         alternate["protocols"] = {"REST": "9"}
         structure = audit.candidate_audit.validate_structure(

@@ -656,7 +656,12 @@ def validate_report(repository, report, policy, *, seal=None, evidence_root=None
             require(check.get("reason") and check.get("excludedClaims"), "Unverified gate needs reason and excluded claims")
             require(check["id"] in check["excludedClaims"], "Unverified gate must exclude its canonical qualification ID")
         for evidence in check.get("evidence", []):
-            evidence_file(repository, evidence)
+            if schema == 2 and set(evidence) == {"receiptID"}:
+                require(isinstance(evidence["receiptID"], str) and
+                        evidence["receiptID"].strip(),
+                        "Invalid candidate check receipt")
+            else:
+                evidence_file(repository, evidence)
         excluded.update(check.get("excludedClaims", []))
         by_id[check["id"]] = check
     claims = report.get("claims", [])
