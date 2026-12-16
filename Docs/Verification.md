@@ -16,11 +16,13 @@ Phase 8 T29 has **local finite** reliability qualification at clean
 commands (409,610 total) with 655,376 physical typed-effect sends; two
 separate virtual-week rows each confirmed 5,040 commands and 20,160 scheduled
 ACKs, and eight fault rows preserved their exact blocked/rejected/uncertain
-partitions. The real ownerless quiet interval had two checkpoints at the same
-286,727 completed commands, zero owner/queue gauges, no live metadata authority
-and 2.105643083 seconds between them. The first recovery advanced to 327,688;
-post-idle live RSS grew at most 0.4662% and the report classified it within
-policy. Final local owners were zero. The compact report and identical stdout
+partitions. The real no-product-work interval had two fresh RSS checkpoints at
+the same 286,727 completed commands, carrying the seventh arm's joined zero
+owner/queue census rather than claiming fresh actor reads. No rate metadata
+authority remained live. The samples were 2.105643083 seconds apart; first
+recovery advanced to 327,688. Post-idle live RSS grew at most 0.4662%, and
+the report classified RSS as `withinPolicy`. Final local owners were zero.
+The compact report and identical stdout
 are 210,580 bytes, SHA-256
 `2334ff5741d235110e1e6a0ea2110f9f34cd8e57c8674e84f2103370e2b269b2`.
 The [T29 evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md) retains the

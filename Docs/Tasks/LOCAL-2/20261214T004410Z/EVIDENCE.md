@@ -4482,9 +4482,11 @@ exit-zero process result cannot override the missing quiet proof.
 
 The producer now pauses the actual process after seven joined arms, with no
 new product task between two adjacent quiet checkpoints. The validator
-requires the same eligible count, zero owner/queue gauges, at least two
-elapsed wall seconds and `metadataRows == nil` at those ownerless samples.
-Steady/recovery arm-exit metadata remains a nonnil measured value. RSS
+requires the same eligible count and the last joined arm's zero owner/queue
+census carried through an actual no-new-task interval of at least two wall
+seconds. Those quiet fields do not claim fresh actor reads. RSS is freshly
+sampled at both boundaries; `metadataRows == nil` because no rate store is
+live. Steady/recovery arm-exit metadata remains a nonnil measured value. RSS
 classification starts at the **post-idle** sample and checks later recovery.
 The old one-quiet shape, a short 10 ms interval, advancing work, retained
 owners/queue, false metadata and missing/growing RSS are negative controls.
@@ -4597,10 +4599,12 @@ fault rows have zero duplicate, early or expired sends and joined zero owners.
 The aggregate report contains 14 checkpoints. The seventh steady arm exit
 sample (index 7) has 286,727 completed operations and 3,796 measured retained
 rate metadata rows from that arm. After its owner joined, adjacent quiet
-checkpoints **8 and 9** both retain 286,727 completed operations with zero
-active owners, zero queued work and `metadataRows == nil`: there is no live
-rate store to sample. Their wall times are **329.312481292** and
-**331.418124375** seconds, a real **2.105643083-second** no-work interval.
+checkpoints **8 and 9** both retain 286,727 completed operations. Their zero
+owner/queue values carry the seventh arm's joined census; they are not
+fresh actor samples during idle. `metadataRows == nil` because there is no
+live rate store to sample; RSS is sampled separately at each checkpoint.
+Their wall times are **329.312481292** and **331.418124375** seconds, a real
+**2.105643083-second** no-work interval.
 The first post-idle recovery checkpoint (index 10) then advances to 327,688
 completed operations at 379.909335125 seconds and again measures rate
 metadata (3,849 rows). This is a new active arm after quiet, not a label on

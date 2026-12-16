@@ -1431,10 +1431,12 @@ an accepted predecessor.
 
 The repaired producer and validator added two adjacent real no-work
 checkpoints after seven fully joined finite arms. They require unchanged
-eligible count, zero current owner/queue gauges, at least two wall seconds,
-nil metadata because no rate store remains live, and measured nonnil metadata
-at the active arm exits. The plateau recomputes RSS from the post-idle sample
-through recovery. Clean repaired source
+eligible count, the preceding joined arm's zero owner/queue census carried
+through a source-proven no-new-task interval, and at least two wall seconds.
+They do not claim fresh actor gauges during idle; RSS is newly sampled at both
+boundaries. Metadata is nil because no rate store remains live, while active
+arm exits retain measured nonnil metadata. The plateau recomputes RSS from
+the post-idle sample through recovery. Clean repaired source
 `f8a34c10b742d961c321a2486c9dc6ef6bf55756`, tree
 `83e45ab80e271061673c7023dcf5d1204609e086`, passed the small combined
 15-test/three-suite selector, the two-test real quiet/short-interval control
@@ -1450,8 +1452,9 @@ heartbeat ACKs. Eight fault rows reconcile blocked, eligible, definitive 429
 rejection and unknown mutation uncertainty separately, with first eligible
 recovery. The hot partition sampled seven of eight metadata slots and each
 arm joined with zero owners. Its two quiet samples are adjacent checkpoints
-8/9 at 286,727 completed operations, zero owners/queues, nil metadata and
-329.312481292 to 331.418124375 seconds, a **2.105643083-second** no-work
+8/9 at 286,727 completed operations. They carry that joined zero owner/queue
+census and nil metadata. The samples occurred at 329.312481292 and
+331.418124375 wall seconds, defining a **2.105643083-second** no-work
 interval. The first recovery sample advances to 327,688 operations. Live RSS
 grew at most 0.4662% from the post-idle sample through later recovery; the
 checked classification is `withinPolicy`. Final local owners are zero.

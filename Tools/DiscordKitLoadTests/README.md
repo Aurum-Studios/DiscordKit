@@ -105,8 +105,10 @@ was observed at those points.
 
 The finite plateau gate uses two consecutive `.quiescence` checkpoints after
 the seventh arm has joined every owner. No product work occurs between them;
-they retain the same eligible count, zero active owners and queue entries, and
-nil metadata because no rate store is live. Arm-exit metadata remains measured.
+they retain the same eligible count and carry the joined arm's zero owner/queue
+census through that no-new-task interval. These are not fresh actor reads at
+both quiet boundaries. Metadata is nil because no rate store is live; arm-exit
+metadata remains measured. RSS is freshly sampled on both sides.
 The real quiet interval must last at least two seconds, and RSS is classified
 from the **post-idle** checkpoint through subsequent recovery. At the accepted
 run these checkpoints both held 286,727 completed operations and were

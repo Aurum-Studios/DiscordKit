@@ -231,10 +231,12 @@ sampled queue ages do not assert an unsampled lifetime maximum.
 
 The first exit-zero 40,961-round report at clean `24e0be86` is **rejected**:
 its alleged quiet and recovery checkpoints had 40,961 active commands between
-them. The repaired runner at clean `f8a34c10` measured two ownerless,
-same-count checkpoints after the seventh joined arm, 2.105643083 real seconds
-apart. Both had zero queue/owner gauges and unavailable metadata because no
-rate store remained live; the surrounding arm exits retained measured metadata.
+them. The repaired runner at clean `f8a34c10` took two same-count, fresh RSS
+samples around a source-proven no-task interval after the seventh joined arm,
+2.105643083 real seconds apart. The zero owner/queue values carry that arm's
+joined census; they are not separate actor samples during idle. Metadata is
+unavailable because no rate store remained live, while the surrounding arm
+exits retained measured metadata.
 Post-idle RSS increased at most 0.4662% through recovery, within the checked
 10% threshold. All ten finite arms confirmed 40,961 eligible commands each,
 with 655,376 physical typed-effect sends across the arms, separate 5,040-command
