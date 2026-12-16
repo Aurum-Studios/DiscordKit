@@ -13,6 +13,7 @@ import DiscordDSL
 import DiscordGateway
 import DiscordHTTP
 import DiscordInteractions
+import DiscordLogging
 import DiscordModels
 import DiscordTransport
 import Foundation
@@ -177,6 +178,51 @@ struct ReliabilityRunner: Sendable {
     /// - Returns: Actual confirmation, peer, generation, cap and latency evidence.
     /// - Throws: Unsupported arm, missing progress, typed effect failure or joined cleanup failure.
     func runArm(_ id: ReliabilityArmID, rounds: Int) async throws -> ReliabilityArmReport {
+        try await runSession(id, rounds: rounds, weekProfile: false, commandsPerDay: 720).arm
+    }
+
+    /// Drives one bounded virtual-week header arm with four actual scheduled ACKs per command.
+    /// Small controls may select fewer days or commands per day; only 7 x 720 is release evidence.
+    /// - Parameters:
+    ///   - learnedHeaders: Bucket and remaining when true, otherwise header-free callbacks.
+    ///   - days: One through seven virtual day segments, default seven.
+    ///   - commandsPerDay: One through 720 eligible commands in each segment, default 720.
+    /// - Returns: Actual callback, scheduled heartbeat, ACK, daily and joined-owner counts.
+    /// - Throws: Missing timer/ACK, confirmed callback, generation or cleanup boundary.
+    func runWeek(learnedHeaders: Bool, days: Int = 7,
+                 commandsPerDay: Int = 720) async throws -> ReliabilityWeekReport {
+        guard (1...7).contains(days), (1...720).contains(commandsPerDay) else {
+            throw LoadFailure.invalidArguments
+        }
+        let id: ReliabilityArmID = learnedHeaders ? .bucketAndRemaining : .noHeaders
+        let result = try await DiscordLog.$loggerFactory.withValue({ name in
+            var logger = Logger(label: name)
+            logger.logLevel = .critical
+            return logger
+        }) {
+            try await runSession(id, rounds: days * commandsPerDay,
+                weekProfile: true, commandsPerDay: commandsPerDay)
+        }
+        return ReliabilityWeekReport(learnedHeaders: learnedHeaders,
+            eligibleCommands: days * commandsPerDay,
+            confirmedCommands: result.arm.confirmed,
+            scheduledHeartbeats: result.heartbeats, heartbeatACKs: result.acknowledgements,
+            dailyConfirmed: result.arm.dailyConfirmed,
+            finalGeneration: result.arm.generationEnd,
+            ownersAfterStop: result.arm.ownersAfterStop)
+    }
+
+    /// Shares real owner composition while selecting accelerated churn or four-beat week pacing.
+    /// - Parameters:
+    ///   - id: One fixed one-shard operation shape.
+    ///   - rounds: Positive eligible command count.
+    ///   - weekProfile: Four thirty-second scheduled beats precede each command.
+    ///   - commandsPerDay: Fixed seven-bin segmentation for a virtual-week control.
+    /// - Returns: Joined arm evidence and real scheduled send/ACK count deltas.
+    /// - Throws: Fixture, protocol, effect or joined cleanup failure.
+    private func runSession(_ id: ReliabilityArmID, rounds: Int, weekProfile: Bool,
+                            commandsPerDay: Int) async throws -> (arm: ReliabilityArmReport,
+        heartbeats: Int, acknowledgements: Int) {
         guard id != .mixedShards,
               (1...1_000_000).contains(rounds) else {
             throw LoadFailure.unsupportedScenario
@@ -191,7 +237,8 @@ struct ReliabilityRunner: Sendable {
             : SchedulingPolicy()
         let clock = ReliabilityClock(), peer = ReliabilityHTTPPeer(arm: id)
         let progress = try ReliabilityArmProgress(classes: classes)
-        let socket = ReliabilitySocket(autoACK: true, progress: progress)
+        let socket = ReliabilitySocket(heartbeatMilliseconds: weekProfile ? 30_000 : 3_600_000,
+            autoACK: true, progress: progress)
         let rate = RateLimitCoordinator(clock: clock, policy: selectedPolicy)
         let initialRate = RateLimitCoordinator(clock: clock)
         let discoveryRate = RateLimitCoordinator(clock: clock)
@@ -245,7 +292,8 @@ struct ReliabilityRunner: Sendable {
                             InteractionMessageCreate(content: .value("followup")))
                         try await progress.confirmed(.followup, ordinal: ordinal)
                     }
-                    let day = min(6, max(0, Int(clock.now.offset.components.seconds / 86_400)))
+                    let day = weekProfile ? min(6, (ordinal - 1) / commandsPerDay)
+                        : min(6, max(0, Int(clock.now.offset.components.seconds / 86_400)))
                     try await progress.finish(ordinal, virtualDay: day)
                 } catch {
                     await progress.fail(ordinal)
@@ -268,6 +316,7 @@ struct ReliabilityRunner: Sendable {
         }
         var generation: UInt64 = 0, peakQueue = 0, peakMetadata = 0
         var progressStart: UInt64 = 0, progressEnd: UInt64 = 0
+        var initialBeats = 0, initialACKs = 0
         do {
             try await Self.waitFor("Identify") { await socket.didIdentify() }
             try await socket.emit(Self.readyFrame)
@@ -276,18 +325,40 @@ struct ReliabilityRunner: Sendable {
             let first = await adapter.progressSnapshot()
             generation = first.client?.shards.first?.socketGeneration ?? 0
             progressStart = first.eventSequence
+            try await Self.waitFor("initial heartbeat settlement") {
+                let counts = await socket.heartbeatCounts()
+                guard counts.sent == counts.deliveredACKs && clock.pendingSleepCount >= 2 else {
+                    return false
+                }
+                let shard = await client.snapshot().shards.first
+                return shard?.pendingHeartbeatACKAge == nil
+            }
+            let initialCounts = await socket.heartbeatCounts()
+            initialBeats = initialCounts.sent
+            initialACKs = initialCounts.deliveredACKs
             let sampleStride = max(1, (rounds + 99) / 100)
             for ordinal in 1...rounds {
                 try Task.checkCancellation()
-                let span = rounds >= 7 ? 604_800.0 : Double(rounds)
-                let step = id == .hotPartition ? (ordinal - 1) / 3 : ordinal - 1
-                let steps = id == .hotPartition ? (rounds + 2) / 3 : rounds
-                let target = Duration.nanoseconds(Int64((Double(step) / Double(steps)
-                    * span * 1_000_000_000).rounded(.down)))
-                try await Self.advanceVirtual(clock, to: target, socket: socket, client: client)
-                if ordinal == rounds, rounds > 1 {
-                    try await Self.advanceVirtual(clock, to: clock.now.offset + .seconds(1_800),
-                        socket: socket, client: client)
+                if weekProfile {
+                    for _ in 0..<4 {
+                        let before = await socket.heartbeatCounts().sent
+                        try await Self.advanceVirtual(clock, to: clock.now.offset + .seconds(30),
+                            socket: socket, client: client)
+                        guard await socket.heartbeatCounts().sent == before + 1 else {
+                            throw LoadFailure.unexpectedResponse
+                        }
+                    }
+                } else {
+                    let span = rounds >= 7 ? 604_800.0 : Double(rounds)
+                    let step = id == .hotPartition ? (ordinal - 1) / 3 : ordinal - 1
+                    let steps = id == .hotPartition ? (rounds + 2) / 3 : rounds
+                    let target = Duration.nanoseconds(Int64((Double(step) / Double(steps)
+                        * span * 1_000_000_000).rounded(.down)))
+                    try await Self.advanceVirtual(clock, to: target, socket: socket, client: client)
+                    if ordinal == rounds, rounds > 1 {
+                        try await Self.advanceVirtual(clock, to: clock.now.offset + .seconds(1_800),
+                            socket: socket, client: client)
+                    }
                 }
                 try await progress.offer(ordinal)
                 try await socket.emit(Self.commandFrame(ordinal: ordinal))
@@ -351,7 +422,7 @@ struct ReliabilityRunner: Sendable {
             publicHub: publicState, budget: budgetState, rates: [scheduler, ordinary, discovery],
             acknowledgement: ack, handlers: handler, leases: retainedLeases,
             sleepers: clock.pendingSleepCount, openSockets: socketClosed ? 0 : 1)
-        return ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
+        let arm = ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
             deliberatelyBlocked: 0, confirmed: values.completed, definiteRejection: 0,
             definitelyUnsent: 0, expired: 0, uncertain: 0,
             peerSends: sends.initial + sends.botREST + sends.originalEdit + sends.followup,
@@ -366,6 +437,8 @@ struct ReliabilityRunner: Sendable {
             dailyConfirmed: values.daily, latencyByClass: values.latency,
             postUnblockProbeSucceeded: false,
             finalShardSucceeded: false, ownersAfterStop: owners)
+        let counts = await socket.heartbeatCounts()
+        return (arm, counts.sent - initialBeats, counts.deliveredACKs - initialACKs)
     }
 
     /// Pressures one physical rate partition with nine typed bot-major reads at one instant,

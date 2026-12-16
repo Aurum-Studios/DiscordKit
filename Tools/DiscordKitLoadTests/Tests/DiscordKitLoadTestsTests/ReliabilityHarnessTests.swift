@@ -169,6 +169,34 @@ struct ReliabilityHarnessTests {
         #expect(result.rateResidueAfterClose == 0)
     }
 
+    /// Four real commands each follow four scheduled thirty-second heartbeat/ACK cycles.
+    /// - Throws: Missing timer rearm, callback or joined owner in the small week path.
+    @Test func fourCommandVirtualWeekControl() async throws {
+        let result = try await ReliabilityRunner().runWeek(learnedHeaders: false,
+            days: 1, commandsPerDay: 4)
+        #expect(result.eligibleCommands == 4)
+        #expect(result.confirmedCommands == 4)
+        #expect(result.scheduledHeartbeats == 16)
+        #expect(result.heartbeatACKs == 16)
+        #expect(result.dailyConfirmed == [4, 0, 0, 0, 0, 0, 0])
+        #expect(result.finalGeneration == 1)
+        #expect(result.ownersAfterStop == 0)
+    }
+
+    /// One complete 720-command virtual day confirms 2,880 scheduled ACKs without owner growth.
+    /// - Throws: Missing daily progress, heartbeat handoff or joined cleanup.
+    @Test func oneDayVirtualWeekControl() async throws {
+        let result = try await ReliabilityRunner().runWeek(learnedHeaders: false,
+            days: 1, commandsPerDay: 720)
+        #expect(result.eligibleCommands == 720)
+        #expect(result.confirmedCommands == 720)
+        #expect(result.scheduledHeartbeats == 2_880)
+        #expect(result.heartbeatACKs == 2_880)
+        #expect(result.dailyConfirmed == [720, 0, 0, 0, 0, 0, 0])
+        #expect(result.finalGeneration == 1)
+        #expect(result.ownersAfterStop == 0)
+    }
+
     /// Nine distinct typed bot majors pressure a one-partition cap, then a tenth recovers.
     /// - Throws: Missing learned metadata refusal, unjoined reservation or recovery failure.
     @Test func typedHotMajorPressureAndRecovery() async throws {
