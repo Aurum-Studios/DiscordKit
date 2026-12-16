@@ -14,7 +14,7 @@ enum LoadPaths {
         .deletingLastPathComponent().deletingLastPathComponent()
 }
 
-/// Validated small CLI surface; unimplemented runtime scenarios fail explicitly.
+/// Validated finite CLI surface; unknown runtime scenarios fail explicitly.
 struct LoadOptions: Equatable, Sendable {
     let profileName: String
     let scenario: String
@@ -24,6 +24,8 @@ struct LoadOptions: Equatable, Sendable {
     let settleSeconds: Int
     let rounds: Int?
     let durationSeconds: Int?
+    /// Optional bounded atomic reliability report destination; other scenarios reject it.
+    let reportPath: String?
 
     /// Parses workload and allocation diagnostics without starting runtime work.
     /// Profile defaults to accounts-100 and scenario to transport; HTTP and Gateway
@@ -36,6 +38,9 @@ struct LoadOptions: Equatable, Sendable {
     ///   `unsupportedScenario` for unknown scenarios. Cache/soak accepts exact
     ///   `--rounds` in 1...1,000,000; other scenarios reject that option. Soak alone
     ///   accepts `--duration-seconds` in 1...3,600; rounds then set minimum work.
+    ///   Reliability requires exactly one `--rounds` in 1...1,000,000 or
+    ///   `--duration-seconds` in 1...604,800, rejects profile/diagnostic overrides,
+    ///   and alone accepts a nonempty `--report-path` of at most 1,024 UTF-8 bytes.
     init(arguments: [String]) throws {
         var profile = "accounts-100"
         var scenario = "transport"
@@ -45,13 +50,14 @@ struct LoadOptions: Equatable, Sendable {
         var settling = 0
         var rounds: Int?
         var duration: Int?
+        var reportPath: String?
         var seen: Set<String> = []
         var index = 0
         while index < arguments.count {
             let flag = arguments[index]
             guard seen.insert(flag).inserted else { throw LoadFailure.invalidArguments }
             switch flag {
-            case "--profile", "--scenario", "--settle-seconds", "--rounds", "--duration-seconds":
+            case "--profile", "--scenario", "--settle-seconds", "--rounds", "--duration-seconds", "--report-path":
                 guard index + 1 < arguments.count else { throw LoadFailure.invalidArguments }
                 index += 1
                 if flag == "--profile" { profile = arguments[index] }
@@ -61,9 +67,10 @@ struct LoadOptions: Equatable, Sendable {
                     rounds = count
                 }
                 else if flag == "--duration-seconds" {
-                    guard let seconds = Int(arguments[index]), (1...3_600).contains(seconds) else { throw LoadFailure.invalidArguments }
+                    guard let seconds = Int(arguments[index]), (1...604_800).contains(seconds) else { throw LoadFailure.invalidArguments }
                     duration = seconds
                 }
+                else if flag == "--report-path" { reportPath = arguments[index] }
                 else {
                     guard let value = Int(arguments[index]), (0...30).contains(value) else { throw LoadFailure.invalidArguments }
                     settling = value
@@ -75,10 +82,30 @@ struct LoadOptions: Equatable, Sendable {
             }
             index += 1
         }
-        guard ["transport", "http", "gateway", "cache", "soak"].contains(scenario) else { throw LoadFailure.unsupportedScenario }
+        guard ["transport", "http", "gateway", "cache", "soak", "reliability"].contains(scenario) else {
+            throw LoadFailure.unsupportedScenario
+        }
         guard !profile.isEmpty else { throw LoadFailure.invalidArguments }
-        guard rounds == nil || scenario == "cache" || scenario == "soak" else { throw LoadFailure.invalidArguments }
-        guard duration == nil || scenario == "soak" else { throw LoadFailure.invalidArguments }
+        guard rounds == nil || ["cache", "soak", "reliability"].contains(scenario) else {
+            throw LoadFailure.invalidArguments
+        }
+        guard duration == nil || ["soak", "reliability"].contains(scenario) else {
+            throw LoadFailure.invalidArguments
+        }
+        if scenario == "soak", let duration, duration > 3_600 { throw LoadFailure.invalidArguments }
+        if let reportPath {
+            guard scenario == "reliability", !reportPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  reportPath.utf8.count <= 1_024,
+                  reportPath.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
+                throw LoadFailure.invalidArguments
+            }
+        }
+        if scenario == "reliability" {
+            guard (rounds != nil) != (duration != nil), !seen.contains("--profile"),
+                  !seen.contains("--settle-seconds"), !isBurst, !isPortable, !disablesDeadline else {
+                throw LoadFailure.invalidArguments
+            }
+        }
         profileName = profile
         self.scenario = scenario
         burst = isBurst
@@ -87,6 +114,7 @@ struct LoadOptions: Equatable, Sendable {
         settleSeconds = settling
         self.rounds = rounds
         durationSeconds = duration
+        self.reportPath = reportPath
     }
 }
 
@@ -158,6 +186,12 @@ struct LoadReport: Codable {
     let notes: [String]
 }
 
+/// A validated reliability report still cannot be emitted if its encoded stdout record exceeds the CLI cap.
+private enum ReliabilityOutputFailure: Error {
+    /// Pretty, sorted JSON plus its final newline would exceed one MiB.
+    case oversizedReport
+}
+
 /// Owns the peer and adapter through successful, failed, and cancelled load execution.
 enum LoadCommand {
     /// Runs one supported local scenario and writes a credential-free JSON report.
@@ -199,6 +233,19 @@ enum LoadCommand {
             return
         }
         let options = try LoadOptions(arguments: arguments)
+        if options.scenario == "reliability" {
+            let report = try await ReliabilityRunner().run(rounds: options.rounds,
+                durationSeconds: options.durationSeconds)
+            try report.validate()
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            var data = try encoder.encode(report)
+            guard data.count < 1_048_576 else { throw ReliabilityOutputFailure.oversizedReport }
+            data.append(10)
+            try report.write(to: options.reportPath)
+            try FileHandle.standardOutput.write(contentsOf: data)
+            return
+        }
         let statistics = try RunStatistics.requested(workloads: [.transport, .httpPolicy])
         if options.scenario == "cache" || options.scenario == "soak" {
             guard !options.portable, !options.withoutDeadline, options.settleSeconds == 0 else { throw LoadFailure.invalidArguments }

@@ -72,6 +72,57 @@ struct LoadRunnerTests {
         #expect(throws: LoadFailure.unsupportedScenario) { try LoadOptions(arguments: ["--scenario", "unknown"]) }
     }
 
+    /// Reliability admits one finite work mode and a bounded optional report path without changing soak limits.
+    /// - Throws: Unexpected valid option rejection or an unhandled parser failure.
+    @Test func reliabilityOptionsAreExclusiveAndBounded() throws {
+        for rounds in [1, 40_961, 1_000_000] {
+            let value = try LoadOptions(arguments: ["--scenario", "reliability", "--rounds", String(rounds)])
+            #expect(value.scenario == "reliability" && value.rounds == rounds)
+            #expect(value.durationSeconds == nil && value.reportPath == nil)
+        }
+        for seconds in [1, 604_800] {
+            let value = try LoadOptions(arguments: ["--scenario", "reliability",
+                "--duration-seconds", String(seconds)])
+            #expect(value.durationSeconds == seconds && value.rounds == nil)
+        }
+        let report = try LoadOptions(arguments: ["--scenario", "reliability", "--rounds", "40961",
+            "--report-path", "reports/reliability.json"])
+        #expect(report.reportPath == "reports/reliability.json")
+        let maximumUTF8 = String(repeating: "é", count: 512)
+        #expect(try LoadOptions(arguments: ["--scenario", "reliability", "--rounds", "1",
+            "--report-path", maximumUTF8]).reportPath == maximumUTF8)
+
+        let rejected: [[String]] = [
+            ["--scenario", "reliability"],
+            ["--scenario", "reliability", "--rounds", "0"],
+            ["--scenario", "reliability", "--rounds", "1000001"],
+            ["--scenario", "reliability", "--rounds", "not-a-count"],
+            ["--scenario", "reliability", "--duration-seconds", "0"],
+            ["--scenario", "reliability", "--duration-seconds", "604801"],
+            ["--scenario", "reliability", "--rounds", "1", "--duration-seconds", "1"],
+            ["--scenario", "reliability", "--rounds", "1", "--profile", "accounts-100"],
+            ["--scenario", "reliability", "--rounds", "1", "--burst"],
+            ["--scenario", "reliability", "--rounds", "1", "--portable"],
+            ["--scenario", "reliability", "--rounds", "1", "--without-deadline"],
+            ["--scenario", "reliability", "--rounds", "1", "--settle-seconds", "0"],
+            ["--scenario", "reliability", "--rounds", "1", "--report-path"],
+            ["--scenario", "reliability", "--rounds", "1", "--report-path", ""],
+            ["--scenario", "reliability", "--rounds", "1", "--report-path", " \t "],
+            ["--scenario", "reliability", "--rounds", "1", "--report-path", "reports/\ninvalid"],
+            ["--scenario", "reliability", "--rounds", "1", "--report-path", String(repeating: "é", count: 513)],
+            ["--scenario", "reliability", "--rounds", "1", "--report-path", "one",
+                "--report-path", "two"],
+            ["--scenario", "soak", "--duration-seconds", "3601"],
+            ["--scenario", "cache", "--duration-seconds", "1"],
+            ["--scenario", "transport", "--report-path", "report.json"],
+        ]
+        for arguments in rejected {
+            #expect(throws: LoadFailure.invalidArguments) { try LoadOptions(arguments: arguments) }
+        }
+        #expect(try LoadOptions(arguments: ["--scenario", "soak", "--duration-seconds", "3600"]).durationSeconds == 3600)
+        #expect(try LoadOptions(arguments: ["--scenario", "cache", "--rounds", "1000000"]).rounds == 1_000_000)
+    }
+
     /// Quantiles use nearest rank and filter nonfinite/negative values without inventing samples.
     @Test func latencyStatistics() {
         #expect(LatencySummary.summarize([]).p99Milliseconds == nil)
