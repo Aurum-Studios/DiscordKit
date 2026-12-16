@@ -626,6 +626,9 @@ class CandidateAuditChecks(unittest.TestCase):
                             "@Test(.enabled(if: false)) func testOptInOne() {}\n"
                             "@Test(.enabled(if: false)) func testOptInTwo() {}\n")
         source.write_text(self.source_text)
+        downstream = self.root / "Tools" / "Fixture" / "Tests" / "LoadTests.swift"
+        downstream.parent.mkdir(parents=True)
+        downstream.write_text("@Test(arguments: [1, 2]) func loadCase(value: Int) {}\n")
         line = {"schemaVersion": 1, "candidate": {"stableBase": "2.0.0"},
                 "previous": {"tag": "v1.1.69", "revision": "a" * 40},
                 "migration": {"requiredIncrement": "major"},
@@ -915,6 +918,7 @@ class CandidateAuditChecks(unittest.TestCase):
             ("RELIABILITY_VERIFIER_SHA256", hashlib.sha256(
                 b"#!/usr/bin/env python3\nprint('fixture verifier')\n").hexdigest()),
             ("REQUIRE_STRUCTURED_ROOT", False),
+            ("REQUIRE_STRUCTURED_SWIFT", False),
             ("REQUIRED_LOCAL_PASSES", frozenset({"build"}))):
             binding = patch.object(audit.candidate_audit, name, value)
             binding.start()
@@ -1215,6 +1219,87 @@ class CandidateAuditChecks(unittest.TestCase):
                             "sha256": self.digest(path)}
         return receipt, report, report_path, stdout
 
+    def structured_swift_fixture(self):
+        """Create a two-case Swift event receipt tied to its package source."""
+        method = "Tools/Fixture/Tests/LoadTests.swift::loadCase"
+        leaf = "FixtureTests.LoadTests/loadCase(value:)"
+        raw_id = leaf + "/LoadTests.swift:1:1"
+        suite = "FixtureTests.LoadTests"
+        events = [
+            {"version": "6.4.0", "kind": "test",
+             "payload": {"id": suite, "kind": "suite"}},
+            {"version": "6.4.0", "kind": "test",
+             "payload": {"id": raw_id, "kind": "function",
+                         "isParameterized": True,
+                         "sourceLocation": {
+                             "fileID": "FixtureTests/LoadTests.swift",
+                             "filePath": "/fixture/Tools/Fixture/Tests/LoadTests.swift",
+                             "line": 1, "column": 1}}},
+            *({"version": "6.4.0", "kind": "event", "payload": payload}
+              for payload in ({"kind": "runStarted"},
+                              {"kind": "testStarted", "testID": suite},
+                              {"kind": "testStarted", "testID": raw_id},
+                              {"kind": "testCaseStarted", "testID": raw_id},
+                              {"kind": "testCaseEnded", "testID": raw_id},
+                              {"kind": "testCaseStarted", "testID": raw_id},
+                              {"kind": "testCaseEnded", "testID": raw_id},
+                              {"kind": "testEnded", "testID": raw_id},
+                              {"kind": "testEnded", "testID": suite},
+                              {"kind": "runEnded"})),
+        ]
+        event_path = self.artifacts / "load-swift.events.jsonl"
+        event_path.write_text("".join(json.dumps(item) + "\n" for item in events))
+        result = audit.candidate_audit.structured_results(self.root).reconcile(
+            [leaf], event_path, exclusions={})
+        result_path = self.artifacts / "load-swift.result.json"
+        self.write_json(result_path, result)
+        producer_raw = self.artifacts / "load-swift.list.log"
+        producer_raw.write_text("testedCommit=" + self.product_commit + "\n" +
+                                leaf + "\n")
+        raw = self.artifacts / "load-swift.raw.log"
+        raw.write_text("testedCommit=" + self.product_commit + "\n"
+                       "jobID=load-swift\nresult=passed\n"
+                       "◇ Test loadCase(value:) started.\n"
+                       "✔ Test loadCase(value:) with 2 test cases passed after 0.001 seconds.\n"
+                       "✔ Test run with 1 test in 1 suite passed.\n")
+
+        def item(path):
+            """Bind one generated fixture artifact beneath the external root."""
+            return {"path": path.name, "bytes": path.stat().st_size,
+                    "sha256": self.digest(path)}
+
+        argv = ["swift", "test", "--package-path", "Tools/Fixture",
+                "--force-resolved-versions", "--jobs", "2", "--no-parallel",
+                "--event-stream-version", "6.4", "--event-stream-output-path",
+                str(event_path.resolve())]
+        producer_argv = ["swift", "test", "list", "--package-path",
+                         "Tools/Fixture", "--force-resolved-versions", "--jobs",
+                         "2", "--skip-build"]
+        record = {"schemaVersion": 1, "runner": "swift-structured-job",
+            "jobID": "load-swift", "packagePath": "Tools/Fixture",
+            "testedCommit": self.product_commit, "status": "passed",
+            "exitCode": 0, "argv": argv, "command": shlex.join(argv),
+            "discoveredTestIDs": [method], "passedTestIDs": [method],
+            "excludedTestIDs": [], "exclusionReasons": {},
+            "rawLog": item(raw), "eventStream": item(event_path),
+            "eventStreamPath": str(event_path.resolve()),
+            "structuredResult": item(result_path), "expectedLeaves": [leaf],
+            "producer": {"testedCommit": self.product_commit,
+                         "status": "passed", "exitCode": 0,
+                         "argv": producer_argv,
+                         "command": shlex.join(producer_argv),
+                         "rawLog": item(producer_raw),
+                         "discoveredTestIDs": [method],
+                         "executedTestIDs": [], "expectedLeaves": [leaf],
+                         "methodBindings": {method: [leaf]}}}
+        path = self.artifacts / "load-swift.json"
+        self.write_json(path, record)
+        job = {"id": "load-swift", "runner": "swift-structured-job",
+               "packagePath": "Tools/Fixture", "selectedTestIDs": [method],
+               "passedTestIDs": [method], "skippedTestIDs": [],
+               "skipReasons": {}}
+        return path, job, event_path, result_path, leaf
+
     def validate(self, *, report=None, seal=None):
         """Exercise the same schema dispatcher as the release CLI."""
         return audit.validate_report(self.root, report or self.report, self.policy,
@@ -1464,6 +1549,29 @@ class CandidateAuditChecks(unittest.TestCase):
         gate_info = audit.candidate_audit.validate_gate_receipt(
             self.root, self.artifacts / "root-native-test.json", native_gate,
             self.product_commit, self.artifacts, self.exclusions)
+        audit.candidate_audit.validate_root_leaf_sets(
+            list_info, gate_info, copy.deepcopy(gate_info))
+        incomplete_default = copy.deepcopy(gate_info)
+        incomplete_default["leaves"].remove(
+            next(iter(incomplete_default["leaves"])))
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            audit.candidate_audit.validate_root_leaf_sets(
+                list_info, gate_info, incomplete_default)
+        tap_leaves = [{"displayName": "first"}, {"displayName": "second"}]
+        tap = ["TAP version 13", "ok 1 - first", "ok 2 - second", "1..2",
+               "# tests 2", "# pass 2", "# fail 0", "# cancelled 0",
+               "# skipped 0", "# todo 0"]
+        audit.candidate_audit.validate_tap_summary(tap, tap_leaves)
+        for replacement in ("not ok 2 - second", "# fail 1", "# skipped 1",
+                            "# pass 1"):
+            with self.subTest(tap=replacement), self.assertRaisesRegex(
+                    ValueError, "candidateTestInventory"):
+                changed = list(tap)
+                changed[changed.index({"not ok 2 - second": "ok 2 - second",
+                                       "# fail 1": "# fail 0",
+                                       "# skipped 1": "# skipped 0",
+                                       "# pass 1": "# pass 2"}[replacement])] = replacement
+                audit.candidate_audit.validate_tap_summary(changed, tap_leaves)
         structured_job = {"id": "root-native", "runner": "swift-structured-gate",
                           "selectedTestIDs": self.test_ids,
                           "passedTestIDs": [self.test_id],
@@ -1510,6 +1618,44 @@ class CandidateAuditChecks(unittest.TestCase):
                 structured_path, structured_job, self.product_commit,
                 "gate-root-native-test", self.receipts["gate-root-native-test"],
                 gate_info, list_info)
+        swift_path, swift_job, swift_events, swift_result, swift_leaf = (
+            self.structured_swift_fixture())
+        self.assertEqual(audit.candidate_audit.validate_structured_swift_job(
+            self.root, swift_path, swift_job, self.product_commit,
+            self.artifacts), {swift_leaf})
+        result_before = json.loads(swift_result.read_text())
+        self.assertEqual(result_before["counts"]["cases"], 2)
+        wrong_result = copy.deepcopy(result_before)
+        wrong_result["leaves"][swift_leaf]["caseCount"] = 1
+        self.write_json(swift_result, wrong_result)
+        swift_record = json.loads(swift_path.read_text())
+        swift_record["structuredResult"] = {"path": swift_result.name,
+            "bytes": swift_result.stat().st_size,
+            "sha256": self.digest(swift_result)}
+        self.write_json(swift_path, swift_record)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_structured_swift_job(
+                self.root, swift_path, swift_job, self.product_commit,
+                self.artifacts)
+        self.write_json(swift_result, result_before)
+        original_events = swift_events.read_text()
+        records = [json.loads(line) for line in original_events.splitlines()]
+        records.pop(next(index for index, entry in enumerate(records)
+                         if entry.get("payload", {}).get("kind") ==
+                         "testCaseEnded"))
+        swift_events.write_text("".join(json.dumps(item) + "\n"
+                                       for item in records))
+        swift_record["structuredResult"] = {"path": swift_result.name,
+            "bytes": swift_result.stat().st_size,
+            "sha256": self.digest(swift_result)}
+        swift_record["eventStream"] = {"path": swift_events.name,
+            "bytes": swift_events.stat().st_size,
+            "sha256": self.digest(swift_events)}
+        self.write_json(swift_path, swift_record)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_structured_swift_job(
+                self.root, swift_path, swift_job, self.product_commit,
+                self.artifacts)
         python_methods = ["Tools/ci/test_example.py::test_alpha",
                           "Tools/ci/test_example.py::test_beta",
                           "Tools/ci/test_example.py::test_gamma"]
@@ -1553,6 +1699,22 @@ class CandidateAuditChecks(unittest.TestCase):
         wrong_python = copy.deepcopy(python_record)
         wrong_python["exclusionReasons"][python_methods[2]] = "unreviewed skip"
         self.write_json(python_path, wrong_python)
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            audit.candidate_audit.validate_job_receipt(
+                python_path, python_job, self.product_commit,
+                self.artifacts)
+        fake_terminal = python_text.replace(
+            "\nfixture stdout\nok\n", "\nfixture stdout\nok\nFAIL\n")
+        fake_terminal = fake_terminal.replace(
+            "\nOK (skipped=1)\n", "\nFAILED (failures=1)\n")
+        python_raw.write_text(fake_terminal)
+        wrong_python = copy.deepcopy(python_record)
+        wrong_python["rawLog"] = {"path": python_raw.name,
+            "bytes": python_raw.stat().st_size,
+            "sha256": self.digest(python_raw)}
+        self.write_json(python_path, wrong_python)
+        self.assertIsNone(audit.candidate_audit.unittest_outcome(
+            fake_terminal.splitlines(), displays[1]))
         with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
             audit.candidate_audit.validate_job_receipt(
                 python_path, python_job, self.product_commit,

@@ -170,6 +170,7 @@ REQUIRED_CANDIDATE_GATES = (
     ("root-native-test", "test"),
 )
 REQUIRE_STRUCTURED_ROOT = True
+REQUIRE_STRUCTURED_SWIFT = True
 GATE_COMMANDS = {
     "root-default-build": "swift build --force-resolved-versions --jobs 2",
     "root-default-test": "swift test --force-resolved-versions --jobs 2 --no-parallel",
@@ -633,6 +634,15 @@ def validate_structure(repository, report, policy):
         job_receipts[receipt_id] = job
     require(assigned == discovered and assigned_passed == passed and
             assigned_skipped == excluded, "candidateTestInventory")
+    if REQUIRE_STRUCTURED_SWIFT:
+        for job in jobs:
+            swift = [test for test in job["selectedTestIDs"] if
+                     test.split("::", 1)[0].endswith(".swift")]
+            if swift:
+                require(len(swift) == len(job["selectedTestIDs"]) and
+                        job.get("runner") in {"swift-structured-gate",
+                                              "swift-structured-job"},
+                        "candidateTestInventory")
     if REQUIRE_STRUCTURED_ROOT:
         root_methods = {test for test in discovered if test.startswith("Tests/")}
         structured = [job for job in jobs if job.get("runner") ==
@@ -1207,10 +1217,21 @@ def validate_job_receipt(path, job, tested, evidence_root):
     elif record["runner"] == "python-unittest":
         headers = [line for line in lines if re.match(
             r"^test_[A-Za-z0-9_]+ \(test_[A-Za-z0-9_]+\.", line)]
-        require(len(headers) == len(leaves), "candidateTestInventory")
+        footer = [line for line in lines if re.fullmatch(
+            r"OK(?: \(skipped=[0-9]+\))?|FAILED \(.*\)", line)]
+        expected_footer = ("OK (skipped=" + str(len(exclusions)) + ")"
+                           if exclusions else "OK")
+        require(len(headers) == len(leaves) and
+                footer == [expected_footer] and
+                not any(re.match(r"^(?:FAIL|ERROR): ", line) for line in lines),
+                "candidateTestInventory")
         counts = re.findall(r"^Ran ([0-9]+) tests? in ", "\n".join(lines),
                             flags=re.MULTILINE)
     else:
+        require(record["command"].startswith(
+            "node --test --test-reporter=tap "),
+            "candidateTestInventory")
+        validate_tap_summary(lines, leaves)
         counts = re.findall(r"^# tests ([0-9]+)$", "\n".join(lines),
                             flags=re.MULTILINE)
     require(counts and all(int(value) > 0 for value in counts) and
@@ -1248,6 +1269,11 @@ def unittest_outcome(lines, display):
         if offset > 0 and re.match(
                 r"^test_[A-Za-z0-9_]+ \(test_[A-Za-z0-9_]+\.", line):
             break
+        if re.match(r"^Ran [0-9]+ tests? in ", line):
+            break
+        if line in {"FAIL", "ERROR"} or re.search(
+                r"\.\.\. (?:FAIL|ERROR)$", line):
+            return None
         if re.search(r"\.\.\. ok$", line) or line == "ok":
             terminal.append(("passed", None))
         else:
@@ -1255,6 +1281,33 @@ def unittest_outcome(lines, display):
             if match:
                 terminal.append(("skipped", match.group(1)))
     return terminal[0] if len(terminal) == 1 else None
+
+
+def validate_tap_summary(lines, leaves):
+    """Require one flat complete TAP population with no failed or skipped test."""
+    ok = [re.fullmatch(r"ok ([1-9][0-9]*) - (.+)", line)
+          for line in lines if line.startswith("ok ")]
+    require(len(ok) == len(leaves) and all(item is not None for item in ok) and
+            [int(item.group(1)) for item in ok] == list(range(1, len(leaves) + 1)) and
+            sorted(item.group(2) for item in ok) ==
+                sorted(leaf["displayName"] for leaf in leaves) and
+            not any(line.startswith("not ok ") for line in lines) and
+            lines.count("1.." + str(len(leaves))) == 1 and
+            lines.count("# tests " + str(len(leaves))) == 1 and
+            lines.count("# pass " + str(len(leaves))) == 1 and
+            lines.count("# fail 0") == 1 and
+            lines.count("# cancelled 0") == 1 and
+            lines.count("# skipped 0") == 1 and
+            lines.count("# todo 0") == 1,
+            "candidateTestInventory")
+
+
+def validate_root_leaf_sets(native_list, native_test, default_test):
+    """Require both complete root executions to match native discovery."""
+    require(native_list and native_test and default_test and
+            native_list["leaves"] and
+            native_list["leaves"] == native_test["leaves"] ==
+            default_test["leaves"], "candidateNativeGate")
 
 
 def structured_results(repository):
@@ -1316,6 +1369,9 @@ def producer_list(raw, record, gate):
         require(selected and selected.issubset(leaves) and
                 all(name.rsplit("/", 1)[-1].startswith(method + "(")
                     for name in selected), "candidateNativeGate")
+    bound_leaves = [leaf for names in bindings.values() for leaf in names]
+    require(len(bound_leaves) == len(set(bound_leaves)) and
+            set(bound_leaves) == leaves, "candidateNativeGate")
     return {"leaves": leaves, "bindings": bindings}
 
 
@@ -1468,6 +1524,93 @@ def validate_structured_root_job(path, job, tested, gate_receipt_id,
             selected == executed.union(excluded),
             "candidateTestInventory")
     return gate["leaves"]
+
+
+def validate_structured_swift_job(repository, path, job, tested, evidence_root):
+    """Bind a downstream Swift job to its own full producer and 6.4 event run."""
+    record = read_json(path)
+    package = job.get("packagePath")
+    selected = set(job["selectedTestIDs"])
+    require(isinstance(package, str) and
+            package.startswith(("Tools/", "Packages/", "Examples/")) and
+            ".." not in Path(package).parts and
+            all(test.split("::", 1)[0].startswith(package + "/Tests/")
+                for test in selected) and
+            job.get("runner") == "swift-structured-job" and
+            not job["skippedTestIDs"] and job["skipReasons"] == {} and
+            set(job["passedTestIDs"]) == selected and
+            isinstance(record, dict) and record.get("schemaVersion") == 1 and
+            record.get("runner") == "swift-structured-job" and
+            record.get("jobID") == job["id"] and
+            record.get("packagePath") == package and
+            record.get("testedCommit") == tested and
+            record.get("status") == "passed" and record.get("exitCode") == 0 and
+            unique_strings(record.get("discoveredTestIDs"),
+                           "candidateTestInventory") == selected and
+            unique_strings(record.get("passedTestIDs"),
+                           "candidateTestInventory") == selected and
+            record.get("excludedTestIDs") == [] and
+            record.get("exclusionReasons") == {},
+            "candidateTestInventory")
+    events = external_file(evidence_root, record.get("eventStream"),
+                           "candidateTestInventory")
+    result_path = external_file(evidence_root,
+                                record.get("structuredResult"),
+                                "candidateTestInventory")
+    raw = external_file(evidence_root, record.get("rawLog"),
+                        "candidateTestInventory")
+    require(record.get("eventStreamPath") == str(events.resolve()) and
+            raw.stat().st_size <= 16_777_216 and
+            record.get("argv") == [
+                "swift", "test", "--package-path", package,
+                "--force-resolved-versions", "--jobs", "2", "--no-parallel",
+                "--event-stream-version", "6.4",
+                "--event-stream-output-path", str(events.resolve())] and
+            record.get("command") == shlex.join(record["argv"]),
+            "candidateTestInventory")
+    lines = raw.read_text().splitlines()
+    require("testedCommit=" + tested in lines and
+            "jobID=" + job["id"] in lines and "result=passed" in lines,
+            "candidateTestInventory")
+    producer = record.get("producer")
+    require(isinstance(producer, dict) and
+            producer.get("testedCommit") == tested and
+            producer.get("status") == "passed" and
+            producer.get("exitCode") == 0 and
+            producer.get("argv") == [
+                "swift", "test", "list", "--package-path", package,
+                "--force-resolved-versions", "--jobs", "2", "--skip-build"] and
+            producer.get("command") == shlex.join(producer["argv"]),
+            "candidateTestInventory")
+    producer_raw = external_file(evidence_root, producer.get("rawLog"),
+                                 "candidateTestInventory")
+    require(producer_raw.stat().st_size <= 16_777_216 and
+            "testedCommit=" + tested in producer_raw.read_text().splitlines(),
+            "candidateTestInventory")
+    listed = producer_list(producer_raw, producer,
+                           {"testIDs": job["selectedTestIDs"]})
+    expected = listed["leaves"]
+    require(unique_strings(record.get("expectedLeaves"),
+                           "candidateTestInventory") == expected,
+            "candidateTestInventory")
+    try:
+        reconciled = structured_results(repository).reconcile(
+            sorted(expected), events, exclusions={})
+    except ValueError as error:
+        raise ValueError("candidateTestInventory") from error
+    require(read_json(result_path) == reconciled and
+            reconciled["counts"]["executed"] == len(expected),
+            "candidateTestInventory")
+    locations = native_source_locations(repository, events, expected)
+    for method, leaves in listed["bindings"].items():
+        source = method.split("::", 1)[0]
+        require(all(locations.get(leaf, "").endswith("/" + source)
+                    for leaf in leaves), "candidateTestInventory")
+    counts = re.findall(r"Test run with ([0-9]+) tests? in [0-9]+ suites? passed",
+                        "\n".join(lines))
+    require(counts and sum(int(value) for value in counts) == len(expected),
+            "candidateTestInventory")
+    return expected
 
 
 def validate_api_receipt(path, expected, evidence_root):
@@ -1933,6 +2076,13 @@ def validate_seal(repository, report, structure, seal, evidence_root):
         if job is not None:
             if job.get("runner") == "swift-structured-gate":
                 structured_jobs.append((receipt, job))
+            elif job.get("runner") == "swift-structured-job":
+                leaves = validate_structured_swift_job(
+                    repository, receipt, job,
+                    structure["testedProductCommit"], evidence_root)
+                require(not all_leaves.intersection(leaves),
+                        "candidateTestInventory")
+                all_leaves.update(leaves)
             else:
                 leaves = validate_job_receipt(receipt, job,
                                               structure["testedProductCommit"],
@@ -1970,10 +2120,7 @@ def validate_seal(repository, report, structure, seal, evidence_root):
     native_list = gate_leaves.get("root-native-list")
     native_test = gate_leaves.get("root-native-test")
     default_test = gate_leaves.get("root-default-test")
-    require(native_list and native_test and default_test and
-            native_list["leaves"] and
-            native_list["leaves"] == native_test["leaves"] and
-            default_test["leaves"], "candidateNativeGate")
+    validate_root_leaf_sets(native_list, native_test, default_test)
     for producer, execution in ((native_list, native_test),
                                 (default_test, default_test)):
         expected_exclusions = {}
