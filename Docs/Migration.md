@@ -11,16 +11,20 @@ https://aurum-studios.com
 
 The local source comparison uses the checked-out `v1.1.69` tag at
 `8bfc38b5d6956340442cb7e92e66678f25176846` as the previous stable
-consumer. Its public graph and the current candidate graph have the same 33
-runtime modules on Apple Swift 6.4.2, macOS arm64 targeting macOS 14. The
-candidate adds 150 public symbols and 181 relationships, changes five
-declaration fingerprints and removes none. New enum cases and changed defaults
-require a major source version increment; the checked result is 2.0.0. The
-[release line](Release/release-line.json) and
-[shipped graph](Release/api-baseline-1.1.69.json) preserve the local anchor.
-The current authoritative shipped release still needs verification at the
-release checkpoint. This compiler comparison is source-only and does not
-qualify another platform, binary compatibility or publication.
+consumer. The Aurum GitHub connection verified that tag as the latest published
+stable release on 2026-12-16; recheck it at promotion. At clean product source
+`21b45aa62b91449e15d27f16fff35965ce48fb25`, its graph and the candidate
+graph have the same 33 runtime modules on Apple Swift 6.4.2, macOS arm64
+targeting macOS 14. This preliminary T30 comparison adds 357 public symbols
+and 423 relationships, changes five declaration fingerprints, and removes four
+initializer symbols and their four member relationships. New enum cases,
+required protocol members and declaration changes require a major source
+version increment; the proposed base is 2.0.0. Repeat the graph and decision
+on the final candidate, then establish a separate same-toolchain baseline and
+decision for hosted Swift 6.4.1. The [release line](Release/release-line.json)
+and [shipped graph](Release/api-baseline-1.1.69.json) preserve the local anchor.
+This comparison is source-only and does not qualify another platform, binary
+compatibility or publication.
 
 When moving from `v1.1.69`, include `.audio` in exhaustive switches over `MessageEmbedType`.
 The [migrated consumer](../Tests/Fixtures/ReleaseCompatibility/EmbedSwitchMigrated.swift) classifies
@@ -28,15 +32,26 @@ audio with other media. The previous serialized Gateway adapter initializer rema
 [Local comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1) covers these two
 source shapes. Release qualification remains pending.
 
+Four removed graph symbols are the prior four-argument `BotServiceAdapter`
+initializer, six-argument `BotRuntime` initializer, and both
+`GatewayEventHandlerDispatcher` initializers. The replacement declarations add
+defaulted observation parameters. The [external initializer fixture](../Tests/Fixtures/ReleaseCompatibility/GatewayInitializer.swift)
+compiled those original source calls against both the shipped tag and the
+current local candidate on the same compiler. It also compiled both original
+`GatewayInteractionAdapter` forms, with and without `serializesPerShard`.
+Four of the five changed fingerprints mark delegating convenience initializers
+for `ActivityClient`, the explicit `GatewayInteractionAdapter` overload,
+`InProcessRateLimitStore` and `RPCClient`; their original source call labels
+remain. The fifth is the real `RESTClient` default `userAgent` change from
+0.19.0 to 2.0.0. A caller-supplied `userAgent` still takes precedence. These
+source-call results do not establish binary ABI compatibility.
+
 The shipped bare `store.reserve` and `rates.acquire` method references no
 longer typecheck without context because new overloads share their names.
-Use the typed forms below when storing either callable. The old Gateway
-adapter initializer and external store/transport protocol witnesses still
-compile in the local consumer matrix. The default REST identification is now
-`DiscordBot (https://github.com/CarsonAurum/DiscordKit, 2.0.0)`; an explicitly
-supplied `userAgent` still takes precedence. A hosted previous-release
-producer and candidate TestCore lane must reproduce the same-toolchain
-comparison before certification.
+Use the typed forms below when storing either callable. External store and
+transport protocol witnesses still compile in the local consumer matrix. A
+hosted previous-release producer and candidate TestCore lane must reproduce
+the same-toolchain comparison before certification.
 
 An exhaustive switch over `VoiceControlFailure` must handle the new
 `controlQueueCapacityExceeded` case. It reports a local Voice control queue

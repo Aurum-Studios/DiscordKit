@@ -3,12 +3,12 @@
     "stableBase": "2.0.0"
   },
   "migration": {
-    "notes": "Major 2.0.0 accepts the reviewed v1.1.69 initializer convenience and REST default changes, new enum cases and protocol requirements, and typed replacements for ambiguous stored reserve/acquire references.",
+    "notes": "Major 2.0.0 accepts four source-call-preserving initializer graph removals, four convenience fingerprints, the REST identification default change, new enum cases and protocol requirements, and typed replacements for ambiguous stored reserve/acquire references. The reviewed decision must be refreshed on the final candidate.",
     "requiredIncrement": "major",
     "reviewedComparisonSHA256": "41653a0ef94ebfbf11242fd3785bd946497c90e902ed3145a90164b75f75445f"
   },
   "previous": {
-    "consumerSHA256": "8d62310c8c77356f9835c963438d51e3dd30835bef1eaec0aae40dd42d6c6351",
+    "consumerSHA256": "fb8cdd0038b6855097e18181d3ea2fad5ae03792c26beb3e4dd84c225b20ed08",
     "graphSHA256": "896508d2212a190850a4137f759f9f02b76d6df0241e5a6b22fdbdd81b53c49b",
     "lockSHA256": "dd6c86faf979e3b991553d84ae0b378105629a3a010d71f842ed84dda9bf263c",
     "revision": "8bfc38b5d6956340442cb7e92e66678f25176846",
