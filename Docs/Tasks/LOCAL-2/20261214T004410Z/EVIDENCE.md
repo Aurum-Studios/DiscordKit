@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · Acceptance and evidence ledger
 
-[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Latest T26 evidence](#phase-7-t26--shipped-source-api-decision)
+[State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-2.md) · [Independent review](../../../Reviews/LOCAL-2.md) · [Latest T26b evidence](#phase-7-t26b--release-compatibility-promotion)
 
 ## Review coverage
 
@@ -3973,3 +3973,121 @@ line binds Swift 6.4.2/Xcode 27.2); Linux/Windows, device and binary API
 qualification; T26b promotion gates; and all Phase 8, sustained, consumer,
 live and release gates. No tracker or provider write, push, merge, real
 preparation/publication, deployment or MiniCarson change was made.
+
+## Phase 7 T26b — release compatibility promotion
+
+T26b follows the clean T26 record tip
+`97056496f2ee908d054917cfd81ab52c4675198a` on the same
+`impl/LOCAL2` run. Its coherent source, fake-provider tests and
+documentation commit is `7699828f871ed8528500148b785638f36acfece3`,
+tree `dfbcd26601967caa47a0cd08cfc92410783777d9`. The independent
+focused read-only review accepted that exact clean commit for AC-R22 part
+2b with no confirmed blocker. Its separate Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t26b-focused-review.md`
+receipt has SHA-256
+`b9b79a069c42c8d7ba81bf44199808b794d463700ad4e0d594d3fa29f235881e`.
+The review verdict and implementation checks are distinct evidence.
+
+**Red.** Before behavior changes, the fake
+`test_wrong_base_rejected_before_packaging` and
+`test_wrong_commit_rejected_before_tag` each failed because no
+`ValueError` was raised; the old paths reached the mocked package or
+publisher call. The release selector ran 58 tests with only these two
+expected failures; the existing three TeamCity gate tests remained green.
+No real GitHub, TeamCity preparation or publication entrypoint ran.
+
+**Green certification.** macOS TestCore continues to produce the
+seven-file `api-compatibility/` bundle; `MacBuildPrevious` produces
+the four-file `previous-release/` bundle. The generated TeamCity
+Certification configuration downloads both from their exact same-chain
+producers, requires their job receipts and selected build IDs, and
+rehashes complete files. `teamcity_gate.certify` rederives the 2.0.0
+decision against the candidate commit/tree, MacQualify chain,
+policy/lock and fixture source digests, previous shipped graph and tag,
+compiler/SDK/target and passing TestCore result. It emits schema-2
+`apiCompatibility` and republishes both verified bundles only after
+all prior jobs and the DocC archive pass. Missing, stale, failed,
+cancelled, duplicate, foreign-chain, wrong-platform and corrupt
+receipts or artifacts prevent certification. Schema-1 receipts remain
+historical and cannot promote.
+
+**Green promotion.** Preparation and publication both rederive the
+selected certification proof from the promoted Git SHA, including its
+committed release line, policy, lock and nine external fixture sources,
+even when the release-tooling checkout has moved. They compare the
+current approved line/policy, local peeled prior tag, normalized
+requested stable base and exact candidate revision before versioning
+or packaging. Both paths read the latest published stable GitHub
+release and peel its tag before a provider write. Drafts and
+prereleases are excluded; a newer two-component `v1.2+37`,
+three-component version, ambiguous same base, missing/invalid
+inventory, moved tag or bounded peel failure rejects the stale
+`v1.1.69` line. No live GitHub release read was attempted locally.
+
+In a temporary Git repository with fake provider clients, compatible
+2.0.0 evidence on synthetic certification number 37 produced the
+three-component tag `v2.0.0+37`, asset stem
+`DiscordKit-2.0.0-build.37-source`, archive, checksum and JSON
+manifest. The fake publication copied the exact selected Prepare
+assets and wrote only to an in-memory GitHub model. Its manifest binds
+the Prepare build ID and complete `ciRun` decision; publication
+rearchives the promoted Git tree and checks archive bytes, checksum,
+manifest, certification and default-branch membership before the
+first fake tag write. Wrong stable base, commit, Prepare ID, policy,
+old schema, corrupt bundle, changed `ciRun` or a forged archive with
+matching sidecar and manifest caused zero fake provider writes. An
+explicit additive 1.1.69-to-1.2.0 graph control passed under separately
+matching minor-release evidence, so the gate does not categorically
+reject minor versions.
+
+**Local CI contract.** At clean product commit `7699828f`,
+`python3 -m unittest discover -s Tools/ci -p 'test*release*.py'`
+passed 68 tests and the matching `test_teamcity_gate.py` selector
+passed four. `python3 Tools/ci/preflight.py source --output
+.build/preflight/source` passed, including 32 DocC example listings.
+Java 21.0.11/Maven 3.9.16 generated the default and a separate
+release-enabled TeamCity 2026.2 DSL with fake context labels.
+Generated XML checks found 16 default and 18 release classic
+configurations, the all-builds-before-tests predecessor, exact
+TestCore/Certification proof edges, version override, selected
+Prepare ID, default-branch-only release jobs, named approval with
+manual start not approval, a scoped GitHub App token, one publisher,
+a certification VCS trigger and no release trigger. The temporary
+fake-context POM was removed; no settings import or hosted job ran.
+The exact-SHA release, gate, preflight, default DSL, release-enabled
+DSL and XML contract receipts have SHA-256 values
+`25f2b6795c7181db6a976843b3807e1168a25a44ad90a1a460cc0c57524a6c91`,
+`84499de1f4e01e6a8e0dec975c92caa2fec08d0f97b72abef8cbe1253482de3d`,
+`f44db0da12447be50d63a03dac5cf010ccb171967729ef85f6df016dea6b82f0`,
+`8683e5cf70e4c5c0bbacc65c6dbdf73ba3c9f96b06b61add8ea433db2d1bbf9d`,
+`f3f3bfa099448c2f9ef962b119bde28a226ce8ea0133684ef1b6c6bbeb42e728`
+and `e9eaf838c0ebf576b352af036a07ceea8f0fddac86b58dcfe2621ab17f2de423`.
+
+A broader precommit Python CI helper run found 768 tests with eight
+predeclared skips but two existing macOS process-group supervisor
+assertions observed `groupState=unknown` under sandboxed process
+enumeration. Both exact probes passed 2/2 with local process
+inspection available, and one full rerun passed 768 tests with the
+same eight skips. The failed and passing logs remain distinct; the
+passing full-suite log SHA-256 is
+`0b95d5851eb5c1d5c67be97b57006193fa0b8b7a60265db5344bf7d208adcf18`.
+This suite ran on the staged T26b Python source; the clean product
+commit reran the required named selectors and CI contract. Copyright
+sync passed 210 inline and 4,471 central/independent notices.
+`git show --check`, staged `git diff --check` and the exact
+T26-to-T26b `git diff --check` passed.
+
+The exact local T26b logs, preflight summary, generated Certification,
+TestCore, Prepare and Publish XML, and the failed/passing Python
+attempts survive in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t26b-receipts/`.
+All 25 regular files (67,208 bytes) rehashed after copying; its
+`manifest.json` SHA-256 is
+`bbe83f557114bd658404fb37355dd301a7f09d2cf849a2b5009bd5b223f7429e`.
+The local proof still binds Apple Swift 6.4.2/Xcode 27.2 whereas
+hosted TeamCity provisions Swift 6.4.1; a same-toolchain reviewed
+baseline, an authoritative current shipped-release read-back, hosted
+Certification, named approval and real publication remain open.
+T27, T27b and Phase 8 are not covered by this T26b receipt. No
+tracker, Knowledge Base, provider write, push, merge, real release
+preparation/publication, deployment or MiniCarson change occurred.

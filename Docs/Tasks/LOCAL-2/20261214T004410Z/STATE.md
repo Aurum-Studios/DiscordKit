@@ -7,7 +7,7 @@ copyright:end -->
 
 # LOCAL-2 · DiscordKit 2.0.0 run state
 
-See the latest [Phase 7 T26 handoff](#phase-7-t26-local-source-api-decision). Earlier checkpoints below are historical.
+See the latest [Phase 7 T26b handoff](#phase-7-t26b-local-promotion-gates). Earlier checkpoints below are historical.
 
 [Plan](../../../Plans/LOCAL-2.md) · [Source review](../../../Reviews/LOCAL-2.md) · [Acceptance and evidence](EVIDENCE.md) · [Air entry](../../../../.air/plans/LOCAL-2-20261214T004410Z.plan.md)
 
@@ -1133,3 +1133,51 @@ scratch were removed after the Git-common
 manifest is verified. No tracker, Knowledge Base,
 external provider write, push, merge, release, deployment or MiniCarson
 operation belongs to this handoff.
+
+## Phase 7 T26b local promotion gates
+
+T26b reused clean `impl/LOCAL2` at the T26 record tip
+`97056496f2ee908d054917cfd81ab52c4675198a` in the same
+`20261214T004410Z` run. The user had authorized Phase 7 T26b after
+the accepted Phase 6 review. The coherent certification, release,
+fake-provider test and documentation commit is
+`7699828f871ed8528500148b785638f36acfece3`, tree
+`dfbcd26601967caa47a0cd08cfc92410783777d9`. An independent
+read-only T26b spot review **accepted this exact clean commit** for
+AC-R22 part 2b with no confirmed blocker. Its Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t26b-focused-review.md`
+receipt is separate from the implementation's validation.
+
+The [T26b evidence](EVIDENCE.md#phase-7-t26b--release-compatibility-promotion)
+records red fake wrong-base/wrong-commit controls, schema-2
+Certification proof transport, revalidation of the promoted source
+revision and current shipped identity, exact Prepare assets and
+fake-provider publication. The clean product SHA passed 68 release
+and four gate tests, source preflight, default and fake-context
+release-enabled Java 21/Maven 3.9.16 TeamCity 2026.2 DSL generation,
+and generated dependency/approval/trigger inspection. A broader
+staged-source Python run passed 768 tests with eight declared skips
+under local process-group inspection; the earlier sandboxed attempt
+retains two `groupState=unknown` cleanup failures. All exact receipts
+are in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-t26b-receipts/`
+(manifest SHA-256
+`bbe83f557114bd658404fb37355dd301a7f09d2cf849a2b5009bd5b223f7429e`).
+
+This remains **local** qualification. The proof's Apple Swift 6.4.2
+baseline differs from hosted Swift 6.4.1; the authoritative current
+published stable release, hosted chain, real provider, approved
+preparation and publication have not been checked. Fake release
+clients made no external write. No tracker or Knowledge Base
+operation, push, merge, deployment or MiniCarson change occurred.
+
+**Next action** — Continue Phase 7 with **T27 only**, then T27b.
+The implementation coordinator becomes the next sole writer of the
+same clean `impl/LOCAL2` branch and checkout. Retain its compatible
+`.build` and generated DSL output for the next checks. Keep
+`rev/LOCAL2` clean and pinned at accepted Phase 6
+`930e30a29bfe7042c9adcc85d307740eb41236a3` until Phase 7
+inclusion and predecessor cleanup are verified. The standard `main`
+checkout stays clean at approved
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Stop before Phase
+8; no hosted or release activity is included in this handoff.
