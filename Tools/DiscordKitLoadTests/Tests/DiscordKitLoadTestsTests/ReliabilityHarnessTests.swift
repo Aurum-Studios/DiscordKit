@@ -57,9 +57,9 @@ struct ReliabilityHarnessTests {
         #expect(result.retainedOwners == 1)
     }
 
-    /// An admitted but unfinished schedule reports a measured zero only after the probe joins.
-    /// - Throws: A false complete status or structurally invalid partial evidence.
-    @Test func partialRunRetainsMeasuredOwnerEvidence() async throws {
+    /// A one-round run preserves joined rows and refuses to invent a mixed-shard census.
+    /// - Throws: A false complete status, zero substituted for unknown owners, or invalid partial evidence.
+    @Test func insufficientMixedRoundsRetainPartialEvidence() async throws {
         let identity = ReliabilityIdentity(sourceCommit: String(repeating: "a", count: 40),
             sourceTree: String(repeating: "b", count: 40),
             lockSHA256: String(repeating: "c", count: 64),
@@ -69,7 +69,11 @@ struct ReliabilityHarnessTests {
             .run(rounds: 1, durationSeconds: nil)
         #expect(report.status == .failed)
         #expect(report.processExitCode != 0)
-        #expect(report.finalOwners == 0)
+        #expect(report.finalOwners == nil)
+        #expect(report.arms.count == 9)
+        #expect(report.weeks.count == 2)
+        #expect(report.faults.count == 8)
+        #expect(report.checkpoints.count == 10)
         try report.validateStructure()
         #expect(throws: ReliabilityValidationFailure.self) { try report.validate() }
     }
