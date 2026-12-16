@@ -186,10 +186,55 @@ struct LoadReport: Codable {
     let notes: [String]
 }
 
-/// A validated reliability report still cannot be emitted if its encoded stdout record exceeds the CLI cap.
-private enum ReliabilityOutputFailure: Error {
-    /// Pretty, sorted JSON plus its final newline would exceed one MiB.
+/// Closed CLI terminal categories without peer text or arbitrary report contents.
+enum ReliabilityOutputFailure: Error, Equatable, Sendable, CustomStringConvertible {
+    /// Compact, sorted JSON plus its final newline would exceed one MiB.
     case oversizedReport
+    /// A bounded failed report was emitted before the process exits nonzero.
+    case failedReport
+    /// A bounded cancelled report was emitted before the process exits nonzero.
+    case cancelledReport
+
+    /// Safe fixed diagnostic for the process entrypoint after report emission.
+    var description: String {
+        switch self {
+        case .oversizedReport: "reliability.reportTooLarge"
+        case .failedReport: "reliability.failed"
+        case .cancelledReport: "reliability.cancelled"
+        }
+    }
+}
+
+/// Serializes one terminal report before deciding its process exit status.
+/// Validation and atomic persistence are supplied by the actual report owner;
+/// this boundary adds the stdout size cap and never treats partial status as success.
+enum ReliabilityOutput {
+    /// Validates structure, bounds sorted JSON, persists, emits stdout, then classifies status.
+    /// - Parameters:
+    ///   - report: Bounded terminal report value from one admitted run.
+    ///   - status: That report's exact terminal status.
+    ///   - path: Optional caller-selected atomic report destination.
+    ///   - validateStructure: Owner's fail-closed structural validation, including no-path runs.
+    ///   - persist: Owner's atomic writer; complete reports must also qualify when path is nil.
+    ///   - output: Synchronous stdout writer, invoked only after validation and persistence.
+    /// - Throws: Original validation/encoding/I/O error or typed failed/cancelled terminal status.
+    static func emit<Report: Encodable>(_ report: Report, status: ReliabilityStatus, path: String?,
+        validateStructure: () throws -> Void, persist: (String?) throws -> Void,
+        output: (Data) throws -> Void) throws {
+        try validateStructure()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var data = try encoder.encode(report)
+        guard data.count < 1_048_576 else { throw ReliabilityOutputFailure.oversizedReport }
+        data.append(10)
+        try persist(path)
+        try output(data)
+        switch status {
+        case .complete: return
+        case .failed: throw ReliabilityOutputFailure.failedReport
+        case .cancelled: throw ReliabilityOutputFailure.cancelledReport
+        }
+    }
 }
 
 /// Owns the peer and adapter through successful, failed, and cancelled load execution.
@@ -236,14 +281,10 @@ enum LoadCommand {
         if options.scenario == "reliability" {
             let report = try await ReliabilityRunner().run(rounds: options.rounds,
                 durationSeconds: options.durationSeconds)
-            try report.validate()
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            var data = try encoder.encode(report)
-            guard data.count < 1_048_576 else { throw ReliabilityOutputFailure.oversizedReport }
-            data.append(10)
-            try report.write(to: options.reportPath)
-            try FileHandle.standardOutput.write(contentsOf: data)
+            try ReliabilityOutput.emit(report, status: report.status, path: options.reportPath,
+                validateStructure: { try report.validateStructure() },
+                persist: { try report.write(to: $0) },
+                output: { try FileHandle.standardOutput.write(contentsOf: $0) })
             return
         }
         let statistics = try RunStatistics.requested(workloads: [.transport, .httpPolicy])
@@ -384,7 +425,8 @@ LoggingSystem.bootstrap { label in
 do {
     try await LoadCommand.run(arguments: Array(CommandLine.arguments.dropFirst()))
 } catch {
-    let reason = (error as? LoadFailure).map { String(describing: $0) } ?? "localScenarioFailed"
+    let reason = (error as? LoadFailure).map { String(describing: $0) }
+        ?? (error as? ReliabilityOutputFailure)?.description ?? "localScenarioFailed"
     FileHandle.standardError.write(Data("Local load harness failed: \(reason)\n".utf8))
     exit(1)
 }

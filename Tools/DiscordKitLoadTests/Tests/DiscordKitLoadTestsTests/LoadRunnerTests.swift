@@ -123,6 +123,98 @@ struct LoadRunnerTests {
         #expect(try LoadOptions(arguments: ["--scenario", "cache", "--rounds", "1000000"]).rounds == 1_000_000)
     }
 
+    /// A complete report uses the same bounded sorted stdout record only after owner validation and write.
+    /// - Throws: Unexpected synthetic encoding or terminal-output failure.
+    @Test func completeReliabilityOutputWaitsForValidation() throws {
+        let report = TerminalOutputFixture(status: .complete, marker: "complete")
+        var order: [String] = []
+        var emitted: Data?
+        try ReliabilityOutput.emit(report, status: report.status, path: nil,
+            validateStructure: { order.append("structure") },
+            persist: { selected in
+                #expect(selected == nil)
+                order.append("qualified-and-written")
+            }, output: { data in
+                order.append("stdout")
+                emitted = data
+            })
+        #expect(order == ["structure", "qualified-and-written", "stdout"])
+        let data = try #require(emitted)
+        let text = try #require(String(data: data, encoding: .utf8))
+        #expect(text.hasSuffix("\n") && data.count <= 1_048_576)
+        #expect(!text.dropLast().contains("\n"))
+        let marker = try #require(text.range(of: "\"marker\"")?.lowerBound)
+        let status = try #require(text.range(of: "\"status\"")?.lowerBound)
+        #expect(marker < status)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
+        #expect(object["status"] == "complete" && object["marker"] == "complete")
+    }
+
+    /// Failed and cancelled terminal reports retain bounded JSON before their typed nonzero exit.
+    /// - Parameter status: Real terminal category other than complete.
+    /// - Throws: Unexpected synthetic encoding or missing terminal failure.
+    @Test(arguments: [ReliabilityStatus.failed, .cancelled])
+    func partialReliabilityOutputPrecedesNonzero(status: ReliabilityStatus) throws {
+        let report = TerminalOutputFixture(status: status, marker: "partial")
+        let expected: ReliabilityOutputFailure = switch status {
+        case .failed: .failedReport
+        case .cancelled: .cancelledReport
+        case .complete: .oversizedReport
+        }
+        let destinations: [String?] = [nil, "reports/partial.json"]
+        for destination in destinations {
+            var order: [String] = []
+            var emitted: Data?
+            #expect(throws: expected) {
+                try ReliabilityOutput.emit(report, status: report.status, path: destination,
+                    validateStructure: { order.append("structure") },
+                    persist: { selected in
+                        #expect(selected == destination)
+                        order.append("retained")
+                    }, output: { data in
+                        order.append("stdout")
+                        emitted = data
+                    })
+            }
+            #expect(order == ["structure", "retained", "stdout"])
+            let data = try #require(emitted)
+            let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
+            #expect(object["status"] == status.rawValue && object["marker"] == "partial")
+        }
+    }
+
+    /// Invalid structure, failed complete qualification and oversized JSON produce no stdout or file write.
+    /// - Throws: Unexpected synthetic encoding or missing fail-closed rejection.
+    @Test func reliabilityOutputRejectsBeforeAnyUnqualifiedOutput() throws {
+        let report = TerminalOutputFixture(status: .complete, marker: "control")
+        var order: [String] = []
+        #expect(throws: OutputFixtureFailure.invalid) {
+            try ReliabilityOutput.emit(report, status: report.status, path: nil,
+                validateStructure: { order.append("structure"); throw OutputFixtureFailure.invalid },
+                persist: { _ in order.append("persist") }, output: { _ in order.append("stdout") })
+        }
+        #expect(order == ["structure"])
+        order.removeAll()
+        #expect(throws: OutputFixtureFailure.invalid) {
+            try ReliabilityOutput.emit(report, status: report.status, path: nil,
+                validateStructure: { order.append("structure") },
+                persist: { selected in
+                    #expect(selected == nil)
+                    order.append("complete-qualification")
+                    throw OutputFixtureFailure.invalid
+                }, output: { _ in order.append("stdout") })
+        }
+        #expect(order == ["structure", "complete-qualification"])
+        order.removeAll()
+        let oversized = TerminalOutputFixture(status: .complete, marker: String(repeating: "x", count: 1_048_576))
+        #expect(throws: ReliabilityOutputFailure.oversizedReport) {
+            try ReliabilityOutput.emit(oversized, status: oversized.status, path: "reports/too-large.json",
+                validateStructure: { order.append("structure") },
+                persist: { _ in order.append("persist") }, output: { _ in order.append("stdout") })
+        }
+        #expect(order == ["structure"])
+    }
+
     /// Quantiles use nearest rank and filter nonfinite/negative values without inventing samples.
     @Test func latencyStatistics() {
         #expect(LatencySummary.summarize([]).p99Milliseconds == nil)
@@ -270,6 +362,20 @@ struct LoadRunnerTests {
         for (key, value) in overrides { object[key] = value }
         return try JSONDecoder().decode(WorkloadProfile.self, from: JSONSerialization.data(withJSONObject: object))
     }
+}
+
+/// Small encoded terminal fixture for the CLI output boundary without a live reliability run.
+private struct TerminalOutputFixture: Encodable {
+    /// Report terminal category encoded into sorted JSON.
+    let status: ReliabilityStatus
+    /// Finite marker or deliberate oversize body for output-limit controls.
+    let marker: String
+}
+
+/// Test-only failure proving that no-path validation can stop all output.
+private enum OutputFixtureFailure: Error, Equatable {
+    /// Structural or complete-qualification source rejected the fixture.
+    case invalid
 }
 
 /// A scripted adapter records response-body ownership without any real socket or sleep.
