@@ -203,8 +203,21 @@ struct ReliabilityRunner: Sendable {
             try await runSession(id, rounds: days * commandsPerDay,
                 weekProfile: true, commandsPerDay: commandsPerDay)
         }
+        let eligible = days * commandsPerDay
+        guard result.arm.confirmed == eligible,
+              result.arm.peerSends == eligible,
+              result.arm.firstSuccessOrdinal == 1,
+              result.arm.lastSuccessOrdinal == eligible,
+              result.arm.firstMissOrdinal == nil,
+              result.heartbeats == eligible * 4,
+              result.acknowledgements == eligible * 4,
+              result.arm.dailyConfirmed == (0..<7).map { $0 < days ? commandsPerDay : 0 },
+              result.arm.generationStart == 1, result.arm.generationEnd == 1,
+              result.arm.ownersAfterStop == 0 else {
+            throw LoadFailure.unexpectedResponse
+        }
         return ReliabilityWeekReport(learnedHeaders: learnedHeaders,
-            eligibleCommands: days * commandsPerDay,
+            eligibleCommands: eligible,
             confirmedCommands: result.arm.confirmed,
             scheduledHeartbeats: result.heartbeats, heartbeatACKs: result.acknowledgements,
             dailyConfirmed: result.arm.dailyConfirmed,

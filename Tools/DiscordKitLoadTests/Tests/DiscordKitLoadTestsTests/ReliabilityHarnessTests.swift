@@ -197,6 +197,22 @@ struct ReliabilityHarnessTests {
         #expect(result.ownersAfterStop == 0)
     }
 
+    /// Both complete virtual weeks reconcile 5,040 callbacks and 20,160 real ACKs each.
+    /// - Parameter learned: Header-free or learned bucket/remaining response policy.
+    /// - Throws: Missing daily progress, heartbeat handoff, generation or joined cleanup.
+    @Test(arguments: [false, true])
+    func completeVirtualWeekPair(learned: Bool) async throws {
+        let result = try await ReliabilityRunner().runWeek(learnedHeaders: learned)
+        #expect(result.learnedHeaders == learned)
+        #expect(result.eligibleCommands == 5_040)
+        #expect(result.confirmedCommands == 5_040)
+        #expect(result.scheduledHeartbeats == 20_160)
+        #expect(result.heartbeatACKs == 20_160)
+        #expect(result.dailyConfirmed == Array(repeating: 720, count: 7))
+        #expect(result.finalGeneration == 1)
+        #expect(result.ownersAfterStop == 0)
+    }
+
     /// Nine distinct typed bot majors pressure a one-partition cap, then a tenth recovers.
     /// - Throws: Missing learned metadata refusal, unjoined reservation or recovery failure.
     @Test func typedHotMajorPressureAndRecovery() async throws {
