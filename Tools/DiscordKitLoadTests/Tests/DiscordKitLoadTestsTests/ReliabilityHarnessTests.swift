@@ -113,6 +113,8 @@ struct ReliabilityHarnessTests {
         #expect(result.latencyByClass.count == 1)
         #expect(result.latencyByClass.first?.distribution.observedCount == 8)
         #expect(result.generationStart == result.generationEnd)
+        #expect(result.postUnblockProbeSucceeded)
+        #expect(result.finalShardSucceeded)
         #expect(result.ownersAfterStop == 0)
     }
 
@@ -126,6 +128,7 @@ struct ReliabilityHarnessTests {
         #expect(result.peerSends == 8)
         #expect(result.latencyByClass.first?.distribution.observedCount == 8)
         #expect(result.firstMissOrdinal == nil)
+        #expect(result.postUnblockProbeSucceeded)
         #expect(result.ownersAfterStop == 0)
     }
 
@@ -142,6 +145,7 @@ struct ReliabilityHarnessTests {
         #expect(result.latencyByClass.count == sends)
         #expect(result.latencyByClass.allSatisfy { $0.distribution.observedCount == 8 })
         #expect(result.firstMissOrdinal == nil)
+        #expect(result.postUnblockProbeSucceeded)
         #expect(result.ownersAfterStop == 0)
     }
 
@@ -223,9 +227,28 @@ struct ReliabilityHarnessTests {
         #expect(result.lastSuccessOrdinal == 8)
         #expect(result.firstMissOrdinal == nil)
         #expect(result.generationStart == 1 && result.generationEnd == 1)
+        #expect(result.postUnblockProbeSucceeded)
         #expect(result.finalShardSucceeded)
         #expect(result.latencyByClass.first?.distribution.observedCount == 8)
         #expect(result.ownersAfterStop == 0)
+    }
+
+    /// A held route without a release fails before a final-probe success can be inferred.
+    /// - Throws: An unexpected terminal category or unjoined cancellation.
+    @Test func missingRecoveryReleaseFailsClosed() async throws {
+        await #expect(throws: ReliabilityRecoveryControlFailure.heldWithoutRelease) {
+            try await ReliabilityRunner().runArm(.noHeaders, rounds: 3,
+                recoveryControl: .withholdRelease)
+        }
+    }
+
+    /// A real extra peer GET while the route is held violates the exact pre-release send count.
+    /// - Throws: An unexpected terminal category or unjoined cleanup.
+    @Test func earlyRecoveryPeerSendFailsClosed() async throws {
+        await #expect(throws: ReliabilityRecoveryControlFailure.earlyPeerSend) {
+            try await ReliabilityRunner().runArm(.noHeaders, rounds: 3,
+                recoveryControl: .sendEarly)
+        }
     }
 
     /// Nine distinct typed bot majors pressure a one-partition cap, then a tenth recovers.

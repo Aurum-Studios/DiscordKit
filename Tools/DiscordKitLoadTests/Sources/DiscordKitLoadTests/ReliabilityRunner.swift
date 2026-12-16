@@ -45,6 +45,16 @@ struct ReliabilityAliasProbeResult: Sendable, Equatable {
     let rateResidueAfterClose: Int
 }
 
+/// Test-only recovery fault controls; ordinary qualification always selects normal release.
+enum ReliabilityRecoveryControl: Equatable, Sendable {
+    case normal, withholdRelease, sendEarly
+}
+
+/// Exact control failure observed before any incomplete arm can be reported as successful.
+enum ReliabilityRecoveryControlFailure: Error, Equatable, Sendable {
+    case heldWithoutRelease, earlyPeerSend
+}
+
 /// A finite offline runner; incomplete work returns a failed report after joined cleanup.
 struct ReliabilityRunner: Sendable {
     private let identityProvider: @Sendable (Bool) throws -> ReliabilityIdentity
@@ -175,10 +185,13 @@ struct ReliabilityRunner: Sendable {
     /// - Parameters:
     ///   - id: A fixed one-shard arm; mixed topology remains a separate fixture.
     ///   - rounds: Positive finite eligible operations, each joined before the next offer.
+    ///   - recoveryControl: Test-only negative injection; default admits normal release.
     /// - Returns: Actual confirmation, peer, generation, cap and latency evidence.
     /// - Throws: Unsupported arm, missing progress, typed effect failure or joined cleanup failure.
-    func runArm(_ id: ReliabilityArmID, rounds: Int) async throws -> ReliabilityArmReport {
-        try await runSession(id, rounds: rounds, weekProfile: false, commandsPerDay: 720).arm
+    func runArm(_ id: ReliabilityArmID, rounds: Int,
+                recoveryControl: ReliabilityRecoveryControl = .normal) async throws -> ReliabilityArmReport {
+        try await runSession(id, rounds: rounds, weekProfile: false, commandsPerDay: 720,
+            recoveryControl: recoveryControl).arm
     }
 
     /// Drives one bounded virtual-week header arm with four actual scheduled ACKs per command.
@@ -201,7 +214,7 @@ struct ReliabilityRunner: Sendable {
             return logger
         }) {
             try await runSession(id, rounds: days * commandsPerDay,
-                weekProfile: true, commandsPerDay: commandsPerDay)
+                weekProfile: true, commandsPerDay: commandsPerDay, recoveryControl: .normal)
         }
         let eligible = days * commandsPerDay
         let expectedDaily = (0..<7).map { $0 < days ? commandsPerDay : 0 }
@@ -232,16 +245,21 @@ struct ReliabilityRunner: Sendable {
     ///   - rounds: Positive eligible command count.
     ///   - weekProfile: Four thirty-second scheduled beats precede each command.
     ///   - commandsPerDay: Fixed seven-bin segmentation for a virtual-week control.
+    ///   - recoveryControl: Only explicit tiny negative controls vary ordinary gate release.
     /// - Returns: Joined arm evidence and real scheduled send/ACK count deltas.
     /// - Throws: Fixture, protocol, effect or joined cleanup failure.
     private func runSession(_ id: ReliabilityArmID, rounds: Int, weekProfile: Bool,
-                            commandsPerDay: Int) async throws -> (arm: ReliabilityArmReport,
+                            commandsPerDay: Int, recoveryControl: ReliabilityRecoveryControl) async throws
+        -> (arm: ReliabilityArmReport,
         heartbeats: Int, acknowledgements: Int) {
         guard (1...1_000_000).contains(rounds),
               id != .mixedShards || rounds >= 2 else {
             throw LoadFailure.unsupportedScenario
         }
         let mixedShards = id == .mixedShards
+        let heldOrdinal: Int? = !weekProfile && rounds >= (mixedShards ? 3 : 2)
+            ? rounds - (mixedShards ? 2 : 1) : nil
+        let recoveryGate = heldOrdinal == nil ? nil : ReliabilityRecoveryGate()
         let hasBotEffect = [.stableBotRepeated, .stableBotDistinct,
             .aliasMigration, .hotPartition].contains(id)
         let hasContinuation = id == .continuation
@@ -293,6 +311,7 @@ struct ReliabilityRunner: Sendable {
             routes: [CommandRoute(key: .command(name: "probe"), handler: { context in
                 let ordinal = Int(context.interaction.id.rawValue)
                 do {
+                    if ordinal == heldOrdinal { try await recoveryGate?.park() }
                     try await context.responder.deferResponse(ephemeral: true)
                     try await progress.confirmed(.initial, ordinal: ordinal)
                     if hasBotEffect {
@@ -405,6 +424,26 @@ struct ReliabilityRunner: Sendable {
                 try await progress.offer(ordinal)
                 let selectedShard = (ordinal - 1) % sockets.count
                 try await sockets[selectedShard].emit(Self.commandFrame(ordinal: ordinal))
+                if ordinal == heldOrdinal, let recoveryGate {
+                    try await recoveryGate.waitUntilParked()
+                    if recoveryControl == .withholdRelease {
+                        throw ReliabilityRecoveryControlFailure.heldWithoutRelease
+                    }
+                    if recoveryControl == .sendEarly {
+                        let endpoint = try MessageEndpoints.history(channelID: .init(rawValue: 9_001),
+                            readPolicy: nil)
+                        _ = try await rest.execute(endpoint)
+                    }
+                    let before = await peer.sendCounts()
+                    let prior = ordinal - 1
+                    guard before.initial == prior,
+                          before.botREST == (hasBotEffect ? prior : 0),
+                          before.originalEdit == (hasContinuation ? prior : 0),
+                          before.followup == (hasContinuation ? prior : 0) else {
+                        throw ReliabilityRecoveryControlFailure.earlyPeerSend
+                    }
+                    await recoveryGate.release()
+                }
                 try await progress.wait(until: ordinal)
                 lastShardOrdinals[selectedShard] = ordinal
                 if ordinal == 1 || ordinal.isMultiple(of: sampleStride) || ordinal == rounds ||
@@ -466,10 +505,16 @@ struct ReliabilityRunner: Sendable {
             if !(await socket.isClosed()) { openSockets += 1 }
         }
         let ack = await acknowledgement.snapshot(), handler = await handlers.snapshot()
+        let gate = await recoveryGate?.snapshot()
         let owners = Self.ownerResidue(client: final, adapter: privateState,
             publicHub: publicState, budget: budgetState, rates: [scheduler, ordinary, discovery],
             acknowledgement: ack, handlers: handler, leases: retainedLeases,
             sleepers: clock.pendingSleepCount, openSockets: openSockets)
+        let finalShardsConfirmed = mixedShards
+            ? lastShardOrdinals.allSatisfy { $0 >= rounds - 1 }
+            : lastShardOrdinals[0] == rounds
+        let recoveredAfterGate = gate?.entered == true && gate?.released == true &&
+            finalShardsConfirmed && values.last == rounds
         let arm = ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds,
             deliberatelyBlocked: 0, confirmed: values.completed, definiteRejection: 0,
             definitelyUnsent: 0, expired: 0, uncertain: 0,
@@ -485,9 +530,8 @@ struct ReliabilityRunner: Sendable {
             peakQueue: peakQueue, maximumQueue: ReliabilityPolicy.maximumQueue,
             peakMetadata: peakMetadata, maximumMetadata: selectedPolicy.maximumMetadata,
             dailyConfirmed: values.daily, latencyByClass: values.latency,
-            postUnblockProbeSucceeded: false,
-            finalShardSucceeded: mixedShards &&
-                lastShardOrdinals.allSatisfy { $0 >= rounds - 1 },
+            postUnblockProbeSucceeded: recoveredAfterGate,
+            finalShardSucceeded: finalShardsConfirmed,
             ownersAfterStop: owners)
         var sent = 0, acknowledgements = 0
         for socket in sockets {
@@ -1184,8 +1228,9 @@ private final class ReliabilitySuspension: @unchecked Sendable {
     private var continuation: CheckedContinuation<Void, any Error>?
 
     /// Waits until either virtual advancement or caller cancellation resolves this timer.
+    /// - Parameter onRegistered: Optional synchronous signal after the waiter is stored.
     /// - Throws: Cancellation when it wins the single completion race.
-    func wait() async throws {
+    func wait(onRegistered: (@Sendable () -> Void)? = nil) async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let earlier = lock.withLock { () -> Result<Void, any Error>? in
@@ -1194,6 +1239,7 @@ private final class ReliabilitySuspension: @unchecked Sendable {
                     return nil
                 }
                 if let earlier { continuation.resume(with: earlier) }
+                else { onRegistered?() }
                 if Task.isCancelled { resolve(.failure(CancellationError())) }
             }
         } onCancel: { self.resolve(.failure(CancellationError())) }
@@ -1277,6 +1323,37 @@ final class ReliabilityOrdinalCompletion: @unchecked Sendable {
         }
         continuation?.resume(throwing: CancellationError())
     }
+}
+
+/// One bounded handler-stage hold, resolved before the next eligible recovery probe.
+/// The route task owns its cancellation-safe wait; the driver owns its single release.
+private actor ReliabilityRecoveryGate {
+    private let parked = ReliabilitySuspension()
+    private let releaseSignal = ReliabilitySuspension()
+    private var entered = false
+    private var released = false
+
+    /// Stops one admitted route before any callback bytes can enter the HTTP peer.
+    /// - Throws: Duplicate entry or cancellation while its owner waits for release.
+    func park() async throws {
+        guard !entered else { throw LoadFailure.unexpectedResponse }
+        entered = true
+        try await releaseSignal.wait(onRegistered: { [parked] in
+            parked.resolve(.success(()))
+        })
+        released = true
+    }
+
+    /// Joins the point where the route has registered its release wait.
+    /// - Throws: Cancellation if the driver stops before that boundary.
+    func waitUntilParked() async throws { try await parked.wait() }
+
+    /// Resolves the one held route; repeated release cannot create another owner.
+    func release() { releaseSignal.resolve(.success(())) }
+
+    /// Reads only bounded entry and release facts after the route task joins.
+    /// - Returns: Whether the actual route parked and later received its release.
+    func snapshot() -> (entered: Bool, released: Bool) { (entered, released) }
 }
 
 /// One explicitly advanced runtime clock with at most 64 simultaneous owner timers.
