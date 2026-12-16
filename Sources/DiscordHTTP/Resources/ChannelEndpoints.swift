@@ -33,8 +33,9 @@ public enum ChannelEndpoints {
     }
 
     /// Changes settings using the request's explicit channel-type context. Guild settings require
-    /// MANAGE_CHANNELS; overwrites also MANAGE_ROLES. Thread changes generally require
-    /// MANAGE_THREADS; unarchiving an unlocked thread can use SEND_MESSAGES. Discord validates state.
+    /// MANAGE_CHANNELS; overwrites also MANAGE_ROLES. An unlocked thread can be unarchived with
+    /// SEND_MESSAGES_IN_THREADS. Thread creator edits and locked/slowmode fields have separate
+    /// permission rules; Discord validates current state and authorization.
     /// - Parameters:
     ///   - channelID: Target and channel-major partition.
     ///   - request: Validated group-DM, guild-channel or thread settings; omission retains state.

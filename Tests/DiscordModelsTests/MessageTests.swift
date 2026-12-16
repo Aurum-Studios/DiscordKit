@@ -203,6 +203,41 @@ import Testing
         }
     }
 
+    /// A poll-result reference keeps guild context when Discord supplies it;
+    /// nonguild omission is distinct from the invalid explicit-null wire value.
+    /// - Throws: Unexpected fixture decoding or a missing nonnull field rejection.
+    @Test func pollResultReferenceKeepsConditionalGuild() throws {
+        var fields = try MessageFixture.named("Message").fields()
+        fields["type"] = .number(try JSONNumber(rawValue: "46"))
+        fields["message_reference"] = .object([
+            "message_id": .string("21"), "channel_id": .string("20"),
+            "guild_id": .string("19")])
+        let guildPoll = try Message(data: JSONValue.object(fields).serialized())
+        #expect(guildPoll.type.rawValue == 46)
+        guard case .value(let guildReference) = guildPoll.messageReference else {
+            Issue.record("Missing guild poll reference")
+            return
+        }
+        #expect(guildReference.guildID == .value(GuildID(rawValue: 19)))
+
+        fields.removeValue(forKey: "guild_id")
+        fields["message_reference"] = .object([
+            "message_id": .string("21"), "channel_id": .string("20")])
+        let nonguildPoll = try Message(data: JSONValue.object(fields).serialized())
+        guard case .value(let nonguildReference) = nonguildPoll.messageReference else {
+            Issue.record("Missing nonguild poll reference")
+            return
+        }
+        #expect(nonguildReference.guildID == .absent)
+
+        fields["message_reference"] = .object([
+            "message_id": .string("21"), "channel_id": .string("20"),
+            "guild_id": .null])
+        #expect(throws: DiscordError.transport(.invalidResponse)) {
+            try Message(data: JSONValue.object(fields).serialized())
+        }
+    }
+
     /// Preserves omission on an earlier message and decodes the actor on an unknown message type.
     @Test func messageActorField() throws {
         var fields = try MessageFixture.named("Message").fields()

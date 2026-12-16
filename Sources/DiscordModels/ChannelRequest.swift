@@ -122,9 +122,11 @@ public struct ChannelForumTagRequest: Sendable {
 /// API v10 Modify Channel, validated against an explicit existing channel kind.
 /// Used by PATCH /channels/{channel.id}; see https://docs.discord.com/developers/resources/channel#modify-channel.
 ///
-/// Guild edits require MANAGE_CHANNELS, overwrites additionally MANAGE_ROLES, and thread edits
-/// normally MANAGE_THREADS. Unarchiving an unlocked thread can use SEND_MESSAGES. Discord alone
-/// checks current archived/NSFW state, guild features, boost bitrate ceilings and permissions.
+/// Guild edits require MANAGE_CHANNELS and overwrites additionally MANAGE_ROLES. Unarchiving an
+/// unlocked thread requires SEND_MESSAGES_IN_THREADS. The thread guide requires that permission
+/// plus creatorship or MANAGE_THREADS for name, archive-state and auto-archive-duration edits;
+/// locked changes and edits to slowmode or lock state require MANAGE_THREADS. Discord alone
+/// checks current archived/NSFW state, guild features, boost bitrate ceilings and authorization.
 /// This value performs no reads, mutations, retry, pagination or credential access.
 public struct ChannelModify: Sendable {
     /// Existing channel type supplied by the caller; the optional outgoing `type` may convert text/announcement.

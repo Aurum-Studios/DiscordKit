@@ -42,7 +42,7 @@ if let update = try ChannelOperations.modifyIfChanged(current: channel, request:
 | Descriptor | Behavior and additional requirements |
 | --- | --- |
 | `get` | GET visible channel; thread result can include current membership |
-| `modify` | PATCH group DM, guild channel or thread; guild MANAGE_CHANNELS, overwrites MANAGE_ROLES; thread MANAGE_THREADS except eligible unlocked unarchive |
+| `modify` | PATCH group DM, guild channel or thread; guild MANAGE_CHANNELS, overwrites MANAGE_ROLES; thread permissions vary by field, creatorship and lock state (below) |
 | `delete` | DELETE/close; guild MANAGE_CHANNELS or thread MANAGE_THREADS; returns Channel, retains category children |
 | `setVoiceStatus` | PUT nullable status, at most 500 characters; SET_VOICE_CHANNEL_STATUS plus MANAGE_CHANNELS if disconnected; empty 204 |
 | `editPermissions`, `deletePermission` | PUT/DELETE guild overwrite, MANAGE_ROLES and grant/hierarchy eligibility; empty 204 |
@@ -72,6 +72,16 @@ accepts 201 Channel JSON or empty 204; its body decoder accepts either shape aft
 the common status check and cannot independently bind a shape to one status.
 Descriptors preserve exact large snowflakes and never attach credentials to response
 asset URLs.
+
+For a thread, setting `archived=false` while it is unlocked requires
+`SEND_MESSAGES_IN_THREADS`. The [thread guide](https://docs.discord.com/developers/topics/threads)
+also requires that permission for name, archive-state and auto-archive-duration
+edits by a thread creator; another editor needs `MANAGE_THREADS` as well. A
+locked thread requires `MANAGE_THREADS` for changes, as do edits to
+`rate_limit_per_user` or `locked`. The [Modify Channel reference](https://docs.discord.com/developers/resources/channel#modify-channel)
+states a conservative `MANAGE_THREADS` rule for other thread edits. Discord
+checks current state and permissions; `ChannelModify` validates request shape
+without claiming the caller is authorized.
 
 As clarified in the **2026-11-05** [voice-status reference](https://docs.discord.com/developers/resources/channel#set-voice-channel-status),
 a user already connected to the voice channel can set its status without retaining
