@@ -62,6 +62,7 @@ CORRECTION_TESTS = {
     "T30-C07": "Tools/DiscordKitTools/scripts/test_release_check.py::test_generated_release_wiring_methods_are_required",
     "T30-C08": None,  # Four typed documentation/inventory/generation/parity check receipts.
     "T30-C09": "Tools/DiscordKitTools/scripts/test_release_check.py::test_default_list_producer_rejects_stale_skip_build",
+    "T30-C10": "Tools/DiscordKitTools/scripts/test_release_check.py::test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests",
 }
 CORRECTION_COMMITS = {
     "T30-C01": ("f6161cd1f05ffbbb4e1bfaa9b1f74bb7b198d0da",),
@@ -75,6 +76,10 @@ CORRECTION_COMMITS = {
     "T30-C07": ("a91ddbaf160c746b19d7b270e7c01e1702380812",),
     "T30-C08": ("4aceb3d45dfd63db5adfd92010915feb6d291994",),
     "T30-C09": ("bc39928d84ad274168e3ffae2f51ee300e1fd040",),
+    "T30-C10": ("9e948a45b68a8328f689a316b6d5af7af8c51753",
+                "4efd5818fcd611501e0de3b2a3c3182323624d8d",
+                "89e29f8b25a2f34969e912d56a819c96a08e0a51",
+                "173addb65ccf64db3de852e3580b1f076e1859f5"),
 }
 CORRECTION_GUIDES = {
     "T30-C01": "Docs/Verification.md",
@@ -86,6 +91,7 @@ CORRECTION_GUIDES = {
     "T30-C07": "Docs/Release/README.md",
     "T30-C08": "Docs/Documentation.md",
     "T30-C09": "Docs/Testing.md",
+    "T30-C10": "Docs/Testing.md",
 }
 CORRECTION_NEGATIVE_MARKERS = {
     identifier: test.split("::", 1)[1] for identifier, test in CORRECTION_TESTS.items()
@@ -102,6 +108,7 @@ CORRECTION_NEGATIVE_SOURCES = {
     "T30-C07": None,  # Historical policy red used an uncommitted test overlay.
     "T30-C08": "a91ddbaf160c746b19d7b270e7c01e1702380812",
     "T30-C09": None,  # Current-source characterized producer rejection.
+    "T30-C10": "8e38bae5b35a12b036819881cdc06a9024450952",
 }
 CORRECTION_NEGATIVE_HASHES = {
     "T30-C01": "5244bb95807ce6364ed7ded60bb01d2a0f365e9767698e201d5327e69c4c2d76",
@@ -113,9 +120,11 @@ CORRECTION_NEGATIVE_HASHES = {
     "T30-C07": None,
     "T30-C08": "72ca59838354e3f5e7a955f21a8c4a1fdd7bfbf7d817f618fedd9484d3b71f44",
     "T30-C09": None,
+    "T30-C10": "6c68c94794ab94c4e4a179cc3cbeb697e344e42fcbbd64746d7ed47afb0e12d3",
 }
 CORRECTION_SECONDARY_NEGATIVE_HASHES = {
     "T30-C08": "3afc9a7df7d5a717cbbe4feba736e481ef37ee6113ca4428156f1b9b7a356149",
+    "T30-C10": "7aef2e4c3ceb66cb2f49b7121e27a66d9a134462ae90a45f9b168aa136cbf691",
 }
 CORRECTION_GENERATED_FILES = (
     "Docs/Generated/ReviewedAPI.md",
@@ -343,7 +352,7 @@ def policy_block(policy):
             set(CORRECTION_GUIDES) == set(CORRECTION_NEGATIVE_SOURCES) ==
             set(CORRECTION_NEGATIVE_HASHES) == set(CORRECTION_NEGATIVE_MARKERS) and
             set(CORRECTION_SECONDARY_NEGATIVE_HASHES) ==
-                ({"T30-C08"} if "T30-C08" in CORRECTION_TESTS else set()),
+                ({"T30-C08", "T30-C10"}.intersection(CORRECTION_TESTS)),
             "candidatePolicyPinned")
     gates = block.get("requiredCandidateGateJobs")
     require(isinstance(gates, dict) and
@@ -1851,7 +1860,7 @@ def validate_aggregate_receipt(path, expected, evidence_root):
 
 def validate_correction_receipt(repository, path, structure, candidate, index,
                                 evidence_root):
-    """Bind eight subordinate local corrections to source and raw evidence."""
+    """Bind each subordinate local correction to source and raw evidence."""
     record = read_json(path)
     tested, tree = structure["testedProductCommit"], structure["testedProductTree"]
     require(isinstance(record, dict) and set(record) == {
@@ -1973,7 +1982,7 @@ def validate_correction_receipt(repository, path, structure, candidate, index,
         fields = {
             "kind", "sourceMode", "sourceCommit", "sourceTree", "overlay",
             "rawLog", "exitCode"}
-        if identifier == "T30-C08":
+        if identifier in {"T30-C08", "T30-C10"}:
             fields.update({"secondaryRawLog", "secondaryExitCode"})
         require(isinstance(negative, dict) and set(negative) == fields,
                 "candidateCorrections")
@@ -2023,6 +2032,21 @@ def validate_correction_receipt(repository, path, structure, candidate, index,
                         marker in observed and
                         "Unresolved Swift Testing test evidence" in
                             secondary.read_text(errors="replace"),
+                        "candidateCorrections")
+            elif identifier == "T30-C10":
+                secondary = external_file(evidence_root,
+                                          negative["secondaryRawLog"],
+                                          "candidateCorrections")
+                require(negative["secondaryExitCode"] == 0 and
+                        secondary.stat().st_size <= 16_777_216 and
+                        digest(secondary) == CORRECTION_SECONDARY_NEGATIVE_HASHES[
+                            identifier] and
+                        "owningTest=" + marker in observed and
+                        "preFixCommit=" + source_commit in observed and
+                        "selected=3 passed=1 skipped=2" in observed and
+                        "observedRejection=candidateTestInventory" in observed and
+                        "Ran 774 tests in" in secondary.read_text(errors="replace") and
+                        "OK (skipped=8)" in secondary.read_text(errors="replace"),
                         "candidateCorrections")
             else:
                 require((re.search(r"(?m)^✘ Test " + re.escape(marker) + r"\b", observed) or

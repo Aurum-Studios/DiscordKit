@@ -2450,7 +2450,7 @@ class RequiredGeneratedWiringPins(unittest.TestCase):
 
 
 class LocalCorrectionAuditChecks(unittest.TestCase):
-    """Exercise the typed nine-row sidecar on an isolated real Git lineage."""
+    """Exercise the typed ten-row sidecar on an isolated real Git lineage."""
 
     def setUp(self):
         """Create a committed source, distinct declared tests and bounded raw logs."""
@@ -2474,9 +2474,9 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
         self.unrelated = self.git("rev-parse", "HEAD")
         table = self.root / audit.candidate_audit.CORRECTION_TABLE
         table.parent.mkdir(parents=True)
-        table.write_text("# Nine local corrections\n" +
+        table.write_text("# Ten local corrections\n" +
                          audit.candidate_audit.CORRECTION_TABLE_COMPLETE + "\n" +
-                         "".join(f"| T30-C{index:02d} |\n" for index in range(1, 10)))
+                         "".join(f"| T30-C{index:02d} |\n" for index in range(1, 11)))
         guide = self.root / "Docs/Guide.md"
         guide.parent.mkdir(parents=True, exist_ok=True)
         guide.write_text("# Current local guide\n")
@@ -2490,14 +2490,14 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
         source.parent.mkdir(parents=True)
         source.write_text("import unittest\nclass Controls(unittest.TestCase):\n" +
                           "".join(f"    def test_c{index:02d}(self): pass\n"
-                                  for index in range(1, 10) if index != 8))
+                                  for index in range(1, 11) if index != 8))
         self.git("add", "README.md", audit.candidate_audit.CORRECTION_TABLE,
                  "Docs/Guide.md", *generated_paths, "Tests/corrections.py")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "commit", "-qm", "corrected product")
         self.product = self.git("rev-parse", "HEAD")
         self.tree = self.git("rev-parse", "HEAD^{tree}")
-        identifiers = [f"T30-C{index:02d}" for index in range(1, 10)]
+        identifiers = [f"T30-C{index:02d}" for index in range(1, 11)]
         methods = {identifier: (None if index == 8 else
                                 f"Tests/corrections.py::test_c{index:02d}")
                    for index, identifier in enumerate(identifiers, start=1)}
@@ -2541,10 +2541,17 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
             negative = (green_raw if characterized else
                         self.artifacts / (identifier + ".red.log"))
             if not characterized:
-                negative.write_text(("Documentation presence audit: 11 missing comments\n"
-                                     if identifier == "T30-C08" else
-                                     "FAIL: " + marker + " (Controls." + marker +
-                                     ")\nFAILED (failures=1)\n"))
+                if identifier == "T30-C08":
+                    negative.write_text("Documentation presence audit: 11 missing comments\n")
+                elif identifier == "T30-C10":
+                    negative.write_text(
+                        "owningTest=" + marker + "\npreFixCommit=" + self.base +
+                        "\nselected=3 passed=1 skipped=2\n"
+                        "observedRejection=candidateTestInventory\n")
+                else:
+                    negative.write_text("FAIL: " + marker +
+                                        " (Controls." + marker +
+                                        ")\nFAILED (failures=1)\n")
             negative_record = {"kind": ("characterized_rejection" if characterized else
                                         "failed_predecessor"),
                                "sourceMode": "committed",
@@ -2557,6 +2564,11 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
                 secondary.write_text("Unresolved Swift Testing test evidence: stale\n")
                 negative_record.update(secondaryRawLog=self.item(secondary),
                                        secondaryExitCode=1)
+            elif identifier == "T30-C10":
+                secondary = self.artifacts / "T30-C10-ci-python.log"
+                secondary.write_text("Ran 774 tests in 36.950s\nOK (skipped=8)\n")
+                negative_record.update(secondaryRawLog=self.item(secondary),
+                                       secondaryExitCode=0)
             self.record["entries"].append({
                 "id": identifier, "status": "passed", "testedCommit": self.product,
                 "testedTree": self.tree, "correctiveCommits": [self.product],
@@ -2596,7 +2608,8 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
                                                      self.digest(self.artifacts / (identifier + ".red.log")))
                                         for identifier in identifiers},
             CORRECTION_SECONDARY_NEGATIVE_HASHES={
-                "T30-C08": self.digest(self.artifacts / "T30-C08-inventory.red.log")})
+                "T30-C08": self.digest(self.artifacts / "T30-C08-inventory.red.log"),
+                "T30-C10": self.digest(self.artifacts / "T30-C10-ci-python.log")})
         patches.start()
         self.addCleanup(patches.stop)
 
@@ -2622,8 +2635,8 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
             self.artifacts)
 
     def test_complete_correction_sidecar_binds_exact_source(self):
-        """Eight disjoint tests and four typed documentation checks bind nine IDs."""
-        self.assertEqual(self.validate(), {"corrections": 9,
+        """Nine disjoint tests and four typed documentation checks bind ten IDs."""
+        self.assertEqual(self.validate(), {"corrections": 10,
             "tableSHA256": self.record["table"]["sha256"]})
 
     def test_complete_sentence_cannot_hide_pending_table(self):
@@ -2663,6 +2676,9 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
             ("missing generated parity file", lambda r: r["entries"][7]["generatedFiles"].pop(
                 "Docs/Parity/generated-reviewed.md")),
             ("wrong secondary red hash", lambda r: r["entries"][7]["negative"]["secondaryRawLog"].update(sha256="0" * 64)),
+            ("wrong C10 secondary hash", lambda r: r["entries"][9]["negative"]["secondaryRawLog"].update(sha256="0" * 64)),
+            ("C10 CI run failed", lambda r: r["entries"][9]["negative"].update(secondaryExitCode=1)),
+            ("missing C10 corrective commit", lambda r: r["entries"][9].update(correctiveCommits=[])),
             ("wrong valid docs ancestor", lambda r: r["entries"][7].update(correctiveCommits=[self.unrelated])),
             ("wrong valid list ancestor", lambda r: r["entries"][8].update(correctiveCommits=[self.unrelated])),
             ("wrong default list control", lambda r: r["entries"][8].update(testID="Tests/corrections.py::other")),

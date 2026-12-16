@@ -7,8 +7,8 @@ copyright:end -->
 
 # LOCAL-2 T30 local correction register
 
-This subordinate AC-V03 register preserves the nine local corrections found
-during final-candidate qualification. Its `T30-C01`–`T30-C09` labels are stable
+This subordinate AC-V03 register preserves the ten local corrections found
+during final-candidate qualification. Its `T30-C01`–`T30-C10` labels are stable
 within run `20261214T004410Z`; they do not change the 77 pinned finding IDs.
 The final tested product SHA, tree, complete job receipts and correction audit
 sidecar are **pending**. Earlier failed attempts remain failed even when a
@@ -16,7 +16,7 @@ focused later control passed. The machine sidecar must bind each row to the
 actual final tested product and preserve its separate negative provenance.
 
 Local candidate disposition: pending. Replace this line with the exact
-validator-required complete disposition only after all nine final-source
+validator-required complete disposition only after all ten final-source
 receipts and independent review are available.
 
 | ID | Correction and owning test | Corrective commit(s) | Current guide and exclusion |
@@ -30,6 +30,7 @@ receipts and independent review are available.
 | T30-C07 | The two generated-wiring test methods were not mandatory in the candidate policy. `test_release_check.test_generated_release_wiring_methods_are_required` withholds each from both pinned partitions. | `a91ddbaf160c746b19d7b270e7c01e1702380812` | `Docs/Release/README.md`; no mandatory local test excluded. |
 | T30-C08 | The T30 documentation audit found eleven missing callable/accessor comments, while inventory/generate/parity still named a test split on December 13. Four typed documentation gates must pass after the source and evidence repair. | `4aceb3d45dfd63db5adfd92010915feb6d291994`. | `Docs/Documentation.md`; no local gate excluded. |
 | T30-C09 | Default SwiftPM test listing cannot use `--skip-build` after only the normal `swift build`, which does not build test modules. `test_release_check.test_default_list_producer_rejects_stale_skip_build` rejects the obsolete producer argv and command independently. | `bc39928d84ad274168e3ffae2f51ee300e1fd040`. | `Docs/Testing.md`; no local test-discovery gate excluded. |
+| T30-C10 | The schema-2 inventory could not represent a complete selected suite with declared skips without counting skips as passed. `test_release_check.test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests` requires the exact selected, passed and skipped partition, source-bound structured Swift cases, a complete Python terminal and strict browser TAP summary. | `9e948a45b68a8328f689a316b6d5af7af8c51753`, `4efd5818fcd611501e0de3b2a3c3182323624d8d`, `89e29f8b25a2f34969e912d56a819c96a08e0a51`, `173addb65ccf64db3de852e3580b1f076e1859f5`. | `Docs/Testing.md`; two required MLS opt-in skips and eight nonrequired CI Python skips remain explicit exclusions, never passed tests. |
 
 ## Evidence and remaining qualification
 
@@ -41,6 +42,18 @@ its term-resistant negative case is a characterization on the corrected
 runner. T30-C06 and T30-C07 have separate behavioral red local validation
 logs from their isolated child worktrees. These observations are historical
 inputs, not a substituted final product-tested SHA.
+
+T30-C10 has a synthetic behavioral red against committed `8e38bae5` source:
+three selected tests with one pass and two declared skips were rejected as
+`candidateTestInventory` by the old inventory schema. A separate unfiltered
+CI Python run at that source passed 774 tests with eight declared skips under
+the pinned Java and Maven tools; the earlier sandboxed attempt failed two
+process-group visibility tests and remains failed. The core correction pins
+the selected, passed and skipped partitions, rejects contradictory Python and
+TAP terminal summaries, and compares structured Swift argument-case counts
+against independently reviewed per-method populations. The root and ten
+downstream Swift jobs still require final-source event-stream read-back; these
+historical observations do not close that gate.
 
 For each test-owned ID, the final correction audit sidecar must record the owning
 declared test's disjoint passed job. T30-C08 instead requires exact passed
