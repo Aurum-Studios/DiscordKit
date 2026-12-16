@@ -226,6 +226,9 @@ struct BotFirstMissInfrastructureTests {
             #expect(pending.client?.shards.first?.pendingHeartbeatACKAge != nil)
             #expect(pending.client?.shards.first?.renewalStage == .idle)
             #expect(await leases.retainedLeaseCount() == 1)
+            // The socket send can precede the heartbeat loop's next sleep registration.
+            // Wait for that owner before moving virtual time toward the missed-ACK boundary.
+            try await Self.waitForReadyTimers(clock)
 
             try await socket.emit(Self.commandFrame(sequence: 3, interaction: 101))
             try await route.secondEntered.wait()
@@ -271,11 +274,15 @@ struct BotFirstMissInfrastructureTests {
         let budgetState = await budget.snapshot(), queue = await hub.snapshot()
         let privateState = await adapter.snapshot(), handlers = await authority.snapshot()
         let initialState = await initial.snapshot(), ordinaryState = await ordinary.snapshot()
+        let acknowledgement = await admission.snapshot()
         #expect(await socket.isClosed())
         #expect(await leases.retainedLeaseCount() == 0 && clock.pendingSleepCount == 0)
+        #expect(route.releaseSecond.waitingCount == 0)
+        #expect(acknowledgement.activeCount == 0)
         #expect(budgetState.clients == 0 && budgetState.shards == 0)
         #expect(budgetState.rawEvents == 0 && budgetState.rawBytes == 0)
-        #expect(queue.subscriptions == 0 && queue.bufferedEvents == 0 && queue.bufferedBytes == 0)
+        #expect(queue.subscriptions == 0 && queue.bufferedEvents == 0 && queue.bufferedBytes == 0
+            && queue.waitingConsumers == 0)
         #expect(privateState.subscriptions == 0 && privateState.bufferedEvents == 0
             && privateState.bufferedBytes == 0)
         #expect(handlers.activeHandlers == 0 && handlers.waitingHandlers == 0)
@@ -284,8 +291,9 @@ struct BotFirstMissInfrastructureTests {
     }
 
     /// Waits until the real shard has installed heartbeat and lease sleepers.
-    /// The READY and first-confirmation barriers establish the causal boundary;
-    /// bounded yields observe its two expected timer registrations without a sleep.
+    /// The READY and first-confirmation barriers establish the first use. Call again
+    /// after the pending-ACK sample to prove the *next* heartbeat sleep is installed
+    /// before advancing virtual time. Bounded yields observe without a wall sleep.
     /// - Parameter clock: The only explicitly advanced clock in this fixture.
     /// - Throws: A fixture failure when the selected owners never install both timers.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
