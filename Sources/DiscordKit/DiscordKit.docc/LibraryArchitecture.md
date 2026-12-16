@@ -12,7 +12,14 @@ The foundations form a directed dependency chain: DiscordBits provides exact arb
 
 ![Values support protocols, domain services use those protocols, and the application injects concrete adapters and owns their lifecycle.](LibraryArchitecture.svg)
 
-DiscordModels provides wire values independently of transport execution. DiscordHTTP describes and executes typed REST operations without requiring a Gateway connection. DiscordGateway owns the remote event connection and shard lifecycle. DiscordClient optionally composes discovery, shards, service access and cache observation for a consumer application.
+DiscordModels provides wire values independently of transport execution.
+DiscordHTTP describes and executes typed REST operations without requiring a
+Gateway connection. DiscordGateway owns the remote event connection and shard
+lifecycle. DiscordClient optionally composes discovery, shards, service access
+and cache observation for a consumer application. Its authenticated interaction
+callback is package-only; DiscordBotDSL consumes it and normalizes an
+interaction context. DiscordVoice imports no main-Gateway product and uses an
+application-injected command sender for voice joins.
 
 ### Select the application surface
 

@@ -110,11 +110,14 @@ Expose a convenient `DiscordKit` composition root while allowing REST, HTTP
 interactions, Gateway, OAuth2 and voice to be adopted separately. Product
 separation carries these boundaries; mutually exclusive SwiftPM traits do not.
 
-Arrow direction means "depends on." Names are intended target names, except
-`VoiceProduct`, which denotes the separately exposed optional voice composition.
-Platform adapters are selected and injected at a composition root; protocol
-modules do not choose a concrete networking backend.
+Solid arrows in the selected view below mean **direct SwiftPM target dependencies**;
+the evaluated package manifest is authoritative. `SwiftCrypto` labels the external
+`swift-crypto/Crypto` product. The view omits some unrelated direct edges and does
+not include product-selection annotations. Applications select the optional voice
+product separately. Platform adapters are selected and injected at a composition
+root; protocol modules do not choose a concrete networking backend.
 
+<!-- discordkit-direct-target-edges -->
 ```mermaid
 flowchart TD
     DiscordCore --> DiscordBits
@@ -157,8 +160,6 @@ flowchart TD
     DiscordClient --> DiscordGateway
     DiscordClient --> DiscordHTTP
     DiscordClient --> DiscordCache
-    DiscordClient --> DiscordInteractions
-    DiscordVoice --> DiscordGateway
     DiscordVoice --> DiscordVoiceCrypto
     DiscordVoice --> DiscordVoiceCodecs
     DiscordVoice --> DiscordTransport
@@ -174,7 +175,6 @@ flowchart TD
     DiscordKit --> DiscordOAuth
     DiscordKit --> DiscordGameServices
     DiscordKit --> DiscordCommerce
-    VoiceProduct[Optional voice product] --> DiscordVoice
     DiscordRPC --> DiscordTransport
     DiscordRPC --> DiscordCore
     DiscordCertifiedDevices --> DiscordRPC
@@ -199,9 +199,20 @@ Owned adapters may depend on approved Apple networking packages or platform
 facilities. Their concrete dependency graph must be recorded and qualified before
 advertising support. Development generators, documentation audits, fixtures and
 test support are separate from public runtime products.
-The Client → Interactions edge supplies only package-internal trusted ingestion;
-the explicitly selected BotDSL bridge normalizes those dispatches into the existing
-context and response actor. Ordinary event publication supplies no provenance.
+
+Dotted arrows show **runtime flow through injected interfaces**, not SwiftPM
+dependencies. `DiscordClient` supplies a package-only authenticated interaction
+callback consumed by `DiscordBotDSL`; the bridge normalizes the dispatch into an
+interaction context and response actor. Ordinary public event publication supplies
+no trusted provenance. `DiscordVoice` sends main-Gateway voice commands through an
+application-injected sender; it does not import `DiscordGateway`.
+
+```mermaid
+flowchart LR
+    DiscordClient -.->|trusted callback| DiscordBotDSL
+    DiscordBotDSL -.->|normalized context| DiscordInteractions
+    DiscordVoice -.->|injected command sender| DiscordGateway
+```
 
 ## Responsibilities and invariants
 

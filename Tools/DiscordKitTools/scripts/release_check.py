@@ -214,6 +214,77 @@ def manifest_dependencies(target):
     return sorted(result)
 
 
+def parse_documented_module_edges(manifest, markdown):
+    """Parse only the named diagram's solid arrows and resolve its visible node labels.
+
+    Runtime messages belong in a separate dotted-flow diagram, while product
+    selection stays in prose. Unknown nodes or syntax here fail closed.
+    """
+    marker = "<!-- discordkit-direct-target-edges -->"
+    require(markdown.count(marker) == 1, "Expected one named product dependency diagram")
+    following = markdown.split(marker, 1)[1]
+    block = re.match(r"\s*```mermaid\n(.*?)\n```", following, flags=re.DOTALL)
+    require(block is not None, "Missing named Mermaid product dependency block")
+    lines = [line.strip() for line in block.group(1).splitlines() if line.strip()]
+    require(lines and lines[0] == "flowchart TD", "Malformed product dependency diagram")
+    targets = {target["name"]: set(manifest_dependencies(target)) for target in manifest["targets"]}
+    require(len(targets) == len(manifest["targets"]), "Duplicate manifest target")
+    aliases = {"SwiftCrypto": ("swift-crypto/Crypto", "Swift Crypto")}
+    labeled_aliases = set()
+
+    def resolve(identifier, label):
+        """Map a visible diagram node to one local target or an explicit external product."""
+        if identifier in targets:
+            require(label is None, f"Local target has a misleading diagram label: {identifier}")
+            return identifier
+        require(identifier in aliases, f"Unknown product diagram endpoint: {identifier}")
+        product, expected_label = aliases[identifier]
+        require(label is None or label == expected_label,
+                f"External product diagram label differs from {expected_label}")
+        if label is not None:
+            labeled_aliases.add(identifier)
+        return product
+
+    node = r"([A-Za-z][A-Za-z0-9]*)(?:\[([^\[\]\n]+)\])?"
+    arrow = re.compile(rf"{node}\s+-->\s+{node}")
+    edges = set()
+    external = set()
+    for line in lines[1:]:
+        match = arrow.fullmatch(line)
+        require(match is not None, f"Malformed direct product edge: {line}")
+        source = resolve(match[1], match[2])
+        destination = resolve(match[3], match[4])
+        if source != match[1]:
+            external.add(match[1])
+        if destination != match[3]:
+            external.add(match[3])
+        require(source in targets, "External product cannot own a local target edge")
+        require((source, destination) not in edges, f"Duplicate product diagram edge: {line}")
+        edges.add((source, destination))
+    require(edges, "Product dependency diagram has no direct edges")
+    require(external <= labeled_aliases, "External product label is not defined in the diagram")
+    return edges, external
+
+
+def documented_module_edges(manifest, markdown, required_edges=None):
+    """Require documented direct edges and essential anchors in the evaluated manifest.
+
+    The selected view may omit unrelated dependencies, but its Client,
+    Interactions and Voice anchor edges must remain visible.
+    """
+    edges, external = parse_documented_module_edges(manifest, markdown)
+    targets = {target["name"]: set(manifest_dependencies(target)) for target in manifest["targets"]}
+    actual = {(source, destination) for source, dependencies in targets.items()
+              for destination in dependencies}
+    unexpected = edges - actual
+    require(not unexpected, f"Documented product edges are not direct SwiftPM dependencies: {sorted(unexpected)}")
+    anchors = required_edges if required_edges is not None else {
+        ("DiscordClient", "DiscordGateway"), ("DiscordInteractions", "DiscordHTTP"),
+        ("DiscordVoice", "DiscordVoiceCrypto")}
+    require(anchors <= edges, f"Product dependency diagram omits expected edges: {sorted(anchors - edges)}")
+    return {"directEdges": len(edges), "externalProducts": len(external)}
+
+
 def closure(graph, roots):
     """Return reachable modules including roots; reject cycles and dangling local dependencies."""
     complete, active = set(), set()
@@ -675,7 +746,10 @@ def main():
     policy = read_json(local_file(repository, args.policy))
     try:
         if args.command == "graph":
-            result = validate_graph(repository, dump_manifest(repository), policy, read_json(repository / "Package.resolved"))
+            manifest = dump_manifest(repository)
+            result = validate_graph(repository, manifest, policy, read_json(repository / "Package.resolved"))
+            result["documentedModuleEdges"] = documented_module_edges(
+                manifest, local_file(repository, "Docs/Architecture.md").read_text())
             if policy.get("developmentPackages"):
                 result["developmentPackages"] = {relative: validate_development_package(
                     repository, relative, dump_manifest(repository / relative), policy)

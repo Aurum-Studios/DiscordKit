@@ -50,6 +50,57 @@ class ReleaseChecks(unittest.TestCase):
         """Ordinary reviewed DAG/import/pin membership yields exact bounded counts."""
         self.assertEqual(self.graph(), {"products": 2, "targets": 2, "sourceFiles": 2, "imports": 3, "resolvedPackages": 1})
 
+    def test_documented_module_edges_are_direct(self):
+        """The named architecture view must not depict a transitive or injected edge as a dependency."""
+        repository = Path(__file__).resolve().parents[3]
+        manifest = audit.dump_manifest(repository)
+        markdown = (repository / "Docs/Architecture.md").read_text()
+        edges, external = audit.parse_documented_module_edges(manifest, markdown)
+        actual = {(target["name"], dependency) for target in manifest["targets"]
+                  for dependency in audit.manifest_dependencies(target)}
+        unexpectedEdges = edges - actual
+        self.assertEqual(unexpectedEdges, set())
+        self.assertEqual(external, {"SwiftCrypto"})
+        self.assertEqual(audit.documented_module_edges(manifest, markdown),
+                         {"directEdges": len(edges), "externalProducts": 1})
+
+    def test_documented_module_edge_parser_rejects_malformed_and_unknown_nodes(self):
+        """A selected view needs one named nonempty block with known local or labeled external endpoints."""
+        marker = "<!-- discordkit-direct-target-edges -->\n"
+
+        def diagram(*lines):
+            """Wrap selected product edges in the named Mermaid block used by the CLI."""
+            return marker + "```mermaid\nflowchart TD\n" + "\n".join(lines) + "\n```\n"
+        for markdown in (diagram(), diagram("A -.-> B"), diagram("A --> Missing"),
+                         diagram("Unknown --> B"), diagram("A --> B").replace(marker, ""),
+                         diagram("A --> B") + marker, diagram("A --> B", "A --> B")):
+            with self.subTest(markdown=markdown), self.assertRaises(ValueError):
+                audit.parse_documented_module_edges(self.manifest, markdown)
+        self.assertEqual(audit.documented_module_edges(self.manifest, diagram("A --> B"),
+                                                       required_edges={("A", "B")}),
+                         {"directEdges": 1, "externalProducts": 0})
+        with self.assertRaisesRegex(ValueError, "omits expected"):
+            audit.documented_module_edges(self.manifest, diagram("A --> B"),
+                                          required_edges={("B", "A")})
+
+    def test_documented_module_edge_alias_and_runtime_flow_are_distinct(self):
+        """A mapped Crypto product is direct while a separately dotted injected flow adds no edge."""
+        manifest = copy.deepcopy(self.manifest)
+        manifest["targets"][0]["dependencies"].append(
+            {"product": ["Crypto", "swift-crypto", None, None]})
+        direct = ("<!-- discordkit-direct-target-edges -->\n```mermaid\nflowchart TD\n"
+                  "A --> B\nA --> SwiftCrypto[Swift Crypto]\n```\n")
+        runtime = "```mermaid\nflowchart LR\nA -.-> B\n```\n"
+        self.assertEqual(audit.documented_module_edges(manifest, direct + runtime,
+                                                       required_edges={("A", "B")}),
+                         {"directEdges": 2, "externalProducts": 1})
+        with self.assertRaisesRegex(ValueError, "label"):
+            audit.parse_documented_module_edges(manifest,
+                direct.replace("SwiftCrypto[Swift Crypto]", "SwiftCrypto[Crypto SDK]"))
+        with self.assertRaisesRegex(ValueError, "not direct"):
+            audit.documented_module_edges(self.manifest,
+                direct.replace("SwiftCrypto[Swift Crypto]", "A"), required_edges={("A", "B")})
+
     def test_actual_import_requires_direct_dependency(self):
         """A transitive umbrella build cannot hide an undeclared direct source import."""
         (self.root / "Sources/B/B.swift").write_text("import A")
