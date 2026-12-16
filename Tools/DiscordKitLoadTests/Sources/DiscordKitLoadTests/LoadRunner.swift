@@ -63,7 +63,9 @@ struct ProcessSample: Codable, Sendable {
     ///
     /// Darwin reports RSS in bytes and malloc-zone live blocks/bytes; these are live
     /// allocation gauges, not cumulative allocation events or a streaming allocation
-    /// trace. Unsupported gauges remain nil. Linux reports `ru_maxrss` in KiB.
+    /// trace. Unsupported gauges remain nil. Linux reports peak `ru_maxrss` in
+    /// KiB and reads current resident pages from a bounded `/proc/self/statm` line.
+    /// A missing, malformed or overflowing procfs read leaves live RSS nil.
     /// - Returns: Best-effort current counters; zero CPU/peak RSS when rusage fails.
     static func capture() -> Self {
         var usage = rusage()
@@ -84,16 +86,62 @@ struct ProcessSample: Codable, Sendable {
         let peak = result == 0 ? UInt64(max(0, usage.ru_maxrss)) : 0
         #else
         let result = getrusage(__rusage_who_t(RUSAGE_SELF.rawValue), &usage)
-        let resident: UInt64? = nil
+        let resident = linuxResidentBytes()
         let blocks: UInt64? = nil
         let bytes: UInt64? = nil
-        let peak = result == 0 ? UInt64(max(0, usage.ru_maxrss)) * 1_024 : 0
+        let peak = result == 0 ? (checkedLinuxPeakRSS(
+            peakKiB: UInt64(max(0, usage.ru_maxrss)), residentBytes: resident) ?? 0) : 0
         #endif
         let cpu = result == 0 ? Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
             + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000 : 0
         return Self(cpuSeconds: cpu, peakRSSBytes: peak, residentBytes: resident,
                     liveAllocationBlocks: blocks, liveAllocationBytes: bytes)
     }
+
+    /// Parses Linux statm's seven unsigned page counts without accepting partial
+    /// lines, extra fields, non-ASCII digits or an impossible resident>size count.
+    /// - Parameters:
+    ///   - text: At most 256 UTF-8 bytes ending in the procfs newline.
+    ///   - pageSize: Positive OS page size in bytes.
+    /// - Returns: Checked resident bytes, or nil when procfs cannot supply evidence.
+    static func parseLinuxStatm(_ text: String, pageSize: UInt64) -> UInt64? {
+        guard text.utf8.count <= 256, text.hasSuffix("\n"),
+              !text.dropLast().contains("\n"), pageSize > 0 else { return nil }
+        let fields = text.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" })
+        guard fields.count == 7, fields.allSatisfy({ field in
+            !field.isEmpty && field.utf8.allSatisfy { (48...57).contains($0) }
+        }), let size = UInt64(fields[0]), let resident = UInt64(fields[1]),
+              resident <= size else { return nil }
+        let bytes = resident.multipliedReportingOverflow(by: pageSize)
+        return bytes.overflow ? nil : bytes.partialValue
+    }
+
+    /// Combines rusage's KiB high-water with a later live procfs sample without
+    /// underreporting peak across the two non-atomic reads.
+    /// - Parameters:
+    ///   - peakKiB: Nonnegative rusage maximum resident set in KiB.
+    ///   - residentBytes: Optional later current resident set from procfs.
+    /// - Returns: Checked byte high-water, or nil on KiB conversion overflow.
+    static func checkedLinuxPeakRSS(peakKiB: UInt64, residentBytes: UInt64?) -> UInt64? {
+        let bytes = peakKiB.multipliedReportingOverflow(by: 1_024)
+        return bytes.overflow ? nil : max(bytes.partialValue, residentBytes ?? 0)
+    }
+
+    #if canImport(Glibc)
+    /// Reads one complete procfs snapshot without shells, unbounded allocation or
+    /// a cached value that could disguise post-quiescence growth.
+    /// - Returns: Current resident bytes, or nil for unavailable/invalid procfs.
+    private static func linuxResidentBytes() -> UInt64? {
+        guard let file = try? FileHandle(forReadingFrom: URL(fileURLWithPath: "/proc/self/statm"))
+        else { return nil }
+        defer { try? file.close() }
+        guard let data = try? file.read(upToCount: 257), data.count <= 256,
+              let line = String(data: data, encoding: .utf8) else { return nil }
+        let pageSize = sysconf(Int32(_SC_PAGESIZE))
+        guard pageSize > 0 else { return nil }
+        return parseLinuxStatm(line, pageSize: UInt64(pageSize))
+    }
+    #endif
 }
 
 /// Bounded local-run results; logical populations and actual work remain separate.
