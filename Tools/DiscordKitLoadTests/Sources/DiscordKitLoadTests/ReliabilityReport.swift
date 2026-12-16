@@ -356,7 +356,8 @@ struct ReliabilityReport: Codable, Sendable {
     let weeks: [ReliabilityWeekReport]
     let faults: [ReliabilityFaultReport]
     let checkpoints: [ReliabilityCheckpoint]
-    let finalOwners: Int
+    /// Joined owner census, or nil only when a failed/cancelled run could not measure it.
+    let finalOwners: Int?
     let identity: ReliabilityIdentity
     var continuity: ReliabilityContinuity? = nil
 
@@ -368,6 +369,7 @@ struct ReliabilityReport: Codable, Sendable {
               requestedRounds.map({ (1...1_000_000).contains($0) }) ?? true,
               requestedDurationSeconds.map({ (1...604_800).contains($0) }) ?? true,
               (status == .complete) == (processExitCode == 0),
+              (finalOwners.map { $0 >= 0 } ?? (status != .complete)),
               arms.count <= ReliabilityArmID.allCases.count, weeks.count <= 2,
               faults.count <= ReliabilityFaultID.allCases.count, checkpoints.count <= 121,
               identity.compiler.utf8.count <= 4_096, identity.operatingSystem.utf8.count <= 1_024,

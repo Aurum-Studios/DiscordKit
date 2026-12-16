@@ -148,12 +148,19 @@ struct ReliabilityRunnerTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         for status: ReliabilityStatus in [.failed, .cancelled] {
             let path = directory.appendingPathComponent(status.rawValue + ".json")
-            let report = Self.fixture(status: status)
+            let report = Self.fixture(status: status, finalOwners: nil)
             try report.write(to: path.path)
             let restored = try JSONDecoder().decode(ReliabilityReport.self, from: Data(contentsOf: path))
             #expect(restored.status == status)
             #expect(restored.processExitCode == 1)
+            #expect(restored.finalOwners == nil)
             #expect(throws: ReliabilityValidationFailure.self) { try restored.validate() }
+        }
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(status: .failed, finalOwners: -1).write(to: nil)
+        }
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(finalOwners: nil).write(to: nil)
         }
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(finalOwners: 1).write(to: nil)
@@ -240,14 +247,14 @@ struct ReliabilityRunnerTests {
     ///   - arms: Optional mutated arm set, default all required distinct arms.
     ///   - weeks: Optional altered virtual week pair.
     ///   - faults: Optional altered expected-fault row.
-    ///   - finalOwners: Deliberate final owner residue.
+    ///   - finalOwners: Measured final owner count; nil only for an unmeasured partial run.
     /// - Returns: Compact internally consistent synthetic report.
     private static func fixture(arms: [ReliabilityArmReport]? = nil,
         weeks: [ReliabilityWeekReport]? = nil, faults: [ReliabilityFaultReport]? = nil,
         checkpoints: [ReliabilityCheckpoint]? = nil,
         status: ReliabilityStatus = .complete, processExitCode: Int? = nil,
         durationSeconds: Int? = nil, checkpointSeconds: Double = 1,
-        identity: ReliabilityIdentity? = nil, finalOwners: Int = 0) -> ReliabilityReport {
+        identity: ReliabilityIdentity? = nil, finalOwners: Int? = 0) -> ReliabilityReport {
         ReliabilityReport(schemaVersion: 1, requestedRounds: durationSeconds == nil ? 4 : nil,
             requestedDurationSeconds: durationSeconds,
             seed: 29, status: status,
