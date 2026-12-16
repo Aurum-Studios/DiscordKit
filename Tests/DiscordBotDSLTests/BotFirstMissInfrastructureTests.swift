@@ -142,6 +142,35 @@ private actor InfrastructureRoute {
     }
 }
 
+/// Selects the separately bounded raw or ordered client ingestion path.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+enum InfrastructureQueue: CaseIterable, Equatable, Sendable {
+    /// The compatible serial projector is held while the shard raw queue fills.
+    case raw
+    /// Split intake continues transferring while its ordered projector is held.
+    case ordered
+}
+
+/// Holds only the second actual interaction projection after one prior callback.
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+private actor InfrastructureProject {
+    private var interactions = 0
+    let entered = TestBarrier()
+    let release = TestBarrier()
+
+    /// Preserves real client reducer ownership while later noninteraction frames fill a queue.
+    /// - Parameter event: Exact shard-owned event, inspected only for its fixed dispatch name.
+    /// - Throws: Cancellation when the client joins this held reducer after queue failure.
+    func project(_ event: GatewayEvent) async throws {
+        guard event.name == "INTERACTION_CREATE" else { return }
+        interactions += 1
+        if interactions == 2 {
+            entered.open()
+            try await release.wait()
+        }
+    }
+}
+
 /// Proves that a live second command is attributable to control-plane loss after
 /// a prior confirmed callback, with distinct adapter and runtime failure stages.
 @Suite("First missing infrastructure boundary", .timeLimit(.minutes(2)))
@@ -285,9 +314,222 @@ struct BotFirstMissInfrastructureTests {
             && queue.waitingConsumers == 0)
         #expect(privateState.subscriptions == 0 && privateState.bufferedEvents == 0
             && privateState.bufferedBytes == 0)
+        #expect(privateState.activeHandlers == 0 && privateState.initialHandlers == 0)
         #expect(handlers.activeHandlers == 0 && handlers.waitingHandlers == 0)
         #expect(initialState.activeCount == 0 && initialState.queuedCount == 0)
         #expect(ordinaryState.activeCount == 0 && ordinaryState.queuedCount == 0)
+    }
+
+    /// A held second command remains on the first READY socket after one confirmed
+    /// response. Noninteraction frames then exhaust only the selected raw or ordered
+    /// retention; the client keeps its typed cause through joined cancellation.
+    /// - Parameter mode: Serial raw queue or split ordered projection queue.
+    /// - Throws: Missing scripted stage, unexpected queue cause or retained owner.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: InfrastructureQueue.allCases)
+    func readyPriorSuccessThenIngestionQueueFails(mode: InfrastructureQueue) async throws {
+        let clock = ManualClock()
+        let ready = TestBarrier(), socket = InfrastructureSocket(), route = InfrastructureRoute()
+        let project = InfrastructureProject()
+        let discovery = #"{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#
+        let botHTTP = try ScriptedHTTPTransport(steps: [{ _ in
+            HTTPResponse(status: 200, body: try RequestBody(bytes: Data(discovery.utf8),
+                contentType: "application/json").makeStream())
+        }])
+        let initialHTTP = try ScriptedHTTPTransport(steps: [{ request in
+            guard request.method == "POST" else { throw TestSupportFailure.scripted("prior callback method") }
+            return HTTPResponse(status: 204)
+        }])
+        let leases = try InProcessShardLeaseStore(clock: clock, maximumLeases: 1)
+        let budget = try ClientResourceBudget()
+        let hub = GatewayEventHub(configuration: try .init())
+        let authority = try GatewayHandlerAuthority(maximumActiveHandlers: 2, maximumWaitingHandlers: 2)
+        let admission = try InteractionAcknowledgementAdmission()
+        let ordinary = RateLimitCoordinator(clock: clock), initial = RateLimitCoordinator(clock: clock)
+        let token = try BotToken("local2-ingestion-sentinel")
+        let bot = RESTClient(credential: .bot(token), identity: .init(),
+            transport: botHTTP, coordinator: ordinary, clock: clock)
+        let services = BotServiceAdapter(services: ServiceContext(rest: bot), clock: clock,
+            initialClient: { interaction in RESTClient(credential: .interaction(interaction.token),
+                identity: .init(), transport: initialHTTP, coordinator: initial, clock: clock) },
+            continuationServices: { interaction in ServiceContext(rest: RESTClient(
+                credential: .interaction(interaction.token), identity: .init(),
+                transport: initialHTTP, coordinator: ordinary, clock: clock)) })
+        let client = try DiscordClient(token: token,
+            configuration: .init(intents: [], shard: .init(maximumBufferedEvents: 2,
+                maximumReconnectAttempts: 0, leaseLifetime: .seconds(600))),
+            services: ServiceContext(rest: bot), transport: ScriptedWebSocketTransport(connection: socket),
+            clock: clock, leases: leases,
+            authority: .init(botID: .init(rawValue: 42), clock: clock, budget: budget),
+            events: hub, project: { event in try await project.project(event) })
+        let commands = try CommandCompilation.compile(ExistingCommandFamily(
+            id: "local2-ingestion", definitions: [.slash(name: "probe", description: "Offline probe") {}],
+            routes: [CommandRoute(key: .command(name: "probe"), handler: { context in
+                try await route.handle(context)
+            })]))
+        let adapter: GatewayInteractionAdapter<ManualClock>
+        if mode == .ordered {
+            adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9),
+                commands: commands, services: services, clock: clock, admission: admission,
+                authority: authority, serializesPerShard: false,
+                deadlinePolicy: try .init(maximumInitialHandlers: 2))
+        } else {
+            adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9),
+                commands: commands, services: services, clock: clock, admission: admission,
+                authority: authority, serializesPerShard: false)
+        }
+        let events = try EventCompilation.compile(Module(id: "local2-ingestion") {
+            InfrastructureReadyHandler(ready: ready)
+        }, intents: [])
+        let runtime = try BotRuntime(client: client, events: events,
+            handlerConfiguration: .init(), handlerAuthority: authority, interactions: adapter)
+        let owner = Task { try await runtime.run() }
+        do {
+            try await socket.identified.wait()
+            try await socket.emit(Self.readyFrame)
+            try await ready.wait()
+            let quiet = await adapter.progressSnapshot()
+            let generation = try #require(quiet.client?.shards.first?.socketGeneration)
+            #expect(quiet.client?.ready == true && quiet.firstMissingStage == nil)
+
+            try await socket.emit(Self.commandFrame(sequence: 2, interaction: 100))
+            try await route.firstConfirmed.wait()
+            try await Self.waitForPublications(adapter, count: 2)
+            let prior = await adapter.progressSnapshot()
+            #expect(prior.client?.ready == true)
+            #expect(prior.client?.shards.first?.socketGeneration == generation)
+            #expect(prior.effects[.initial]?.confirmed == 1 && prior.firstMissingStage == nil)
+
+            try await socket.emit(Self.commandFrame(sequence: 3, interaction: 101))
+            try await project.entered.wait()
+            try await route.secondEntered.wait()
+            if mode == .raw {
+                try await socket.emit(Self.futureFrame(sequence: 4))
+                try await Self.waitForQueue(adapter, mode: mode) { $0.rawBufferedEvents == 1 }
+                try await socket.emit(Self.futureFrame(sequence: 5))
+                try await Self.waitForQueue(adapter, mode: mode) { $0.rawBufferedEvents == 2 }
+            } else {
+                try await socket.emit(Self.futureFrame(sequence: 4))
+                try await Self.waitForQueue(adapter, mode: mode) {
+                    $0.orderedBufferedEvents == 2 && $0.rawBufferedEvents == 0
+                }
+            }
+            try clock.advance(by: .seconds(1))
+            let held = await adapter.progressSnapshot()
+            #expect(held.client?.ready == true)
+            #expect(held.client?.shards.first?.socketGeneration == generation)
+            #expect(held.effects[.initial]?.confirmed == 1)
+            #expect(held.stageSuccesses[.routeStarted] == 2)
+            #expect((held.client?.oldestUnprojectedAge ?? .zero) >= .seconds(1))
+            if mode == .raw {
+                #expect(held.client?.rawBufferedEvents == 2 && held.client?.orderedBufferedEvents == 0)
+                try await socket.emit(Self.futureFrame(sequence: 6))
+            } else {
+                #expect(held.client?.orderedBufferedEvents == 2 && held.client?.rawBufferedEvents == 0)
+                try await socket.emit(Self.futureFrame(sequence: 5))
+            }
+            do {
+                try await owner.value
+                Issue.record("Expected the selected ingestion queue to fail closed")
+            } catch { /* The safe original category and cleanup are checked below. */ }
+            let terminal = await runtime.progressSnapshot()
+            let missed = await adapter.progressSnapshot()
+            #expect(terminal.phase == .failed && terminal.failingStage == .client)
+            #expect(terminal.originalCategory == (mode == .raw
+                ? .gatewayEventCapacityExceeded : .clientOrderedTransferCapacityExceeded))
+            #expect(terminal.retainedOwners == 0 && terminal.cleanupOwner == nil)
+            #expect(missed.firstMissingStage == .invocationCompleted)
+            #expect(missed.firstMissingReason == .cancellation)
+            #expect(missed.effects[.initial]?.confirmed == 1)
+            #expect(missed.client?.shards.first?.socketGeneration == generation)
+            if mode == .ordered {
+                #expect(missed.client?.orderedTransferFailures == 1)
+            } else {
+                #expect(missed.client?.orderedTransferFailures == 0)
+            }
+            #expect(await initialHTTP.executionCount == 1)
+        } catch {
+            project.release.open()
+            route.releaseSecond.open()
+            owner.cancel()
+            _ = await owner.result
+            await initial.close()
+            await ordinary.close()
+            throw error
+        }
+        project.release.open()
+        route.releaseSecond.open()
+        await initial.close()
+        await ordinary.close()
+        let budgetState = await budget.snapshot(), queue = await hub.snapshot()
+        let privateState = await adapter.snapshot(), handlers = await authority.snapshot()
+        let initialState = await initial.snapshot(), ordinaryState = await ordinary.snapshot()
+        let acknowledgement = await admission.snapshot()
+        #expect(await socket.isClosed())
+        #expect(await leases.retainedLeaseCount() == 0 && clock.pendingSleepCount == 0)
+        #expect(project.release.waitingCount == 0 && route.releaseSecond.waitingCount == 0)
+        #expect(acknowledgement.activeCount == 0)
+        #expect(budgetState.clients == 0 && budgetState.shards == 0)
+        #expect(budgetState.rawEvents == 0 && budgetState.rawBytes == 0)
+        #expect(queue.subscriptions == 0 && queue.bufferedEvents == 0 && queue.bufferedBytes == 0
+            && queue.waitingConsumers == 0)
+        #expect(privateState.subscriptions == 0 && privateState.bufferedEvents == 0
+            && privateState.bufferedBytes == 0)
+        #expect(privateState.activeHandlers == 0 && privateState.initialHandlers == 0)
+        #expect(handlers.activeHandlers == 0 && handlers.waitingHandlers == 0)
+        #expect(initialState.activeCount == 0 && initialState.queuedCount == 0)
+        #expect(ordinaryState.activeCount == 0 && ordinaryState.queuedCount == 0)
+    }
+
+    /// Waits for the first READY and confirmed command public copies.
+    /// - Parameters:
+    ///   - adapter: Exact trusted adapter whose client is sampled sequentially.
+    ///   - count: Two completed publications in this finite fixture.
+    /// - Throws: A fixture failure when public projection never catches up.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private static func waitForPublications(
+        _ adapter: GatewayInteractionAdapter<ManualClock>, count: UInt64) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while ContinuousClock.now < deadline {
+            if (await adapter.progressSnapshot().client?.publicPublications ?? 0) >= count { return }
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+        throw TestSupportFailure.scripted("public projection after prior callback")
+    }
+
+    /// Observes one selected finite raw or ordered queue occupancy after an explicit frame.
+    /// - Parameters:
+    ///   - adapter: Exact client and shard sampled through the trusted adapter.
+    ///   - mode: Queue that must own the retained events before the overflow.
+    ///   - predicate: Fixed cap-specific queue condition for this one test mode.
+    /// - Throws: A fixture failure if the intended queue does not fill first.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    private static func waitForQueue(
+        _ adapter: GatewayInteractionAdapter<ManualClock>,
+        mode: InfrastructureQueue, until predicate: @Sendable (ClientSnapshot) -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while ContinuousClock.now < deadline {
+            if let client = await adapter.progressSnapshot().client {
+                if mode == .raw, client.orderedBufferedEvents > 0 {
+                    throw TestSupportFailure.scripted("ordered retention appeared in serial raw control")
+                }
+                if mode == .ordered, client.rawBufferedEvents >= 2 {
+                    throw TestSupportFailure.scripted("raw queue filled before ordered transfer")
+                }
+                if predicate(client) { return }
+            }
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+        throw TestSupportFailure.scripted("selected ingestion queue did not fill")
+    }
+
+    /// A noninteraction frame consumes raw or ordered queue capacity without creating an effect.
+    /// - Parameter sequence: Increasing socket-local Gateway sequence.
+    /// - Returns: One bounded future dispatch preserved as an opaque public event.
+    private static func futureFrame(sequence: Int) -> String {
+        #"{"op":0,"s":\#(sequence),"t":"FUTURE","d":null}"#
     }
 
     /// Waits until the real shard has installed heartbeat and lease sleepers.
