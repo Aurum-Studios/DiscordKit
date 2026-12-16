@@ -5,10 +5,13 @@
 
 import DiscordBotDSL
 import DiscordClient
+import DiscordCommandDSL
+import DiscordCommands
 import DiscordCore
 import DiscordDSL
 import DiscordGateway
 import DiscordHTTP
+import DiscordInteractions
 import DiscordLogging
 import DiscordTestSupport
 import DiscordTransport
@@ -207,6 +210,46 @@ struct LifecycleTests {
         await fixture.expectEmpty()
     }
 
+    /// A Stop owner remains joinable while an externally releasable dependency ignores caller cancellation.
+    /// The selected lease or client cleanup gate is held after a live READY and handler delivery.
+    /// - Parameter holdRelease: Hold the remote lease release instead of the final client cleanup callback.
+    /// - Throws: Unexpected fixture, startup, owner or shutdown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true]) func stopWaitsForOwnedCleanup(holdRelease: Bool) async throws {
+        let fixture = try BotLifecycleFixture(holdCleanup: !holdRelease, holdRelease: holdRelease)
+        let runtime = try fixture.runtime()
+        let run = Task { try await runtime.run() }
+        try await fixture.delivered.wait()
+        let observations = BotShutdownObservations()
+        let stop = Task {
+            try await runtime.shutdown()
+            await observations.record(await fixture.cleanup.completed)
+        }
+        if holdRelease { try await fixture.leases.releaseEntered.wait() }
+        else { try await fixture.cleanup.entered.wait() }
+        #expect(await runtime.phase == .stopping)
+        await #expect(throws: BotRuntimeFailure.alreadyRunning) { try await runtime.run() }
+        let shard = try ShardIdentity(botID: .init(rawValue: 42), topologyGeneration: 0, index: 0, count: 1)
+        if holdRelease {
+            await #expect(throws: ShardOwnershipFailure.alreadyOwned) {
+                try await fixture.leases.acquire(shard, owner: UUID(), lifetime: .seconds(30))
+            }
+        }
+        stop.cancel()
+        for _ in 0..<128 { await Task.yield() }
+        #expect(await observations.returned == 0)
+        if holdRelease { await fixture.leases.allowRelease() }
+        else { await fixture.cleanup.unblock() }
+        try await stop.value
+        try await run.value
+        #expect(await observations.returned == 1)
+        if holdRelease {
+            let replacement = try await fixture.leases.acquire(shard, owner: UUID(), lifetime: .seconds(30))
+            try await fixture.leases.release(replacement)
+        }
+        await fixture.expectEmpty()
+    }
+
     /// An event-free host still owns a live client and waits for explicit stop instead of treating empty pipelines as EOF.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func emptyEventCatalogKeepsClientRunning() async throws {
@@ -220,6 +263,36 @@ struct LifecycleTests {
         #expect(try await iterator.next()?.name == "READY")
         #expect(await runtime.phase == .running)
         #expect(await fixture.hub.snapshot().subscriptions == 1)
+        try await runtime.shutdown()
+        try await run.value
+        await fixture.expectEmpty()
+    }
+
+    /// A READY shard without trusted commands has no invented receipt, failure or stuck-work age.
+    /// - Throws: Unexpected offline setup, readiness or joined-shutdown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func quietShardDoesNotInventMissingTransition() async throws {
+        let fixture = try BotLifecycleFixture()
+        let rest = RESTClient(credential: .bot(try BotToken("dsl-lifetime-offline-sentinel")),
+            identity: .init(), transport: fixture.http, coordinator: RateLimitCoordinator(clock: fixture.clock),
+            clock: fixture.clock)
+        let services = BotServiceAdapter(services: ServiceContext(rest: rest), clock: fixture.clock,
+            initialClient: { _ in rest }, continuationServices: { _ in ServiceContext(rest: rest) })
+        let commands = try CommandCompilation.compile(ExistingCommandFamily(id: "t28-quiet"))
+        let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
+            services: services, clock: fixture.clock, admission: InteractionAcknowledgementAdmission())
+        let events = try EventCompilation.compile(EmptyBotDefinition(), intents: [.guilds])
+        let runtime = try BotRuntime(client: fixture.client, events: events,
+            handlerConfiguration: .init(), interactions: adapter)
+        let run = Task { try await runtime.run() }
+        let readinessDeadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while !(await fixture.client.snapshot().ready) && ContinuousClock.now < readinessDeadline {
+            await Task.yield()
+        }
+        let quiet = await adapter.progressSnapshot()
+        #expect(quiet.client?.ready == true)
+        #expect(quiet.interactionReceipts == 0 && quiet.privateOffers == 0)
+        #expect(quiet.lastSuccessfulTransition == nil && quiet.lastFailure == nil)
         try await runtime.shutdown()
         try await run.value
         await fixture.expectEmpty()

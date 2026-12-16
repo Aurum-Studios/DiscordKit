@@ -30,6 +30,9 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     private let clock: C
     private let initialClient: @Sendable (Interaction) -> RESTClient<C>
     private let continuationServices: @Sendable (Interaction) -> ServiceContext<C>
+    /// Optional aggregate reads; observation never invokes per-token client factories.
+    private let initialScheduling: (@Sendable () async -> SchedulingSnapshot)?
+    private let continuationScheduling: (@Sendable () async -> SchedulingSnapshot)?
 
     /// Binds explicit bot services and per-interaction HTTP response authorities without invoking factories.
     /// - Parameters:
@@ -42,13 +45,29 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     ///   - continuationServices: Factory for that exact token's ordinary continuation REST executor and
     ///     shared entity invalidation callback. Share authority for matching tokens; never use a bot
     ///     credential for interaction path-token endpoints. The adapter retains no token-indexed state.
+    ///   - initialScheduling: Optional read of the shared initial-callback authority. Nil reports unavailable.
+    ///   - continuationScheduling: Optional independent edit/follow-up authority read. Nil reports unavailable.
     public init(services: ServiceContext<C>, clock: C,
         initialClient: @escaping @Sendable (Interaction) -> RESTClient<C>,
-        continuationServices: @escaping @Sendable (Interaction) -> ServiceContext<C>) {
+        continuationServices: @escaping @Sendable (Interaction) -> ServiceContext<C>,
+        initialScheduling: (@Sendable () async -> SchedulingSnapshot)? = nil,
+        continuationScheduling: (@Sendable () async -> SchedulingSnapshot)? = nil) {
         self.services = services
         self.clock = clock
         self.initialClient = initialClient
         self.continuationServices = continuationServices
+        self.initialScheduling = initialScheduling
+        self.continuationScheduling = continuationScheduling
+    }
+
+    /// Samples independent HTTP authorities without creating a token client or claiming atomicity.
+    /// - Returns: Ordinary REST state and optional initial/continuation states in read order.
+    package func schedulingSnapshots() async -> (ordinary: SchedulingSnapshot,
+        initial: SchedulingSnapshot?, continuation: SchedulingSnapshot?) {
+        let ordinary = await services.rest.schedulingSnapshot()
+        let initial = await initialScheduling?()
+        let continuation = await continuationScheduling?()
+        return (ordinary, initial, continuation)
     }
 
     /// Executes a typed API v10 operation through the existing bot service owner.
@@ -70,32 +89,43 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     /// - Parameters:
     ///   - interaction: Validated application-owned snapshot from the private Gateway bridge.
     ///   - deadlines: Trusted socket cutoffs; nil preserves the responder's remaining duration as a ceiling.
+    ///   - progress: Optional fixed aggregate; nil performs no ledger work.
+    ///   - progressClock: Matching adapter clock for aggregate active ages when progress is enabled.
     /// - Returns: Sink retaining one initial client and one continuation context for this invocation.
     /// All callbacks preserve receipt-relative responder deadlines and existing REST uncertainty.
     /// Factories must be inert and terminating; they execute off client ingestion and control work.
     package func responseSink(for interaction: Interaction,
-                              deadlines: InteractionDeadlines<C.Instant>? = nil) -> InteractionResponseSink {
+                              deadlines: InteractionDeadlines<C.Instant>? = nil,
+                              progress: BotProgressLedger? = nil,
+                              progressClock: InteractionClock? = nil) -> InteractionResponseSink {
         let initial = initialClient(interaction)
         let continuations = continuationServices(interaction)
         let clock = self.clock
         return InteractionResponseSink(encodedInitialWithEvidence: { bytes, timeout, evidence in
-            let now = clock.now
-            let deadline = min(deadlines?.initial ?? now.advanced(by: timeout), now.advanced(by: timeout))
-            let token = deadlines?.token
-            let endpoint = try InteractionEndpoints.createValidatedResponse(interactionID: interaction.id,
-                token: interaction.token, encodedResponse: bytes)
-            _ = try await initial.executeCallback(endpoint, deadline: deadline,
-                interactionExpiresAt: token, allowsRetries: true, evidence: evidence)
+            _ = try await Self.observeEffect(.initial, progress: progress, progressClock: progressClock,
+                evidence: evidence) {
+                let now = clock.now
+                let deadline = min(deadlines?.initial ?? now.advanced(by: timeout), now.advanced(by: timeout))
+                let token = deadlines?.token
+                let endpoint = try InteractionEndpoints.createValidatedResponse(interactionID: interaction.id,
+                    token: interaction.token, encodedResponse: bytes)
+                return try await initial.executeCallback(endpoint, deadline: deadline,
+                    interactionExpiresAt: token, allowsRetries: true, evidence: evidence)
+            }
         }, editOriginal: { request, timeout in
-            let now = clock.now, deadline = min(deadlines?.token ?? now.advanced(by: timeout), now.advanced(by: timeout))
-            return try await continuations.execute(InteractionEndpoints.editOriginalResponse(
-                applicationID: interaction.applicationID, token: interaction.token, request: request),
-                deadline: deadline, interactionExpiresAt: deadlines?.token)
+            try await Self.observeEffect(.originalEdit, progress: progress, progressClock: progressClock) {
+                let now = clock.now, deadline = min(deadlines?.token ?? now.advanced(by: timeout), now.advanced(by: timeout))
+                return try await continuations.execute(InteractionEndpoints.editOriginalResponse(
+                    applicationID: interaction.applicationID, token: interaction.token, request: request),
+                    deadline: deadline, interactionExpiresAt: deadlines?.token)
+            }
         }, followup: { request, timeout in
-            let now = clock.now, deadline = min(deadlines?.token ?? now.advanced(by: timeout), now.advanced(by: timeout))
-            return try await continuations.execute(InteractionEndpoints.createFollowup(
-                applicationID: interaction.applicationID, token: interaction.token, request: request),
-                deadline: deadline, interactionExpiresAt: deadlines?.token)
+            try await Self.observeEffect(.followup, progress: progress, progressClock: progressClock) {
+                let now = clock.now, deadline = min(deadlines?.token ?? now.advanced(by: timeout), now.advanced(by: timeout))
+                return try await continuations.execute(InteractionEndpoints.createFollowup(
+                    applicationID: interaction.applicationID, token: interaction.token, request: request),
+                    deadline: deadline, interactionExpiresAt: deadlines?.token)
+            }
         }, deleteOriginal: { timeout in
             let now = clock.now, deadline = min(deadlines?.token ?? now.advanced(by: timeout), now.advanced(by: timeout))
             _ = try await continuations.execute(InteractionEndpoints.deleteOriginalResponse(
@@ -109,16 +139,72 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     ///   - interaction: Trusted, validated application-owned interaction.
     ///   - deadlines: Both absolute original receipt cutoffs in the shared transport clock.
     ///   - evidence: Fresh submission evidence retained across the joined response deadline.
+    ///   - progress: Optional fixed aggregate; nil performs no ledger work.
+    ///   - progressClock: Matching adapter clock for aggregate active ages when progress is enabled.
     /// - Returns: An inert sink which asks for the exact-token client only after responder admission.
     /// A definitive 429 still updates the existing coordinator and never starts another attempt.
     package func refusalSink(for interaction: Interaction, deadlines: InteractionDeadlines<C.Instant>,
-                             evidence: HTTPSubmissionEvidence) -> InteractionResponseSink {
+                             evidence: HTTPSubmissionEvidence, progress: BotProgressLedger? = nil,
+                             progressClock: InteractionClock? = nil) -> InteractionResponseSink {
         InteractionResponseSink(encodedInitial: { bytes, _ in
-            guard clock.now < deadlines.initial else { throw TransportFailure.deadlineExceeded }
-            let endpoint = try InteractionEndpoints.createValidatedResponse(interactionID: interaction.id,
-                token: interaction.token, encodedResponse: bytes)
-            _ = try await initialClient(interaction).executeCallback(endpoint, deadline: deadlines.initial,
-                interactionExpiresAt: deadlines.token, allowsRetries: false, evidence: evidence)
+            _ = try await Self.observeEffect(.initial, progress: progress, progressClock: progressClock,
+                evidence: evidence) {
+                guard clock.now < deadlines.initial else { throw TransportFailure.deadlineExceeded }
+                let endpoint = try InteractionEndpoints.createValidatedResponse(interactionID: interaction.id,
+                    token: interaction.token, encodedResponse: bytes)
+                return try await initialClient(interaction).executeCallback(endpoint, deadline: deadlines.initial,
+                    interactionExpiresAt: deadlines.token, allowsRetries: false, evidence: evidence)
+            }
         }, interactionType: interaction.type.knownValue, initialSubmissionEvidence: evidence)
+    }
+
+    /// Records only logical outcome and optional exact initial-submission retry evidence.
+    /// - Parameters:
+    ///   - kind: Fixed effect family, separate for initial, original edit and follow-up.
+    ///   - progress: Optional run ledger; nil leaves effect execution unchanged.
+    ///   - progressClock: Shared adapter offset for current active age.
+    ///   - evidence: Optional initial callback submission proof; continuation remains conservative.
+    ///   - operation: Existing single logical REST effect with its own joined cleanup.
+    /// - Returns: The unchanged operation result.
+    /// - Throws: The original effect failure after recording a closed certainty category.
+    private static func observeEffect<Result: Sendable>(_ kind: BotEffectKind,
+        progress: BotProgressLedger?, progressClock: InteractionClock?, evidence: HTTPSubmissionEvidence? = nil,
+        operation: @Sendable () async throws -> Result) async throws -> Result {
+        let id = progress.map { $0.beginEffect(kind, at: progressClock?.now ?? .zero) }
+        do {
+            let result = try await operation()
+            if let evidence {
+                let attempts = evidence.attemptCount()
+                progress?.recordRetries(kind, additional: attempts > 0 ? attempts - 1 : 0)
+            }
+            progress?.endEffect(kind, id: id ?? nil, outcome: .confirmed, at: progressClock?.now ?? .zero)
+            return result
+        } catch {
+            if let evidence {
+                let attempts = evidence.attemptCount()
+                progress?.recordRetries(kind, additional: attempts > 0 ? attempts - 1 : 0)
+            }
+            let outcome = effectOutcome(error, evidence: evidence)
+            progress?.endEffect(kind, id: id ?? nil, outcome: outcome, at: progressClock?.now ?? .zero)
+            throw error
+        }
+    }
+
+    /// Classifies only proved response/submission facts, treating unknown continuation failures as uncertain.
+    /// - Parameters:
+    ///   - error: Original error, inspected only by fixed typed cases.
+    ///   - evidence: Joined initial-response submission state, absent for continuations.
+    /// - Returns: Closed certainty with no retry authorization or arbitrary error formatting.
+    private static func effectOutcome(_ error: any Error, evidence: HTTPSubmissionEvidence?) -> BotEffectOutcome {
+        if evidence?.snapshot() == .rateRejected { return .definiteRejection }
+        if let response = error as? APIResponseError, (400...499).contains(response.status) {
+            return .definiteRejection
+        }
+        if evidence?.snapshot() == .notSubmitted {
+            if (error as? TransportFailure) == .deadlineExceeded { return .expired }
+            if (error as? RateLimitFailure) == .deadlineExceeded { return .expired }
+            return .definitelyUnsent
+        }
+        return .uncertain
     }
 }

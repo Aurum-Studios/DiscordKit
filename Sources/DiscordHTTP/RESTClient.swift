@@ -41,6 +41,11 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
     /// Prevents reflection from walking transport scripts, secrets or caches.
     public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
 
+    /// Samples the injected shared rate authority without retaining requests or starting an exchange.
+    /// Multiple coordinators and their stores require separate samples at their own owners.
+    /// - Returns: Current bounded queue, active reservation and metadata accounting.
+    public func schedulingSnapshot() async -> SchedulingSnapshot { await coordinator.snapshot() }
+
     /// Binds one authentication scope to its shared admission and optional read reuse owners.
     /// - Parameters:
     ///   - credential: Accepted bot/bearer header credential or webhook/interaction path credential.
@@ -834,16 +839,28 @@ package final class HTTPSubmissionEvidence: @unchecked Sendable {
     private let lock = NSLock()
     /// The latest evidence, accessed only while holding the lock.
     private var disposition: Disposition = .notSubmitted
+    /// Exact possible physical sends after preflight no-send restoration.
+    private var submittedAttempts: UInt64 = 0
 
     /// Creates fresh evidence before the REST operation or its outer timer starts.
     package init() {}
 
     /// Conservatively records a new adapter handoff before suspension, including a retry after 429.
-    fileprivate func markSubmitted() { lock.withLock { disposition = .possiblySubmitted } }
+    fileprivate func markSubmitted() {
+        lock.withLock {
+            disposition = .possiblySubmitted
+            if submittedAttempts < UInt64.max { submittedAttempts += 1 }
+        }
+    }
 
     /// Restores the preceding proven state only when the transport gate confirms no wire handoff.
     /// - Parameter previous: This execution's disposition immediately before the attempted call.
-    fileprivate func restore(_ previous: Disposition) { lock.withLock { disposition = previous } }
+    fileprivate func restore(_ previous: Disposition) {
+        lock.withLock {
+            disposition = previous
+            if submittedAttempts > 0 { submittedAttempts -= 1 }
+        }
+    }
 
     /// Records complete rejection once the shared rate owner has observed the 429.
     fileprivate func markRejected() { lock.withLock { disposition = .rateRejected } }
@@ -851,4 +868,9 @@ package final class HTTPSubmissionEvidence: @unchecked Sendable {
     /// Reads evidence without suspending. A caller must join the operation before treating it as final.
     /// - Returns: The latest submission or complete rate-rejection disposition.
     package func snapshot() -> Disposition { lock.withLock { disposition } }
+
+    /// Reads the exact count of physical adapter handoffs after the owning operation joined.
+    /// Proven no-send preflight restoration removes its provisional handoff.
+    /// - Returns: Saturating submission count, including retries after complete 429 responses.
+    package func attemptCount() -> UInt64 { lock.withLock { submittedAttempts } }
 }

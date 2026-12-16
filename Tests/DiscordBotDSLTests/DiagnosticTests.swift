@@ -47,8 +47,14 @@ private struct SecretDiagnosticFailure: Error, Sendable, CustomStringConvertible
 @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
 private actor DiagnosticBurstSocket: WebSocketConnection {
     nonisolated let identified = TestBarrier(), idle = TestBarrier()
+    nonisolated let beforeThird = TestBarrier(), releaseThird = TestBarrier()
+    private let holdThird: Bool
     private var next = 0
     private(set) var closed = false
+
+    /// Optionally parks the third interaction while the selected socket remains READY.
+    /// - Parameter holdThird: True for a pre-overflow progress sample.
+    init(holdThird: Bool = false) { self.holdThird = holdThird }
 
     /// Observes Identify before delivering READY; no application write is expected.
     /// - Parameters:
@@ -78,6 +84,10 @@ private actor DiagnosticBurstSocket: WebSocketConnection {
             try await identified.wait()
             return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"t09","resume_gateway_url":"wss://gateway.discord.gg"}}"#)
         case 2...4:
+            if slot == 4, holdThird {
+                beforeThird.open()
+                try await releaseThird.wait()
+            }
             let id = slot - 1
             return .text("{\"op\":0,\"s\":\(slot),\"t\":\"INTERACTION_CREATE\",\"d\":{\"id\":\"\(id)\",\"application_id\":\"9\",\"type\":2,\"token\":\"t09-\(id)\",\"version\":1,\"data\":{\"id\":\"3\",\"name\":\"hold\",\"type\":1},\"app_permissions\":\"0\",\"entitlements\":[],\"authorizing_integration_owners\":{},\"attachment_size_limit\":1048576}}")
         default:
@@ -145,7 +155,7 @@ struct DiagnosticTests {
     /// - Throws: Unexpected signed fixture, Gateway socket or joined runtime failure.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func runtimePrivateHubOverflowHasOneStage() async throws {
-        let clock = ManualClock(), socket = DiagnosticBurstSocket()
+        let clock = ManualClock(), socket = DiagnosticBurstSocket(holdThird: true)
         let discovery = #"{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#
         let http = try ScriptedHTTPTransport(steps: [{ _ in
             HTTPResponse(status: 200, body: try RequestBody(bytes: Data(discovery.utf8),
@@ -176,8 +186,20 @@ struct DiagnosticTests {
         let capture = DiagnosticCapture()
         let runtime = try BotRuntime(client: client, events: events, handlerConfiguration: .init(), interactions: adapter,
             failureObserver: capture.record)
+        let run = Task { try await runtime.run() }
+        try await socket.beforeThird.wait()
+        var before = await adapter.progressSnapshot()
+        let observationDeadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while before.privateOffers < 2 && ContinuousClock.now < observationDeadline {
+            await Task.yield()
+            before = await adapter.progressSnapshot()
+        }
+        #expect(await client.snapshot().ready)
+        #expect(before.privateOffers == 2)
+        #expect(before.stageSuccesses[.privateOffer] == 2)
+        socket.releaseThird.open()
         do {
-            try await runtime.run()
+            try await run.value
             Issue.record("Private hub overflow did not end its owner")
         } catch {
             let observations = BotFailureDiagnostic.classify(error, stage: .client)
@@ -186,6 +208,9 @@ struct DiagnosticTests {
         }
         let observed = capture.diagnostics.filter { $0.category == .eventDeliveryResynchronizationRequired }
         #expect(!observed.isEmpty && observed.allSatisfy { $0.stage == .privateDelivery })
+        let missed = await adapter.progressSnapshot()
+        #expect(missed.interactionReceipts == 3 && missed.privateOffers == 2)
+        #expect(missed.lastFailureStage == .privateOffer && missed.lastFailure == .privateQueueOverflow)
         #expect(await adapter.snapshot().bufferedBytes == 0)
         #expect(await budget.snapshot().rawBytes == 0)
         #expect(await socket.closed)

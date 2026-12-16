@@ -310,6 +310,30 @@ the record text. All dynamic message/context/location content is explicitly priv
 only the fixed severity spelling is public. On-device capture, retention and viewing
 private values follow the embedding application's OS logging configuration.
 
+## Bot progress snapshots
+
+`GatewayInteractionAdapter.progressSnapshot()` reads a fixed local run ledger and then
+the private queue, router, client/shards and explicitly supplied HTTP authorities
+in sequence. Its monotonic `observedAt`, `sampleSequence`, event sequence and run
+generation identify the sample; the embedded actor values are **not** a single
+atomic transaction. Success counts and last success offsets are keyed only by the
+fixed stage enum. `firstMissingStage` and its closed reason survive later cleanup;
+the latest failure may change. No snapshot stores a completed command, token,
+route, header, payload or socket session ID. A missing optional initial or
+continuation scheduling sample means the host has not supplied that shared
+authority; never create a token-scoped client to obtain one.
+
+For a first missed command, capture the prior successful stage counts and the
+first failed stage/reason while the client still reports the same ready socket
+generation. Check private offers and buffer bytes, router/initial owners, and
+the separate HTTP authority samples before interpreting a quiet queue as health.
+Then await `BotRuntime.shutdown()` from outside owned callbacks and resample
+queue, handler, rate and shard ownership. `requestStop()` is the nonjoining
+operation for an owned callback. A nil diagnostic-loss count means that the
+external bounded sink did not provide its own loss reader; zero cannot be
+inferred from a full or disabled sink. Hosts own any durable checkpoint,
+ring retention, operator access and management authorization.
+
 ## Event coverage and privacy
 
 Library events use `discordkit.<component>` labels, `dk.subsystem`, `dk.module` and fixed `dk.event`

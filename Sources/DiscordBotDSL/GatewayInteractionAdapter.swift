@@ -114,6 +114,12 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     private var started = false
     private var stopped = false
     private var runTask: Task<Void, any Error>?
+    /// Sequential client reads are optional until trusted preparation installs its receiver.
+    private var sampleClient: (@Sendable () async -> ClientSnapshot?)?
+    /// Fixed-size run-local evidence shared with admitted callbacks; never retains input.
+    private let progress = BotProgressLedger()
+    /// Sampling itself is actor serialized and never changes admission or effects.
+    private var progressSamples: UInt64 = 0
 
     /// Preserves legacy complete-shard interaction ordering while retaining all existing finite authorities.
     /// - Parameters:
@@ -344,6 +350,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             DiscordLog.makeLogger("bot.interactions").trace("Private Gateway interaction subscription acquired", metadata: ["dk.event": "bot_dsl.interactions.subscription_acquired"])
             try await client.setInteractionHandler({ event in try await self.receive(event) },
                 mode: deadlinePolicy == nil ? .serial : .split)
+            sampleClient = { [weak client] in await client?.snapshot() }
             DiscordLog.makeLogger("bot.interactions").trace("Private trusted client interaction receiver installed", metadata: ["dk.event": "bot_dsl.interactions.receiver_installed"])
             try Task.checkCancellation()
             guard !stopped else { throw CancellationError() }
@@ -362,19 +369,29 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         DiscordLog.makeLogger("bot.interactions").trace("Gateway interaction input admission started", metadata: ["dk.event": "bot_dsl.interactions.receiving"])
         try Task.checkCancellation()
         guard !stopped else { throw CancellationError() }
-        guard event.elapsedSinceReceipt != nil else { throw GatewayInteractionFailure.untrustedEvent }
+        guard event.elapsedSinceReceipt != nil else {
+            progress.failed(.interactionReceipt, reason: .untrustedReceipt)
+            throw GatewayInteractionFailure.untrustedEvent
+        }
         if deadlinePolicy != nil {
             guard event.readyAtReceipt == true, event.projectionAdmission != nil else {
+                progress.failed(.interactionReceipt, reason: .untrustedReceipt)
                 throw GatewayInteractionFailure.untrustedEvent
             }
         }
         guard event.opcode == 0, event.name == "INTERACTION_CREATE" else { return }
+        progress.receipt(at: clock.now)
         let publication = await hub.publish(event)
         guard publication.delivered == 1, publication.terminated == 0 else {
+            progress.failed(.privateOffer,
+                reason: publication.terminated > 0 ? .privateQueueOverflow : .privateQueueClosed)
+            let previous = progress.snapshot(at: clock.now).lastSuccessfulTransition
             DiscordLog.makeLogger("bot.interactions").warning("Trusted interaction queue cannot preserve continuity", metadata: [
-                "dk.event": "bot_dsl.interactions.delivery_failed", "dk.stage": "private_delivery"])
+                "dk.event": "bot_dsl.interactions.delivery_failed", "dk.stage": "private_delivery",
+                "dk.last_successful_stage": .string(previous?.rawValue ?? "none")])
             throw GatewayEventDeliveryFailure.resynchronizationRequired
         }
+        progress.privateOffer(at: clock.now)
         DiscordLog.makeLogger("bot.interactions").trace("Trusted Gateway interaction queued", metadata: ["dk.event": "bot_dsl.interactions.queued"])
     }
 
@@ -398,6 +415,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             let clock = self.clock, transportClock = self.transportClock
             let admission = self.admission, router = self.router, limits = self.limits
             let policy = failurePolicy, observer = failureObserver, timing = self.timing, intervals = self.intervals
+            let progress = self.progress
             let overload = try makeOverload()
             let deadline: GatewayEventHandlerDeadline?
             if deadlinePolicy != nil { deadline = try makeDeadline() }
@@ -430,7 +448,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                         }
                         DiscordLog.makeLogger("bot.interactions").trace("Trusted interaction provenance and application validated", metadata: ["dk.event": "bot_dsl.interactions.validated"])
                         let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
-                            clock: clock, sink: services.responseSink(for: interaction, deadlines: deadlines), admission: admission,
+                            clock: clock, sink: services.responseSink(for: interaction, deadlines: deadlines,
+                                progress: progress, progressClock: clock), admission: admission,
                             receivedAt: receivedAt, timing: timing, intervals: intervals)
                         if timing != nil, let admittedAt = OperationTimingScope.gatewayAdmission {
                             await responder.installGatewayTiming(receiptAge: { clock.now - receivedAt }, admittedAt: admittedAt)
@@ -620,7 +639,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                 token: transportOrigin.advanced(by: .seconds(900) - currentAge))
             timing?.record(.gatewayReceiveToAdmission, elapsed: currentAge)
             let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway,
-                clock: clock, sink: services.responseSink(for: interaction, deadlines: deadlines),
+                clock: clock, sink: services.responseSink(for: interaction, deadlines: deadlines,
+                    progress: self.progress, progressClock: clock),
                 admission: admission, receivedAt: responseOffset - currentAge, timing: timing, intervals: intervals)
             let responseClock = clock
             if timing != nil, let admittedAt = OperationTimingScope.gatewayAdmission {
@@ -763,7 +783,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         let evidence = HTTPSubmissionEvidence()
         let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway, clock: clock,
             sink: services.refusalSink(for: interaction,
-                deadlines: InteractionDeadlines(initial: deadline, token: tokenDeadline), evidence: evidence), admission: admission,
+                deadlines: InteractionDeadlines(initial: deadline, token: tokenDeadline), evidence: evidence,
+                progress: self.progress, progressClock: clock), admission: admission,
             receivedAt: responseNow - age, intervals: intervals)
         let message = try InteractionMessageCreate(content: .value("The bot is busy. Try again shortly."),
             allowedMentions: .value(MessageAllowedMentions(parse: [])), flags: .value(.ephemeral))
@@ -800,7 +821,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         let applicationID = self.applicationID, services = self.services
         let clock = self.clock, transportClock = self.transportClock
         let admission = self.admission, limits = self.limits
-        let intervals = self.intervals, observer = failureObserver
+        let intervals = self.intervals, observer = failureObserver, progress = self.progress
         let message = try InteractionMessageCreate(content: .value("The bot is busy. Try again shortly."),
             allowedMentions: .value(MessageAllowedMentions(parse: [])), flags: .value(.ephemeral))
         return GatewayEventHandlerOverload(isEligible: { event in
@@ -825,7 +846,8 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                 token: transportOrigin.advanced(by: .seconds(900) - age))
             let evidence = HTTPSubmissionEvidence()
             let responder = InteractionResponder(interaction: interaction, deliveryMode: .gateway, clock: clock,
-                sink: services.refusalSink(for: interaction, deadlines: deadlines, evidence: evidence), admission: admission,
+                sink: services.refusalSink(for: interaction, deadlines: deadlines, evidence: evidence,
+                    progress: progress, progressClock: clock), admission: admission,
                 receivedAt: responseNow - age, intervals: intervals)
             try await Self.sendBusy(message, responder: responder, evidence: evidence, clock: transportClock,
                                     deadline: deadlines.initial, observe: observe, failureObserver: observer)
@@ -995,6 +1017,40 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         return GatewayInteractionSnapshot(activeHandlers: await router.activeHandlerCount,
             initialHandlers: await initialTickets?.count() ?? 0,
             bufferedEvents: queue.bufferedEvents, bufferedBytes: queue.bufferedBytes, subscriptions: queue.subscriptions)
+    }
+
+    /// Samples bounded trusted-input, router, client and ordinary REST ownership without
+    /// awaiting a command or taking a cross-actor transaction. Repeated samples change only
+    /// `sampleSequence`; no effect or admission decision depends on this method.
+    /// - Returns: Local monotonic observation time, finite counters, last transition/reason,
+    ///   current gauges and sequential optional client/HTTP authority samples.
+    public func progressSnapshot() async -> BotProgressSnapshot {
+        let observedAt = clock.now
+        if progressSamples < UInt64.max { progressSamples += 1 }
+        let sampleSequence = progressSamples
+        let state = progress.snapshot(at: observedAt)
+        let generation: UInt64 = prepared ? 1 : 0
+        let queue = await hub.snapshot()
+        let handlers = await router.activeHandlerCount
+        let initial = await initialTickets?.count() ?? 0
+        let client = await sampleClient?()
+        let scheduling = await services.schedulingSnapshots()
+        var result = BotProgressSnapshot(observedAt: observedAt, sampleSequence: sampleSequence,
+            eventSequence: state.eventSequence, interactionReceipts: state.interactionReceipts,
+            privateOffers: state.privateOffers, lastSuccessfulTransition: state.lastSuccessfulTransition,
+            stageSuccesses: state.stageSuccesses, lastStageSuccessAt: state.lastStageSuccessAt,
+            lastFailureStage: state.lastFailureStage, lastFailure: state.lastFailure,
+            privateBufferedEvents: queue.bufferedEvents,
+            privateBufferedBytes: queue.bufferedBytes, activeHandlers: handlers,
+            initialHandlers: initial, runGeneration: generation, client: client,
+            scheduling: scheduling.ordinary, initialScheduling: scheduling.initial,
+            continuationScheduling: scheduling.continuation, diagnosticLoss: nil)
+        result.firstMissingStage = state.firstMissingStage
+        result.firstMissingReason = state.firstMissingReason
+        result.oldestActiveAge = state.oldestActiveAge
+        result.effects = state.effects
+        result.internalObservationLoss = state.internalObservationLoss
+        return result
     }
 
     /// Stops private input and cancels the owning run without joining a callback that may request stop.

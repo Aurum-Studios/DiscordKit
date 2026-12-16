@@ -60,6 +60,18 @@ continuations finish exactly once. Closing or cancellation must release owned
 connections and buffers exactly once, including partial startup and thrown-error
 paths. Define idempotent stop behavior and whether close drains or discards work.
 
+For a supervised bot, an owned event or command callback calls
+`BotRuntime.requestStop()` and returns; it cannot await its own child through
+`shutdown()`. An outside application owner calls `shutdown()` and waits for
+the shared completion. Cancelling one shutdown waiter does not detach or
+complete the runtime's mandatory cleanup. A remote lease release or injected
+cleanup that ignores cancellation leaves the owner visibly joining until that
+dependency completes; another owner must not take the fenced shard before
+release. A host timeout is an alert and external intervention point, not
+permission to abandon the child or replay an uncertain effect. The
+[progress snapshot checklist](Logging.md#bot-progress-snapshots) distinguishes
+the first missing stage from the eventual cleanup result.
+
 ## Streams, deadlines and ordering
 
 Event subscriptions are independent bounded broadcasts, not multiple consumers
