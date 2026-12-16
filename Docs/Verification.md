@@ -9,6 +9,20 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 7 T27's evaluated SwiftPM graph audit now checks the documented
+Mermaid direct edges; its exact `c53f322e5b6dac4130cb01062e8e9971a4af234f`
+product passed the 37-test selector and graph audit. T27b's exact
+`ebbb591ee0df02bfd436e5498bc194b8e8decd58` product passed the
+15-test documentation-site and ten-test symbol-graph selectors. From a
+second clean Swift 6.4.2 Git export, the published cold command built
+root, Macros and Extensions test modules before graph emission and
+strictly merged 33 + 1 + 2 public modules into one 36-module DocC
+archive. Independent focused read-only reviews accepted both product
+commits. The [Phase 7 exit evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-7-exit--cross-slice-reconciliation)
+keeps the first cold root test-module failure and the successful second
+export separate. Visual Mermaid appearance and hosted Swift 6.4.1
+remain unverified; Phase 8 T28–T30 has not begun.
+
 Phase 7 T26b's local fake-provider checks require schema-2 Certification
 proof, the selected macOS TestCore and shipped-source build IDs, matching
 stable base and candidate commit, current approved policy and latest published

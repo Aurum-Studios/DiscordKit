@@ -8,17 +8,15 @@ copyright:end -->
 # Roadmap
 
 - The [2.0.0 plan](Plans/LOCAL-2.md) retains the approved
-  `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Independent Phase 5
-  implementation review accepted `e55f09a53c41c54d6d1b7ba33c33a0c3fd01b49a`,
-  and its documentation follow-up accepted the exact `b6d3d9d1290f7ac9ee21ab30bca841859c57375e`
-  Phase 6 entry. Phase 6 T23–T25 now have a complete local offline gate on
-  `impl/LOCAL2` at tested `ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe`;
-  the exact sealed record descendant `930e30a29bfe7042c9adcc85d307740eb41236a3`
-  has been accepted by independent read-only review. Phase 7 T26 has a local
-  shipped-tag comparison and compiler fixture decision. T26b now has local
-  fake-provider promotion gates; T27, T27b, hosted and sustained
-  qualification, consumer adoption and release
-  remain open. [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-6-t23t25--complete-local-qualification)
+  `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Independent review
+  accepted the sealed Phase 6 `930e30a29bfe7042c9adcc85d307740eb41236a3`
+  predecessor. Phase 7 T26, T26b, T27 and T27b are complete locally on
+  `impl/LOCAL2`; each product commit has focused independent review. The
+  latest tested product `ebbb591ee0df02bfd436e5498bc194b8e8decd58`
+  passed the cold 36-module DocC procedure. Phase 8 T28–T30, hosted
+  Swift 6.4.1 and sustained qualification, authoritative shipped-release
+  verification, consumer adoption and release remain open.
+  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-7-exit--cross-slice-reconciliation)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

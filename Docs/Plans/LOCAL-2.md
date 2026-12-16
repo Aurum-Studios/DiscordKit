@@ -148,14 +148,25 @@ Its complete intervening diff from `60201b3` changes no executable behavior;
 fresh strict DocC and offline documentation checks passed. At that checkpoint,
 a new exact-SHA independent review was next and Phase 5 had not opened.
 
-**Phase 5 accepted; Phase 6 local candidate.** Independent Phase 5 review
+**Historical Phase 6 local candidate.** Independent Phase 5 review
 accepted `e55f09a53c41c54d6d1b7ba33c33a0c3fd01b49a`, and a separate
 documentation follow-up accepted `b6d3d9d1290f7ac9ee21ab30bca841859c57375e`
 for Phase 6 entry. T23–T25 have local implementation, tests and documentation
 on the same `impl/LOCAL2` lineage. The [Phase 6 gate](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-6-t23t25--complete-local-qualification)
 tested `ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe` with both complete
 partitioned Swift variants and the full browser suite. Its sealed record
-descendant awaits independent read-only review; Phase 7 has not begun.
+descendant awaited independent read-only review; Phase 7 had not begun at
+that checkpoint.
+
+**Phase 7 local exit.** Fresh independent Phase 6 review accepted exact
+`930e30a29bfe7042c9adcc85d307740eb41236a3`. T26, T26b, T27 and T27b
+have local implementation, focused independent review and task-specific
+qualification on the same `impl/LOCAL2` lineage. The latest tested product
+is `ebbb591ee0df02bfd436e5498bc194b8e8decd58`; its clean-export cold
+DocC run merged 36 modules. See the [Phase 7 exit state](../Tasks/LOCAL-2/20261214T004410Z/STATE.md#phase-7-exit-and-phase-8-entry)
+and [evidence](../Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-7-exit--cross-slice-reconciliation).
+Phase 8 T28–T30, hosted Swift 6.4.1 qualification, authoritative shipped
+release verification, consumer and release acceptance remain open.
 
 `AC-Rnn` means the corresponding [review finding](../Reviews/LOCAL-2.md#first-repairs) passes **every**
 positive and negative check in its tasks. The ten P1 findings are R01–R05, R07, R15, R16, R18 and R22. All
