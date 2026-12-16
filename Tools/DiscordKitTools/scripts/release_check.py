@@ -779,8 +779,13 @@ def main():
             report = read_json(local_file(repository, args.report))
             seal_path = args.seal
             if report.get("schemaVersion") == 2 and seal_path is None:
+                block = candidate_audit.policy_block(policy)
+                audit_record = report.get("candidateAudit")
+                require(isinstance(audit_record, dict) and
+                        audit_record.get("runID") == block["runID"],
+                        "Candidate run identity differs from policy")
                 seal_path = candidate_audit.default_seal_path(
-                    repository, report.get("candidateAudit", {}).get("runID", ""))
+                    repository, audit_record["runID"])
             seal = read_json(seal_path) if seal_path is not None else None
             evidence_root = args.evidence_root or (
                 seal_path.parent if seal_path is not None else None)

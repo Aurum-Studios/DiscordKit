@@ -15,6 +15,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import release_check as audit
 
@@ -600,7 +601,7 @@ class CandidateAuditChecks(unittest.TestCase):
     """Reject hollow 2.0.0 candidate coverage while preserving historical reports."""
 
     def setUp(self):
-        """Create one real two-commit Git fixture and an external post-commit seal."""
+        """Create a real Git lineage and external post-commit evidence receipts."""
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         base = Path(self.temporary.name)
@@ -642,6 +643,28 @@ class CandidateAuditChecks(unittest.TestCase):
             path.write_text("Observed offline " + name + "\n")
             self.receipts[name] = {"path": path.name, "bytes": path.stat().st_size,
                                    "sha256": self.digest(path)}
+        raw = self.artifacts / "positive.raw.log"
+        raw.write_text("testedCommit=" + self.product_commit + "\n"
+                       "◇ Test testSuccess() started.\n"
+                       "✔ Test testSuccess() passed after 0.001 seconds.\n"
+                       "✔ Test run with 1 test in 1 suite passed.\n")
+        self.raw_job_log = {"path": raw.name, "bytes": raw.stat().st_size,
+                            "sha256": self.digest(raw)}
+        job_receipt = self.artifacts / "positive.log"
+        self.write_json(job_receipt, {
+            "schemaVersion": 1, "jobID": "swift-root",
+            "testedCommit": self.product_commit,
+            "runner": "swift-testing", "command": "swift test --filter FooTests",
+            "status": "passed", "exitCode": 0,
+            "discoveredTestIDs": [self.test_id],
+            "passedTestIDs": [self.test_id], "excludedTestIDs": [],
+            "leaves": [{"leafID": self.test_id + "#1",
+                        "methodID": self.test_id,
+                        "displayName": "testSuccess()", "status": "passed"}],
+            "rawLog": self.raw_job_log})
+        self.receipts["positive"] = {"path": job_receipt.name,
+                                     "bytes": job_receipt.stat().st_size,
+                                     "sha256": self.digest(job_receipt)}
         self.policy = {"schemaVersion": 1, "protocols": {"REST": "10"},
             "requiredCheckIDs": ["build", "live"], "candidateAudit": {
                 "releaseVersion": "2.0.0", "runID": "20261214T004410Z",
@@ -650,6 +673,15 @@ class CandidateAuditChecks(unittest.TestCase):
                 "requiredTestIDs": [self.test_id],
                 "nonTestReceiptTypes": {"P4-D1": "selector-provenance"},
                 "allowedUnverifiedFindingIDs": []}}
+        for name, value in (
+            ("FINDING_COUNT", 2), ("TEST_COUNT", 1),
+            ("FINDING_SET_SHA256", hashlib.sha256(
+                "\n".join(sorted(self.policy["candidateAudit"]["requiredFindingIDs"])).encode()
+            ).hexdigest()),
+            ("TEST_SET_SHA256", hashlib.sha256(self.test_id.encode()).hexdigest())):
+            binding = patch.object(audit.candidate_audit, name, value)
+            binding.start()
+            self.addCleanup(binding.stop)
         self.inventory = {"schemaVersion": 1, "testedProductCommit": self.product_commit,
             "discoveredTestIDs": [self.test_id], "passedTestIDs": [self.test_id],
             "excludedTestIDs": [], "receiptIDs": ["positive"],
@@ -725,6 +757,11 @@ class CandidateAuditChecks(unittest.TestCase):
                                 "receiptID": "api-decision"},
                 "sealKind": "external"}}
         self.write_json(self.report_path, self.report)
+        for relative in ("README.md", "Tools/DiscordKitTools/README.md",
+                         "Sources/DiscordFoo/DiscordFoo.docc/APIReference.md"):
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("Reviewed candidate documentation.\n")
         self.git("add", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "commit", "-qm", "candidate records")
@@ -742,12 +779,14 @@ class CandidateAuditChecks(unittest.TestCase):
             "testInventorySHA256": self.digest(self.inventory_path),
             "apiLineSHA256": self.digest(self.line),
             "apiReviewSHA256": self.digest(self.review_path),
+            "policySHA256": audit.candidate_audit.policy_digest(self.policy),
             "reportPath": "Docs/Release/release-2.0.0-report.json",
             "ledgerPath": "Docs/Tasks/LOCAL-2/coverage.json",
             "testInventoryPath": "Docs/Release/test-inventory.json",
             "apiLinePath": "Docs/Release/release-line.json",
             "apiReviewPath": "Docs/Release/api-decision.json",
-            "documentationDiffPaths": changed,
+            "documentationDiff": {name: self.digest(self.root / name)
+                                  for name in changed},
             "receiptIndex": self.receipts}
 
     def git(self, *arguments):
@@ -782,7 +821,7 @@ class CandidateAuditChecks(unittest.TestCase):
             audit.validate_report(self.root, historical, self.policy)
 
     def test_complete_candidate_fixture_and_non_test_receipt(self):
-        """A real two-commit candidate and named P4-D1 receipt pass exact audit."""
+        """A real candidate lineage and named P4-D1 receipt pass exact audit."""
         self.assertEqual(self.validate()["candidateAudit"]["findings"], 2)
 
     def test_required_test_id_and_row_cannot_be_withheld(self):
@@ -802,6 +841,13 @@ class CandidateAuditChecks(unittest.TestCase):
         missing_row["candidateAudit"]["coverageLedger"]["sha256"] = self.digest(self.ledger_path)
         with self.assertRaisesRegex(ValueError, "candidateFindings"):
             self.validate(report=missing_row)
+        contracted = copy.deepcopy(self.policy)
+        contracted["candidateAudit"]["requiredFindingIDs"] = ["AC-R01"]
+        contracted["candidateAudit"]["requiredTestIDs"] = []
+        with self.assertRaisesRegex(ValueError, "candidatePolicyPinned"):
+            audit.validate_report(self.root, missing_row, contracted,
+                                  seal=self.seal,
+                                  evidence_root=self.artifacts)
 
     def test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests(self):
         """One named test belongs to exactly one passed inventory job."""
@@ -822,6 +868,57 @@ class CandidateAuditChecks(unittest.TestCase):
             self.inventory_path)
         with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
             self.validate(report=omitted)
+        self.write_json(self.inventory_path, self.inventory)
+        source = self.root / "Tests" / "FooTests.swift"
+        source.write_text("// @Test func testSuccess() {}\nfunc testSuccess() {}\n")
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate()
+        source.write_text("@Test func testSuccess() {}\n")
+        job_path = self.artifacts / "positive.log"
+        original = json.loads(job_path.read_text())
+        stale = copy.deepcopy(original)
+        stale["testedCommit"] = "f" * 40
+        self.write_json(job_path, stale)
+        altered = copy.deepcopy(self.seal)
+        altered["receiptIndex"]["positive"] = {
+            "path": job_path.name, "bytes": job_path.stat().st_size,
+            "sha256": self.digest(job_path)}
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(seal=altered)
+        self.write_json(job_path, original)
+        raw = self.artifacts / "positive.raw.log"
+        raw.write_text("testedCommit=" + "f" * 40 + "\n"
+                       "◇ Test testSuccess() started.\n"
+                       "✔ Test testSuccess() passed after 0.001 seconds.\n"
+                       "✔ Test run with 1 test in 1 suite passed.\n")
+        changed = copy.deepcopy(original)
+        changed["rawLog"] = {"path": raw.name, "bytes": raw.stat().st_size,
+                             "sha256": self.digest(raw)}
+        self.write_json(job_path, changed)
+        altered["receiptIndex"]["positive"] = {
+            "path": job_path.name, "bytes": job_path.stat().st_size,
+            "sha256": self.digest(job_path)}
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(seal=altered)
+        raw.write_text("testedCommit=" + self.product_commit + "\n"
+                       "◇ Test testSuccess() started.\n")
+        changed["rawLog"] = {"path": raw.name, "bytes": raw.stat().st_size,
+                             "sha256": self.digest(raw)}
+        self.write_json(job_path, changed)
+        altered["receiptIndex"]["positive"] = {
+            "path": job_path.name, "bytes": job_path.stat().st_size,
+            "sha256": self.digest(job_path)}
+        with self.assertRaisesRegex(ValueError, "candidateTestInventory"):
+            self.validate(seal=altered)
+        helper = self.root / "Tests" / "HelperTests.py"
+        helper.write_text("def test_fake():\n    pass\n")
+        self.assertFalse(audit.candidate_audit.declared_test_method(
+            helper, "test_fake"))
+        commented = self.root / "Browser" / "fake.test.mjs"
+        commented.parent.mkdir()
+        commented.write_text('// test("fake leaf", () => {})\n')
+        self.assertFalse(audit.candidate_audit.declared_test_method(
+            commented, "fake leaf"))
 
     def test_candidate_hash_api_decision_and_control_cannot_disappear(self):
         """Identity, reviewed major decision and one negative control are mandatory."""
@@ -883,6 +980,19 @@ class CandidateAuditChecks(unittest.TestCase):
             "sha256": self.digest(observation)}
         with self.assertRaisesRegex(ValueError, "candidateNegativeControl"):
             self.validate(seal=altered)
+        source = self.root / "Sources" / "DiscordFoo" / "Foo.swift"
+        source.write_text("public struct Foo {}\n")
+        self.git("add", "Sources/DiscordFoo/Foo.swift")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "unqualified source change")
+        untested = copy.deepcopy(self.seal)
+        untested["candidateCommit"] = self.git("rev-parse", "HEAD")
+        untested["candidateTree"] = self.git("rev-parse", "HEAD^{tree}")
+        untested["documentationDiff"]["Sources/DiscordFoo/Foo.swift"] = (
+            self.digest(source))
+        with self.assertRaisesRegex(ValueError, "candidateSealDocumentation"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, untested, structure)
 
     def test_missing_or_foreign_external_seal_rejects(self):
         """A report cannot provide its own final commit or silently omit its seal."""
@@ -893,6 +1003,18 @@ class CandidateAuditChecks(unittest.TestCase):
         foreign["candidateCommit"] = "f" * 40
         with self.assertRaisesRegex(ValueError, "candidateSealIdentity"):
             self.validate(seal=foreign)
+        stale_policy = copy.deepcopy(self.seal)
+        stale_policy["policySHA256"] = "f" * 64
+        with self.assertRaisesRegex(ValueError, "candidateSealPolicy"):
+            self.validate(seal=stale_policy)
+        with self.assertRaisesRegex(ValueError, "candidateSeal"):
+            audit.candidate_audit.default_seal_path(self.root, "../../escape")
+        common = self.root / self.git("rev-parse", "--git-common-dir")
+        (common / "air-workflow").symlink_to(self.artifacts,
+                                              target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "candidateSeal"):
+            audit.candidate_audit.default_seal_path(
+                self.root, "20261214T004410Z")
 
     def test_portable_source_archive_requires_actual_evidence_bytes(self):
         """An export without .git needs an explicit archive, manifest and seal."""
@@ -913,7 +1035,7 @@ class CandidateAuditChecks(unittest.TestCase):
         self.write_json(manifest_path, manifest)
         provider = copy.deepcopy(self.seal)
         provider["kind"] = "provider_archive"
-        provider.pop("documentationDiffPaths")
+        provider.pop("documentationDiff")
         certificate_path = self.artifacts / "certification.json"
         self.write_json(certificate_path, {
             "schemaVersion": 2, "status": "passed", "buildId": "42",
@@ -941,16 +1063,36 @@ class CandidateAuditChecks(unittest.TestCase):
         provider["archiveManifest"] = {"path": manifest_path.name,
             "bytes": manifest_path.stat().st_size,
             "sha256": self.digest(manifest_path)}
+        ignored = portable / ".build" / "ignored.log"
+        ignored.parent.mkdir()
+        ignored.write_text("Not source archive material.\n")
         missing_readback = copy.deepcopy(provider)
         missing_readback.pop("providerReadBack")
         with self.assertRaisesRegex(ValueError, "candidateSealProvider"):
             audit.validate_report(portable, self.report, self.policy,
                                   seal=missing_readback,
                                   evidence_root=self.artifacts)
-        result = audit.validate_report(portable, self.report, self.policy,
-                                       seal=provider, evidence_root=self.artifacts)
-        self.assertEqual(result["candidateAudit"]["seal"]["kind"],
-                         "provider_archive")
+        structure = audit.candidate_audit.validate_structure(
+            portable, self.report, self.policy)
+        audit.candidate_audit.validate_provider_seal(
+            portable, provider, self.artifacts, structure)
+        with self.assertRaisesRegex(ValueError, "candidatePortableNotQualified"):
+            audit.validate_report(portable, self.report, self.policy,
+                                  seal=provider, evidence_root=self.artifacts)
+        wrong_base = copy.deepcopy(provider)
+        wrong_base["approvedBase"] = "f" * 40
+        with self.assertRaisesRegex(ValueError, "candidateSealIdentity"):
+            audit.validate_report(portable, self.report, self.policy,
+                                  seal=wrong_base, evidence_root=self.artifacts)
+        foreign_correction = copy.deepcopy(structure)
+        foreign_correction["correctiveCommits"] = ["f" * 40]
+        with patch.object(audit.candidate_audit, "validate_structure",
+                          return_value=foreign_correction):
+            with self.assertRaisesRegex(ValueError,
+                                        "candidatePortableNotQualified"):
+                audit.candidate_audit.validate_candidate(
+                    portable, self.report, self.policy, provider,
+                    self.artifacts)
         with tarfile.open(archive, "w:gz") as source:
             for name in names[:-1]:
                 source.add(portable / name, arcname="DiscordKit-2.0.0/" + name)
