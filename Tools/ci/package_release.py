@@ -11,10 +11,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
-from github_release import release_asset_name, validate_inputs
+from github_release import release_asset_name, stable_base, validate_inputs
 
 
 def git(repository, *arguments):
@@ -22,8 +23,21 @@ def git(repository, *arguments):
     return subprocess.check_output(["git", "-C", str(repository), *arguments])
 
 
+def archive_git_tree(repository, version, revision, destination):
+    """Archive only the selected Git tree with the release's exact source exclusions."""
+    subprocess.run([
+        "git", "-C", str(repository), "archive", "--format=tar.gz",
+        f"--output={destination}", f"--prefix=DiscordKit-{version}/", revision,
+        "--", ".", ":(exclude,glob)**/.air", ":(exclude,glob)**/.air/**",
+        ":(exclude,glob)**/.build", ":(exclude,glob)**/.build/**",
+        ":(exclude,glob)**/.swiftpm", ":(exclude,glob)**/.swiftpm/**",
+    ], check=True)
+    with destination.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
 def package_release(repository: Path, output: Path, version: str, revision: str,
-                    ci_run: dict) -> tuple[Path, Path, Path]:
+                    ci_run: dict, prepare_build_id: str | None = None) -> tuple[Path, Path, Path]:
     """Archive the selected commit without including working-tree or local state.
 
     Source, pins, licenses and relative package relationships come from the same
@@ -44,7 +58,19 @@ def package_release(repository: Path, output: Path, version: str, revision: str,
     evidence_fields = ("id", "run_attempt", "html_url", "head_sha")
     if ci_run.get("provider") == "teamcity":
         evidence_fields = ("provider", "id", "buildTypeId", "vcsRootId",
-                           "branch", "coverageSHA256", "html_url", "head_sha")
+                           "branch", "coverageSHA256", "html_url", "head_sha",
+                           "apiCompatibility")
+        if (not isinstance(prepare_build_id, str)
+                or not re.fullmatch(r"[1-9][0-9]*", prepare_build_id)):
+            raise ValueError("Exact TeamCity Prepare build ID is required")
+        proof = ci_run.get("apiCompatibility")
+        decision = proof.get("decision") if isinstance(proof, dict) else None
+        proposed = version.split("+", 1)[0]
+        if (not isinstance(proof, dict) or proof.get("status") != "passed"
+                or not isinstance(decision, dict) or decision.get("status") != "passed"
+                or decision.get("candidateCommit") != revision
+                or decision.get("stableBase") != stable_base(proposed)):
+            raise ValueError("TeamCity source API decision does not match the packaged commit")
         if "+" in version:
             if ci_run.get("number") != version.split("+", 1)[1]:
                 raise ValueError("Release version does not match the TeamCity certification build number")
@@ -67,15 +93,7 @@ def package_release(repository: Path, output: Path, version: str, revision: str,
 
     with tempfile.TemporaryDirectory(prefix=".discordkit-release-", dir=output) as temporary:
         staged_archive = Path(temporary) / archive.name
-        subprocess.run([
-            "git", "-C", str(repository), "archive", "--format=tar.gz",
-            f"--output={staged_archive}", f"--prefix=DiscordKit-{version}/", revision,
-            "--", ".", ":(exclude,glob)**/.air", ":(exclude,glob)**/.air/**",
-            ":(exclude,glob)**/.build", ":(exclude,glob)**/.build/**",
-            ":(exclude,glob)**/.swiftpm", ":(exclude,glob)**/.swiftpm/**",
-        ], check=True)
-        with staged_archive.open("rb") as source:
-            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        digest = archive_git_tree(repository, version, revision, staged_archive)
         staged_checksum = Path(temporary) / checksum.name
         staged_checksum.write_text(f"{digest}  {archive.name}\n")
         metadata = {
@@ -88,6 +106,8 @@ def package_release(repository: Path, output: Path, version: str, revision: str,
             "sha256": digest,
             "ciRun": ci_evidence,
         }
+        if ci_evidence.get("provider") == "teamcity":
+            metadata["prepareBuildId"] = prepare_build_id
         staged_manifest = Path(temporary) / manifest.name
         staged_manifest.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
         created = []

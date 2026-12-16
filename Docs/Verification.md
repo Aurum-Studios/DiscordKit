@@ -9,6 +9,16 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
+Phase 7 T26b's local fake-provider checks require schema-2 Certification
+proof, the selected macOS TestCore and shipped-source build IDs, matching
+stable base and candidate commit, current approved policy and latest published
+stable tag, exact Prepare build ID and rearchived source tree. The named
+release and certification selectors and Java 21/Maven 3.9 TeamCity DSL
+generation passed locally; the two production release entrypoints were not
+invoked. The local proof remains on Apple Swift 6.4.2, while hosted CI pins
+Swift 6.4.1. Hosted qualification, authoritative shipped-release read-back
+and release approval remain open. [T26b evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
+
 Phase 6 independent review accepted exact sealed
 `930e30a29bfe7042c9adcc85d307740eb41236a3` against the approved
 `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Phase 7 T26 uses

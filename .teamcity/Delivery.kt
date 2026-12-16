@@ -48,7 +48,10 @@ private fun Dependencies.promotedCertification(certification: BuildType) {
         onDependencyFailure = FailureAction.FAIL_TO_START
         onDependencyCancel = FailureAction.FAIL_TO_START
     }
-    sameChainArtifact(certification, "certification.json => $incoming/certification")
+    sameChainArtifact(certification,
+        "certification.json => $incoming/certification\n" +
+        "api-compatibility/** => $incoming/certification/api-compatibility\n" +
+        "previous-release/** => $incoming/certification/previous-release")
 }
 
 /** Bind the sealed receipt to the exact certification selected by the TeamCity chain. */
@@ -94,10 +97,10 @@ internal fun releaseBuilds(
         description = "Promote a successful Offline certification build and publish its exact source revision."
         params {
             text("release.version", "", label = "Release version",
-                description = "Enter 1.2 or 1.2.3. TeamCity appends the promoted certification number as +build.",
+                description = "Enter a reviewed stable base such as 2.0.0. TeamCity appends the promoted certification number as +build.",
                 display = ParameterDisplay.PROMPT,
                 regex = """v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?""",
-                validationMessage = "Enter a release version such as 1.2 or 1.2.3.")
+                validationMessage = "Enter a reviewed stable base such as 2.0.0.")
             param("override.dep.${prepare.id!!.value}.release.version", "%release.version%")
             param("env.TEAMCITY_PREPARE_BUILD_ID", prepare.depParamRefs["env.DISCORDKIT_CI_BUILD_ID"].toString())
             param("env.TEAMCITY_ARTIFACT_USER", "%system.teamcity.auth.userId%")

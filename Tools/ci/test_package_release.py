@@ -113,16 +113,30 @@ class ReleasePackageTests(unittest.TestCase):
             "provider": "teamcity", "id": 3171, "number": "37", "buildTypeId": "DiscordKit_Certification",
             "vcsRootId": "DiscordKit_GitHub", "branch": "main", "coverageSHA256": "a" * 64,
             "html_url": "https://ci.aurum-studios.com/build/3171", "head_sha": self.revision,
+            "apiCompatibility": {"status": "passed", "bundleSHA256": "b" * 64,
+                                 "decision": {"status": "passed", "stableBase": "1.2.0",
+                                              "candidateCommit": self.revision}},
         }
         with self.assertRaisesRegex(ValueError, "certification build number"):
-            self.package(version=version, ci_run={**evidence, "number": "38"})
-        archive, checksum, manifest = self.package(version=version, ci_run=evidence)
+            self.package(version=version, ci_run={**evidence, "number": "38"},
+                         prepare_build_id="3172")
+        for proof in ({}, {"status": "passed", "decision": {
+                "status": "passed", "stableBase": "1.2.0",
+                "candidateCommit": "0" * 40}}):
+            with self.subTest(proof=proof), \
+                    self.assertRaisesRegex(ValueError, "source API decision"):
+                self.package(version=version,
+                             ci_run={**evidence, "apiCompatibility": proof},
+                             prepare_build_id="3172")
+        archive, checksum, manifest = self.package(
+            version=version, ci_run=evidence, prepare_build_id="3172")
         self.assertEqual(archive.name, "DiscordKit-1.2-build.37-source.tar.gz")
         self.assertEqual(checksum.name, archive.name + ".sha256")
         metadata = json.loads(manifest.read_text())
         self.assertEqual(metadata["version"], version)
         self.assertEqual(metadata["tag"], "v1.2+37")
         self.assertEqual(metadata["ciRun"], evidence)
+        self.assertEqual(metadata["prepareBuildId"], "3172")
         with tarfile.open(archive) as bundle:
             self.assertIsNotNone(bundle.getmember("DiscordKit-1.2+37/Package.swift"))
 

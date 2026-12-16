@@ -31,38 +31,48 @@ live Discord interoperability or independent cryptographic approval.
 3. Submit the promotion. The configured approver must approve the deployment
    in TeamCity before it can publish.
 
-For example, entering `1.2` on certification build `#1` creates the tag
-`v1.2+1` at that build's commit and the release **DiscordKit 1.2+1**. SwiftPM
+For example, entering `2.0.0` on certification build `#37` creates the tag
+`v2.0.0+37` at that build's commit and the release **DiscordKit 2.0.0+37**.
+The source asset stem is `DiscordKit-2.0.0-build.37-source`. Two-component
+inputs such as `1.2` still produce `v1.2+37` for the tag; stable-base
+comparison treats that input as `1.2.0`. SwiftPM
 gives releases with the same base and different build metadata equal version
 precedence. Choose the base version using the source API compatibility policy
 below. Macro and extension packages retain independent baselines.
 
 The release uses the current release tooling and reuses the selected
 certification, including an older finished build whose commit is still on the
-default branch. TeamCity transfers the selected build's `certification.json`
-as a same-chain artifact and supplies its build metadata through the native
-dependency. **Subtask — Prepare GitHub Release** validates the receipt against that
-metadata, runs the release tool tests, and archives the exact certified Git
-tree. After the preparation dependency finishes, the deployment downloads all
-three assets using its exact TeamCity build ID and temporary TeamCity build
-credentials. It rechecks the assets, recorded certification and default-branch
-membership before making GitHub writes.
+default branch. TeamCity transfers the selected build's schema-2
+`certification.json`, the seven-file `api-compatibility/` decision and the
+four-file `previous-release/` bundle as same-chain artifacts. Both release
+jobs rederive the decision from the promoted source revision, require the
+current reviewed line and policy, and read the latest published stable
+GitHub release and peeled tag identity. A newer or ambiguous two- or
+three-component stable release blocks promotion for requalification.
+**Subtask — Prepare GitHub Release** compares the normalized requested base
+before versioning or packaging, runs the release tool tests, and archives
+the exact certified Git tree. After preparation, the deployment downloads
+all three assets using its exact TeamCity build ID and temporary build
+credentials. It rechecks that ID, the manifest's full `ciRun`, checksums,
+the reconstructed archive tree, certification and default-branch membership
+before any GitHub write. Older schema-1 certifications cannot promote.
 
-The `v1.2+1` release contains the following files. Asset names spell the build
-suffix as `-build.1` so GitHub preserves the filenames used in the checksum
+The `v2.0.0+37` release contains the following files. Asset names spell the build
+suffix as `-build.37` so GitHub preserves the filenames used in the checksum
 and manifest.
 
-- `DiscordKit-1.2-build.1-source.tar.gz`, a platform-neutral SwiftPM source
+- `DiscordKit-2.0.0-build.37-source.tar.gz`, a platform-neutral SwiftPM source
   archive under one top-level directory. It preserves tracked root and nested
   package files, manifests, committed dependency pins, documentation, licenses
   and attribution notices. Local `.air`, `.build` and `.swiftpm` state is
   excluded. Consumers resolve dependencies from the committed pins and compile
   the source for their platform.
 - A SHA-256 checksum sidecar for the source archive.
-- A JSON manifest recording the version, tag, full revision, archive name and
-  SHA-256. The manifest retains `1.2+1` as the version. The `ciRun` object
-  identifies the successful TeamCity build, VCS root, branch, and checksum of
-  the certification receipt.
+- A JSON manifest recording the version, tag, full revision, archive name,
+  SHA-256 and exact Prepare build ID. The manifest retains `2.0.0+37` as
+  the version. Its `ciRun` object identifies the successful TeamCity
+  certification build, VCS root, branch, receipt checksum and verified API
+  decision with bundle digests.
 
 Preparation reads GitHub repository metadata. Publication uses a
 repository-scoped GitHub App token on the configured Linux agent.
@@ -78,6 +88,13 @@ to a draft, verifies each size and digest with GitHub, and publishes the draft.
 An interruption can leave a tag or partial draft. Inspect the TeamCity build and
 GitHub's tag, release, and asset state before choosing a new version or manually
 recovering the interrupted release.
+
+The local T26 source line uses Apple Swift 6.4.2 and a checked local
+`v1.1.69` tag. TeamCity provisions Swift 6.4.1, so that line needs a
+separately reviewed same-toolchain baseline before hosted certification.
+The latest published stable release must also be checked at the actual
+release checkpoint. Local fake-provider promotion tests demonstrate refusal
+and asset matching only; they neither certify the hosted chain nor publish.
 
 ## Dependency and product isolation
 

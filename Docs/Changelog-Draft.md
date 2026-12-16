@@ -9,6 +9,13 @@ copyright:end -->
 
 ## Unreleased
 
+- Bind release preparation and publication to a schema-2 source API decision,
+  the exact shipped-source producer and selected certification. Promotion
+  refuses a changed stable base, prior shipped tag, policy, candidate source,
+  Prepare build or archive tree before a GitHub write. These gates have local
+  fake-provider coverage; no release has been published.
+  [Release tooling](ReleaseTooling.md#manual-github-releases)
+
 - Compare the 2.0.0 root source API against the locally checked shipped
   `v1.1.69` consumer, including stored rate-method references. The default
   REST identification now reports 2.0.0; explicit identities remain caller

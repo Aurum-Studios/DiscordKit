@@ -6,10 +6,12 @@
 """Verify release certification and GitHub publication without remote writes."""
 
 import hashlib
+import copy
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -17,6 +19,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 
 import github_release
+import release_compatibility as release
+import release_compatibility_test_support as fixture_support
 import teamcity_release
 
 
@@ -32,13 +36,20 @@ PREPARE_CONFIG = "DiscordKit_PrepareRelease"
 PUBLISH_CONFIG = "DiscordKit_PublishGitHubRelease"
 RELEASE_ID = 41
 REPOSITORY = github_release.GITHUB_REPOSITORY
+FAKE_PROOF = {"status": "passed",
+              "decision": {"status": "passed", "stableBase": BASE_VERSION,
+                           "candidateCommit": REVISION,
+                           "previousTag": "v1.1.69", "previousRevision": "c" * 40},
+              "bundleSHA256": "d" * 64, "previousBundleSHA256": "e" * 64,
+              "previousBuildId": "24", "testCoreBuildId": "25", "chainId": "23"}
 
 
 def coverage(**changes):
     """Encode the attestation from the certified build with optional changes."""
-    return json.dumps({"schemaVersion": 1, "status": "passed", "buildId": str(BUILD_ID),
+    return json.dumps({"schemaVersion": 2, "status": "passed", "buildId": str(BUILD_ID),
                        "revision": REVISION, "documentationArchiveSHA256": "c" * 64,
                        "prerequisites": {"Linux": "23", "Mac": "24", "Windows": "25"},
+                       "apiCompatibility": FAKE_PROOF,
                        **changes}).encode()
 
 
@@ -64,9 +75,15 @@ class TeamCityCertificationTests(unittest.TestCase):
         }, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
-        checkout = patch.object(teamcity_release.subprocess, "check_output", return_value=f"{OTHER_REVISION}\n")
+        def checkout_result(arguments, **kwargs):
+            """Represent a clean newer tooling checkout without a real Git operation."""
+            return "" if "status" in arguments else f"{OTHER_REVISION}\n"
+        checkout = patch.object(teamcity_release.subprocess, "check_output", side_effect=checkout_result)
         checkout.start()
         self.addCleanup(checkout.stop)
+        proof = patch.object(teamcity_release, "verify_promotion_evidence", return_value=FAKE_PROOF)
+        proof.start()
+        self.addCleanup(proof.stop)
 
     def promoted(self, configuration=PREPARE_CONFIG):
         """Read the same-chain evidence as the specified release phase."""
@@ -85,6 +102,7 @@ class TeamCityCertificationTests(unittest.TestCase):
             "coverageSHA256": hashlib.sha256(coverage()).hexdigest(),
             "html_url": f"https://ci.aurum-studios.com/build/{BUILD_ID}",
             "head_sha": REVISION,
+            "apiCompatibility": FAKE_PROOF,
         })
         with patch.dict(os.environ, {"TEAMCITY_BUILD_TYPE_ID": PUBLISH_CONFIG}):
             self.assertEqual(self.promoted(PUBLISH_CONFIG), evidence)
@@ -154,7 +172,7 @@ class TeamCityCertificationTests(unittest.TestCase):
     def test_incomplete_or_mismatched_coverage_is_refused(self):
         """Require a complete, matching receipt from the successful selected build."""
         alternatives = (
-            coverage(schemaVersion=2),
+            coverage(schemaVersion=1),
             coverage(status="failed"),
             coverage(revision=OTHER_REVISION),
             coverage(buildId="13"),
@@ -162,6 +180,7 @@ class TeamCityCertificationTests(unittest.TestCase):
             coverage(prerequisites={}),
             coverage(prerequisites={"Linux": "23", "Mac": "23"}),
             coverage(prerequisites={"Linux": str(BUILD_ID)}),
+            coverage(apiCompatibility=None),
         )
         for receipt in alternatives:
             with self.subTest(receipt=receipt):
@@ -169,7 +188,7 @@ class TeamCityCertificationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "complete coverage evidence"):
                     self.promoted()
         self.receipt.unlink()
-        with self.assertRaises(OSError):
+        with self.assertRaises((OSError, ValueError)):
             self.promoted()
 
     def test_current_checkout_requires_actual_release_configuration_and_default_branch(self):
@@ -199,6 +218,8 @@ class InMemoryGitHub:
         self.upload_state = "uploaded"
         self.tip = OTHER_REVISION
         self.main_status = "ahead"
+        self.shipped_tag = "v1.1.69"
+        self.shipped_revision = "c" * 40
 
     def request(self, path, data=None, missing_ok=False, method=None):
         if path == "":
@@ -207,10 +228,16 @@ class InMemoryGitHub:
             return {"ref": "refs/heads/main", "object": {"type": "commit", "sha": self.tip}}
         if path == f"compare/{REVISION}...{OTHER_REVISION}?per_page=1":
             return {"status": self.main_status, "merge_base_commit": {"sha": REVISION}}
-        if path == f"git/ref/tags/{quote(TAG, safe='')}":
+        if path == f"git/ref/tags/{quote(self.shipped_tag, safe='')}":
+            return {"ref": f"refs/tags/{self.shipped_tag}",
+                    "object": {"type": "commit", "sha": self.shipped_revision}}
+        if path.startswith("git/ref/tags/"):
             return self.tag
         if path == "releases?per_page=100&page=1":
-            return [] if self.draft is None else [self.draft]
+            return [{"tag_name": self.shipped_tag, "draft": False,
+                     "prerelease": False}] + ([] if self.draft is None else [self.draft])
+        if path.startswith("releases?per_page=100&page="):
+            return []
         if path == f"releases/{RELEASE_ID}/assets?per_page=100":
             return self.available
         if path == f"releases/{RELEASE_ID}" and data is None:
@@ -235,6 +262,187 @@ class InMemoryGitHub:
                                "digest": f"sha256:{hashlib.sha256(asset.read_bytes()).hexdigest()}"})
 
 
+class FakeReleaseGitHub(InMemoryGitHub):
+    """Use the requested synthetic tag while retaining every release write in memory."""
+
+    def request(self, path, data=None, missing_ok=False, method=None):
+        """Return the selected local tag without contacting GitHub."""
+        return super().request(path, data, missing_ok, method)
+
+
+class ExactProofPromotionTests(unittest.TestCase):
+    """Qualify the complete schema-2 proof and source archive using temporary Git."""
+
+    def setUp(self):
+        """Create a tagged source, both proof bundles and one selected fake certification."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.repository = self.root / "DiscordKit"
+        self.fixture = fixture_support.candidate_repository(self.repository)
+        self.revision = self.fixture["revision"]
+        incoming = self.repository / teamcity_release.PROOF_ROOT
+        fixture_support.stage_proof(
+            self.repository, incoming, self.fixture,
+            previous_build="13", test_build="14", chain="11")
+        proof = release.verify_ci_proof(
+            self.fixture["line"], incoming / "api-compatibility",
+            incoming / "previous-release", revision=self.revision,
+            tree=self.fixture["tree"],
+            lock_sha=hashlib.sha256((self.repository / "Package.resolved").read_bytes()).hexdigest(),
+            policy_sha=hashlib.sha256((
+                self.repository / "Tools/DiscordKitTools/release-policy.json").read_bytes()).hexdigest(),
+            fixture_sources_sha=release.fixture_sources_digest(self.repository),
+            test_build_id="14", previous_build_id="13", chain_id="11")
+        self.certification = {"schemaVersion": 2, "status": "passed",
+                              "buildId": "37", "revision": self.revision,
+                              "documentationArchiveSHA256": "c" * 64,
+                              "prerequisites": {"MacQualify": "11",
+                                                "MacBuildPrevious": "13",
+                                                "MacTestRoot01": "14"},
+                              "apiCompatibility": proof}
+        self.receipt = incoming / "certification.json"
+        self.receipt.write_text(json.dumps(self.certification))
+        self.settings = {
+            "TEAMCITY_VCS_ROOT_ID": VCS_ROOT, "RELEASE_DEFAULT_BRANCH": "main",
+            "TEAMCITY_BUILD_TYPE_ID": PREPARE_CONFIG, "TEAMCITY_DEFAULT_BRANCH": "true",
+            "DISCORDKIT_VCS_REVISION": self.revision, "DISCORDKIT_CI_BUILD_ID": "38",
+            "TEAMCITY_CERTIFICATION_BUILD_ID": "37",
+            "TEAMCITY_CERTIFICATION_BUILD_NUMBER": "37",
+            "TEAMCITY_CERTIFICATION_DEFAULT_BRANCH": "true",
+            "TEAMCITY_CERTIFICATION_REVISION": self.revision,
+            "TEAMCITY_PREPARE_BUILD_ID": "38",
+        }
+        environment = patch.dict(os.environ, self.settings)
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.api = FakeReleaseGitHub()
+        self.api.tip = self.revision
+        self.api.shipped_revision = self.fixture["line"]["previous"]["revision"]
+        self.prepared = self.root / "prepared"
+        self.published = self.root / "published"
+
+    def prepare(self, base="2.0.0"):
+        """Run only local preparation against the in-memory GitHub reader."""
+        return github_release.prepare(
+            self.repository, self.prepared, base, self.api,
+            teamcity_release.TeamCityCertification())
+
+    def fake_download(self, assets):
+        """Copy exact selected Prepare files as a fake TeamCity artifact provider."""
+        for source, target in zip(
+                github_release.release_asset_paths(self.prepared, "2.0.0+37"),
+                assets, strict=True):
+            shutil.copyfile(source, target)
+
+    def publish(self):
+        """Run publication against fake artifact transport and GitHub writes only."""
+        with patch.dict(os.environ, {"TEAMCITY_BUILD_TYPE_ID": PUBLISH_CONFIG}), \
+                patch.object(teamcity_release.TeamCityCertification,
+                             "download_prepared_assets",
+                             lambda _owner, assets: self.fake_download(assets)):
+            github_release.publish(
+                self.repository, self.published, "2.0.0", self.api,
+                teamcity_release.TeamCityCertification())
+
+    def test_exact_fake_promotion_keeps_version_tree_and_ci_run(self):
+        """Only the matching 2.0.0+37 assets may reach the fake publisher."""
+        promoted = teamcity_release.TeamCityCertification().promoted(
+            self.repository, PREPARE_CONFIG)
+        self.assertEqual(promoted["apiCompatibility"], self.certification["apiCompatibility"])
+        archive, checksum, manifest = self.prepare()
+        self.assertEqual(archive.name, "DiscordKit-2.0.0-build.37-source.tar.gz")
+        self.assertEqual(json.loads(manifest.read_text())["prepareBuildId"], "38")
+        self.assertEqual(checksum.read_text(),
+                         f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+        self.publish()
+        self.assertEqual(self.api.tag["object"]["sha"], self.revision)
+        self.assertFalse(self.api.draft["draft"])
+        self.assertEqual(self.api.draft["tag_name"], "v2.0.0+37")
+
+    def test_wrong_base_old_schema_and_corrupt_proof_stop_before_packaging(self):
+        """Wrong inputs leave no archive and cause zero fake provider writes."""
+        with self.assertRaises(ValueError):
+            self.prepare("1.2.0")
+        self.assertFalse(self.prepared.exists())
+        original = self.receipt.read_bytes()
+        changed = dict(self.certification, schemaVersion=1)
+        self.receipt.write_text(json.dumps(changed))
+        with self.assertRaises(ValueError):
+            self.prepare()
+        self.receipt.write_bytes(original)
+        decision = self.repository / teamcity_release.PROOF_ROOT / "api-compatibility/candidate.json"
+        saved = decision.read_bytes()
+        decision.write_text("{}")
+        with self.assertRaises(ValueError):
+            self.prepare()
+        decision.write_bytes(saved)
+        self.assertEqual(self.api.writes, [])
+        self.assertFalse(self.prepared.exists())
+
+    def test_wrong_prepare_and_archive_tree_stop_before_tag(self):
+        """Downloaded assets must match the selected Prepare ID and exact Git tree."""
+        archive, checksum, manifest = self.prepare()
+        with patch.dict(os.environ, {"TEAMCITY_PREPARE_BUILD_ID": "39"}), \
+                self.assertRaisesRegex(ValueError, "Prepare build"):
+            self.publish()
+        self.assertEqual(self.api.writes, [])
+        archive.write_bytes(b"forged source")
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        checksum.write_text(f"{digest}  {archive.name}\n")
+        metadata = json.loads(manifest.read_text())
+        metadata["sha256"] = digest
+        manifest.write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(ValueError, "archive tree"):
+            self.publish()
+        self.assertEqual(self.api.writes, [])
+
+    def test_mismatched_prepared_ci_run_stops_before_tag(self):
+        """A matching archive cannot carry a different certified CI receipt."""
+        _, _, manifest = self.prepare()
+        metadata = json.loads(manifest.read_text())
+        metadata["ciRun"]["coverageSHA256"] = "0" * 64
+        manifest.write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(ValueError, "no longer valid"):
+            self.publish()
+        self.assertEqual(self.api.writes, [])
+
+    def test_newer_two_component_shipped_release_blocks_both_promotions(self):
+        """A published v1.2+37 supersedes the local 1.1.69 anchor before any asset work."""
+        self.api.shipped_tag = "v1.2+37"
+        with self.assertRaisesRegex(ValueError, "shipped stable release"):
+            self.prepare()
+        with self.assertRaisesRegex(ValueError, "shipped stable release"):
+            self.publish()
+        self.assertFalse(self.prepared.exists())
+        self.assertFalse(self.published.exists())
+        self.assertEqual(self.api.writes, [])
+
+    def test_moved_local_shipped_tag_rejects_certification_before_provider_reads(self):
+        """A changed peeled local tag invalidates even a byte-perfect downloaded proof."""
+        fixture_support.git(self.repository, "tag", "-f", "v1.1.69", self.revision)
+        with self.assertRaisesRegex(ValueError, "shipped tag identity"):
+            self.prepare()
+        self.assertFalse(self.prepared.exists())
+        self.assertEqual(self.api.writes, [])
+
+    def test_newer_tooling_commit_uses_promoted_source_and_rejects_policy_drift(self):
+        """A newer checkout can read the certified SHA, but a changed policy cannot promote it."""
+        (self.repository / "README.md").write_text("new tooling docs\n")
+        fixture_support.commit(self.repository, "newer tooling")
+        with patch.dict(os.environ, {"DISCORDKIT_VCS_REVISION":
+                                     fixture_support.git(self.repository, "rev-parse", "HEAD")}):
+            self.assertEqual(teamcity_release.TeamCityCertification().promoted(
+                self.repository, PREPARE_CONFIG)["head_sha"], self.revision)
+        policy = self.repository / "Tools/DiscordKitTools/release-policy.json"
+        policy.write_text('{"fixture":"changed policy"}\n')
+        fixture_support.commit(self.repository, "policy change")
+        with patch.dict(os.environ, {"DISCORDKIT_VCS_REVISION":
+                                     fixture_support.git(self.repository, "rev-parse", "HEAD")}), \
+                self.assertRaisesRegex(ValueError, "approved release policy"):
+            teamcity_release.TeamCityCertification().promoted(self.repository, PREPARE_CONFIG)
+
+
 class TeamCityPublicationTests(unittest.TestCase):
     def setUp(self):
         """Stage isolated fixtures for the version derived from the promoted build."""
@@ -245,11 +453,16 @@ class TeamCityPublicationTests(unittest.TestCase):
         self.evidence = {"provider": "teamcity", "id": BUILD_ID, "number": BUILD_NUMBER,
                          "buildTypeId": teamcity_release.CERTIFICATION_ID, "vcsRootId": VCS_ROOT,
                          "branch": "main", "html_url": f"https://ci.aurum-studios.com/build/{BUILD_ID}",
-                         "head_sha": REVISION, "coverageSHA256": hashlib.sha256(coverage()).hexdigest()}
+                         "head_sha": REVISION, "coverageSHA256": hashlib.sha256(coverage()).hexdigest(),
+                         "apiCompatibility": copy.deepcopy(FAKE_PROOF)}
         self.assets = tuple(self.output / f"DiscordKit-{BASE_VERSION}-build.{BUILD_NUMBER}-source{suffix}"
                             for suffix in (".tar.gz", ".tar.gz.sha256", ".json"))
         for asset in self.assets:
             asset.write_text(asset.name)
+        archive_check = patch("package_release.archive_git_tree",
+                              return_value=hashlib.sha256(self.assets[0].read_bytes()).hexdigest())
+        archive_check.start()
+        self.addCleanup(archive_check.stop)
 
     def publish(self):
         github_release.publish_teamcity_release(self.api, VERSION, REVISION, self.assets, self.evidence)
@@ -320,14 +533,43 @@ class TeamCityPublicationTests(unittest.TestCase):
         """Use only the promoted dependency to choose the source commit and version suffix."""
         teamcity = Mock(branch="main")
         teamcity.promoted.return_value = self.evidence
+        teamcity.current_build_id.return_value = "37"
         with patch.object(github_release, "require_commit") as require_commit, \
                 patch("package_release.package_release", return_value=self.assets) as package:
             self.assertEqual(github_release.prepare(self.output, self.output, f"v{BASE_VERSION}",
                                                    self.api, teamcity), self.assets)
         teamcity.promoted.assert_called_once_with(self.output, PREPARE_CONFIG)
         require_commit.assert_called_once_with(self.output, REVISION)
-        package.assert_called_once_with(self.output, self.output, VERSION, REVISION, self.evidence)
+        package.assert_called_once_with(self.output, self.output, VERSION, REVISION, self.evidence,
+                                        prepare_build_id="37")
         self.assertEqual(self.api.writes, [])
+
+    def test_wrong_base_rejected_before_packaging(self):
+        """A certified 2.0.0 decision must refuse a different stable input before archive work."""
+        teamcity = Mock(branch="main")
+        teamcity.promoted.return_value = copy.deepcopy(self.evidence)
+        teamcity.promoted.return_value["apiCompatibility"]["decision"]["stableBase"] = "2.0.0"
+        with patch.object(github_release, "require_commit"), \
+                patch.object(github_release, "require_github_default_branch"), \
+                patch.object(github_release, "require_unused_version"), \
+                patch("package_release.package_release", return_value=self.assets) as package:
+            with self.assertRaises(ValueError):
+                github_release.prepare(self.output, self.output, "1.2.0", self.api, teamcity)
+        self.assertEqual((package.call_count, len(self.api.writes)), (0, 0))
+
+    def test_wrong_commit_rejected_before_tag(self):
+        """A promoted revision differing from the sealed API decision cannot reach tag creation."""
+        teamcity = Mock(branch="main")
+        teamcity.promoted.return_value = copy.deepcopy(self.evidence)
+        teamcity.promoted.return_value["apiCompatibility"]["decision"]["candidateCommit"] = OTHER_REVISION
+        with patch.object(github_release, "require_commit"), \
+                patch.object(github_release, "require_github_default_branch"), \
+                patch.object(github_release, "verify_assets",
+                             return_value=(self.assets, teamcity.promoted.return_value)), \
+                patch.object(github_release, "publish_teamcity_release") as publish:
+            with self.assertRaises(ValueError):
+                github_release.publish(self.output, self.output, BASE_VERSION, self.api, teamcity)
+        self.assertEqual((publish.call_count, len(self.api.writes)), (0, 0))
 
     def write_manifest(self):
         """Seal the staged archive with the selected certification and its checksum."""
@@ -335,7 +577,8 @@ class TeamCityPublicationTests(unittest.TestCase):
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         checksum.write_text(f"{digest}  {archive.name}\n")
         metadata = {"schemaVersion": 2, "format": "swiftpm-source", "version": VERSION, "tag": TAG,
-                    "revision": REVISION, "archive": archive.name, "sha256": digest, "ciRun": self.evidence}
+                    "revision": REVISION, "archive": archive.name, "sha256": digest,
+                    "ciRun": self.evidence, "prepareBuildId": "37"}
         manifest.write_text(json.dumps(metadata))
 
     def test_no_publication_occurs_if_promoted_certification_has_changed(self):
@@ -346,6 +589,7 @@ class TeamCityPublicationTests(unittest.TestCase):
             with self.subTest(changes=changes), patch.object(github_release, "require_commit"):
                 teamcity = Mock(branch="main")
                 teamcity.promoted.return_value = {**self.evidence, **changes}
+                teamcity.preparation_build_id.return_value = "37"
                 with self.assertRaisesRegex(ValueError, "no longer valid"):
                     github_release.publish(self.output, self.output, BASE_VERSION, self.api, teamcity)
                 teamcity.promoted.assert_called_once_with(self.output, PUBLISH_CONFIG)
@@ -356,6 +600,7 @@ class TeamCityPublicationTests(unittest.TestCase):
         self.write_manifest()
         teamcity = Mock(branch="main")
         teamcity.promoted.return_value = self.evidence
+        teamcity.preparation_build_id.return_value = "37"
         with patch.object(github_release, "require_commit"):
             github_release.publish(self.output, self.output, BASE_VERSION, self.api, teamcity)
         teamcity.promoted.assert_called_once_with(self.output, PUBLISH_CONFIG)
@@ -368,6 +613,7 @@ class TeamCityPublicationTests(unittest.TestCase):
         self.write_manifest()
         teamcity = Mock(branch="main")
         teamcity.promoted.return_value = self.evidence
+        teamcity.preparation_build_id.return_value = "37"
         teamcity.download_prepared_assets.side_effect = RuntimeError("selected preparation asset missing")
         with (patch.object(github_release, "require_commit"),
               self.assertRaisesRegex(RuntimeError, "selected preparation asset missing")):
@@ -377,7 +623,9 @@ class TeamCityPublicationTests(unittest.TestCase):
     def test_manifest_with_teamcity_evidence_uses_version_two(self):
         """Preserve the version suffix in the release manifest and read sanitized asset names."""
         self.write_manifest()
-        self.assertEqual(github_release.verify_assets(self.output, VERSION, REVISION), (self.assets, self.evidence))
+        self.assertEqual(github_release.verify_assets(
+            self.output, VERSION, REVISION, preparation_build_id="37"),
+            (self.assets, self.evidence))
 
 
 if __name__ == "__main__":

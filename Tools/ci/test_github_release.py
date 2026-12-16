@@ -81,6 +81,71 @@ class FakeAPI:
 
 
 class ReleaseGateTests(unittest.TestCase):
+    def test_stable_base_normalizes_only_canonical_user_input(self):
+        """A leading v and missing patch are normalized before promotion comparison."""
+        for value, expected in (("1.2", "1.2.0"), ("v1.2", "1.2.0"),
+                                ("2.0.0", "2.0.0"), ("v2.0.0", "2.0.0")):
+            with self.subTest(value=value):
+                self.assertEqual(github_release.stable_base(value), expected)
+        for value in ("", "v", "vv2.0.0", "02.0.0", "2.00.0", "2.0.00",
+                      "2.0.0+37", "2.0.0-beta", "2.0.0\n", "٢.0.0", 2, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                github_release.stable_base(value)
+
+    def test_promotion_decision_rejects_base_commit_or_status_before_assets(self):
+        """Only the certified stable base and exact candidate commit admit packaging."""
+        proof = {"status": "passed", "decision": {
+            "status": "passed", "stableBase": "2.0.0", "candidateCommit": REVISION}}
+        run = {"head_sha": REVISION, "apiCompatibility": proof}
+        self.assertEqual(github_release.require_promotion_decision(run, "v2.0.0"),
+                         proof["decision"])
+        for value in ({"head_sha": "b" * 40}, {"apiCompatibility": {}},
+                      {"apiCompatibility": {**proof, "status": "failed"}},
+                      {"apiCompatibility": {"status": "passed", "decision": {
+                          **proof["decision"], "stableBase": "1.2.0"}}}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                github_release.require_promotion_decision({**run, **value}, "2.0.0")
+        with self.assertRaises(ValueError):
+            github_release.require_promotion_decision(run, "1.2.0")
+
+    def test_previous_shipped_release_is_current_and_tag_is_peeled(self):
+        """A newer, ambiguous or moved published stable tag blocks promotion."""
+        class ShippedAPI:
+            """Respond to only the release inventory and exact tag reads."""
+            def __init__(self, rows, ref):
+                """Store synthetic published rows and the shipped tag object."""
+                self.rows, self.ref = rows, ref
+
+            def request(self, path):
+                """Return read-only fake GitHub data for the requested path."""
+                if path == "releases?per_page=100&page=1":
+                    return self.rows
+                if path == "git/ref/tags/v1.1.69":
+                    return {"ref": "refs/tags/v1.1.69", "object": self.ref}
+                if path == f"git/tags/{'b' * 40}":
+                    return {"object": {"type": "commit", "sha": REVISION}}
+                raise AssertionError(path)
+
+        decision = {"previousTag": "v1.1.69", "previousRevision": REVISION}
+        published = {"tag_name": "v1.1.69", "draft": False, "prerelease": False}
+        direct = {"type": "commit", "sha": REVISION}
+        self.assertIsNone(github_release.require_current_shipped_release(
+            ShippedAPI([published, {"tag_name": "v2.0.0", "draft": True,
+                                    "prerelease": False}], direct), decision))
+        self.assertIsNone(github_release.require_current_shipped_release(
+            ShippedAPI([published], {"type": "tag", "sha": "b" * 40}), decision))
+        for rows, ref in (([], direct),
+                          ([published, {"tag_name": "v1.2.0", "draft": False,
+                                        "prerelease": False}], direct),
+                          ([published, {"tag_name": "v1.2+37", "draft": False,
+                                        "prerelease": False}], direct),
+                          ([published, {"tag_name": "v1.1.69+37", "draft": False,
+                                        "prerelease": False}], direct),
+                          ([published], {"type": "commit", "sha": "c" * 40})):
+            with self.subTest(rows=rows, ref=ref), self.assertRaises(ValueError):
+                github_release.require_current_shipped_release(
+                    ShippedAPI(rows, ref), decision)
+
     def test_canonical_versions_and_full_revisions(self):
         """Read existing package versions and both promoted tag formats."""
         for version in ("0.0.0", VERSION, "12.30.987654321", "1.2+37", "1.2.3+37"):

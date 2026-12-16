@@ -13,6 +13,7 @@ binary ABI, conditional APIs on other platforms, or release publication.
 """
 
 import hashlib
+import io
 import json
 import re
 import tarfile
@@ -34,6 +35,10 @@ BUILD_ID = re.compile(r"[1-9][0-9]*|local")
 BUNDLE_NAMES = ("release-line.json", "previous.json", "candidate.json",
                 "comparison.json", "fixtures.json", "identity.json",
                 "api-compatibility.json")
+PREVIOUS_NAMES = ("producer.json", "previous.json", "shipped.json", "graphs.tar.gz")
+REQUIRED_FIXTURES = {"EmbedSwitch", "EmbedSwitchMigrated", "GatewayInitializer",
+                     "BareReserve", "BareAcquire", "TypedReserve", "TypedAcquire",
+                     "PolicyInitializers", "InjectedConformers"}
 
 
 def digest(value):
@@ -189,6 +194,9 @@ def build_decision(line: dict, baseline: dict, candidate: dict, comparison: dict
             "Release platform differs")
     require(previous["graphSHA256"] == identity["previousGraphSHA256"],
             "Previous graph digest differs")
+    require(isinstance(baseline, dict) and isinstance(candidate, dict)
+            and "version" in baseline and "version" in candidate,
+            "Release snapshot is missing its version")
     require(previous["tag"] == f"v{previous['stableBase']}"
             and baseline["version"] == previous["stableBase"]
             and candidate["version"] == line["candidate"]["stableBase"],
@@ -202,6 +210,9 @@ def build_decision(line: dict, baseline: dict, candidate: dict, comparison: dict
             and computed["requiredIncrement"] == migration["requiredIncrement"],
             "Current comparison differs from reviewed migration decision")
     shipped, current = fixtures["shipped"], fixtures["candidate"]
+    require(isinstance(shipped.get("sources"), dict)
+            and REQUIRED_FIXTURES.issubset(shipped["sources"]),
+            "Required consumer fixtures are missing")
     require(digest(shipped) == previous["consumerSHA256"]
             and shipped.get("sources") == current.get("sources")
             and digest(current.get("sources")) == identity["fixtureSourcesSHA256"],
@@ -218,12 +229,18 @@ def build_decision(line: dict, baseline: dict, candidate: dict, comparison: dict
                 and all(receipt.get(name) == 0 for name in (
                     "GatewayInitializer", "PolicyInitializers", "InjectedConformers")),
                 f"{side} consumer receipt differs")
-    require(shipped.get("EmbedSwitch") == 0 and current.get("EmbedSwitch") == 1
-            and current.get("media") == "true false",
-            "Exhaustive-switch migration evidence differs")
-    for name in ("BareReserve", "BareAcquire"):
-        require(shipped.get(name) == 0 and current.get(name) == 1,
-                f"{name} source migration evidence differs")
+    if previous["stableBase"] == "1.1.69" and candidate["version"] == "2.0.0":
+        require(shipped.get("EmbedSwitch") == 0 and current.get("EmbedSwitch") == 1
+                and current.get("media") == "true false",
+                "Exhaustive-switch migration evidence differs")
+        for name in ("BareReserve", "BareAcquire"):
+            require(shipped.get(name) == 0 and current.get(name) == 1,
+                    f"{name} source migration evidence differs")
+    else:
+        require(shipped.get("EmbedSwitch") == 0 and current.get("EmbedSwitch") == 0
+                and all(shipped.get(name) == current.get(name) == 0
+                        for name in ("BareReserve", "BareAcquire")),
+                "Unchanged consumer fixtures differ")
     for name in ("TypedReserve", "TypedAcquire"):
         require(current.get(name) == 0, f"{name} typed migration evidence differs")
     required = computed["requiredIncrement"]
@@ -264,8 +281,8 @@ def verify_decision(decision: dict, line: dict, baseline: dict, candidate: dict,
     return expected
 
 
-def read_json(path):
-    """Reject duplicate keys and nonfinite constants in a downloaded proof file."""
+def parse_json(contents):
+    """Reject duplicate keys and nonfinite constants in exact evidence bytes."""
     def pairs(entries):
         """Keep one meaning for each JSON key."""
         result = {}
@@ -276,8 +293,13 @@ def read_json(path):
     def invalid(value):
         """Reject nonfinite values that canonical JSON cannot bind."""
         raise ValueError(f"Invalid release evidence constant: {value}")
-    with path.open() as stream:
-        return json.load(stream, object_pairs_hook=pairs, parse_constant=invalid)
+    return json.load(io.BytesIO(contents), object_pairs_hook=pairs, parse_constant=invalid)
+
+
+def read_json(path):
+    """Read one strict proof file without following a linked leaf."""
+    require(path.is_file() and not path.is_symlink(), "Release evidence file is missing or linked")
+    return parse_json(path.read_bytes())
 
 
 def verify_bundle(bundle: Path, *, expected_identity=None, expected_line=None) -> dict:
@@ -315,3 +337,52 @@ def write_bundle(bundle: Path, line: dict, baseline: dict, candidate: dict,
             stream.write("\n")
     verify_bundle(bundle, expected_identity=identity, expected_line=line)
     return decision
+
+
+def directory_digest(directory: Path, names):
+    """Hash one complete flat artifact directory, including names and exact bytes."""
+    require(not directory.is_symlink() and directory.is_dir(),
+            "Release evidence directory is missing or linked")
+    files = list(directory.iterdir())
+    require({path.name for path in files} == set(names)
+            and all(path.is_file() and not path.is_symlink() for path in files),
+            "Release evidence directory inventory differs")
+    contents = {path.name: path.read_bytes() for path in files}
+    return digest({name: {"sha256": hashlib.sha256(data).hexdigest(),
+                          "bytes": len(data)} for name, data in contents.items()})
+
+
+def verify_ci_proof(line, bundle: Path, previous: Path, *, revision, tree,
+                    lock_sha, policy_sha, fixture_sources_sha, test_build_id,
+                    previous_build_id, chain_id):
+    """Reconcile both same-chain producers against observed candidate inputs.
+
+    The caller obtains source digests, Git tree and build IDs independently.
+    No downloaded receipt can select its own expected producer or revision.
+    """
+    previous_digest = directory_digest(previous, PREVIOUS_NAMES)
+    producer = read_json(previous / "producer.json")
+    baseline = read_json(previous / "previous.json")
+    shipped = read_json(previous / "shipped.json")
+    verify_previous_producer(line, producer, baseline, shipped,
+                             previous / "graphs.tar.gz", revision, tree,
+                             chain_id, previous_build_id)
+    identity = {
+        "candidateCommit": revision, "candidateTree": tree,
+        "candidateLockSHA256": lock_sha, "policySHA256": policy_sha,
+        "fixtureSourcesSHA256": fixture_sources_sha,
+        "previousProducerBuildId": previous_build_id,
+        "previousProducerSHA256": digest(producer), "jobId": test_build_id,
+        "compiler": producer["compiler"], "sdk": producer["sdk"],
+        "target": producer["target"], "platform": producer["platform"],
+        "previousGraphSHA256": producer["graphSHA256"],
+    }
+    decision = verify_bundle(bundle, expected_identity=identity, expected_line=line)
+    return {
+        "status": "passed", "decision": decision,
+        "bundleSHA256": directory_digest(bundle, BUNDLE_NAMES),
+        "previousBundleSHA256": previous_digest,
+        "previousBuildId": previous_build_id,
+        "testCoreBuildId": test_build_id,
+        "chainId": chain_id,
+    }

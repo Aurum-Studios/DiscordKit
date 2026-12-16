@@ -105,7 +105,9 @@ post-upload integrity checks. [TeamCity S3-compatible storage](https://www.jetbr
 2. Run **Offline certification** for the imported revision with fresh producer
    builds. Check that a native compile job publishes its archive parts and
    manifest to R2 and that a dependent native test restores them from the same
-   producer. Verify the pipeline DocC export and open `certification.json` in
+   producer. Verify the macOS shipped-source API build and TestCore decision
+   use the same candidate chain, then inspect their four-file and seven-file
+   artifacts. Verify the pipeline DocC export and open `certification.json` in
    the completed build's **Artifacts** tab. During release qualification,
    confirm that **Subtask — Prepare GitHub Release** downloads that receipt from the
    promoted build. To measure impact, compare upload and dependency download
@@ -130,7 +132,7 @@ post-upload integrity checks. [TeamCity S3-compatible storage](https://www.jetbr
 2. Once the new revision is available, verify **Versioned Settings** reports a
    successful import of that revision. Check that DiscordKit has four
    pipelines and the expected configuration count for the imported topology.
-   The benchmark pilot defines 15 classic configurations, or 17 with release
+   The benchmark pilot defines 16 classic configurations, or 18 with release
    publishing enabled. Check the retired classic IDs and server license counters.
    [Benchmark rollout and retirement](#roll-out-the-benchmark-jobs)
    Archived configurations continue to count toward the license limit. TeamCity
@@ -140,8 +142,10 @@ post-upload integrity checks. [TeamCity S3-compatible storage](https://www.jetbr
    [Deleted configuration cleanup](https://www.jetbrains.com/help/teamcity/copy-move-delete-build-configuration.html)
 3. Run **Offline certification** for the imported commit on `main` and verify the
    phase and agent placement checks below. Inspect the pipeline job artifact
-   groups, the same-chain artifact sources, and the final `certification.json`.
+   groups, the same-chain artifact sources, and the final schema-2 `certification.json`.
    Confirm that every prerequisite points to its exact TeamCity build ID and
+   that `apiCompatibility` binds the macOS TestCore and shipped-source
+   producer IDs, compiler, tag revision, graph archive and decision bundle.
    that the GitHub status still appears on the same commit under the existing
    check context. Confirm that a failed or cancelled dependency withholds
    certification. [Certification chain](CI.md#certification-chain)
@@ -167,8 +171,8 @@ the settings commit and the build source commit separately.
 2. After importing the pilot, verify the two new labels and `timing.profile`
    defaults, native agent routing and failed-run artifact publication. Confirm
    that the scheduled macOS build remains off unless `ci.periodicTiming` is
-   explicitly enabled. Check four certification pipelines and 15 classic
-   configurations, or 17 with release publishing enabled. Verify the timing
+   explicitly enabled. Check four certification pipelines and 16 classic
+   configurations, or 18 with release publishing enabled. Verify the timing
    jobs are outside the certification dependency chain.
 3. Manually run both benchmark jobs with defaults on the same exact source
    revision. Record the settings revision, source revision, IDs, agents and
@@ -182,8 +186,8 @@ the settings commit and the build source commit separately.
    [Operator steps and artifact paths](CI.md#run-benchmarks)
 4. After both defaults pass and required history is preserved, remove the
    `DiscordKit_MacTimingComparison` registration through a reviewed retirement
-   change. The expected counts are four pipelines and 14 classic
-   configurations, or 16 with release publishing enabled. Read back active
+   change. The expected counts are four pipelines and 15 classic
+   configurations, or 17 with release publishing enabled. Read back active
    configurations and license counters. Run both defaults against the same
    exact retirement source revision and verify the artifacts again.
    [Controlled CLI workflow](CI.md#run-a-controlled-comparison)
@@ -269,8 +273,14 @@ installation token for each release build.
 | `github.releaseAgentName` | Exact TeamCity name of the trusted release agent |
 | `github.readTokenRef` | Optional `credentialsJSON:` reference for an authenticated GitHub metadata read during release preparation |
 
-TeamCity supplies the selected certification's receipt and build metadata
-through its same-chain artifact and snapshot dependencies. To configure
+TeamCity supplies the selected certification's schema-2 receipt, verified
+API decision and previous-release bundle, and build metadata through its
+same-chain artifact and snapshot dependencies. Preparation and publication
+rederive the source decision from the promoted SHA, compare the current
+release line and approved policy, read the latest published stable GitHub
+release and peel its tag before archive or tag writes. Publication also
+checks the selected Prepare build ID, manifest `ciRun`, checksums and
+reconstructed Git archive tree. To configure
 authenticated GitHub metadata reads, store the optional GitHub read token using
 **Generate token for a secure value** and set `github.readTokenRef` to the
 generated reference.

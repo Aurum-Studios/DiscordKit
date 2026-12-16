@@ -121,7 +121,7 @@ class ConsumerTests(unittest.TestCase):
             """Return a passing external consumer matrix for one compiler side."""
             return {"side": side, "sourceRevision": revision, "compiler": toolchain["compiler"],
                     "sdk": toolchain["sdk"], "target": toolchain["target"], "lockSHA256": lock,
-                    "sources": {"BareReserve": "a" * 64},
+                    "sources": {name: "a" * 64 for name in release.REQUIRED_FIXTURES},
                     "GatewayInitializer": 0, "PolicyInitializers": 0,
                     "InjectedConformers": 0,
                     "EmbedSwitch": 0 if side == "shipped" else 1,
@@ -157,6 +157,22 @@ class ConsumerTests(unittest.TestCase):
         stale["candidate"]["sources"]["BareReserve"] = "0" * 64
         with self.assertRaisesRegex(ValueError, "Consumer fixture sources"):
             release.build_decision(line, baseline, candidate, comparison, stale, identity)
+        additive = copy.deepcopy(baseline)
+        additive["version"] = "1.2.0"
+        additive["modules"]["M"]["symbols"]["s:Added"] = {
+            "kind": "swift.struct", "path": ["Added"], "signatureSHA256": "c" * 64}
+        additive_comparison = {"status": "passed", **release.api_baseline.compare_stable_release(
+            baseline, additive, "1.2.0")}
+        additive_line = copy.deepcopy(line)
+        additive_line["candidate"]["stableBase"] = "1.2.0"
+        additive_line["migration"]["requiredIncrement"] = "minor"
+        additive_line["migration"]["reviewedComparisonSHA256"] = release.digest(additive_comparison)
+        additive_fixtures = copy.deepcopy(fixtures)
+        for name in ("EmbedSwitch", "BareReserve", "BareAcquire"):
+            additive_fixtures["candidate"][name] = 0
+        self.assertEqual(release.build_decision(
+            additive_line, baseline, additive, additive_comparison,
+            additive_fixtures, identity)["requiredIncrement"], "minor")
         with tempfile.TemporaryDirectory() as temporary:
             bundle = Path(temporary) / "api-compatibility"
             self.assertEqual(release.write_bundle(bundle, line, baseline, candidate,

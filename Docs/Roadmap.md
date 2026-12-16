@@ -15,7 +15,8 @@ copyright:end -->
   `impl/LOCAL2` at tested `ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe`;
   the exact sealed record descendant `930e30a29bfe7042c9adcc85d307740eb41236a3`
   has been accepted by independent read-only review. Phase 7 T26 has a local
-  shipped-tag comparison and compiler fixture decision; T26b, T27, T27b, hosted and sustained
+  shipped-tag comparison and compiler fixture decision. T26b now has local
+  fake-provider promotion gates; T27, T27b, hosted and sustained
   qualification, consumer adoption and release
   remain open. [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-6-t23t25--complete-local-qualification)
 

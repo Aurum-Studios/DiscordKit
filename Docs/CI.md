@@ -40,18 +40,18 @@ discovered revision is eligible for validation or publication.
 | Phase | Work | Admission |
 | --- | --- | --- |
 | Qualify | **Qualification — Candidate Platforms** (`CandidatePlatforms`) qualifies the native compiler, linker, runtime, SDKs and reviewed SwiftPM inventory on both platforms | Exact VCS revision assigned |
-| Build | Classic core, package and benchmark builds plus **Subtask — Release Compilation** (`ReleaseCompilation`), which checks release-mode builds on both platforms and the Apple SDKs on macOS | Both qualifications pass |
+| Build | Classic core, package and benchmark builds, the independent macOS **Shipped Source API Build**, plus **Subtask — Release Compilation** (`ReleaseCompilation`), which checks release-mode builds on both platforms and the Apple SDKs on macOS | Both qualifications pass |
 | Test | Classic core and package suites on each platform, including compiler fixtures and macOS public API and strict DocC conversions | All classic build jobs and both release compilations pass |
 | Repository checks | **Subtask — Repository Verification** (`RepositoryVerification`) runs source, Python, browser and maintenance checks alongside **Subtask — YouTrack Documentation** | All classic build jobs and both release compilations pass. Runs alongside native tests. |
 | Export | **Subtask — Candidate Exports** (`CandidateExports`) packages a SwiftPM source archive on each platform and assembles the macOS DocC archive | All native tests and repository checks pass |
-| Certify | Classic **Offline certification** checks the required job receipts and reconstructs and hashes the DocC archive | All prerequisites and artifacts come from the same candidate chain |
+| Certify | Classic **Offline certification** checks required job receipts, the DocC archive and the macOS TestCore source API decision with its previous-release producer bundle | All prerequisites and artifacts come from the same candidate chain |
 
-These four pipelines use four pipeline slots. The benchmark pilot defines 15
-classic configurations by default, or 17 with release publishing enabled.
-That count includes six native build configurations, four native test
+These four pipelines use four pipeline slots. The benchmark pilot defines 16
+classic configurations by default, or 18 with release publishing enabled.
+That count includes seven native build configurations, four native test
 configurations, the certification gate, upstream review, both benchmark jobs
 and the retained macOS controlled comparison. After the comparison is retired,
-the expected configuration counts are 14 and 16 respectively. Verify licensing
+the expected configuration counts are 15 and 17 respectively. Verify licensing
 and the active configuration counts separately after import.
 [TeamCity licensing](https://www.jetbrains.com/help/teamcity/licensing-policy.html) · [Benchmark rollout](TeamCitySetup.md#roll-out-the-benchmark-jobs)
 
@@ -73,6 +73,20 @@ configurations that exchange SwiftPM products use a fixed checkout path.
 Classic same-agent dependencies keep Linux producers and their consumers on
 the same native Linux or Windows WSL agent. Independent bundles can use
 separate compatible agents. [TeamCity dependencies](https://www.jetbrains.com/help/teamcity/configuring-dependencies.html)
+
+The shipped source API producer exports the reviewed previous tag into an
+isolated `DiscordKit` directory, builds its test modules and emits normalized
+graphs under the same macOS compiler, SDK and target as the candidate. It
+publishes the graph archive, snapshot, external consumer receipt and producer
+identity. All test lanes wait for that build; macOS TestCore verifies its
+selected build ID and complete same-chain bundle before publishing the
+seven-file `api-compatibility/` decision. Certification verifies and republishes
+both bundles, requires schema-2 `apiCompatibility` evidence, and withholds a
+receipt for missing, stale, foreign, cancelled or corrupt inputs. Earlier
+schema-1 certification receipts remain historical and cannot promote.
+The current local release line was generated with Apple Swift 6.4.2; hosted
+Swift 6.4.1 must establish its own reviewed same-toolchain line before this
+gate can pass.
 
 Between test groups, the native driver clears the selected SwiftPM output
 before restoring its verified archive. Each phase keeps separate diagnostics.

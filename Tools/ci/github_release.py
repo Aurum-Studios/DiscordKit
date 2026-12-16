@@ -15,6 +15,7 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -22,6 +23,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, build_opener, urlopen
 
 from teamcity_release import BUILD_NUMBER_PATTERN, RejectRedirects, TeamCityCertification
+import release_compatibility
 
 
 GITHUB_REPOSITORY = "Aurum-Studios/DiscordKit"
@@ -50,6 +52,99 @@ def release_version(base, build_number):
     if not isinstance(build_number, str) or not re.fullmatch(BUILD_NUMBER_PATTERN, build_number):
         raise ValueError("Invalid TeamCity certification build number")
     return f"{base}+{build_number}"
+
+
+def stable_base(value: str) -> str:
+    """Normalize one user-supplied stable base before adding a CI build number."""
+    if (not isinstance(value, str)
+            or not re.fullmatch(rf"v?{BASE_VERSION_PATTERN}", value)):
+        raise ValueError("Enter a stable release base without a build number or suffix")
+    base = value.removeprefix("v")
+    return base if base.count(".") == 2 else f"{base}.0"
+
+
+def require_promotion_decision(run, requested):
+    """Reject a mismatched stable line or commit before packaging or GitHub writes."""
+    if not isinstance(run, dict):
+        raise ValueError("Promoted certification is missing")
+    proof = run.get("apiCompatibility")
+    decision = proof.get("decision") if isinstance(proof, dict) else None
+    if (not isinstance(proof, dict) or proof.get("status") != "passed"
+            or not isinstance(decision, dict) or decision.get("status") != "passed"
+            or decision.get("candidateCommit") != run.get("head_sha")
+            or decision.get("stableBase") != stable_base(requested)):
+        raise ValueError("Promoted release compatibility decision does not match the requested base or commit")
+    return decision
+
+
+def require_current_shipped_release(api, decision):
+    """Read the latest published stable GitHub release and peel its exact tag.
+
+    Drafts and prereleases do not establish the previous stable source line.
+    A missing, ambiguous or newer stable release requires requalification.
+    Only read-only provider requests occur here.
+    """
+    previous_tag = decision.get("previousTag")
+    previous_revision = decision.get("previousRevision")
+    if (not isinstance(previous_tag, str) or not re.fullmatch(
+            rf"v{THREE_COMPONENT_VERSION}", previous_tag)
+            or not isinstance(previous_revision, str)
+            or not re.fullmatch(r"[0-9a-f]{40}", previous_revision)):
+        raise ValueError("Certified previous shipped release identity is incomplete")
+    published = []
+    seen_tags = set()
+    complete = False
+    for page in range(1, 11):
+        rows = api.request(f"releases?per_page=100&page={page}")
+        if not isinstance(rows, list) or len(rows) > 100:
+            raise ValueError("GitHub stable release inventory is invalid")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("GitHub stable release row is invalid")
+            if type(row.get("draft")) is not bool or type(row.get("prerelease")) is not bool:
+                raise ValueError("GitHub release status is incomplete")
+            if row["draft"] or row["prerelease"]:
+                continue
+            tag = row.get("tag_name")
+            if not isinstance(tag, str) or not tag:
+                raise ValueError("GitHub published release has no tag")
+            if isinstance(tag, str) and re.fullmatch(
+                    rf"v{BASE_VERSION_PATTERN}(?:\+{BUILD_NUMBER_PATTERN})?", tag):
+                if tag in seen_tags:
+                    raise ValueError("GitHub stable release inventory contains duplicate tags")
+                seen_tags.add(tag)
+                base = stable_base(tag.split("+", 1)[0])
+                published.append((tuple(map(int, base.split("."))), tag))
+            elif isinstance(tag, str) and re.match(r"v[0-9]", tag):
+                raise ValueError("GitHub published release has an unrecognized version tag")
+        if len(rows) < 100:
+            complete = True
+            break
+    if not complete or not published:
+        raise ValueError("Current published stable release cannot be established")
+    newest = max(item[0] for item in published)
+    latest = {tag for version, tag in published if version == newest}
+    if latest != {previous_tag}:
+        raise ValueError("Current shipped stable release differs from certified baseline")
+    ref = api.request(f"git/ref/tags/{quote(previous_tag, safe='')}")
+    if not isinstance(ref, dict) or ref.get("ref") != f"refs/tags/{previous_tag}":
+        raise ValueError("Current shipped tag reference is missing or changed")
+    obj = ref.get("object")
+    seen = set()
+    for _ in range(4):
+        if (not isinstance(obj, dict) or obj.get("type") not in {"commit", "tag"}
+                or not isinstance(obj.get("sha"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", obj["sha"])
+                or obj["sha"] in seen):
+            raise ValueError("Current shipped tag cannot be peeled safely")
+        seen.add(obj["sha"])
+        if obj["type"] == "commit":
+            if obj["sha"] != previous_revision:
+                raise ValueError("Current shipped tag revision differs from certified baseline")
+            return
+        tag_obj = api.request(f"git/tags/{obj['sha']}")
+        obj = tag_obj.get("object") if isinstance(tag_obj, dict) else None
+    raise ValueError("Current shipped tag exceeds the bounded peel depth")
 
 
 def release_asset_name(version):
@@ -227,12 +322,15 @@ def prepare(repository, output, base_version, api, teamcity):
     from package_release import package_release
 
     run = teamcity.promoted(repository, "DiscordKit_PrepareRelease")
+    decision = require_promotion_decision(run, base_version)
+    require_current_shipped_release(api, decision)
     version = release_version(base_version, run["number"])
     revision = run["head_sha"]
     require_commit(repository, revision)
     require_github_default_branch(api, teamcity.branch, revision)
     require_unused_version(api, version)
-    assets = package_release(repository, output, version, revision, run)
+    assets = package_release(repository, output, version, revision, run,
+                             prepare_build_id=teamcity.current_build_id())
     print(f"Prepared v{version} from {revision}; certification: {run['html_url']}")
     return assets
 
@@ -243,11 +341,17 @@ def release_asset_paths(output, version):
     return tuple(output / f"{name}{suffix}" for suffix in (".tar.gz", ".tar.gz.sha256", ".json"))
 
 
-def verify_assets(output, version, revision):
+def verify_assets(output, version, revision, *, preparation_build_id=None, repository=None):
     """Recheck downloaded bytes and metadata before granting them a release tag."""
     archive, checksum, manifest = release_asset_paths(output, version)
-    metadata = json.loads(manifest.read_text())
-    evidence = metadata["ciRun"]
+    if any(path.is_symlink() or not path.is_file() for path in (archive, checksum, manifest)):
+        raise ValueError("Selected Prepare assets are missing or linked")
+    metadata = release_compatibility.parse_json(manifest.read_bytes())
+    if not isinstance(metadata, dict):
+        raise ValueError("Release manifest is malformed")
+    evidence = metadata.get("ciRun")
+    if not isinstance(evidence, dict):
+        raise ValueError("Release manifest is missing CI evidence")
     with archive.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
     schema = 2 if evidence.get("provider") == "teamcity" else 1
@@ -255,21 +359,40 @@ def verify_assets(output, version, revision):
                 "tag": f"v{version}", "revision": revision, "archive": archive.name, "sha256": digest}
     if any(metadata.get(key) != value for key, value in expected.items()):
         raise ValueError("Release manifest does not match the requested version, commit or archive bytes")
+    if schema == 2:
+        if (not isinstance(preparation_build_id, str)
+                or not re.fullmatch(BUILD_NUMBER_PATTERN, preparation_build_id)
+                or metadata.get("prepareBuildId") != preparation_build_id
+                or set(metadata) != set(expected) | {"ciRun", "prepareBuildId"}):
+            raise ValueError("Release manifest does not match the exact Prepare build")
+    elif set(metadata) != set(expected) | {"ciRun"}:
+        raise ValueError("Release manifest contains unexpected fields")
     if checksum.read_text() != f"{digest}  {archive.name}\n":
         raise ValueError("Release archive checksum does not match")
+    if repository is not None:
+        from package_release import archive_git_tree
+        with tempfile.TemporaryDirectory(prefix="discordkit-verify-archive-") as temporary:
+            expected_archive = Path(temporary) / archive.name
+            if archive_git_tree(repository, version, revision, expected_archive) != digest:
+                raise ValueError("Release archive tree differs from the certified commit")
     return (archive, checksum, manifest), evidence
 
 
 def publish(repository, output, base_version, api, teamcity):
     """Create a new exact tag and release, never editing or replacing existing ones."""
     run = teamcity.promoted(repository, "DiscordKit_PublishGitHubRelease")
+    decision = require_promotion_decision(run, base_version)
+    require_current_shipped_release(api, decision)
     version = release_version(base_version, run["number"])
     revision = run["head_sha"]
     require_commit(repository, revision)
     require_github_default_branch(api, teamcity.branch, revision)
     output.mkdir(parents=True, exist_ok=True)
+    selected_prepare = teamcity.preparation_build_id()
     teamcity.download_prepared_assets(release_asset_paths(output, version))
-    assets, evidence = verify_assets(output, version, revision)
+    assets, evidence = verify_assets(output, version, revision,
+                                     preparation_build_id=selected_prepare,
+                                     repository=repository)
     if evidence != run:
         raise ValueError("Recorded TeamCity certification is no longer valid")
     publish_teamcity_release(api, version, revision, assets, evidence)

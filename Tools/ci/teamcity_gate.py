@@ -14,7 +14,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+
+import release_compatibility
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,7 +54,7 @@ def record(repository, job):
 
 
 def certify(repository, expected):
-    """Require every declared successful job from the exact snapshot chain."""
+    """Require exact same-chain jobs, DocC and the verified source API decision."""
     candidate = identity(repository)
     incoming = repository / STATE / "in"
     names, builds = set(), set()
@@ -65,15 +68,35 @@ def certify(repository, expected):
         builds.add(build)
         path = incoming / "receipts" / f"{name}.json"
         expected_receipt = {**candidate, "buildId": build, "job": name}
-        if json.loads(path.read_text()) != expected_receipt:
+        if release_compatibility.read_json(path) != expected_receipt:
             raise ValueError(f"Invalid prerequisite receipt for {name}")
     if {p.name for p in (incoming / "receipts").iterdir()} != {f"{job}.json" for job in names}:
         raise ValueError("Certification prerequisite inventory differs from the build chain")
     with (incoming / "DiscordKitLibrary.doccarchive.tar.gz").open("rb") as archive:
         candidate["documentationArchiveSHA256"] = hashlib.file_digest(archive, "sha256").hexdigest()
     candidate["prerequisites"] = dict(entry.split("=", 1) for entry in expected)
+    prerequisites = candidate["prerequisites"]
+    required = {"MacTestRoot01", "MacBuildPrevious", "MacQualify"}
+    if not required.issubset(prerequisites):
+        raise ValueError("Certification is missing source API producer prerequisites")
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"],
+                                   cwd=repository, text=True).strip()
+    line = release_compatibility.read_json(repository / "Docs/Release/release-line.json")
+    candidate["apiCompatibility"] = release_compatibility.verify_ci_proof(
+        line, incoming / "api-compatibility", incoming / "previous-release",
+        revision=candidate["revision"], tree=tree,
+        lock_sha=hashlib.sha256((repository / "Package.resolved").read_bytes()).hexdigest(),
+        policy_sha=hashlib.sha256(
+            (repository / "Tools/DiscordKitTools/release-policy.json").read_bytes()).hexdigest(),
+        fixture_sources_sha=release_compatibility.fixture_sources_digest(repository),
+        test_build_id=prerequisites["MacTestRoot01"],
+        previous_build_id=prerequisites["MacBuildPrevious"],
+        chain_id=prerequisites["MacQualify"])
+    candidate["schemaVersion"] = 2
     output = repository / STATE / "out"
     output.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(incoming / "api-compatibility", output / "api-compatibility")
+    shutil.copytree(incoming / "previous-release", output / "previous-release")
     with (output / "certification.json").open("x") as stream:
         json.dump(candidate, stream, indent=2, sort_keys=True)
         stream.write("\n")

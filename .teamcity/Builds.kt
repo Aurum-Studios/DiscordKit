@@ -289,7 +289,7 @@ internal fun certification(statusToken: String, watchPullRequests: Boolean): Bui
     val command = "${joinArchive(doccArtifact)}\npython3 Tools/ci/teamcity_gate.py certify $evidence"
     // Preserve the existing label until the GitHub status context is verified.
     return agentBuild("Certification", "Offline certification", command, 10, wsl = true) {
-        artifactRules = "+:$output/certification.json"
+        artifactRules = "+:$output/certification.json\n+:$output/api-compatibility/** => api-compatibility\n+:$output/previous-release/** => previous-release"
         publishArtifacts = PublishMode.SUCCESSFUL
         dependencies {
             passed(VerificationBuilds + VerificationPipelines)
@@ -301,6 +301,10 @@ internal fun certification(statusToken: String, watchPullRequests: Boolean): Bui
                 val docc = if (pipeline == exports) listOf(downloadArchive(doccArtifact, "$documentationJob/")) else emptyList()
                 sameChainArtifact(pipeline, (rules + docc).joinToString("\n"))
             }
+            sameChainArtifact(previousBuild,
+                "+:previous-release/** => $incoming/previous-release")
+            sameChainArtifact(checks.getValue(platforms.first { it.agent == Agent.Mac }).getValue("TestCore"),
+                "+:api-compatibility/** => $incoming/api-compatibility")
         }
         triggers {
             vcs {
