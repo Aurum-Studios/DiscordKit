@@ -136,7 +136,7 @@ package actor OrderedProjectionQueue {
     /// - Returns: Pending plus active count, exact bytes and nonnegative receipt age.
     ///   Age is nil for an empty queue or input without trusted receipt provenance.
     package func snapshot() -> (events: Int, bytes: Int, oldestAge: Duration?) {
-        let age = (active?.event ?? entries.first?.event)?.elapsedSinceReceipt
+        let age = (active?.event ?? entries.first?.event)?.elapsedSinceIngestion
         return (entries.count + (active == nil ? 0 : 1), retainedBytes,
             age.flatMap { $0 >= .zero ? $0 : nil })
     }

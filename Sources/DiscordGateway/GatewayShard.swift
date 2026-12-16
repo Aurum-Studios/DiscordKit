@@ -493,7 +493,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             phase: state.phase, socketGeneration: generation, sequence: sequence,
             hasResumableSession: sessionID != nil && sequence != nil && resumeURL != nil,
             awaitingReadyFor: awaitingReadyFor, bufferedEvents: events.count, bufferedBytes: bufferedBytes,
-            oldestBufferedEventAge: events.first?.event.elapsedSinceReceipt.flatMap { $0 >= .zero ? $0 : nil },
+            oldestBufferedEventAge: events.first?.event.elapsedSinceIngestion.flatMap { $0 >= .zero ? $0 : nil },
             pendingRequests: requests.pending.count, reservedRequestKeys: requests.reservedRequestKeys,
             submittedRequestKeys: requests.submittedRequestKeys, retiredRequestKeys: requests.retiredRequestKeys,
             poisonedRequestScopes: requests.poisonedRequestScopes, applicationWrites: applicationWrites,
@@ -1519,13 +1519,14 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             throw GatewayFailure.eventCapacityExceeded
         }
         let clock = self.clock
+        let ingestionAge: @Sendable () -> Duration = { receivedAt.duration(to: clock.now) }
         let receiptAge: (@Sendable () -> Duration)?
         if envelope.opcode == 0, envelope.name == "INTERACTION_CREATE" {
-            receiptAge = { receivedAt.duration(to: clock.now) }
+            receiptAge = ingestionAge
         } else { receiptAge = nil }
         let readiness: Bool? = envelope.opcode == 0 && envelope.name == "INTERACTION_CREATE" ? readyAtReceipt : nil
         let event = GatewayEvent(shard: identity, envelope: envelope, socketGeneration: generation,
-                                 receiptAge: receiptAge, readyAtReceipt: readiness)
+                                 receiptAge: receiptAge, ingestionAge: ingestionAge, readyAtReceipt: readiness)
         events.append(QueuedEvent(event: event,
             interval: intervals?.begin(.gatewayFrame, stage: .ingestionQueue, parent: parent)))
         bufferedBytes += envelope.byteCount

@@ -1159,6 +1159,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         let shared = await handlerAuthority?.snapshot()
         let client = await sampleClient?()
         let scheduling = await services.schedulingSnapshots()
+        let pools = await services.poolSnapshots()
         var result = BotProgressSnapshot(observedAt: observedAt, sampleSequence: sampleSequence,
             eventSequence: state.eventSequence, interactionReceipts: state.interactionReceipts,
             privateOffers: state.privateOffers, lastSuccessfulTransition: state.lastSuccessfulTransition,
@@ -1174,6 +1175,9 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         result.oldestActiveAge = state.oldestActiveAge
         result.activeEffects = state.activeEffects
         result.effects = state.effects
+        result.ordinaryPool = pools.ordinary
+        result.initialPool = pools.initial
+        result.continuationPool = pools.continuation
         result.internalObservationLoss = state.internalObservationLoss
         result.diagnosticLoss = intervals?.droppedObservations
         result.admission = BotAdmissionProgress(attempted: state.interactionReceipts,

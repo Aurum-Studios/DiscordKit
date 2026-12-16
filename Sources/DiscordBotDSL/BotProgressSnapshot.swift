@@ -196,6 +196,26 @@ public struct BotAdmissionProgress: Sendable {
     }
 }
 
+/// Actual bounded HTTP transport pool occupancy supplied by its owning adapter.
+/// A rate reservation is not a physical connection, and nil means no pool owner was sampled.
+public struct BotHTTPPoolSnapshot: Sendable, Equatable {
+    /// Current connecting, sending or caller-held response-body slots.
+    public let activeConnections: Int
+    /// Reusable established idle connections retained by the owner.
+    public let idleConnections: Int
+
+    /// Validates a transport owner's nonnegative current connection counts.
+    /// - Parameters:
+    ///   - activeConnections: Connecting or actively retained slots.
+    ///   - idleConnections: Reusable idle slots.
+    /// - Returns: Nil for malformed negative source counts; no false zero is emitted.
+    public init?(activeConnections: Int, idleConnections: Int) {
+        guard activeConnections >= 0, idleConnections >= 0 else { return nil }
+        self.activeConnections = activeConnections
+        self.idleConnections = idleConnections
+    }
+}
+
 /// Bounded aggregate observation of one local bot run. Counts saturate instead of wrapping.
 /// Observation time is monotonic and local to the adapter; the embedded client, shard, queue,
 /// handler and HTTP values are sequential actor reads and may describe different instants.
@@ -240,6 +260,10 @@ public struct BotProgressSnapshot: Sendable {
     public let initialScheduling: SchedulingSnapshot?
     /// Separate original-edit/follow-up authority, nil unless its owner supplies an aggregate read.
     public let continuationScheduling: SchedulingSnapshot?
+    /// Actual transport pool counts from optional independent owner samplers.
+    public internal(set) var ordinaryPool: BotHTTPPoolSnapshot? = nil
+    public internal(set) var initialPool: BotHTTPPoolSnapshot? = nil
+    public internal(set) var continuationPool: BotHTTPPoolSnapshot? = nil
     /// Number of content-free observations dropped by a configured bounded sink;
     /// nil when its owner did not provide loss accounting.
     public internal(set) var diagnosticLoss: UInt64?

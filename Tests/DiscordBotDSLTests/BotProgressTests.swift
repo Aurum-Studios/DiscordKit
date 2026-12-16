@@ -191,7 +191,10 @@ struct BotProgressTests {
             initialClient: { _ in calls.record(); return rest },
             continuationServices: { _ in calls.record(); return ServiceContext(rest: rest) },
             initialScheduling: { await initial.snapshot() },
-            continuationScheduling: { await continuation.snapshot() })
+            continuationScheduling: { await continuation.snapshot() },
+            ordinaryPool: { BotHTTPPoolSnapshot(activeConnections: 0, idleConnections: 1) },
+            initialPool: { BotHTTPPoolSnapshot(activeConnections: 2, idleConnections: 0) },
+            continuationPool: { BotHTTPPoolSnapshot(activeConnections: 3, idleConnections: 4) })
         let commands = try CommandCompilation.compile(ExistingCommandFamily(id: "t28-authorities"))
         let adapter = try GatewayInteractionAdapter(applicationID: .init(rawValue: 9), commands: commands,
             services: services, clock: clock, admission: InteractionAcknowledgementAdmission())
@@ -207,6 +210,10 @@ struct BotProgressTests {
         #expect(sample.continuationScheduling?.activeCount == 2)
         #expect(sample.initialScheduling?.maximumPartitionOccupancy != nil)
         #expect(sample.continuationScheduling?.maximumPartitionOccupancy != nil)
+        #expect(sample.ordinaryPool == BotHTTPPoolSnapshot(activeConnections: 0, idleConnections: 1))
+        #expect(sample.initialPool == BotHTTPPoolSnapshot(activeConnections: 2, idleConnections: 0))
+        #expect(sample.continuationPool == BotHTTPPoolSnapshot(activeConnections: 3, idleConnections: 4))
+        #expect(BotHTTPPoolSnapshot(activeConnections: -1, idleConnections: 0) == nil)
         let sends = await transport.executionCount
         #expect(calls.count == 0 && sends == 0)
         try await initial.release(initialGrant, outcome: .notSent)

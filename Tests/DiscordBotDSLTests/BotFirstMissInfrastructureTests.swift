@@ -434,7 +434,8 @@ struct BotFirstMissInfrastructureTests {
             } catch { /* The safe original category and cleanup are checked below. */ }
             let terminal = await runtime.progressSnapshot()
             let missed = await adapter.progressSnapshot()
-            #expect(terminal.phase == .failed && terminal.failingStage == .client)
+            let expectedStage: BotFailureStage = mode == .raw ? .rawQueue : .transfer
+            #expect(terminal.phase == .failed && terminal.failingStage == expectedStage)
             #expect(terminal.originalCategory == (mode == .raw
                 ? .gatewayEventCapacityExceeded : .clientOrderedTransferCapacityExceeded))
             #expect(terminal.retainedOwners == 0 && terminal.cleanupOwner == nil)

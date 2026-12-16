@@ -96,6 +96,10 @@ latest close start/join offsets and duration. These are current actor-owned
 observations, not evidence that a remote lease release succeeded. The client
 and interaction snapshots are separate reads; compare their socket generation
 before attributing a stalled command to a shard.
+Raw and split ordered queue ages use the original socket receipt for **every**
+real frame, including future dispatch names. The separate trusted interaction
+receipt proof remains restricted to interaction frames and does not follow a
+publicly constructed event.
 
 The optional transport `WebSocketSessionConnection` exposes peer numeric close codes
 and reconnect closure. Foundation and NIO implement it and preserve peer codes through

@@ -33,6 +33,10 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     /// Optional aggregate reads; observation never invokes per-token client factories.
     private let initialScheduling: (@Sendable () async -> SchedulingSnapshot)?
     private let continuationScheduling: (@Sendable () async -> SchedulingSnapshot)?
+    /// Optional real transport-pool reads; rate grants are never treated as sockets.
+    private let ordinaryPool: (@Sendable () async -> BotHTTPPoolSnapshot?)?
+    private let initialPool: (@Sendable () async -> BotHTTPPoolSnapshot?)?
+    private let continuationPool: (@Sendable () async -> BotHTTPPoolSnapshot?)?
 
     /// Binds explicit bot services and per-interaction HTTP response authorities without invoking factories.
     /// - Parameters:
@@ -47,17 +51,27 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
     ///     credential for interaction path-token endpoints. The adapter retains no token-indexed state.
     ///   - initialScheduling: Optional read of the shared initial-callback authority. Nil reports unavailable.
     ///   - continuationScheduling: Optional independent edit/follow-up authority read. Nil reports unavailable.
+    ///   - ordinaryPool: Optional actual ordinary transport-pool count reader, default unavailable.
+    ///   - initialPool: Optional actual initial-callback transport-pool reader, default unavailable.
+    ///   - continuationPool: Optional actual edit/follow-up transport-pool reader, default unavailable.
+    ///     NIO owners may adapt `connectionCounts()`; Foundation/custom owners must supply their own facts.
     public init(services: ServiceContext<C>, clock: C,
         initialClient: @escaping @Sendable (Interaction) -> RESTClient<C>,
         continuationServices: @escaping @Sendable (Interaction) -> ServiceContext<C>,
         initialScheduling: (@Sendable () async -> SchedulingSnapshot)? = nil,
-        continuationScheduling: (@Sendable () async -> SchedulingSnapshot)? = nil) {
+        continuationScheduling: (@Sendable () async -> SchedulingSnapshot)? = nil,
+        ordinaryPool: (@Sendable () async -> BotHTTPPoolSnapshot?)? = nil,
+        initialPool: (@Sendable () async -> BotHTTPPoolSnapshot?)? = nil,
+        continuationPool: (@Sendable () async -> BotHTTPPoolSnapshot?)? = nil) {
         self.services = services
         self.clock = clock
         self.initialClient = initialClient
         self.continuationServices = continuationServices
         self.initialScheduling = initialScheduling
         self.continuationScheduling = continuationScheduling
+        self.ordinaryPool = ordinaryPool
+        self.initialPool = initialPool
+        self.continuationPool = continuationPool
     }
 
     /// Samples independent HTTP authorities without creating a token client or claiming atomicity.
@@ -67,6 +81,16 @@ public struct BotServiceAdapter<C: Clock>: BotServiceProviding where C.Duration 
         let ordinary = await services.rest.schedulingSnapshot()
         let initial = await initialScheduling?()
         let continuation = await continuationScheduling?()
+        return (ordinary, initial, continuation)
+    }
+
+    /// Reads optional physical connection counts from each distinct transport owner in order.
+    /// - Returns: Independent actual pool samples; nil retains explicit unavailability.
+    package func poolSnapshots() async -> (ordinary: BotHTTPPoolSnapshot?,
+        initial: BotHTTPPoolSnapshot?, continuation: BotHTTPPoolSnapshot?) {
+        let ordinary = await ordinaryPool?()
+        let initial = await initialPool?()
+        let continuation = await continuationPool?()
         return (ordinary, initial, continuation)
     }
 

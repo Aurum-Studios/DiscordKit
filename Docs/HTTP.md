@@ -333,6 +333,10 @@ queues or physical connection pools identical. The initial callback's joined
 submission evidence counts actual possible sends once per adapter handoff,
 including a permitted retry after a complete 429; a returned response head
 does not create another attempt.
+The bot adapter accepts optional ordinary, initial and continuation pool-count
+readers from their actual transport owners. An NIO owner can adapt its
+`connectionCounts()` active/idle values; no rate coordinator count is a socket
+count. Unsupported Foundation or custom adapters leave this sample nil.
 
 Unshared successful exchanges return the decoded value already used to validate
 retention; they invoke the endpoint decoder once. Cache hits invoke the current

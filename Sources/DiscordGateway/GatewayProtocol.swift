@@ -134,6 +134,8 @@ public struct GatewayEvent: Sendable, CustomStringConvertible, CustomReflectable
     public let data: JSONValue
     let byteCount: Int
     private let receiptAge: (@Sendable () -> Duration)?
+    /// Socket-origin queue age for any received frame; it confers no interaction authority.
+    private let ingestionAge: (@Sendable () -> Duration)?
     /// Whether the same socket was ready before this frame's lease validation suspended.
     package let readyAtReceipt: Bool?
     /// Only the client-owned private offer carries ordered execution authority.
@@ -143,6 +145,10 @@ public struct GatewayEvent: Sendable, CustomStringConvertible, CustomReflectable
     /// Other events and publicly manufactured replay events carry nil; this package-only observation grants no
     /// authority outside the client-owned ingestion path. The captured monotonic clock owns no tasks.
     package var elapsedSinceReceipt: Duration? { receiptAge?() }
+
+    /// Age of a real socket frame still awaiting client projection, including future events.
+    /// Synthetic/publicly constructed input has no clock provenance and returns nil.
+    package var elapsedSinceIngestion: Duration? { ingestionAge?() }
 
     /// Accounted UTF-8 envelope bytes retained by bounded ingestion and broadcast queues.
     public var retainedByteCount: Int { byteCount }
@@ -169,6 +175,7 @@ public struct GatewayEvent: Sendable, CustomStringConvertible, CustomReflectable
         self.sequence = sequence; self.data = data
         self.socketGeneration = socketGeneration
         receiptAge = nil
+        ingestionAge = nil
         readyAtReceipt = nil
         projectionAdmission = nil
         byteCount = try JSONValue.object(["op": gatewayNumber(opcode), "t": name.map(JSONValue.string) ?? .null,
@@ -182,14 +189,17 @@ public struct GatewayEvent: Sendable, CustomStringConvertible, CustomReflectable
     ///   - socketGeneration: Local socket fence for cache/replay provenance, default zero.
     ///   - receiptAge: Optional monotonic elapsed-time reader captured at socket receipt, default nil
     ///     for internal correlation snapshots that cannot reach the trusted client interaction bridge.
+    ///   - ingestionAge: Optional monotonic age of any real received frame for bounded queue sampling.
     ///   - readyAtReceipt: Whether the source socket was ready before its receipt-time lease check;
     ///     nil carries no trusted readiness fact for correlation or public construction.
     init(shard: ShardIdentity, envelope: GatewayEnvelope, socketGeneration: UInt64 = 0,
-         receiptAge: (@Sendable () -> Duration)? = nil, readyAtReceipt: Bool? = nil) {
+         receiptAge: (@Sendable () -> Duration)? = nil, ingestionAge: (@Sendable () -> Duration)? = nil,
+         readyAtReceipt: Bool? = nil) {
         self.shard = shard; opcode = envelope.opcode; name = envelope.name
         sequence = envelope.sequence; data = envelope.data; byteCount = envelope.byteCount
         self.socketGeneration = socketGeneration
         self.receiptAge = receiptAge
+        self.ingestionAge = ingestionAge
         self.readyAtReceipt = readyAtReceipt
         projectionAdmission = nil
     }

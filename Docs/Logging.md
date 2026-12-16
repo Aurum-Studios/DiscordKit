@@ -361,6 +361,10 @@ joined transport's exact submission evidence; a nil retry count for an edit
 or follow-up means the current continuation service did not expose one.
 `activeEffects > 0` with nil `oldestActiveAge` means the fixed age ledger filled,
 not that work is idle. The separate internal loss counter reports that condition.
+Optional `ordinaryPool`, `initialPool` and `continuationPool` fields read actual
+transport owners; nil means no pool sampler was supplied. Their active slots
+include an owner-held response body where the transport reports it, and are
+never inferred from rate grants or queued REST work.
 The `.admission` success stage is emitted only after the dispatcher claims its
 local and shared normal permits; `.routeStarted` follows only after the exact
 router admits its handler. Deadline-mode refusals retain the first closed
