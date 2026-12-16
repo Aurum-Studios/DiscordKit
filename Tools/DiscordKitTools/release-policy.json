@@ -1351,6 +1351,13 @@
     "releaseVersion": "2.0.0",
     "runID": "20261214T004410Z",
     "approvedBase": "ba8fbca7a5ce75215bca20a478b6f4aba99275de",
+    "requiredCandidateGateJobs": {
+      "root-default-build": "build",
+      "root-default-test": "test",
+      "root-native-build": "build",
+      "root-native-list": "list",
+      "root-native-test": "test"
+    },
     "requiredFindingIDs": [
       "AC-Q01",
       "AC-Q02",

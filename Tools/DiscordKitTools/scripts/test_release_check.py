@@ -10,6 +10,7 @@ import datetime as dt
 import hashlib
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -632,12 +633,22 @@ class CandidateAuditChecks(unittest.TestCase):
                 "approvedBase": self.base_commit,
                 "requiredFindingIDs": ["AC-R01", "P4-D1"],
                 "requiredTestIDs": [self.test_id],
+                "requiredCandidateGateJobs": {
+                    "root-default-build": "build",
+                    "root-default-test": "test",
+                    "root-native-build": "build",
+                    "root-native-list": "list",
+                    "root-native-test": "test"},
                 "findingTestBindings": {"AC-R01": [self.test_id]},
                 "nonTestReceiptTypes": {"P4-D1": "selector-provenance"},
                 "allowedUnverifiedFindingIDs": [],
                 "allowedTestExclusions": []}}
         self.policy_path = self.root / "Tools" / "DiscordKitTools" / "release-policy.json"
         self.write_json(self.policy_path, self.policy)
+        result_source = Path(__file__).resolve().parents[3] / "Tools" / "ci" / "test_results.py"
+        result_target = self.root / "Tools" / "ci" / "test_results.py"
+        result_target.parent.mkdir(parents=True)
+        shutil.copyfile(result_source, result_target)
         self.git("add", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "commit", "-qm", "tested product")
@@ -696,6 +707,95 @@ class CandidateAuditChecks(unittest.TestCase):
         self.receipts["api-decision"] = {
             "path": api_receipt.name, "bytes": api_receipt.stat().st_size,
             "sha256": self.digest(api_receipt)}
+        self.native_leaf = "FixtureTests.Suite/testSuccess()"
+        native_events = self.artifacts / "root-native-events.jsonl"
+        raw_leaf = self.native_leaf + "/FooTests.swift:1:1"
+        events = [
+            {"version": "6.4.0", "kind": "test",
+             "payload": {"id": "FixtureTests.Suite", "kind": "suite"}},
+            {"version": "6.4.0", "kind": "test",
+             "payload": {"id": raw_leaf, "kind": "function",
+                         "isParameterized": False}},
+            *({"version": "6.4.0", "kind": "event", "payload": payload}
+              for payload in ({"kind": "runStarted"},
+                              {"kind": "testStarted", "testID": "FixtureTests.Suite"},
+                              {"kind": "testStarted", "testID": raw_leaf},
+                              {"kind": "testEnded", "testID": raw_leaf},
+                              {"kind": "testEnded", "testID": "FixtureTests.Suite"},
+                              {"kind": "runEnded"})),
+        ]
+        native_events.write_text("".join(json.dumps(item) + "\n" for item in events))
+        native_result = audit.candidate_audit.structured_results(self.root).reconcile(
+            [self.native_leaf], native_events, exclusions={})
+        native_result_path = self.artifacts / "root-native-result.json"
+        self.write_json(native_result_path, native_result)
+        self.native_events_item = {"path": native_events.name,
+            "bytes": native_events.stat().st_size,
+            "sha256": self.digest(native_events)}
+        self.native_result_item = {"path": native_result_path.name,
+            "bytes": native_result_path.stat().st_size,
+            "sha256": self.digest(native_result_path)}
+        self.gate_jobs = []
+        native_scratch = str((self.artifacts / "scratch" / "native-root").resolve())
+        for identifier, kind in audit.candidate_audit.REQUIRED_CANDIDATE_GATES:
+            raw = self.artifacts / (identifier + ".raw.log")
+            lines = ["testedCommit=" + self.product_commit,
+                     "jobID=" + identifier, "result=passed"]
+            if kind == "build":
+                lines += ["Build complete!"]
+            elif kind == "list":
+                lines += [self.native_leaf]
+            elif kind == "test":
+                lines += ["◇ Test testSuccess() started.",
+                          "✔ Test testSuccess() passed after 0.001 seconds.",
+                          "✔ Test run with 1 test in 1 suite passed."]
+            raw.write_text("\n".join(lines) + "\n")
+            argv = shlex.split(audit.candidate_audit.GATE_COMMANDS[identifier])
+            if identifier.startswith("root-native-"):
+                argv += ["--scratch-path", native_scratch]
+                if identifier == "root-native-test":
+                    argv += ["--event-stream-version", "6.4",
+                             "--event-stream-output-path",
+                             str(native_events.resolve())]
+            record = {"schemaVersion": 1, "jobID": identifier,
+                      "kind": kind, "testedCommit": self.product_commit,
+                      "status": "passed", "exitCode": 0,
+                      "argv": argv, "command": shlex.join(argv),
+                      "rawLog": {"path": raw.name, "bytes": raw.stat().st_size,
+                                 "sha256": self.digest(raw)}}
+            if kind == "list":
+                record["discoveredTestIDs"] = [self.test_id]
+                record["executedTestIDs"] = []
+                record["expectedLeaves"] = [self.native_leaf]
+                record["methodBindings"] = {self.test_id: [self.native_leaf]}
+            elif identifier == "root-native-test":
+                record["discoveredTestIDs"] = [self.test_id]
+                record["expectedLeaves"] = [self.native_leaf]
+                record["eventStream"] = self.native_events_item
+                record["eventStreamPath"] = str(native_events.resolve())
+                record["structuredResult"] = self.native_result_item
+            elif kind == "test":
+                record["runner"] = "swift-testing"
+                record["discoveredTestIDs"] = [self.test_id]
+                record["passedTestIDs"] = [self.test_id]
+                record["excludedTestIDs"] = []
+                record["leaves"] = [{"leafID": self.test_id + "#" + identifier,
+                                     "methodID": self.test_id,
+                                     "displayName": "testSuccess()",
+                                     "status": "passed"}]
+            if identifier.startswith("root-native-"):
+                record["scratchPath"] = native_scratch
+            receipt_path = self.artifacts / (identifier + ".json")
+            self.write_json(receipt_path, record)
+            receipt_id = "gate-" + identifier
+            self.receipts[receipt_id] = {"path": receipt_path.name,
+                "bytes": receipt_path.stat().st_size,
+                "sha256": self.digest(receipt_path)}
+            self.gate_jobs.append({"id": identifier, "kind": kind,
+                                   "testIDs": [self.test_id] if kind != "build" else [],
+                                   **({"scratchPath": native_scratch}
+                                      if identifier.startswith("root-native-") else {}),
+                                   "receiptID": receipt_id})
         for name, value in (
             ("APPROVED_BASE", self.base_commit),
             ("FINDING_COUNT", 2), ("TEST_COUNT", 1), ("CHECK_COUNT", 2),
@@ -716,6 +816,7 @@ class CandidateAuditChecks(unittest.TestCase):
         self.inventory = {"schemaVersion": 1, "testedProductCommit": self.product_commit,
             "discoveredTestIDs": [self.test_id], "passedTestIDs": [self.test_id],
             "excludedTestIDs": [], "receiptIDs": ["positive"],
+            "candidateGateJobs": self.gate_jobs,
             "jobs": [{"id": "swift-root", "status": "passed",
                       "testIDs": [self.test_id], "receiptID": "positive"}]}
         self.inventory_path = self.root / "Docs" / "Release" / "test-inventory.json"
@@ -729,6 +830,9 @@ class CandidateAuditChecks(unittest.TestCase):
                  "negativeControl": {"disposition": "observed_rejected_behavior",
                                      "receiptIDs": ["negative"],
                                      "witnessID": self.test_id,
+                                     "findingID": "AC-R01",
+                                     "mutationID": "AC-R01:withhold-negative-control",
+                                     "expectedRejection": "candidateNegativeControl",
                                      "testedCommit": self.product_commit,
                                      "observedOutcome": "rejected"},
                  "correctiveDisposition": "committed", "correctiveCommits": [self.product_commit],
@@ -741,6 +845,9 @@ class CandidateAuditChecks(unittest.TestCase):
                  "negativeControl": {"disposition": "observed_rejected_behavior",
                                      "receiptIDs": ["selector-negative"],
                                      "witnessID": "selector-provenance",
+                                     "findingID": "P4-D1",
+                                     "mutationID": "P4-D1:withhold-negative-control",
+                                     "expectedRejection": "candidateNegativeControl",
                                      "testedCommit": self.product_commit,
                                      "observedOutcome": "rejected"},
                  "correctiveDisposition": "committed", "correctiveCommits": [self.product_commit],
@@ -748,15 +855,42 @@ class CandidateAuditChecks(unittest.TestCase):
                  "exclusions": {"disposition": "explicit_none", "claims": []}}]}
         self.ledger_path = self.root / "Docs" / "Tasks" / "LOCAL-2" / "coverage.json"
         self.write_json(self.ledger_path, self.ledger)
+        matrix = {"schemaVersion": 1, "runID": "20261214T004410Z",
+                  "testedCommit": self.product_commit,
+                  "results": [{"findingID": identifier,
+                               "mutationID": identifier + ":withhold-negative-control",
+                               "expectedRejection": "candidateNegativeControl",
+                               "observedRejection": "candidateNegativeControl"}
+                              for identifier in ("AC-R01", "P4-D1")]}
+        matrix_raw = self.artifacts / "aggregate-mutations.raw.json"
+        self.write_json(matrix_raw, matrix)
+        self.matrix_raw = {"path": matrix_raw.name,
+                           "bytes": matrix_raw.stat().st_size,
+                           "sha256": self.digest(matrix_raw)}
+        matrix_command = audit.candidate_audit.NEGATIVE_MATRIX_COMMAND
+        matrix_receipt = self.artifacts / "aggregate-negative-matrix.json"
+        self.write_json(matrix_receipt, {"schemaVersion": 1,
+            "testedCommit": self.product_commit,
+            "runID": "20261214T004410Z", "status": "passed",
+            "exitCode": 0, "command": matrix_command,
+            "rawLog": self.matrix_raw})
+        self.receipts["aggregate-negative-matrix"] = {
+            "path": matrix_receipt.name,
+            "bytes": matrix_receipt.stat().st_size,
+            "sha256": self.digest(matrix_receipt)}
         for name, control in (("negative", self.ledger["findings"][0]["negativeControl"]),
                               ("selector-negative",
                                self.ledger["findings"][1]["negativeControl"])):
             path = self.artifacts / (name + ".log")
             self.write_json(path, {"schemaVersion": 1,
+                "findingID": control["findingID"],
+                "mutationID": control["mutationID"],
+                "expectedRejection": "candidateNegativeControl",
+                "observedRejection": "candidateNegativeControl",
                 "witnessID": control["witnessID"],
                 "testedCommit": self.product_commit,
-                "observedOutcome": "rejected", "command": "fixture negative control",
-                "exitCode": 1})
+                "observedOutcome": "rejected", "command": matrix_command,
+                "exitCode": 0, "rawLog": self.matrix_raw})
             self.receipts[name] = {"path": path.name, "bytes": path.stat().st_size,
                                    "sha256": self.digest(path)}
         self.report_path = self.root / "Docs" / "Release" / "release-2.0.0-report.json"
@@ -786,6 +920,7 @@ class CandidateAuditChecks(unittest.TestCase):
                                 "candidateCommit": self.product_commit,
                                 "baselineTag": "v1.1.69", "requiredIncrement": "major",
                                 "receiptID": "api-decision"},
+                "aggregateMutationReceiptID": "aggregate-negative-matrix",
                 "sealKind": "external"}}
         self.write_json(self.report_path, self.report)
         for relative in ("README.md", "Tools/DiscordKitTools/README.md",
@@ -863,7 +998,11 @@ class CandidateAuditChecks(unittest.TestCase):
         self.assertEqual(self.validate()["candidateAudit"]["findings"], 2)
         structure = audit.candidate_audit.validate_structure(
             self.root, self.report, self.policy)
-        changed_line = json.loads(self.line.read_text())
+        self.assertEqual([item["findingID"] for item in
+                          structure["negativeMatrix"]["results"]],
+                         ["AC-R01", "P4-D1"])
+        original_line = json.loads(self.line.read_text())
+        changed_line = copy.deepcopy(original_line)
         changed_line["migration"]["tamperedAfterTesting"] = True
         self.write_json(self.line, changed_line)
         self.git("add", "Docs/Release/release-line.json")
@@ -874,6 +1013,21 @@ class CandidateAuditChecks(unittest.TestCase):
         altered["candidateTree"] = self.git("rev-parse", "HEAD^{tree}")
         altered["documentationDiff"]["Docs/Release/release-line.json"] = (
             self.digest(self.line))
+        with self.assertRaisesRegex(ValueError, "candidateSealDocumentation"):
+            audit.candidate_audit.validate_local_git_seal(
+                self.root, altered, structure)
+        self.write_json(self.line, original_line)
+        parity = self.root / "Docs" / "Release" / "parity-snapshot.json"
+        self.write_json(parity, {"unreviewed": True})
+        self.git("add", "Docs/Release/release-line.json",
+                 "Docs/Release/parity-snapshot.json")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "unqualified parity snapshot change")
+        altered["candidateCommit"] = self.git("rev-parse", "HEAD")
+        altered["candidateTree"] = self.git("rev-parse", "HEAD^{tree}")
+        altered["documentationDiff"].pop("Docs/Release/release-line.json")
+        altered["documentationDiff"]["Docs/Release/parity-snapshot.json"] = (
+            self.digest(parity))
         with self.assertRaisesRegex(ValueError, "candidateSealDocumentation"):
             audit.candidate_audit.validate_local_git_seal(
                 self.root, altered, structure)
@@ -1039,6 +1193,7 @@ class CandidateAuditChecks(unittest.TestCase):
             audit.candidate_audit.validate_local_git_seal(
                 self.root, wrong_base, structure)
         observation = self.artifacts / "negative.log"
+        original_observation = observation.read_text()
         observation.write_text("Unstructured claimed rejection\n")
         altered = copy.deepcopy(self.seal)
         altered["receiptIndex"]["negative"] = {
@@ -1046,6 +1201,22 @@ class CandidateAuditChecks(unittest.TestCase):
             "sha256": self.digest(observation)}
         with self.assertRaisesRegex(ValueError, "candidateNegativeControl"):
             self.validate(seal=altered)
+        observation.write_text(original_observation)
+        aggregate_raw = self.artifacts / "aggregate-mutations.raw.json"
+        aggregate_raw.write_text('{"filler":"claimed aggregate pass"}\n')
+        aggregate_receipt = self.artifacts / "aggregate-negative-matrix.json"
+        aggregate = json.loads(aggregate_receipt.read_text())
+        aggregate["rawLog"] = {"path": aggregate_raw.name,
+                               "bytes": aggregate_raw.stat().st_size,
+                               "sha256": self.digest(aggregate_raw)}
+        self.write_json(aggregate_receipt, aggregate)
+        filler = copy.deepcopy(self.seal)
+        filler["receiptIndex"]["aggregate-negative-matrix"] = {
+            "path": aggregate_receipt.name,
+            "bytes": aggregate_receipt.stat().st_size,
+            "sha256": self.digest(aggregate_receipt)}
+        with self.assertRaisesRegex(ValueError, "candidateNegativeMatrix"):
+            self.validate(seal=filler)
         source = self.root / "Sources" / "DiscordFoo" / "Foo.swift"
         source.write_text("public struct Foo {}\n")
         self.git("add", "Sources/DiscordFoo/Foo.swift")
@@ -1073,6 +1244,56 @@ class CandidateAuditChecks(unittest.TestCase):
         stale_policy["policySHA256"] = "f" * 64
         with self.assertRaisesRegex(ValueError, "candidateSealPolicy"):
             self.validate(seal=stale_policy)
+        missing_native = copy.deepcopy(self.report)
+        inventory = copy.deepcopy(self.inventory)
+        inventory["candidateGateJobs"] = [gate for gate in
+            inventory["candidateGateJobs"] if gate["id"] != "root-native-list"]
+        self.write_json(self.inventory_path, inventory)
+        missing_native["candidateAudit"]["testInventory"]["sha256"] = (
+            self.digest(self.inventory_path))
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            self.validate(report=missing_native)
+        self.write_json(self.inventory_path, self.inventory)
+        wrong_scratch = copy.deepcopy(self.report)
+        inventory = copy.deepcopy(self.inventory)
+        for gate in inventory["candidateGateJobs"]:
+            if gate["id"] == "root-native-list":
+                gate["scratchPath"] = "/private/tmp/other/scratch/native-root"
+        self.write_json(self.inventory_path, inventory)
+        wrong_scratch["candidateAudit"]["testInventory"]["sha256"] = (
+            self.digest(self.inventory_path))
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            self.validate(report=wrong_scratch)
+        self.write_json(self.inventory_path, self.inventory)
+        event_path = self.artifacts / "root-native-events.jsonl"
+        original_events = event_path.read_text()
+        event_path.write_text('{"version":"6.4.0","kind":"event",'
+                              '"payload":{"kind":"runStarted"}}\n')
+        native_test_path = self.artifacts / "root-native-test.json"
+        original_native_test = json.loads(native_test_path.read_text())
+        broken_native_test = copy.deepcopy(original_native_test)
+        broken_native_test["eventStream"] = {
+            "path": event_path.name, "bytes": event_path.stat().st_size,
+            "sha256": self.digest(event_path)}
+        self.write_json(native_test_path, broken_native_test)
+        stale_stream = copy.deepcopy(self.seal)
+        stale_stream["receiptIndex"]["gate-root-native-test"] = {
+            "path": native_test_path.name, "bytes": native_test_path.stat().st_size,
+            "sha256": self.digest(native_test_path)}
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            self.validate(seal=stale_stream)
+        event_path.write_text(original_events)
+        self.write_json(native_test_path, original_native_test)
+        native_path = self.artifacts / "root-native-list.json"
+        native = json.loads(native_path.read_text())
+        native["testedCommit"] = "f" * 40
+        self.write_json(native_path, native)
+        stale_native = copy.deepcopy(self.seal)
+        stale_native["receiptIndex"]["gate-root-native-list"] = {
+            "path": native_path.name, "bytes": native_path.stat().st_size,
+            "sha256": self.digest(native_path)}
+        with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+            self.validate(seal=stale_native)
         ignored = self.root / ".build" / "coverage.json"
         ignored.parent.mkdir()
         ignored.write_text(self.ledger_path.read_text())
@@ -1148,9 +1369,10 @@ class CandidateAuditChecks(unittest.TestCase):
         missing_readback = copy.deepcopy(provider)
         missing_readback.pop("providerReadBack")
         with self.assertRaisesRegex(ValueError, "candidateSealProvider"):
-            audit.validate_report(portable, self.report, self.policy,
-                                  seal=missing_readback,
-                                  evidence_root=self.artifacts)
+            audit.candidate_audit.validate_provider_seal(
+                portable, missing_readback, self.artifacts,
+                audit.candidate_audit.validate_structure(
+                    portable, self.report, self.policy))
         structure = audit.candidate_audit.validate_structure(
             portable, self.report, self.policy)
         audit.candidate_audit.validate_provider_seal(
@@ -1160,7 +1382,7 @@ class CandidateAuditChecks(unittest.TestCase):
                                   seal=provider, evidence_root=self.artifacts)
         wrong_base = copy.deepcopy(provider)
         wrong_base["approvedBase"] = "f" * 40
-        with self.assertRaisesRegex(ValueError, "candidateSealIdentity"):
+        with self.assertRaisesRegex(ValueError, "candidatePortableNotQualified"):
             audit.validate_report(portable, self.report, self.policy,
                                   seal=wrong_base, evidence_root=self.artifacts)
         foreign_correction = copy.deepcopy(structure)
@@ -1189,6 +1411,32 @@ class CandidateAuditChecks(unittest.TestCase):
             "bytes": manifest_path.stat().st_size,
             "sha256": self.digest(manifest_path)}
         with self.assertRaisesRegex(ValueError, "candidateSealProvider"):
+            audit.candidate_audit.validate_provider_seal(
+                portable, provider, self.artifacts, structure)
+        (portable / "README.md").unlink()
+        partial_names = sorted(path.relative_to(portable).as_posix() for path in
+                               portable.rglob("*") if path.is_file() and
+                               ".build" not in path.parts)
+        with tarfile.open(archive, "w:gz") as source:
+            for name in partial_names:
+                source.add(portable / name, arcname="DiscordKit-2.0.0/" + name)
+        manifest["archiveSHA256"] = self.digest(archive)
+        manifest["files"] = {name: self.digest(portable / name)
+                             for name in partial_names}
+        self.write_json(manifest_path, manifest)
+        readback["sourceArchiveSHA256"] = self.digest(archive)
+        self.write_json(readback_path, readback)
+        provider["sourceArchive"] = {"path": archive.name,
+            "bytes": archive.stat().st_size, "sha256": self.digest(archive)}
+        provider["archiveManifest"] = {"path": manifest_path.name,
+            "bytes": manifest_path.stat().st_size,
+            "sha256": self.digest(manifest_path)}
+        provider["providerReadBack"] = {"path": readback_path.name,
+            "bytes": readback_path.stat().st_size,
+            "sha256": self.digest(readback_path)}
+        audit.candidate_audit.validate_provider_seal(
+            portable, provider, self.artifacts, structure)
+        with self.assertRaisesRegex(ValueError, "candidatePortableNotQualified"):
             audit.validate_report(portable, self.report, self.policy,
                                   seal=provider, evidence_root=self.artifacts)
 

@@ -748,7 +748,8 @@ def validate_maintenance(repository, record, as_of, policy=None):
 def main():
     """Run one local nonwriting audit; invalid JSON/evidence or failed checks exit nonzero."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["graph", "report", "maintenance"])
+    parser.add_argument("command", choices=["graph", "report", "maintenance",
+                                            "negative-matrix"])
     parser.add_argument("--repository", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--policy", default="Tools/DiscordKitTools/release-policy.json")
     parser.add_argument("--report", default="Docs/Release/publication-report.json")
@@ -777,6 +778,12 @@ def main():
                     repository, relative, dump_manifest(repository / relative), policy,
                     read_json(local_file(repository, relative + "/Package.resolved")))
                     for relative in sorted(policy["authoringPackages"])}
+        elif args.command == "negative-matrix":
+            report = read_json(local_file(repository, args.report))
+            require(report.get("schemaVersion") == 2,
+                    "Negative matrix requires a schema-2 report")
+            result = candidate_audit.validate_structure(
+                repository, report, policy)["negativeMatrix"]
         elif args.command == "report":
             report = read_json(local_file(repository, args.report))
             seal_path = args.seal

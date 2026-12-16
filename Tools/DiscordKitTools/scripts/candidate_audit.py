@@ -12,10 +12,13 @@ Neither an external seal nor a local pass is independent provider attestation.
 """
 
 import ast
+import copy
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import tarfile
 import zipfile
@@ -43,6 +46,24 @@ REQUIRED_LOCAL_PASSES = frozenset({
     "api-baseline", "examples", "browser", "social-catalog", "local-load",
     "semantic-documentation", "upstream-collection",
 })
+REQUIRED_CANDIDATE_GATES = (
+    ("root-default-build", "build"),
+    ("root-default-test", "test"),
+    ("root-native-build", "build"),
+    ("root-native-list", "list"),
+    ("root-native-test", "test"),
+)
+GATE_COMMANDS = {
+    "root-default-build": "swift build --force-resolved-versions --jobs 2",
+    "root-default-test": "swift test --force-resolved-versions --jobs 2 --no-parallel",
+    "root-native-build": "swift build --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --build-tests",
+    "root-native-list": "swift test list --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build",
+    "root-native-test": "swift test --force-resolved-versions --build-system native --disable-experimental-prebuilts --jobs 2 --skip-build --no-parallel",
+}
+NEGATIVE_MATRIX_COMMAND = (
+    "python3 Tools/DiscordKitTools/scripts/release_check.py negative-matrix "
+    "--repository . --report Docs/Release/release-2.0.0-report.json"
+)
 
 
 def require(condition, reason):
@@ -144,6 +165,10 @@ def policy_block(policy):
     skipped = unique_strings(block.get("allowedTestExclusions", []), "candidatePolicy")
     require(allowed == ALLOWED_UNVERIFIED and not skipped,
             "candidatePolicyPinned")
+    gates = block.get("requiredCandidateGateJobs")
+    require(isinstance(gates, dict) and
+            tuple(sorted(gates.items())) == REQUIRED_CANDIDATE_GATES,
+            "candidatePolicyPinned")
     return block
 
 
@@ -241,6 +266,62 @@ def declared_test_method(path, method):
     return False
 
 
+def checked_negative_control(row, tested, status):
+    """Validate one finding's observed or explicit unavailable control."""
+    control = row.get("negativeControl")
+    require(isinstance(control, dict), "candidateNegativeControl")
+    if status == "unverified" and control.get("disposition") == "explicit_unavailable":
+        require(isinstance(control.get("reason"), str) and
+                control["reason"].strip() and
+                control.get("receiptIDs") == [], "candidateNegativeControl")
+        return None
+    require(control.get("disposition") in
+            {"observed_rejected_behavior", "observed_characterization"},
+            "candidateNegativeControl")
+    control_ids = receipt_ids(control.get("receiptIDs"),
+                              "candidateNegativeControl")
+    require(len(control_ids) == 1 and
+            isinstance(control.get("witnessID"), str) and
+            control["witnessID"].strip() and
+            control.get("findingID") == row["id"] and
+            control.get("mutationID") == row["id"] + ":withhold-negative-control" and
+            control.get("testedCommit") == tested and
+            control.get("expectedRejection") == "candidateNegativeControl" and
+            control.get("observedOutcome") ==
+                ("rejected" if control["disposition"] ==
+                 "observed_rejected_behavior" else "characterized"),
+            "candidateNegativeControl")
+    return (next(iter(control_ids)), control)
+
+
+def negative_matrix(rows, tested, run_id):
+    """Execute each one-row withheld-control mutation against the same validator."""
+    results = []
+    for original in rows:
+        mutated = copy.deepcopy(original)
+        control = mutated.get("negativeControl")
+        require(isinstance(control, dict), "candidateNegativeMatrix")
+        if control.get("disposition") == "explicit_unavailable":
+            mutated.pop("negativeControl")
+        else:
+            control["receiptIDs"] = []
+        try:
+            checked_negative_control(mutated, tested, mutated["status"])
+        except ValueError as error:
+            require(str(error) == "candidateNegativeControl",
+                    "candidateNegativeMatrix")
+        else:
+            raise ValueError("candidateNegativeMatrix")
+        results.append({"findingID": original["id"],
+                        "mutationID": original["id"] +
+                            ":withhold-negative-control",
+                        "expectedRejection": "candidateNegativeControl",
+                        "observedRejection": "candidateNegativeControl"})
+    return {"schemaVersion": 1, "runID": run_id,
+            "testedCommit": tested,
+            "results": sorted(results, key=lambda item: item["findingID"])}
+
+
 def validate_structure(repository, report, policy):
     """Validate each local finding, observed control and required test before sealing."""
     block = policy_block(policy)
@@ -307,6 +388,9 @@ def validate_structure(repository, report, policy):
     ids = [row.get("id") for row in rows]
     require(len(ids) == len(set(ids)) and
             set(ids) == set(block["requiredFindingIDs"]), "candidateFindings")
+    aggregate_id = receipt_ids([audit.get("aggregateMutationReceiptID")],
+                               "candidateNegativeMatrix")
+    receipts.update(aggregate_id)
 
     inventory = read_json(evidence_file(repository, audit.get("testInventory"),
                                         "candidateTestInventory"))
@@ -345,6 +429,39 @@ def validate_structure(repository, report, policy):
         job_receipts[receipt_id] = job
     require(assigned == passed, "candidateTestInventory")
     receipts.update(receipt_ids(inventory.get("receiptIDs"), "candidateTestInventory"))
+    gate_jobs = inventory.get("candidateGateJobs")
+    require(isinstance(gate_jobs, list) and len(gate_jobs) ==
+            len(REQUIRED_CANDIDATE_GATES) and
+            all(isinstance(gate, dict) for gate in gate_jobs),
+            "candidateNativeGate")
+    gate_by_id, gate_receipts = {}, {}
+    for gate in gate_jobs:
+        identifier = gate.get("id")
+        kind = gate.get("kind")
+        require(identifier not in gate_by_id and
+                block["requiredCandidateGateJobs"].get(identifier) == kind,
+                "candidateNativeGate")
+        gate_by_id[identifier] = gate
+        selected = unique_strings(gate.get("testIDs", []), "candidateNativeGate")
+        require((not selected if kind == "build" else
+                 bool(selected) and selected.issubset(passed)),
+                "candidateNativeGate")
+        receipt = receipt_ids([gate.get("receiptID")], "candidateNativeGate")
+        receipt_id = next(iter(receipt))
+        require(receipt_id not in gate_receipts and
+                receipt_id not in job_receipts, "candidateNativeGate")
+        gate_receipts[receipt_id] = gate
+        receipts.add(receipt_id)
+    require(set(gate_by_id) == set(block["requiredCandidateGateJobs"]) and
+            set(gate_by_id["root-native-list"]["testIDs"]) ==
+                set(gate_by_id["root-native-test"]["testIDs"]),
+            "candidateNativeGate")
+    scratch = {gate_by_id[identifier].get("scratchPath") for identifier in
+               ("root-native-build", "root-native-list", "root-native-test")}
+    require(len(scratch) == 1 and isinstance(next(iter(scratch)), str) and
+            Path(next(iter(scratch))).is_absolute() and
+            next(iter(scratch)).endswith("/scratch/native-root"),
+            "candidateNativeGate")
 
     bound_tests, unverified, corrective_commits, controls = set(), [], set(), {}
     documentation_paths = set()
@@ -380,28 +497,10 @@ def validate_structure(repository, report, policy):
             raise ValueError("candidateVerification")
         receipts.update(receipt_ids(verification.get("receiptIDs"), "candidateVerification"))
 
-        control = row.get("negativeControl")
-        require(isinstance(control, dict), "candidateNegativeControl")
-        if status == "unverified" and control.get("disposition") == "explicit_unavailable":
-            require(isinstance(control.get("reason"), str) and
-                    control["reason"].strip() and
-                    control.get("receiptIDs") == [], "candidateNegativeControl")
-        else:
-            require(control.get("disposition") in
-                    {"observed_rejected_behavior", "observed_characterization"},
-                    "candidateNegativeControl")
-            control_ids = receipt_ids(control.get("receiptIDs"),
-                                      "candidateNegativeControl")
-            require(len(control_ids) == 1 and
-                    isinstance(control.get("witnessID"), str) and
-                    control["witnessID"].strip() and
-                    control.get("testedCommit") == tested and
-                    control.get("observedOutcome") ==
-                        ("rejected" if control["disposition"] ==
-                         "observed_rejected_behavior" else "characterized"),
-                    "candidateNegativeControl")
-            receipts.update(control_ids)
-            control_id = next(iter(control_ids))
+        checked = checked_negative_control(row, tested, status)
+        if checked is not None:
+            control_id, control = checked
+            receipts.add(control_id)
             require(control_id not in controls, "candidateNegativeControl")
             controls[control_id] = control
         disposition = row.get("correctiveDisposition")
@@ -451,7 +550,10 @@ def validate_structure(repository, report, policy):
             "receiptIDs": sorted(receipts),
             "correctiveCommits": sorted(corrective_commits),
             "negativeControls": controls,
+            "aggregateMutationReceiptID": next(iter(aggregate_id)),
+            "negativeMatrix": negative_matrix(rows, tested, block["runID"]),
             "jobReceipts": job_receipts,
+            "gateReceipts": gate_receipts,
             "documentationPaths": sorted(documentation_paths),
             "testedProductCommit": tested, "testedProductTree": tree,
             "ledgerSHA256": audit["coverageLedger"]["sha256"],
@@ -527,7 +629,8 @@ def validate_local_git_seal(repository, seal, structure):
             core[4].startswith("Docs/Release/api-decision") and
             core[4].endswith(".json"), "candidateSealTrackedEvidence")
     for relative in set(core + structure["documentationPaths"] +
-                        ["Tools/DiscordKitTools/release-policy.json"]):
+                        ["Tools/DiscordKitTools/release-policy.json",
+                         "Tools/ci/test_results.py"]):
         tracked_blob(repository, candidate, relative)
     canonical_policy = read_json(tracked_blob(
         repository, candidate, "Tools/DiscordKitTools/release-policy.json"))
@@ -558,11 +661,14 @@ def validate_local_git_seal(repository, seal, structure):
             set(changed) == set(manifest), "candidateSealDocumentation")
     for relative in changed:
         path = Path(relative)
+        reviewed_json = {seal["reportPath"], seal["ledgerPath"],
+                         seal["testInventoryPath"], seal["apiReviewPath"]}
         allowed = (
             relative not in {"Docs/Release/release-line.json",
                              "Docs/Release/maintenance.json"} and
             (relative in {"README.md", "CHANGELOG.md"} or
-             relative.startswith("Docs/") and path.suffix in {".md", ".json"} or
+             relative.startswith("Docs/") and path.suffix == ".md" or
+             relative in reviewed_json and path.suffix == ".json" or
              relative.startswith("Tools/") and path.name == "README.md" or
              relative.startswith("Examples/") and path.suffix == ".md" or
              relative.startswith("Sources/") and ".docc/" in relative and
@@ -776,6 +882,105 @@ def validate_job_receipt(path, job, tested, evidence_root):
     return leaf_ids
 
 
+def structured_results(repository):
+    """Load the repository's pinned Swift event reconciler for native receipts."""
+    source = safe_file(repository, "Tools/ci/test_results.py",
+                       "candidateNativeGate")
+    spec = importlib.util.spec_from_file_location("discordkit_test_results", source)
+    require(spec is not None and spec.loader is not None,
+            "candidateNativeGate")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def validate_gate_receipt(repository, path, gate, tested, evidence_root):
+    """Verify exact default/native argv, producer leaves and structured execution."""
+    record = read_json(path)
+    require(isinstance(record, dict), "candidateNativeGate")
+    identifier = gate["id"]
+    expected_argv = shlex.split(GATE_COMMANDS[identifier])
+    if identifier.startswith("root-native-"):
+        scratch = gate["scratchPath"]
+        require(record.get("scratchPath") == scratch, "candidateNativeGate")
+        expected_argv += ["--scratch-path", scratch]
+        if identifier == "root-native-test":
+            event_path = record.get("eventStreamPath")
+            require(isinstance(event_path, str) and Path(event_path).is_absolute(),
+                    "candidateNativeGate")
+            expected_argv += ["--event-stream-version", "6.4",
+                              "--event-stream-output-path", event_path]
+    else:
+        require(record.get("scratchPath") is None, "candidateNativeGate")
+    require(isinstance(record, dict) and record.get("schemaVersion") == 1 and
+            record.get("jobID") == identifier and
+            record.get("kind") == gate["kind"] and
+            record.get("testedCommit") == tested and
+            record.get("status") == "passed" and
+            record.get("exitCode") == 0 and
+            record.get("argv") == expected_argv and
+            record.get("command") == shlex.join(expected_argv),
+            "candidateNativeGate")
+    raw = external_file(evidence_root, record.get("rawLog"),
+                        "candidateNativeGate")
+    require(raw.stat().st_size <= 16_777_216, "candidateNativeGate")
+    lines = raw.read_text().splitlines()
+    require("testedCommit=" + tested in lines and
+            "jobID=" + identifier in lines and "result=passed" in lines,
+            "candidateNativeGate")
+    if identifier == "root-default-test":
+        return validate_job_receipt(path, {"id": gate["id"],
+                                           "testIDs": gate["testIDs"]},
+                                    tested, evidence_root)
+    if gate["kind"] == "build":
+        require(not record.get("discoveredTestIDs") and
+                not record.get("executedTestIDs") and
+                any("Build complete!" in line for line in lines),
+                "candidateNativeGate")
+        return set()
+    if gate["kind"] == "list":
+        leaves = unique_strings(record.get("expectedLeaves"),
+                                "candidateNativeGate")
+        discovered = [line.strip() for line in lines if re.fullmatch(
+            r"[A-Za-z_][A-Za-z0-9_]*[./]\S.*", line.strip())]
+        bindings = record.get("methodBindings")
+        require(leaves and sorted(discovered) == sorted(leaves) and
+                len(discovered) == len(set(discovered)) and
+                isinstance(bindings, dict) and
+                set(bindings) == set(gate["testIDs"]) and
+                record.get("discoveredTestIDs") == sorted(gate["testIDs"]) and
+                record.get("executedTestIDs") == [],
+                "candidateNativeGate")
+        for method_id, names in bindings.items():
+            selected = unique_strings(names, "candidateNativeGate")
+            method = method_id.split("::", 1)[1]
+            require(selected and selected.issubset(leaves) and
+                    all(name.rsplit("/", 1)[-1].startswith(method + "(")
+                        for name in selected), "candidateNativeGate")
+        return leaves
+    require(gate["kind"] == "test" and
+            record.get("discoveredTestIDs") == sorted(gate["testIDs"]),
+            "candidateNativeGate")
+    events = external_file(evidence_root, record.get("eventStream"),
+                           "candidateNativeGate")
+    require(record.get("eventStreamPath") == str(events.resolve()),
+            "candidateNativeGate")
+    result_path = external_file(evidence_root, record.get("structuredResult"),
+                                "candidateNativeGate")
+    expected = unique_strings(record.get("expectedLeaves"),
+                              "candidateNativeGate")
+    require(expected, "candidateNativeGate")
+    try:
+        reconciled = structured_results(repository).reconcile(
+            sorted(expected), events, exclusions={})
+    except ValueError as error:
+        raise ValueError("candidateNativeGate") from error
+    require(read_json(result_path) == reconciled and
+            reconciled["counts"]["executed"] > 0,
+            "candidateNativeGate")
+    return expected
+
+
 def validate_api_receipt(path, expected, evidence_root):
     """Bind the local same-toolchain T26 decision to a measured comparison log."""
     record = read_json(path)
@@ -794,6 +999,23 @@ def validate_api_receipt(path, expected, evidence_root):
     lines = raw.read_text().splitlines()
     require("testedCommit=" + expected["testedCommit"] in lines and
             "apiComparison=major" in lines, "candidateAPIReceipt")
+
+
+def validate_aggregate_receipt(path, expected, evidence_root):
+    """Read the exact 77-row observed mutation log and compare local replay."""
+    record = read_json(path)
+    require(isinstance(record, dict) and record.get("schemaVersion") == 1 and
+            record.get("testedCommit") == expected["testedCommit"] and
+            record.get("runID") == expected["runID"] and
+            record.get("status") == "passed" and
+            record.get("exitCode") == 0 and
+            record.get("command") == NEGATIVE_MATRIX_COMMAND,
+            "candidateNegativeMatrix")
+    raw_item = record.get("rawLog")
+    raw = external_file(evidence_root, raw_item, "candidateNegativeMatrix")
+    require(raw.stat().st_size <= 4_194_304 and read_json(raw) == expected,
+            "candidateNegativeMatrix")
+    return record
 
 
 def validate_seal(repository, report, structure, seal, evidence_root):
@@ -831,7 +1053,13 @@ def validate_seal(repository, report, structure, seal, evidence_root):
     index = seal.get("receiptIndex")
     require(isinstance(index, dict) and
             set(index) == set(structure["receiptIDs"]), "candidateSealReceipts")
+    aggregate = validate_aggregate_receipt(
+        external_file(evidence_root,
+                      index[structure["aggregateMutationReceiptID"]],
+                      "candidateNegativeMatrix"),
+        structure["negativeMatrix"], evidence_root)
     all_leaves = set()
+    gate_leaves = {}
     for name, entry in index.items():
         require(isinstance(name, str) and
                 re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name),
@@ -848,6 +1076,11 @@ def validate_seal(repository, report, structure, seal, evidence_root):
             require(not all_leaves.intersection(leaves),
                     "candidateTestInventory")
             all_leaves.update(leaves)
+        gate = structure["gateReceipts"].get(name)
+        if gate is not None:
+            gate_leaves[gate["id"]] = validate_gate_receipt(
+                repository, receipt, gate, structure["testedProductCommit"],
+                evidence_root)
         control = structure["negativeControls"].get(name)
         if control is not None:
             try:
@@ -856,18 +1089,24 @@ def validate_seal(repository, report, structure, seal, evidence_root):
                 raise ValueError("candidateNegativeControl") from error
             require(isinstance(observation, dict) and
                     observation.get("schemaVersion") == 1 and
+                    observation.get("findingID") == control["findingID"] and
+                    observation.get("mutationID") == control["mutationID"] and
+                    observation.get("expectedRejection") ==
+                        control["expectedRejection"] and
+                    observation.get("observedRejection") ==
+                        "candidateNegativeControl" and
                     observation.get("witnessID") == control["witnessID"] and
                     observation.get("testedCommit") == control["testedCommit"] and
                     observation.get("observedOutcome") ==
                         control["observedOutcome"] and
-                    isinstance(observation.get("command"), str) and
-                    observation["command"].strip() and
-                    isinstance(observation.get("exitCode"), int) and
-                    not isinstance(observation["exitCode"], bool) and
-                    (observation["exitCode"] != 0 if
-                     control["disposition"] == "observed_rejected_behavior" else
-                     observation["exitCode"] == 0),
+                    observation.get("command") == aggregate["command"] and
+                    observation.get("exitCode") == 0 and
+                    observation.get("rawLog") == aggregate["rawLog"],
                     "candidateNegativeControl")
+    require(gate_leaves.get("root-native-list") and
+            gate_leaves["root-native-list"] ==
+                gate_leaves.get("root-native-test") and
+            gate_leaves.get("root-default-test"), "candidateNativeGate")
     if seal["kind"] == "local_git":
         validate_local_git_seal(repository, seal, structure)
     else:
@@ -882,13 +1121,15 @@ def validate_seal(repository, report, structure, seal, evidence_root):
 
 def validate_candidate(repository, report, policy, seal, evidence_root):
     """Require structure and a separate exact seal for a 2.0.0 local candidate."""
-    structure = validate_structure(repository, report, policy)
     require(seal is not None, "candidateSeal")
+    require(isinstance(seal, dict) and seal.get("kind") == "local_git",
+            "candidatePortableNotQualified")
+    structure = validate_structure(repository, report, policy)
     sealed = validate_seal(repository, report, structure, seal, evidence_root)
-    require(sealed["kind"] == "local_git", "candidatePortableNotQualified")
     return {"findings": structure["findings"],
             "requiredTests": structure["requiredTests"],
             "passedTests": structure["passedTests"],
+            "negativeMutations": len(structure["negativeMatrix"]["results"]),
             "unverifiedFindings": structure["unverifiedFindings"],
             "seal": sealed}
 
