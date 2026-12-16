@@ -7,12 +7,15 @@
 """Run one native phase in the DiscordKit TeamCity build chain."""
 
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 
 import build_documentation_site
@@ -22,6 +25,7 @@ import native_jobs
 import native_receipts
 import package_source
 import platform_probe
+import release_compatibility
 import scheduling_policy
 import suite_groups
 
@@ -37,7 +41,8 @@ GROUPS.update(authoring=(("macros", "macros"), ("extensions", "extensions")),
               benchmarks=tuple((component, component) for component in ("benchmarks", *native_jobs.TIMING_PACKAGES)),
               audit=(("tooling", "audit"),))
 API_COMPONENTS = {
-    "root": ("0.20.0", ("api-baseline.json", *(f"api-baseline-0.{minor}.0.json" for minor in range(15, 20)))),
+    "root": (None, ("api-baseline-1.1.69.json", "api-baseline.json",
+                       *(f"api-baseline-0.{minor}.0.json" for minor in range(15, 20)))),
     "macros": ("0.15.0", ("api-baseline-macros-0.15.0.json",)),
     "extensions": ("0.15.0", ("api-baseline-extensions-0.15.0.json",)),
 }
@@ -45,6 +50,33 @@ API_COMPONENTS = {
 # command for the large graphs. Load builds both debug and optimized products.
 LINUX_COMPILE_COMMAND_SECONDS = 2400
 LINUX_COMPILE_BUDGETS = {"root": 2460, "release": 7200, "load": 2 * LINUX_COMPILE_COMMAND_SECONDS + 60}
+
+
+def api_components(repository):
+    """Take the root shipping version from the reviewed release line."""
+    line = release_compatibility.read_json(repository / "Docs/Release/release-line.json")
+    version = line["candidate"]["stableBase"]
+    release_compatibility.api_baseline.semantic_version(version)
+    return {"root": (version, API_COMPONENTS["root"][1]),
+            **{name: value for name, value in API_COMPONENTS.items() if name != "root"}}
+
+
+def producer_timeout(deadline, limit, now=None):
+    """Bound every shipped-tag compiler stage under one elapsed producer budget."""
+    remaining = deadline - (time.monotonic() if now is None else now)
+    if remaining <= 0:
+        raise TimeoutError("Shipped source API producer exhausted its elapsed budget")
+    return min(limit, remaining)
+
+
+def run_previous_step(evidence, name, command, cwd, deadline, timeout):
+    """Supervise one shipped-tag child and retain its bounded process receipt."""
+    supervised = linux_ci.Command(name, tuple(map(str, command)),
+                                  producer_timeout(deadline, timeout),
+                                  stage="previous-release")
+    report = {"status": "running", "commands": []}
+    native_jobs.execute_commands([supervised], cwd, evidence / name, report,
+                                 deadline=deadline)
 
 
 def verify_checkout(repository):
@@ -97,6 +129,89 @@ def build(repository, target, component, jobs, output, evidence):
                                   compile_budget_seconds=compile_budget)
 
 
+def previous_release(repository, target, jobs, output, evidence):
+    """Build the immutable shipped tag independently of the candidate's test job.
+
+    This producer keeps its source and compiler outputs in one owned temporary
+    export. Its artifact binds every graph shard and shipped consumer fixture.
+    """
+    if target != "macos-arm64":
+        raise ValueError("The shipped source API producer requires macOS")
+    line = release_compatibility.read_json(repository / "Docs/Release/release-line.json")
+    previous = line["previous"]
+    tag = previous["tag"]
+    revision = subprocess.check_output(
+        ["git", "rev-parse", f"{tag}^{{commit}}"], cwd=repository, text=True).strip()
+    tree = subprocess.check_output(
+        ["git", "rev-parse", f"{tag}^{{tree}}"], cwd=repository, text=True).strip()
+    if (revision, tree) != (previous["revision"], previous["tree"]):
+        raise ValueError("Local shipped tag does not match the reviewed release line")
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+    source_tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"],
+                                          cwd=repository, text=True).strip()
+    execution = native_receipts.execution_identity(repository)
+    artifacts = output / "previous-release"
+    artifacts.mkdir(parents=True, exist_ok=False)
+    scratch = output.parent / "work"
+    scratch.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + 145 * 60  # Five minutes remain for artifact sealing inside the 150-minute job.
+    with tempfile.TemporaryDirectory(prefix="shipped-", dir=scratch) as temporary:
+        export = Path(temporary) / "DiscordKit"
+        export.mkdir()
+        with (Path(temporary) / "source.tar").open("wb") as stream:
+            subprocess.run(["git", "archive", "--format=tar", tag], cwd=repository,
+                           stdout=stream, check=True, timeout=producer_timeout(deadline, 120))
+        with tarfile.open(Path(temporary) / "source.tar") as archive:
+            archive.extractall(export, filter="data")
+        if hashlib.sha256((export / "Package.resolved").read_bytes()).hexdigest() != previous["lockSHA256"]:
+            raise ValueError("Shipped source lock differs from release line")
+
+        run_previous_step(evidence, "build-tests", ["swift", "build", "--package-path", str(export),
+                   "--build-tests", "--force-resolved-versions", "--build-system", "native",
+                   "--disable-experimental-prebuilts", "--jobs", str(jobs)], export, deadline, 5400)
+        run_previous_step(evidence, "graphs", [sys.executable, "Tools/ci/emit_symbol_graphs.py",
+                   "--repository", str(export), "--jobs", str(jobs)], repository, deadline, 2700)
+        run_previous_step(evidence, "snapshot", [sys.executable, "Tools/DiscordKitTools/scripts/api_baseline.py",
+                   "snapshot", "--repository", str(export), "--symbolgraphs",
+                   str(export / ".build/out/symbolgraph"), "--version", previous["stableBase"],
+                   "--output", str(artifacts / "previous.json")], repository, deadline, 300)
+        run_previous_step(evidence, "consumers", [sys.executable, "Tools/ci/test_release_compatibility.py",
+                   "--matrix", "--side", "shipped", "--package", str(export),
+                   "--output", str(artifacts), "--revision", revision], repository, deadline, 300)
+        graph_dir = export / ".build/out/symbolgraph"
+        graph_archive = artifacts / "graphs.tar.gz"
+        with tarfile.open(graph_archive, "w:gz") as archive:
+            for graph in sorted(graph_dir.glob("*.symbols.json")):
+                archive.add(graph, arcname=graph.name, recursive=False)
+        baseline = release_compatibility.read_json(artifacts / "previous.json")
+        shipped = release_compatibility.read_json(artifacts / "shipped.json")
+        graph_hash = release_compatibility.graph_digest(graph_dir)
+        if (release_compatibility.digest(baseline) != previous["snapshotSHA256"]
+                or graph_hash != previous["graphSHA256"]
+                or shipped["compiler"] != line["toolchain"]["compiler"]
+                or shipped["sdk"] != line["toolchain"]["sdk"]
+                or shipped["target"] != line["toolchain"]["target"]
+                or baseline["platform"] != line["toolchain"]["platform"]):
+            raise ValueError("Shipped tag compiler, target or graphs differ from release line")
+        receipt = {
+            "schemaVersion": 1, "status": "passed", "sourceCommit": commit,
+            "sourceTree": source_tree, "tag": tag, "revision": revision, "tree": tree,
+            "lockSHA256": previous["lockSHA256"],
+            "snapshotSHA256": release_compatibility.digest(baseline),
+            "graphSHA256": graph_hash,
+            "graphArchiveSHA256": hashlib.sha256(graph_archive.read_bytes()).hexdigest(),
+            "shippedSHA256": release_compatibility.digest(shipped),
+            "buildId": execution["buildID"] if execution["scope"] == "teamcity" else "local",
+            "chainId": execution["qualificationID"] if execution["scope"] == "teamcity" else "local",
+            "compiler": shipped["compiler"], "sdk": shipped["sdk"],
+            "target": shipped["target"], "platform": baseline["platform"],
+        }
+        release_compatibility.verify_previous_producer(
+            line, receipt, baseline, shipped, graph_archive, commit, source_tree,
+            receipt["chainId"], receipt["buildId"])
+        (artifacts / "producer.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+
+
 def check(repository, target, group, jobs, inputs, output, evidence):
     """Run pinned test groups against exact same-chain outputs or run compiler fixtures."""
     if group == "fixtures":
@@ -128,7 +243,7 @@ def public_api(repository, target, inputs, output, evidence):
     """Compare all reviewed API baselines and seal strict DocC conversions once."""
     docc = shutil.which("docc") or subprocess.check_output(["xcrun", "--find", "docc"], text=True).strip()
     script = "Tools/DiscordKitTools/scripts/api_baseline.py"
-    for component, (version, baselines) in API_COMPONENTS.items():
+    for component, (version, baselines) in api_components(repository).items():
         native_jobs.restore_archive(repository, component, target, inputs / f"{component}.tar.gz",
                                     evidence / component)
         relative_package = native_jobs.PACKAGES[component]
@@ -144,6 +259,52 @@ def public_api(repository, target, inputs, output, evidence):
             execute(repository, evidence, name, [sys.executable, script, "check",
                     "--baseline", repository / "Docs/Release" / baseline, "--candidate", snapshot,
                     "--version", version, "--output", evidence / f"{name}.json"], 300)
+        if component == "root":
+            line = release_compatibility.read_json(repository / "Docs/Release/release-line.json")
+            previous_root = inputs / "previous-release"
+            producer = release_compatibility.read_json(previous_root / "producer.json")
+            baseline = release_compatibility.read_json(previous_root / "previous.json")
+            shipped = release_compatibility.read_json(previous_root / "shipped.json")
+            commit = subprocess.check_output(["git", "rev-parse", "HEAD"],
+                                             cwd=repository, text=True).strip()
+            tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"],
+                                           cwd=repository, text=True).strip()
+            execution = native_receipts.execution_identity(repository)
+            chain = execution["qualificationID"] if execution["scope"] == "teamcity" else "local"
+            selected_previous = (os.environ.get("DISCORDKIT_PREVIOUS_BUILD_ID", "")
+                                 if execution["scope"] == "teamcity" else "local")
+            release_compatibility.verify_previous_producer(
+                line, producer, baseline, shipped, previous_root / "graphs.tar.gz",
+                commit, tree, chain, selected_previous)
+            current = release_compatibility.read_json(snapshot)
+            comparison = {"status": "passed", **release_compatibility.api_baseline.compare(
+                baseline, current, version)}
+            candidate_fixtures = evidence / "candidate-consumers"
+            execute(repository, evidence, "candidate-consumers",
+                    [sys.executable, "Tools/ci/test_release_compatibility.py", "--matrix",
+                     "--side", "candidate", "--package", repository, "--output",
+                     candidate_fixtures, "--revision", commit], 300)
+            fixtures = {"shipped": shipped, "candidate": release_compatibility.read_json(
+                candidate_fixtures / "candidate.json")}
+            identity = {
+                "candidateCommit": commit, "candidateTree": tree,
+                "candidateLockSHA256": hashlib.sha256(
+                    (repository / "Package.resolved").read_bytes()).hexdigest(),
+                "policySHA256": hashlib.sha256(
+                    (repository / "Tools/DiscordKitTools/release-policy.json").read_bytes()).hexdigest(),
+                "previousProducerBuildId": producer["buildId"],
+                "previousProducerSHA256": release_compatibility.digest(producer),
+                "jobId": execution["buildID"] if execution["scope"] == "teamcity" else "local",
+                "compiler": fixtures["candidate"]["compiler"],
+                "sdk": fixtures["candidate"]["sdk"],
+                "target": fixtures["candidate"]["target"],
+                "platform": current["platform"],
+                "previousGraphSHA256": producer["graphSHA256"],
+                "fixtureSourcesSHA256": release_compatibility.fixture_sources_digest(repository),
+            }
+            release_compatibility.write_bundle(
+                output / "api-compatibility", line, baseline, current,
+                comparison, fixtures, identity)
         converted = output.parent / "work" / "docc" / component
         try:
             documentation_inputs.prepare(repository, component, converted,
@@ -179,7 +340,7 @@ def documentation(repository, jobs, inputs, output, evidence):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     phases = parser.add_subparsers(dest="phase", required=True)
-    for name in ("qualify", "build", "check", "package", "documentation"):
+    for name in ("qualify", "build", "previous", "check", "package", "documentation"):
         phase = phases.add_parser(name)
         phase.add_argument("platform", choices=PLATFORMS)
         phase.add_argument("--repository", type=Path, default=REPOSITORY)
@@ -191,7 +352,7 @@ def main(argv=None):
             phase.add_argument("group", choices=(*GROUPS, "fixtures", "public-api"))
             phase.add_argument("--clean-inputs", action="store_true",
                                help="Clear the selected compiled graphs before restoring the staged archives")
-        if name in ("build", "check", "documentation"):
+        if name in ("build", "previous", "check", "documentation"):
             phase.add_argument("--jobs", type=int, default=2)
     arguments = parser.parse_args(argv)
     repository, target = arguments.repository.resolve(), arguments.platform
@@ -220,6 +381,8 @@ def main(argv=None):
                 qualify(repository, target, evidence)
             elif arguments.phase == "build":
                 build(repository, target, component, arguments.jobs, output, evidence)
+            elif arguments.phase == "previous":
+                previous_release(repository, target, arguments.jobs, output, evidence)
             elif arguments.phase == "check":
                 if arguments.clean_inputs:
                     clean_check_outputs(repository, group)

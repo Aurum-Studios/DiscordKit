@@ -18,7 +18,7 @@ separate from the package's local test results.
 
 DiscordKit is available from the [official repository](https://github.com/Aurum-Studios/DiscordKit).
 Add a reviewed commit or a published release tag to your application using
-Swift Package Manager. The source currently carries the 0.19.0 API candidate; a
+Swift Package Manager. This source tree carries a 2.0.0 work-in-progress API candidate; a
 version number in documentation does not create a release tag.
 
 ```swift

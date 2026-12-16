@@ -9,11 +9,34 @@ https://aurum-studios.com
 
 ## 2.0.0 work in progress
 
+The local source comparison uses the checked-out `v1.1.69` tag at
+`8bfc38b5d6956340442cb7e92e66678f25176846` as the previous stable
+consumer. Its public graph and the current candidate graph have the same 33
+runtime modules on Apple Swift 6.4.2, macOS arm64 targeting macOS 14. The
+candidate adds 150 public symbols and 181 relationships, changes five
+declaration fingerprints and removes none. New enum cases and changed defaults
+require a major source version increment; the checked result is 2.0.0. The
+[release line](Release/release-line.json) and
+[shipped graph](Release/api-baseline-1.1.69.json) preserve the local anchor.
+The current authoritative shipped release still needs verification at the
+release checkpoint. This compiler comparison is source-only and does not
+qualify another platform, binary compatibility or publication.
+
 When moving from `v1.1.69`, include `.audio` in exhaustive switches over `MessageEmbedType`.
 The [migrated consumer](../Tests/Fixtures/ReleaseCompatibility/EmbedSwitchMigrated.swift) classifies
 audio with other media. The previous serialized Gateway adapter initializer remains callable.
 [Local comparison](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-0--ac-r22-part-1) covers these two
 source shapes. Release qualification remains pending.
+
+The shipped bare `store.reserve` and `rates.acquire` method references no
+longer typecheck without context because new overloads share their names.
+Use the typed forms below when storing either callable. The old Gateway
+adapter initializer and external store/transport protocol witnesses still
+compile in the local consumer matrix. The default REST identification is now
+`DiscordBot (https://github.com/CarsonAurum/DiscordKit, 2.0.0)`; an explicitly
+supplied `userAgent` still takes precedence. A hosted previous-release
+producer and candidate TestCore lane must reproduce the same-toolchain
+comparison before certification.
 
 An exhaustive switch over `VoiceControlFailure` must handle the new
 `controlQueueCapacityExceeded` case. It reports a local Voice control queue

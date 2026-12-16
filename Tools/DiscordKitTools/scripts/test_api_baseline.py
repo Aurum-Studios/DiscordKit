@@ -154,6 +154,49 @@ class APIBaselineTests(unittest.TestCase):
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "Breaking"):
                 api.compare(self.baseline, candidate, "1.3.0")
 
+    def test_shipped_break_requires_major_and_retains_rejected_report(self):
+        """A 1.1.69-to-1.2.0 break retains the graph diff on a failed check."""
+        shipped = copy.deepcopy(self.baseline)
+        shipped["version"] = "1.1.69"
+        candidate = copy.deepcopy(self.baseline)
+        candidate["modules"]["Owned"]["symbols"]["s:Owned.type"]["signatureSHA256"] = "0" * 64
+        baseline_path = self.directory / "shipped.json"
+        candidate_path = self.directory / "candidate.json"
+        report_path = self.directory / "rejected-comparison.json"
+        api.write_snapshot(baseline_path, shipped)
+        api.write_snapshot(candidate_path, candidate)
+        arguments = ["api_baseline.py", "check", "--baseline", str(baseline_path),
+                     "--candidate", str(candidate_path), "--version", "1.2.0",
+                     "--output", str(report_path)]
+        with patch.object(sys, "argv", arguments), redirect_stdout(io.StringIO()), \
+                redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            api.main()
+        report = json.loads(report_path.read_text())
+        self.assertEqual((report["status"], report["requiredIncrement"]), ("failed", "major"))
+        self.assertEqual(report["changes"]["changed"], ["Owned:s:Owned.type"])
+        with self.assertRaisesRegex(ValueError, "strictly increase"):
+            api.compare_stable_release(shipped, shipped, "1.1.69")
+        shipped["version"] = "0.19.0"
+        with self.assertRaisesRegex(ValueError, "shipped release"):
+            api.compare_stable_release(shipped, candidate, "1.2.0")
+
+    def test_stable_shipping_line_admits_patch_and_additive_minor_only(self):
+        """A stable shipped baseline distinguishes unchanged and additive source changes."""
+        shipped = copy.deepcopy(self.baseline)
+        shipped["version"] = "1.1.69"
+        patch = copy.deepcopy(shipped)
+        patch["version"] = "1.1.70"
+        self.assertEqual(api.compare_stable_release(
+            shipped, patch, "1.1.70")["requiredIncrement"], "none")
+        added = copy.deepcopy(patch)
+        added["modules"]["Owned"]["symbols"]["s:Owned.new"] = copy.deepcopy(
+            added["modules"]["Owned"]["symbols"]["s:Owned.type"])
+        with self.assertRaises(api.APICompatibilityError):
+            api.compare_stable_release(shipped, added, "1.1.70")
+        added["version"] = "1.2.0"
+        self.assertEqual(api.compare_stable_release(
+            shipped, added, "1.2.0")["requiredIncrement"], "minor")
+
     def test_relationship_removal_and_pre_one_policy(self):
         """Removing an existing conformance is breaking; pre-1.0 breakage needs a minor increment."""
         self.baseline["version"] = "0.14.0"

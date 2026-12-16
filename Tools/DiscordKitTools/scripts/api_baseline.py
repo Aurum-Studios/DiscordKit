@@ -197,6 +197,19 @@ def compare(baseline, candidate, proposed):
     return report
 
 
+def compare_stable_release(baseline, candidate, proposed):
+    """Require a newer stable shipping base before applying source semver policy.
+
+    Ordinary `compare` still permits same-version candidate revalidation and
+    historical pre-1.0 checks. A shipping decision cannot use either shortcut.
+    """
+    previous = semantic_version(baseline.get("version"))
+    current = semantic_version(proposed)
+    require(previous[0] >= 1 and current > previous,
+            "Stable release base must strictly increase from a shipped release")
+    return compare(baseline, candidate, proposed)
+
+
 def write_comparison(path, report):
     """Retain one comparison report even when its generated output directory is new."""
     path.parent.mkdir(parents=True, exist_ok=True)

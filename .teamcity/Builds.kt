@@ -66,6 +66,7 @@ private val testLanes = linkedMapOf(
 )
 private val nativeLaneLabels = mapOf(
     "BuildCore" to "Core Build",
+    "BuildPrevious" to "Shipped Source API Build",
     "BuildPackages" to "Package Build",
     "BuildBenchmarks" to "Benchmark Build",
     "TestCore" to "Core Tests",
@@ -180,7 +181,16 @@ private val builds = platforms.associateWith { platform ->
     }
 }
 
-private val compileBuilds = builds.values.flatMap { it.values }
+/** Compile the reviewed shipped tag once after platform qualification, before any test job. */
+private val previousBuild = nativeBuild(
+    platforms.first { it.agent == Agent.Mac }, "BuildPrevious",
+    listOf("previous macos-arm64"), 150
+) {
+    artifactRules += "\n+:$output/previous-release/** => previous-release"
+    dependencies { passed(listOf(qualifications)) }
+}
+
+private val compileBuilds = builds.values.flatMap { it.values } + previousBuild
 
 private val checks = platforms.associateWith { platform ->
     testLanes.mapValues { (lane, suites) ->
@@ -191,6 +201,10 @@ private val checks = platforms.associateWith { platform ->
         nativeBuild(platform, lane, groups.map { "check ${platform.value} $it --clean-inputs" },
             125 * groups.size, uploads = if (publicApi) documentationInputs else emptyList(),
             downloads = inputs.map { "$it.tar.gz" }) {
+            if (publicApi) artifactRules += "\n+:$output/api-compatibility/** => api-compatibility"
+            if (publicApi) params {
+                param("env.DISCORDKIT_PREVIOUS_BUILD_ID", previousBuild.chainBuildId())
+            }
             dependencies {
                 val platformBuilds = builds.getValue(platform)
                 val artifactBuilds = producers.keys.map(platformBuilds::getValue)
@@ -201,6 +215,10 @@ private val checks = platforms.associateWith { platform ->
                 producers.forEach { (producer, graphs) ->
                     val rules = graphs.filter { it in inputs }.joinToString("\n") { downloadArchive("$it.tar.gz") }
                     sameChainArtifact(platformBuilds.getValue(producer), rules)
+                }
+                if (publicApi) {
+                    sameChainArtifact(previousBuild,
+                        "+:previous-release/** => $incoming/previous-release")
                 }
             }
         }

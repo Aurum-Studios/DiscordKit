@@ -1,0 +1,37 @@
+{
+  "candidate": {
+    "stableBase": "2.0.0"
+  },
+  "migration": {
+    "notes": "Major 2.0.0 accepts the reviewed v1.1.69 initializer convenience and REST default changes, new enum cases and protocol requirements, and typed replacements for ambiguous stored reserve/acquire references.",
+    "requiredIncrement": "major",
+    "reviewedComparisonSHA256": "41653a0ef94ebfbf11242fd3785bd946497c90e902ed3145a90164b75f75445f"
+  },
+  "previous": {
+    "consumerSHA256": "8d62310c8c77356f9835c963438d51e3dd30835bef1eaec0aae40dd42d6c6351",
+    "graphSHA256": "896508d2212a190850a4137f759f9f02b76d6df0241e5a6b22fdbdd81b53c49b",
+    "lockSHA256": "dd6c86faf979e3b991553d84ae0b378105629a3a010d71f842ed84dda9bf263c",
+    "revision": "8bfc38b5d6956340442cb7e92e66678f25176846",
+    "snapshotSHA256": "dbd43d9f907d2ca5c8b196f357ef281d5b30ca190467050551be3c0dd10a6df9",
+    "stableBase": "1.1.69",
+    "tag": "v1.1.69",
+    "tree": "786e9d2b1fb71d54174ec6f724e07010bfe1c0fa"
+  },
+  "schemaVersion": 1,
+  "toolchain": {
+    "compiler": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+    "platform": {
+      "architecture": "arm64",
+      "operatingSystem": {
+        "minimumVersion": {
+          "major": 13,
+          "minor": 0
+        },
+        "name": "macosx"
+      },
+      "vendor": "apple"
+    },
+    "sdk": "MacOSX27.2.sdk",
+    "target": "arm64-apple-macosx14.0"
+  }
+}

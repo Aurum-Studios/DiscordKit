@@ -76,7 +76,7 @@ public final class RESTClient<C: Clock>: Sendable, CustomStringConvertible, Cust
                 coalescer: RequestCoalescer? = nil, retryPolicy: RetryPolicy = .init(),
                 maximumResponseBytes: Int = 8 * 1_024 * 1_024,
                 maximumExchangeDuration: Duration = .seconds(30),
-                egress: UUID? = nil, userAgent: String = "DiscordBot (https://github.com/CarsonAurum/DiscordKit, 0.19.0)",
+                egress: UUID? = nil, userAgent: String = "DiscordBot (https://github.com/CarsonAurum/DiscordKit, 2.0.0)",
                 timing: OperationTiming? = nil, intervals: DiscordIntervalTiming? = nil, phaseTiming: RESTTiming? = nil) {
         precondition(maximumResponseBytes > 0 && maximumExchangeDuration > .zero)
         self.credential = credential; self.identity = identity; self.transport = transport

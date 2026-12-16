@@ -9,12 +9,13 @@ https://aurum-studios.com
 
 Release tools audit product isolation, source compatibility, documentation,
 reviewed protocol records and excluded qualifications. The validation scripts
-use the Python standard library and run locally without writing unless an API
-snapshot output is requested. The manual publication helper described below
+use the Python standard library; graph and source API checks write only their
+requested local outputs, while the CI driver writes under `.build/teamcity`.
+The manual publication helper described below
 creates release assets, a Git tag and a GitHub release when dispatched.
 Consumer builds do not run the tools, fetch documentation or regenerate source.
 
-The current root API candidate is **0.19.0**. Macro and extension packages have
+The current root API candidate is **2.0.0**. Macro and extension packages have
 independent baselines. A passed local check establishes its recorded scope; it
 does not establish publication, a hosted CI run, platform/runtime qualification,
 live Discord interoperability or independent cryptographic approval.
@@ -99,21 +100,35 @@ runtime products select no compiler plugin, SwiftSyntax or benchmark tooling.
 
 ## Source API baselines
 
-Emit fresh compiler graphs and compare them to the reviewed root baseline:
+Emit fresh compiler graphs and compare them to the locally reviewed shipped
+root baseline. The [release line](Release/release-line.json) pins the local
+`v1.1.69` tag, peeled revision, graph and snapshot digests, Swift compiler,
+SDK, target and reviewed 2.0.0 comparison digest. A later source API change
+requires a new graph and migration decision. At a release checkpoint,
+independently verify the authoritative
+previous stable release and update the reviewed baseline if it changed. The
+local tag alone does not establish that shipping fact.
 
 ```sh
 python3 Tools/ci/emit_symbol_graphs.py --jobs 5
 python3 Tools/DiscordKitTools/scripts/api_baseline.py snapshot \
   --repository . --symbolgraphs .build/out/symbolgraph \
-  --version 0.19.0 --output /tmp/discordkit-current-api.json
+  --version 2.0.0 --output /tmp/discordkit-current-api.json
 python3 Tools/DiscordKitTools/scripts/api_baseline.py check \
-  --baseline Docs/Release/api-baseline-0.19.0.json \
-  --candidate /tmp/discordkit-current-api.json --version 0.19.0
+  --baseline Docs/Release/api-baseline-1.1.69.json \
+  --candidate /tmp/discordkit-current-api.json --version 2.0.0
 ```
 
-The [0.18.0-to-0.19.0 comparison](Release/publication-api-comparison.json) records
-the reviewed pre-1.0 minor increment. Retain the earlier versioned baselines and
-reports when validating migration from an older release.
+The [0.18.0-to-0.19.0 comparison](Release/publication-api-comparison.json)
+records the historical pre-1.0 minor increment. It cannot substitute for
+the shipped 1.1.69 comparison. The macOS prior-release build produces
+`previous-release/{producer.json,previous.json,shipped.json,graphs.tar.gz}`
+from an isolated tag export after platform qualification. TestCore verifies
+its same-chain build ID, revision, toolchain, graph and fixture digests, then
+publishes `api-compatibility/` with the release line, both snapshots,
+comparison, fixtures, identity and decision JSON. A missing or mismatched
+file blocks that job. The local Swift 6.4.2 evidence is distinct from
+the hosted pinned toolchain and must be reproduced there.
 
 Use the directory printed by SwiftPM if it differs. Compile for the same target,
 architecture and deployment scope as the baseline. Preserve older versioned

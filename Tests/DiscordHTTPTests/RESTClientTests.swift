@@ -347,7 +347,7 @@ struct RESTClientTests {
         let transport = try ScriptedHTTPTransport(steps: [ { request in
             #expect(request.url.absoluteString == "https://discord.com/api/v10/users/@me")
             #expect(request.headers.filter { $0.name == "User-Agent" }.map(\.value) ==
-                ["DiscordBot (https://github.com/CarsonAurum/DiscordKit, 0.19.0)"])
+                ["DiscordBot (https://github.com/CarsonAurum/DiscordKit, 2.0.0)"])
             #expect(request.headers.contains { $0.name == "Authorization" && $0.value == "Bot synthetic_token" })
             return try response("{\"id\":\"18446744073709551615\",\"username\":\"test\",\"discriminator\":\"0\",\"global_name\":null,\"avatar\":null}")
         }, { request in
@@ -367,6 +367,26 @@ struct RESTClientTests {
         #expect(String(reflecting: client) == "RESTClient(redacted)")
         #expect(client.customMirror.children.count == 1)
         await coordinator.close()
+    }
+
+    /// Keeps a caller-supplied identification value ahead of the library's versioned default.
+    /// - Throws: Unexpected local request, header, decoding or cleanup failures.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func explicitUserAgentOverridesDefault() async throws {
+        let transport = try ScriptedHTTPTransport(steps: [{ request in
+            #expect(request.headers.filter { $0.name == "User-Agent" }.map(\.value) == ["DiscordKit-Test/2.0"])
+            return HTTPResponse(status: 204)
+        }])
+        let clock = ManualClock()
+        let coordinator = RateLimitCoordinator(clock: clock)
+        let client = RESTClient(credential: .none, identity: .init(), transport: transport,
+                                coordinator: coordinator, clock: clock, userAgent: "DiscordKit-Test/2.0")
+        let endpoint = try Endpoint(method: "GET", path: ["custom"], authentication: .none,
+                                    successStatuses: [204], decode: { $0 })
+        _ = try await client.execute(endpoint)
+        #expect(await transport.executionCount == 1)
+        await coordinator.close()
+        #expect(clock.pendingSleepCount == 0)
     }
 
     /// Preserves HTTP status, unknown Discord codes and nested error evidence without unsafe diagnostics.

@@ -1,0 +1,30 @@
+{
+  "BareAcquire": 0,
+  "BareAcquireDiagnosticSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "BareReserve": 0,
+  "BareReserveDiagnosticSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "EmbedSwitch": 0,
+  "GatewayInitializer": 0,
+  "InjectedConformers": 0,
+  "PolicyInitializers": 0,
+  "TypedAcquire": 0,
+  "TypedReserve": 0,
+  "compiler": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+  "diagnosticSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "lockSHA256": "dd6c86faf979e3b991553d84ae0b378105629a3a010d71f842ed84dda9bf263c",
+  "sdk": "MacOSX27.2.sdk",
+  "side": "shipped",
+  "sourceRevision": "8bfc38b5d6956340442cb7e92e66678f25176846",
+  "sources": {
+    "BareAcquire": "fca50e7e32ffced072d4e444a54bda79e37e6260a5d97806dff1b66a8466e3c4",
+    "BareReserve": "7affece1e43190b3c021601aae59d90a1d043580e01243c2c96a3afb48c768c0",
+    "EmbedSwitch": "fc6de9e9d858baff685c39a401b104c78d533f0e5a0d25f339f95b9ed9955b79",
+    "EmbedSwitchMigrated": "a17339b6be86ee148d605991703078dae1c79329cd4f8b2290fc17c413f828b5",
+    "GatewayInitializer": "fcd0e9a35ca652c81cd567283e78c48c2c83976a8a0af9d8c01e3efea29bec39",
+    "InjectedConformers": "3a8f1a6a3937e5459f8d10d32cb0ca3e439c7f2728d013fd38235e273b60581d",
+    "PolicyInitializers": "1a9703eba4cd379a0570fa08776ce3405033260e429397a9ffdbe59452ef6113",
+    "TypedAcquire": "1db25c053e7f330a332324a03afcad59173229c41de3e78db5f0837a57a4274f",
+    "TypedReserve": "74ebe126b32b036e59291517b9ea6214ba3054edfbd255674460f602fd8b7415"
+  },
+  "target": "arm64-apple-macosx14.0"
+}

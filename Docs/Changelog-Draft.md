@@ -9,6 +9,12 @@ copyright:end -->
 
 ## Unreleased
 
+- Compare the 2.0.0 root source API against the locally checked shipped
+  `v1.1.69` consumer, including stored rate-method references. The default
+  REST identification now reports 2.0.0; explicit identities remain caller
+  controlled. Hosted certification and release are still pending.
+  [Migration](Migration.md#200-work-in-progress)
+
 - Keep tagged read supersession local to affected callers. Unrelated mutations
   leave current-user reads and their runtime alive, while a superseded read has
   a fixed safe diagnostic. A replacement can begin while the old exchange

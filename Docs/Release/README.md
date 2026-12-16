@@ -7,16 +7,20 @@ https://aurum-studios.com
 
 # Release validation
 
-The current root API candidate is **0.19.0**, with
+The current root API candidate is **2.0.0 work in progress**. Its
+[local release line](release-line.json), [shipped 1.1.69 graph](api-baseline-1.1.69.json)
+and [shipped consumer receipt](consumer-1.1.69.json) bind a local same-toolchain
+source comparison. The prior **0.19.0** candidate remains historical, with
 [publication validation](publication-validation.json), a
 [machine report](publication-report.json), the
 [root API baseline](api-baseline-0.19.0.json) and its
 [compatibility comparison](publication-api-comparison.json). It includes creator and
 copyright attribution, publication documentation, updated library identification
-and explicit Gateway scheduling construction. The candidate is unpublished and
-untagged. Local checks and their scopes are recorded in the report; unrun
+and explicit Gateway scheduling construction. That earlier candidate was unpublished and
+untagged. Its local checks and scopes are recorded in the report; unrun
 qualification gates remain unverified. Historical results cannot certify the
-current revision.
+current revision. The current authoritative previous stable release, hosted
+CI producer and promotion evidence still require their own checkpoint.
 
 The [0.18.0 semantic logging record](semantic-logging-report.json) and its
 [baseline](api-baseline-0.18.0.json) retain their historical scope. See
