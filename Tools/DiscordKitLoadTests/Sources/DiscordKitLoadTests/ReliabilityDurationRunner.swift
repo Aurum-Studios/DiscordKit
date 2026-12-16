@@ -518,6 +518,7 @@ private struct DurationPeerCounts: Sendable {
     let edits: Int
     let followups: Int
     let discovery: Int
+    /// Sums initial, bot REST and continuation peer sends without setup discovery.
     var effects: Int { initial + bot + edits + followups }
 }
 

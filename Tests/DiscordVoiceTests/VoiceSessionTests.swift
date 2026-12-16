@@ -99,7 +99,9 @@ private struct SessionControlEventHandler: LogHandler {
     /// - Parameter key: Static metadata name supplied by the logging client.
     /// - Returns: Current value, or nil when absent.
     subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        /// Reads the metadata value currently held by this test handler.
         get { metadata[key] }
+        /// Updates only this handler's value for the selected metadata key.
         set { metadata[key] = newValue }
     }
 

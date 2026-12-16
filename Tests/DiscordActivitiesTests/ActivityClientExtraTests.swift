@@ -84,7 +84,9 @@ private struct ActivityAdmissionHandler: LogHandler {
 
     /// Reads and stores value-semantic metadata for this synthetic logger.
     subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        /// Reads a metadata value without creating a missing key.
         get { metadata[key] }
+        /// Replaces or removes only the requested metadata key.
         set { metadata[key] = newValue }
     }
 

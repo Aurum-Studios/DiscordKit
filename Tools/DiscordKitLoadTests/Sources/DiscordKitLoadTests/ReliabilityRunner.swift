@@ -391,6 +391,12 @@ struct ReliabilityRunner: Sendable {
         }
         let quiet = checkpoints[quietIndex]
         let later = Array(checkpoints[quietIndex...])
+        /// Classifies measured growth only when every required gauge is available.
+        /// - Parameters:
+        ///   - steady: Last live value before the quiescence interval.
+        ///   - quiescence: Value after the no-work interval.
+        ///   - post: Values from the last quiet sample through recovery and cleanup.
+        /// - Returns: A closed within-policy, excessive-growth or unavailable status.
         func classify(_ steady: UInt64?, _ quiescence: UInt64?,
                       _ post: [UInt64?]) -> ReliabilityPlateauStatus {
             guard let steady, let quiescence, post.allSatisfy({ $0 != nil }) else {

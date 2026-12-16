@@ -551,6 +551,11 @@ struct ReliabilityReport: Codable, Sendable {
     /// - Throws: A fixed field name for the first violated invariant.
     func validate() throws {
         try validateStructure()
+        /// Fails the complete report at the first false invariant with a fixed field name.
+        /// - Parameters:
+        ///   - condition: Lazily evaluated report invariant.
+        ///   - reason: Stable invalid-report field name.
+        /// - Throws: `ReliabilityValidationFailure.invalidReport` for a false condition.
         func require(_ condition: @autoclosure () -> Bool, _ reason: String) throws {
             guard condition() else { throw ReliabilityValidationFailure.invalidReport(reason) }
         }
@@ -813,6 +818,11 @@ struct ReliabilityReport: Codable, Sendable {
                 resourcePlateau.threads != .growthOverTenPercent, "resourcePlateau")
         }
         try require(finalOwners == 0, "finalOwners")
+        /// Recognizes only fixed-width lowercase hexadecimal source and artifact identities.
+        /// - Parameters:
+        ///   - value: Candidate identity to inspect without normalization.
+        ///   - count: Required UTF-8 byte width.
+        /// - Returns: True only for the exact lowercase hexadecimal width.
         func isHex(_ value: String, count: Int) -> Bool {
             value.utf8.count == count && value.utf8.allSatisfy {
                 (48...57).contains($0) || (97...102).contains($0)
@@ -832,6 +842,11 @@ struct ReliabilityReport: Codable, Sendable {
     /// - Parameter seconds: Selected positive duration, at most seven days.
     /// - Throws: The first fixed schedule, continuity, terminal or resource invariant.
     private func validateDuration(_ seconds: Int) throws {
+        /// Reports the first invalid duration-session field without changing its owners.
+        /// - Parameters:
+        ///   - condition: Lazily evaluated duration invariant.
+        ///   - reason: Stable invalid-report field name.
+        /// - Throws: `ReliabilityValidationFailure.invalidReport` for a false condition.
         func require(_ condition: @autoclosure () -> Bool, _ reason: String) throws {
             guard condition() else { throw ReliabilityValidationFailure.invalidReport(reason) }
         }
@@ -1067,6 +1082,11 @@ struct ReliabilityReport: Codable, Sendable {
                 resourcePlateau.threads != .growthOverTenPercent,
                 "durationPlateau")
         }
+        /// Checks an exact lowercase hexadecimal identity in a duration report.
+        /// - Parameters:
+        ///   - value: Candidate identity to inspect without normalization.
+        ///   - count: Required UTF-8 byte width.
+        /// - Returns: True only for the exact lowercase hexadecimal width.
         func isHex(_ value: String, count: Int) -> Bool {
             value.utf8.count == count && value.utf8.allSatisfy {
                 (48...57).contains($0) || (97...102).contains($0)

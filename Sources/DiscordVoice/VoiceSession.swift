@@ -18,7 +18,10 @@ import Foundation
 /// relied on every authorization error being retried must explicitly adopt this contract.
 public protocol VoiceAuthorizationFailure: Error {
     /// Whether later authenticated signaling may establish this exact authorization epoch.
-    var isPending: Bool { get }
+    var isPending: Bool {
+        /// Supplies the synchronous classification used when authorization throws.
+        get
+    }
 }
 
 /// Injected owned DAVE signaling and complete-frame protection for one exact session.
