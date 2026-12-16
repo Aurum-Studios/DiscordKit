@@ -63,6 +63,7 @@ CORRECTION_TESTS = {
     "T30-C08": None,  # Four typed documentation/inventory/generation/parity check receipts.
     "T30-C09": "Tools/DiscordKitTools/scripts/test_release_check.py::test_default_list_producer_rejects_stale_skip_build",
     "T30-C10": "Tools/DiscordKitTools/scripts/test_release_check.py::test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests",
+    "T30-C11": "Tests/DiscordVoiceTests/VoiceSessionTests.swift::pcmPlaybackSurvivesMediaReauthorization",
 }
 CORRECTION_COMMITS = {
     "T30-C01": ("f6161cd1f05ffbbb4e1bfaa9b1f74bb7b198d0da",),
@@ -80,6 +81,7 @@ CORRECTION_COMMITS = {
                 "4efd5818fcd611501e0de3b2a3c3182323624d8d",
                 "89e29f8b25a2f34969e912d56a819c96a08e0a51",
                 "173addb65ccf64db3de852e3580b1f076e1859f5"),
+    "T30-C11": ("4eea1d79f6765979919c3d59771be0b8086ad461",),
 }
 CORRECTION_GUIDES = {
     "T30-C01": "Docs/Verification.md",
@@ -92,6 +94,7 @@ CORRECTION_GUIDES = {
     "T30-C08": "Docs/Documentation.md",
     "T30-C09": "Docs/Testing.md",
     "T30-C10": "Docs/Testing.md",
+    "T30-C11": "Docs/Testing.md",
 }
 CORRECTION_NEGATIVE_MARKERS = {
     identifier: test.split("::", 1)[1] for identifier, test in CORRECTION_TESTS.items()
@@ -109,6 +112,7 @@ CORRECTION_NEGATIVE_SOURCES = {
     "T30-C08": "a91ddbaf160c746b19d7b270e7c01e1702380812",
     "T30-C09": None,  # Current-source characterized producer rejection.
     "T30-C10": "8e38bae5b35a12b036819881cdc06a9024450952",
+    "T30-C11": "2a7306a91a027b8334a8f3856d76719a96f82ddb",
 }
 CORRECTION_NEGATIVE_HASHES = {
     "T30-C01": "5244bb95807ce6364ed7ded60bb01d2a0f365e9767698e201d5327e69c4c2d76",
@@ -121,10 +125,12 @@ CORRECTION_NEGATIVE_HASHES = {
     "T30-C08": "72ca59838354e3f5e7a955f21a8c4a1fdd7bfbf7d817f618fedd9484d3b71f44",
     "T30-C09": None,
     "T30-C10": "6c68c94794ab94c4e4a179cc3cbeb697e344e42fcbbd64746d7ed47afb0e12d3",
+    "T30-C11": "ea96de2ac9f0ccea96b48206a95a93e2ffc32aba2dd395a0e4d377ea1b7cc2ff",
 }
 CORRECTION_SECONDARY_NEGATIVE_HASHES = {
     "T30-C08": "3afc9a7df7d5a717cbbe4feba736e481ef37ee6113ca4428156f1b9b7a356149",
     "T30-C10": "7aef2e4c3ceb66cb2f49b7121e27a66d9a134462ae90a45f9b168aa136cbf691",
+    "T30-C11": "f769284be3a4383faa611bfbd2f7b36e5cf1908045171e67099a475413569555",
 }
 CORRECTION_GENERATED_FILES = (
     "Docs/Generated/ReviewedAPI.md",
@@ -352,7 +358,7 @@ def policy_block(policy):
             set(CORRECTION_GUIDES) == set(CORRECTION_NEGATIVE_SOURCES) ==
             set(CORRECTION_NEGATIVE_HASHES) == set(CORRECTION_NEGATIVE_MARKERS) and
             set(CORRECTION_SECONDARY_NEGATIVE_HASHES) ==
-                ({"T30-C08", "T30-C10"}.intersection(CORRECTION_TESTS)),
+                ({"T30-C08", "T30-C10", "T30-C11"}.intersection(CORRECTION_TESTS)),
             "candidatePolicyPinned")
     gates = block.get("requiredCandidateGateJobs")
     require(isinstance(gates, dict) and
@@ -1982,7 +1988,7 @@ def validate_correction_receipt(repository, path, structure, candidate, index,
         fields = {
             "kind", "sourceMode", "sourceCommit", "sourceTree", "overlay",
             "rawLog", "exitCode"}
-        if identifier in {"T30-C08", "T30-C10"}:
+        if identifier in {"T30-C08", "T30-C10", "T30-C11"}:
             fields.update({"secondaryRawLog", "secondaryExitCode"})
         require(isinstance(negative, dict) and set(negative) == fields,
                 "candidateCorrections")
@@ -2047,6 +2053,38 @@ def validate_correction_receipt(repository, path, structure, candidate, index,
                         "observedRejection=candidateTestInventory" in observed and
                         "Ran 774 tests in" in secondary.read_text(errors="replace") and
                         "OK (skipped=8)" in secondary.read_text(errors="replace"),
+                        "candidateCorrections")
+            elif identifier == "T30-C11":
+                secondary = external_file(evidence_root,
+                                          negative["secondaryRawLog"],
+                                          "candidateCorrections")
+                manifest = read_json(secondary)
+                require(negative["secondaryExitCode"] == 1 and
+                        digest(secondary) == CORRECTION_SECONDARY_NEGATIVE_HASHES[
+                            identifier] and
+                        isinstance(manifest, dict) and
+                        manifest.get("schemaVersion") == 1 and
+                        manifest.get("runID") == RUN_ID and
+                        manifest.get("stage") ==
+                            "phase8-t30-root-default-2a-failed" and
+                        manifest.get("sourceCommit") == source_commit and
+                        manifest.get("sourceTree") == source_tree and
+                        manifest.get("status") == "failed_not_qualified" and
+                        manifest.get("failedTest") ==
+                            "VoiceSessionTests.pcmPlaybackSurvivesMediaReauthorization(socketLoss:true)" and
+                        manifest.get("failure") ==
+                            "Swift Testing 60-second time limit exceeded; default root command exit 1" and
+                        any(isinstance(item, dict) and
+                            item.get("path") ==
+                                "logs/root-default-test-stdout.log" and
+                            item.get("sha256") == expected_hash and
+                            item.get("bytes") == raw.stat().st_size
+                            for item in manifest.get("files", [])) and
+                        re.search(r"(?m)^✘ Test " + re.escape(marker) +
+                                  r"\b.*Time limit was exceeded: 60\.000 seconds",
+                                  observed) is not None and
+                        re.search(r"Test run with [0-9]+ tests? in [0-9]+ suites? failed",
+                                  observed) is not None,
                         "candidateCorrections")
             else:
                 require((re.search(r"(?m)^✘ Test " + re.escape(marker) + r"\b", observed) or

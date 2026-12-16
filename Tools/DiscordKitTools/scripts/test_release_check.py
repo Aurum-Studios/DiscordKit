@@ -2441,6 +2441,8 @@ class RequiredGeneratedWiringPins(unittest.TestCase):
                          ("4aceb3d45dfd63db5adfd92010915feb6d291994",))
         self.assertEqual(audit.candidate_audit.CORRECTION_COMMITS["T30-C09"],
                          ("bc39928d84ad274168e3ffae2f51ee300e1fd040",))
+        self.assertEqual(audit.candidate_audit.CORRECTION_COMMITS["T30-C11"],
+                         ("4eea1d79f6765979919c3d59771be0b8086ad461",))
 
     def test_default_list_builds_tests_before_skip_build(self):
         """A fresh default root checkout cannot list unbuilt test modules."""
@@ -2450,7 +2452,7 @@ class RequiredGeneratedWiringPins(unittest.TestCase):
 
 
 class LocalCorrectionAuditChecks(unittest.TestCase):
-    """Exercise the typed ten-row sidecar on an isolated real Git lineage."""
+    """Exercise the typed eleven-row sidecar on an isolated real Git lineage."""
 
     def setUp(self):
         """Create a committed source, distinct declared tests and bounded raw logs."""
@@ -2474,9 +2476,9 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
         self.unrelated = self.git("rev-parse", "HEAD")
         table = self.root / audit.candidate_audit.CORRECTION_TABLE
         table.parent.mkdir(parents=True)
-        table.write_text("# Ten local corrections\n" +
+        table.write_text("# Eleven local corrections\n" +
                          audit.candidate_audit.CORRECTION_TABLE_COMPLETE + "\n" +
-                         "".join(f"| T30-C{index:02d} |\n" for index in range(1, 11)))
+                         "".join(f"| T30-C{index:02d} |\n" for index in range(1, 12)))
         guide = self.root / "Docs/Guide.md"
         guide.parent.mkdir(parents=True, exist_ok=True)
         guide.write_text("# Current local guide\n")
@@ -2490,14 +2492,14 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
         source.parent.mkdir(parents=True)
         source.write_text("import unittest\nclass Controls(unittest.TestCase):\n" +
                           "".join(f"    def test_c{index:02d}(self): pass\n"
-                                  for index in range(1, 11) if index != 8))
+                                  for index in range(1, 12) if index != 8))
         self.git("add", "README.md", audit.candidate_audit.CORRECTION_TABLE,
                  "Docs/Guide.md", *generated_paths, "Tests/corrections.py")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "commit", "-qm", "corrected product")
         self.product = self.git("rev-parse", "HEAD")
         self.tree = self.git("rev-parse", "HEAD^{tree}")
-        identifiers = [f"T30-C{index:02d}" for index in range(1, 11)]
+        identifiers = [f"T30-C{index:02d}" for index in range(1, 12)]
         methods = {identifier: (None if index == 8 else
                                 f"Tests/corrections.py::test_c{index:02d}")
                    for index, identifier in enumerate(identifiers, start=1)}
@@ -2569,6 +2571,25 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
                 secondary.write_text("Ran 774 tests in 36.950s\nOK (skipped=8)\n")
                 negative_record.update(secondaryRawLog=self.item(secondary),
                                        secondaryExitCode=0)
+            elif identifier == "T30-C11":
+                negative.write_text(
+                    "✘ Test " + marker + "(socketLoss:) recorded an issue: "
+                    "Time limit was exceeded: 60.000 seconds\n"
+                    "✘ Test run with 163 tests in 7 suites failed after 101.397 seconds.\n")
+                secondary = self.artifacts / "T30-C11-root-failed.json"
+                secondary.write_text(json.dumps({
+                    "schemaVersion": 1, "runID": audit.candidate_audit.RUN_ID,
+                    "stage": "phase8-t30-root-default-2a-failed",
+                    "sourceCommit": self.base, "sourceTree": self.base_tree,
+                    "status": "failed_not_qualified",
+                    "failedTest": "VoiceSessionTests.pcmPlaybackSurvivesMediaReauthorization(socketLoss:true)",
+                    "failure": "Swift Testing 60-second time limit exceeded; default root command exit 1",
+                    "files": [{"path": "logs/root-default-test-stdout.log",
+                               "bytes": negative.stat().st_size,
+                               "sha256": self.digest(negative)}]}))
+                negative_record["rawLog"] = self.item(negative)
+                negative_record.update(secondaryRawLog=self.item(secondary),
+                                       secondaryExitCode=1)
             self.record["entries"].append({
                 "id": identifier, "status": "passed", "testedCommit": self.product,
                 "testedTree": self.tree, "correctiveCommits": [self.product],
@@ -2609,7 +2630,8 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
                                         for identifier in identifiers},
             CORRECTION_SECONDARY_NEGATIVE_HASHES={
                 "T30-C08": self.digest(self.artifacts / "T30-C08-inventory.red.log"),
-                "T30-C10": self.digest(self.artifacts / "T30-C10-ci-python.log")})
+                "T30-C10": self.digest(self.artifacts / "T30-C10-ci-python.log"),
+                "T30-C11": self.digest(self.artifacts / "T30-C11-root-failed.json")})
         patches.start()
         self.addCleanup(patches.stop)
 
@@ -2635,8 +2657,8 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
             self.artifacts)
 
     def test_complete_correction_sidecar_binds_exact_source(self):
-        """Nine disjoint tests and four typed documentation checks bind ten IDs."""
-        self.assertEqual(self.validate(), {"corrections": 10,
+        """Ten disjoint tests and four typed documentation checks bind eleven IDs."""
+        self.assertEqual(self.validate(), {"corrections": 11,
             "tableSHA256": self.record["table"]["sha256"]})
 
     def test_complete_sentence_cannot_hide_pending_table(self):
@@ -2679,6 +2701,9 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
             ("wrong C10 secondary hash", lambda r: r["entries"][9]["negative"]["secondaryRawLog"].update(sha256="0" * 64)),
             ("C10 CI run failed", lambda r: r["entries"][9]["negative"].update(secondaryExitCode=1)),
             ("missing C10 corrective commit", lambda r: r["entries"][9].update(correctiveCommits=[])),
+            ("wrong C11 predecessor hash", lambda r: r["entries"][10]["negative"]["rawLog"].update(sha256="0" * 64)),
+            ("wrong C11 failure manifest", lambda r: r["entries"][10]["negative"]["secondaryRawLog"].update(sha256="0" * 64)),
+            ("wrong C11 owner", lambda r: r["entries"][10].update(testID="Tests/corrections.py::other")),
             ("wrong valid docs ancestor", lambda r: r["entries"][7].update(correctiveCommits=[self.unrelated])),
             ("wrong valid list ancestor", lambda r: r["entries"][8].update(correctiveCommits=[self.unrelated])),
             ("wrong default list control", lambda r: r["entries"][8].update(testID="Tests/corrections.py::other")),
@@ -2693,6 +2718,19 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
                 mutate(changed)
                 with self.assertRaises(ValueError):
                     self.validate(changed)
+        manifest_path = self.artifacts / "T30-C11-root-failed.json"
+        original_manifest = manifest_path.read_text()
+        wrong_arm = json.loads(original_manifest)
+        wrong_arm["failedTest"] = "VoiceSessionTests.unrelatedCase"
+        manifest_path.write_text(json.dumps(wrong_arm))
+        changed = copy.deepcopy(self.record)
+        changed["entries"][10]["negative"]["secondaryRawLog"] = self.item(
+            manifest_path)
+        with patch.dict(audit.candidate_audit.CORRECTION_SECONDARY_NEGATIVE_HASHES,
+                        {"T30-C11": self.digest(manifest_path)}):
+            with self.assertRaisesRegex(ValueError, "candidateCorrections"):
+                self.validate(changed)
+        manifest_path.write_text(original_manifest)
 
 
 if __name__ == "__main__":

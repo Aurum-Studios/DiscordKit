@@ -7,8 +7,8 @@ copyright:end -->
 
 # LOCAL-2 T30 local correction register
 
-This subordinate AC-V03 register preserves the ten local corrections found
-during final-candidate qualification. Its `T30-C01`–`T30-C10` labels are stable
+This subordinate AC-V03 register preserves the eleven local corrections found
+during final-candidate qualification. Its `T30-C01`–`T30-C11` labels are stable
 within run `20261214T004410Z`; they do not change the 77 pinned finding IDs.
 The final tested product SHA, tree, complete job receipts and correction audit
 sidecar are **pending**. Earlier failed attempts remain failed even when a
@@ -16,7 +16,7 @@ focused later control passed. The machine sidecar must bind each row to the
 actual final tested product and preserve its separate negative provenance.
 
 Local candidate disposition: pending. Replace this line with the exact
-validator-required complete disposition only after all ten final-source
+validator-required complete disposition only after all eleven final-source
 receipts and independent review are available.
 
 | ID | Correction and owning test | Corrective commit(s) | Current guide and exclusion |
@@ -31,6 +31,7 @@ receipts and independent review are available.
 | T30-C08 | The T30 documentation audit found eleven missing callable/accessor comments, while inventory/generate/parity still named a test split on December 13. Four typed documentation gates must pass after the source and evidence repair. | `4aceb3d45dfd63db5adfd92010915feb6d291994`. | `Docs/Documentation.md`; no local gate excluded. |
 | T30-C09 | Default SwiftPM test listing cannot use `--skip-build` after only the normal `swift build`, which does not build test modules. `test_release_check.test_default_list_producer_rejects_stale_skip_build` rejects the obsolete producer argv and command independently. | `bc39928d84ad274168e3ffae2f51ee300e1fd040`. | `Docs/Testing.md`; no local test-discovery gate excluded. |
 | T30-C10 | The schema-2 inventory could not represent a complete selected suite with declared skips without counting skips as passed. `test_release_check.test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests` requires the exact selected, passed and skipped partition, source-bound structured Swift cases, a complete Python terminal and strict browser TAP summary. | `9e948a45b68a8328f689a316b6d5af7af8c51753`, `4efd5818fcd611501e0de3b2a3c3182323624d8d`, `89e29f8b25a2f34969e912d56a819c96a08e0a51`, `173addb65ccf64db3de852e3580b1f076e1859f5`. | `Docs/Testing.md`; two required MLS opt-in skips and eight nonrequired CI Python skips remain explicit exclusions, never passed tests. |
+| T30-C11 | The two-case Voice playback fixture waited for a resumed socket read before its second media authorization reached READY; the socket-loss case exceeded the 60-second limit in the complete default root run. `VoiceSessionTests.pcmPlaybackSurvivesMediaReauthorization` now observes a registered authorization hold, proves no third datagram before release, waits for READY, advances bounded pacing and joins failure cleanup. | `4eea1d79f6765979919c3d59771be0b8086ad461`. | `Docs/Testing.md`; fixture timing repair only, with no device, live Voice or hosted qualification. |
 
 ## Evidence and remaining qualification
 
@@ -54,6 +55,16 @@ TAP terminal summaries, and compares structured Swift argument-case counts
 against independently reviewed per-method populations. The root and ten
 downstream Swift jobs still require final-source event-stream read-back; these
 historical observations do not close that gate.
+
+T30-C11 retains the failed complete default root command at clean `2a7306a9`:
+the `socketLoss: true` argument recorded a 60-second timeout and the Voice
+module failed, even though other modules reported passing summaries. Its
+separate Git-common failure manifest has SHA-256
+`f769284be3a4383faa611bfbd2f7b36e5cf1908045171e67099a475413569555`;
+the uncompressed root stdout is pinned separately by the correction validator.
+The committed `4eea1d79` focused two-case control passed, and twelve bounded
+precommit replays passed. These are repair evidence, not a replacement for the
+complete default and native root runs on the final tested product SHA.
 
 For each test-owned ID, the final correction audit sidecar must record the owning
 declared test's disjoint passed job. T30-C08 instead requires exact passed
