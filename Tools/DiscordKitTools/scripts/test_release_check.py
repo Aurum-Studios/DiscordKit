@@ -629,6 +629,18 @@ class CandidateAuditChecks(unittest.TestCase):
         downstream = self.root / "Tools" / "Fixture" / "Tests" / "LoadTests.swift"
         downstream.parent.mkdir(parents=True)
         downstream.write_text("@Test(arguments: [1, 2]) func loadCase(value: Int) {}\n")
+        diagnostic = self.root / "Tools" / "ci" / "test_optional.py"
+        diagnostic.parent.mkdir(parents=True, exist_ok=True)
+        diagnostic.write_text(
+            "import unittest\n\n"
+            "class OptionalTests(unittest.TestCase):\n"
+            "    \"\"\"Exercise one portable and one opt-in diagnostic.\"\"\"\n"
+            "    def test_cross_platform(self):\n"
+            "        \"\"\"Pass on every host.\"\"\"\n"
+            "        pass\n"
+            "    def test_linux_only(self):\n"
+            "        \"\"\"Require the unavailable Linux diagnostic host.\"\"\"\n"
+            "        raise unittest.SkipTest('requires Linux diagnostic environment')\n")
         line = {"schemaVersion": 1, "candidate": {"stableBase": "2.0.0"},
                 "previous": {"tag": "v1.1.69", "revision": "a" * 40},
                 "migration": {"requiredIncrement": "major"},
@@ -642,6 +654,10 @@ class CandidateAuditChecks(unittest.TestCase):
         self.optin_two = "Tests/FooTests.swift::testOptInTwo"
         self.exclusions = {self.optin_one: "opt-in one not provisioned",
                            self.optin_two: "opt-in two not provisioned"}
+        self.diagnostic_pass = "Tools/ci/test_optional.py::test_cross_platform"
+        self.diagnostic_skip = "Tools/ci/test_optional.py::test_linux_only"
+        self.diagnostic_exclusions = {
+            self.diagnostic_skip: "requires Linux diagnostic environment"}
         self.test_ids = sorted([self.test_id, self.optin_one, self.optin_two])
         self.policy = {"schemaVersion": 1, "protocols": {"REST": "10"},
             "requiredCheckIDs": ["build", "live"], "candidateAudit": {
@@ -660,12 +676,12 @@ class CandidateAuditChecks(unittest.TestCase):
                 "nonTestReceiptTypes": {"P4-D1": "selector-provenance"},
                 "allowedUnverifiedFindingIDs": [],
                 "allowedTestExclusions": self.exclusions,
-                "allowedDiagnosticTestExclusions": {}}}
+                "allowedDiagnosticTestExclusions": self.diagnostic_exclusions}}
         self.policy_path = self.root / "Tools" / "DiscordKitTools" / "release-policy.json"
         self.write_json(self.policy_path, self.policy)
         result_source = Path(__file__).resolve().parents[3] / "Tools" / "ci" / "test_results.py"
         result_target = self.root / "Tools" / "ci" / "test_results.py"
-        result_target.parent.mkdir(parents=True)
+        result_target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(result_source, result_target)
         self.git("add", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -688,6 +704,41 @@ class CandidateAuditChecks(unittest.TestCase):
             path.write_text("Observed offline " + name + "\n")
             self.receipts[name] = {"path": path.name, "bytes": path.stat().st_size,
                                    "sha256": self.digest(path)}
+        diagnostic_raw = self.artifacts / "python-diagnostic.raw.log"
+        diagnostic_raw.write_text(
+            "testedCommit=" + self.product_commit + "\n"
+            "test_cross_platform (test_optional.OptionalTests.test_cross_platform) ... ok\n"
+            "test_linux_only (test_optional.OptionalTests.test_linux_only) ... "
+            "skipped 'requires Linux diagnostic environment'\n"
+            "Ran 2 tests in 0.001s\n\nOK (skipped=1)\n")
+        diagnostic_receipt = self.artifacts / "python-diagnostic.json"
+        self.write_json(diagnostic_receipt, {
+            "schemaVersion": 1, "runner": "python-unittest",
+            "jobID": "python-diagnostic", "testedCommit": self.product_commit,
+            "status": "passed", "exitCode": 0,
+            "command": "python3 -m unittest discover -s Tools/ci -v",
+            "discoveredTestIDs": [self.diagnostic_pass, self.diagnostic_skip],
+            "passedTestIDs": [self.diagnostic_pass],
+            "excludedTestIDs": [self.diagnostic_skip],
+            "exclusionReasons": self.diagnostic_exclusions,
+            "leaves": [{"leafID": self.diagnostic_pass + "#1",
+                        "methodID": self.diagnostic_pass,
+                        "displayName": "test_cross_platform "
+                            "(test_optional.OptionalTests.test_cross_platform)",
+                        "status": "passed"},
+                       {"leafID": self.diagnostic_skip + "#1",
+                        "methodID": self.diagnostic_skip,
+                        "displayName": "test_linux_only "
+                            "(test_optional.OptionalTests.test_linux_only)",
+                        "status": "skipped",
+                        "reason": self.diagnostic_exclusions[self.diagnostic_skip]}],
+            "rawLog": {"path": diagnostic_raw.name,
+                       "bytes": diagnostic_raw.stat().st_size,
+                       "sha256": self.digest(diagnostic_raw)}})
+        self.receipts["python-diagnostic"] = {
+            "path": diagnostic_receipt.name,
+            "bytes": diagnostic_receipt.stat().st_size,
+            "sha256": self.digest(diagnostic_receipt)}
         raw = self.artifacts / "positive.raw.log"
         raw.write_text("testedCommit=" + self.product_commit + "\n"
                        "◇ Test testSuccess() started.\n"
@@ -913,7 +964,8 @@ class CandidateAuditChecks(unittest.TestCase):
                 sort_keys=True, separators=(",", ":")).encode()).hexdigest()),
             ("ALLOWED_UNVERIFIED", frozenset()),
             ("ALLOWED_TEST_EXCLUSIONS", tuple(sorted(self.exclusions.items()))),
-            ("ALLOWED_DIAGNOSTIC_EXCLUSIONS", ()),
+            ("ALLOWED_DIAGNOSTIC_EXCLUSIONS",
+             tuple(sorted(self.diagnostic_exclusions.items()))),
             ("NON_TEST_RECEIPTS", (("P4-D1", "selector-provenance"),)),
             ("RELIABILITY_VERIFIER_SHA256", hashlib.sha256(
                 b"#!/usr/bin/env python3\nprint('fixture verifier')\n").hexdigest()),
@@ -931,9 +983,11 @@ class CandidateAuditChecks(unittest.TestCase):
             binding.start()
             self.addCleanup(binding.stop)
         self.inventory = {"schemaVersion": 1, "testedProductCommit": self.product_commit,
-            "discoveredTestIDs": self.test_ids, "passedTestIDs": [self.test_id],
-            "excludedTestIDs": sorted(self.exclusions),
-            "exclusionReasons": self.exclusions,
+            "discoveredTestIDs": sorted([*self.test_ids, self.diagnostic_pass,
+                                          self.diagnostic_skip]),
+            "passedTestIDs": [self.test_id, self.diagnostic_pass],
+            "excludedTestIDs": sorted([*self.exclusions, self.diagnostic_skip]),
+            "exclusionReasons": {**self.exclusions, **self.diagnostic_exclusions},
             "receiptIDs": ["positive"],
             "candidateGateJobs": self.gate_jobs,
             "jobs": [{"id": "swift-root", "status": "passed",
@@ -941,7 +995,14 @@ class CandidateAuditChecks(unittest.TestCase):
                       "passedTestIDs": [self.test_id],
                       "skippedTestIDs": sorted(self.exclusions),
                       "skipReasons": self.exclusions,
-                      "receiptID": "positive"}]}
+                      "receiptID": "positive"},
+                     {"id": "python-diagnostic", "status": "passed",
+                      "selectedTestIDs": [self.diagnostic_pass,
+                                          self.diagnostic_skip],
+                      "passedTestIDs": [self.diagnostic_pass],
+                      "skippedTestIDs": [self.diagnostic_skip],
+                      "skipReasons": self.diagnostic_exclusions,
+                      "receiptID": "python-diagnostic"}]}
         self.inventory_path = self.root / "Docs" / "Release" / "test-inventory.json"
         self.write_json(self.inventory_path, self.inventory)
         self.ledger = {"schemaVersion": 1, "runID": "20261214T004410Z",
@@ -1027,7 +1088,8 @@ class CandidateAuditChecks(unittest.TestCase):
                                      {"receiptID": "check-build"}]},
                        {"id": "live", "status": "unverified", "scope": "live Discord",
                         "reason": "No approved live run", "excludedClaims": ["live"]}],
-            "globalExclusions": ["hosted-swift-6.4.1-api", *sorted(self.exclusions)],
+            "globalExclusions": ["hosted-swift-6.4.1-api",
+                                 *sorted(self.exclusions), self.diagnostic_skip],
             "claims": [{"id": "local-build", "description": "local source only",
                         "checkIDs": ["build"]}],
             "candidateAudit": {
@@ -1333,7 +1395,8 @@ class CandidateAuditChecks(unittest.TestCase):
         qualified = self.validate()["candidateAudit"]
         self.assertEqual(qualified["findings"], 2)
         self.assertEqual(qualified["passedTests"], 1)
-        self.assertEqual(qualified["excludedTests"], sorted(self.exclusions))
+        self.assertEqual(qualified["excludedTests"], sorted(
+            [*self.exclusions, self.diagnostic_skip]))
         load_receipt, complete_load, load_path, load_stdout = (
             self.local_load_fixture())
         audit.candidate_audit.validate_local_load_receipt(
@@ -1545,6 +1608,26 @@ class CandidateAuditChecks(unittest.TestCase):
 
     def test_disjoint_job_inventory_rejects_duplicate_or_omitted_tests(self):
         """One named test belongs to exactly one passed inventory job."""
+        self.assertEqual(set(self.inventory["excludedTestIDs"]),
+                         {*self.exclusions, self.diagnostic_skip})
+        for mutation in ("missing root opt-in", "misplaced Python skip"):
+            with self.subTest(root_exclusion=mutation):
+                changed = copy.deepcopy(self.inventory)
+                root_gate = next(gate for gate in changed["candidateGateJobs"]
+                                 if gate["id"] == "root-default-test")
+                root_gate["testIDs"] = list(root_gate["testIDs"])
+                if mutation == "missing root opt-in":
+                    root_gate["testIDs"].remove(self.optin_one)
+                else:
+                    root_gate["testIDs"].append(self.diagnostic_skip)
+                self.write_json(self.inventory_path, changed)
+                report = copy.deepcopy(self.report)
+                report["candidateAudit"]["testInventory"]["sha256"] = (
+                    self.digest(self.inventory_path))
+                with self.assertRaisesRegex(ValueError, "candidateNativeGate"):
+                    audit.candidate_audit.validate_structure(
+                        self.root, report, self.policy)
+        self.write_json(self.inventory_path, self.inventory)
         native_gate = next(gate for gate in self.gate_jobs if gate["id"] ==
                            "root-native-test")
         native_list = next(gate for gate in self.gate_jobs if gate["id"] ==

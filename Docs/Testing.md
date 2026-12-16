@@ -80,4 +80,11 @@ Before a phase or candidate handoff:
 
 Use the outcomes passed, failed, skipped, blocked and unconfigured accurately. Record baseline failures separately. A checked documentation-only descendant may reference earlier code evidence after examining the intervening diff; changes to behavior, dependencies, configuration or build inputs invalidate affected evidence.
 
+For the LOCAL-2 schema-2 candidate inventory, keep each job's selected, passed
+and skipped tests disjoint. The global exclusion list contains two required MLS
+opt-in root Swift tests and eight nonrequired CI Python diagnostics. Default
+and native root gates enumerate only root Swift tests and their two opt-in
+skips; the eight Python skips belong only to the CI Python job. No skipped test
+is counted as passed.
+
 Local builds, local tests, hosted CI, native platform execution, delivered artifact verification and real external-service acceptance are separate facts. An instruction to test does not authorize production writes, outbound messages, charges, deployment or service startup. Follow the task's explicit live-action scope when such checks are authorized.

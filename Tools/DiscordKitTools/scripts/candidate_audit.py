@@ -711,7 +711,9 @@ def validate_structure(repository, report, policy):
             set(gate_by_id["root-native-list"]["testIDs"]) ==
                 set(gate_by_id["root-native-test"]["testIDs"]),
             "candidateNativeGate")
-    require(all(excluded.issubset(set(gate_by_id[identifier]["testIDs"]))
+    root_methods = {test for test in discovered if test.startswith("Tests/")}
+    require(set(block["allowedTestExclusions"]).issubset(root_methods) and
+            all(set(gate_by_id[identifier]["testIDs"]) == root_methods
                 for identifier in ("root-default-test", "root-native-list",
                                    "root-native-test")),
             "candidateNativeGate")
@@ -2222,10 +2224,16 @@ def validate_seal(repository, report, structure, seal, evidence_root):
     native_test = gate_leaves.get("root-native-test")
     default_test = gate_leaves.get("root-default-test")
     validate_root_leaf_sets(native_list, native_test, default_test)
+    # The eight CI Python diagnostic skips belong to their disjoint job, never
+    # to either root Swift test execution.
+    root_exclusions = dict(ALLOWED_TEST_EXCLUSIONS)
+    require(all(structure["exclusionReasons"].get(method) == reason
+                for method, reason in root_exclusions.items()),
+            "candidateNativeGate")
     for producer, execution in ((native_list, native_test),
                                 (default_test, default_test)):
         expected_exclusions = {}
-        for method, reason in structure["exclusionReasons"].items():
+        for method, reason in root_exclusions.items():
             names = producer["bindings"].get(method)
             require(isinstance(names, list) and len(names) == 1,
                     "candidateNativeGate")
