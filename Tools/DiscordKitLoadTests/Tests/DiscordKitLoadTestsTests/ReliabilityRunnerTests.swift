@@ -122,7 +122,8 @@ struct ReliabilityRunnerTests {
             try Self.fixture(faults: missingFault).validate()
         }
         var badCheckpoint = valid.checkpoints
-        badCheckpoint[1] = ReliabilityCheckpoint(phase: .final, completedRounds: 4,
+        badCheckpoint[1] = ReliabilityCheckpoint(phase: .final,
+            completedEligibleOperations: 40,
             wallSeconds: 1, peakRSSBytes: 1, liveRSSBytes: 2,
             descriptors: nil, threads: nil, activeOwners: 0,
             queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
@@ -135,6 +136,60 @@ struct ReliabilityRunnerTests {
                 lockSHA256: String(repeating: "c", count: 64),
                 executableSHA256: String(repeating: "d", count: 64),
                 compiler: "/usr/bin/swift\nSwift test fixture", operatingSystem: "offline fixture")).validate()
+        }
+    }
+
+    /// A complete ten-arm checkpoint uses the global eligible denominator and
+    /// cannot certify a missing or growing post-quiescence resource sample.
+    /// - Throws: A rejected checkpoint or plateau unexpectedly accepted.
+    @Test func globalCheckpointsAndPlateauFailClosed() throws {
+        let measured = ReliabilityPlateauEvidence(rss: .withinPolicy,
+            descriptors: .withinPolicy, threads: .withinPolicy)
+        let valid = Self.fixture(rounds: 8, plateau: measured)
+        try valid.validate()
+        var short = valid.checkpoints
+        short[8] = ReliabilityCheckpoint(phase: .final, completedEligibleOperations: 8,
+            wallSeconds: 8, peakRSSBytes: 100, liveRSSBytes: 100,
+            descriptors: 10, threads: 10, activeOwners: 0, queued: 0,
+            oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8, checkpoints: short, plateau: measured).validate()
+        }
+        var gap = valid.checkpoints
+        gap[1] = ReliabilityCheckpoint(phase: .steady, completedEligibleOperations: 20,
+            wallSeconds: 1, peakRSSBytes: 100, liveRSSBytes: 100,
+            descriptors: 10, threads: 10, activeOwners: 0, queued: 0,
+            oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8, checkpoints: gap, plateau: measured).validate()
+        }
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8).validate()
+        }
+        var growing = valid.checkpoints
+        growing[7] = ReliabilityCheckpoint(phase: .recovery,
+            completedEligibleOperations: 70, wallSeconds: 7, peakRSSBytes: 111,
+            liveRSSBytes: 111, descriptors: 10, threads: 10, activeOwners: 0,
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+        growing[8] = ReliabilityCheckpoint(phase: .final,
+            completedEligibleOperations: 80, wallSeconds: 8, peakRSSBytes: 111,
+            liveRSSBytes: 111, descriptors: 10, threads: 10, activeOwners: 0,
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8, checkpoints: growing, plateau: measured).validate()
+        }
+        let observedGrowth = ReliabilityPlateauEvidence(rss: .growthOverTenPercent,
+            descriptors: .withinPolicy, threads: .withinPolicy)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8, checkpoints: growing, plateau: observedGrowth).validate()
+        }
+        var withoutRSS = valid.checkpoints
+        withoutRSS[6] = ReliabilityCheckpoint(phase: .quiescence,
+            completedEligibleOperations: 60, wallSeconds: 6, peakRSSBytes: 100,
+            liveRSSBytes: nil, descriptors: 10, threads: 10, activeOwners: 0,
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8, checkpoints: withoutRSS, plateau: measured).validate()
         }
     }
 
@@ -242,78 +297,103 @@ struct ReliabilityRunnerTests {
         }
     }
 
-    /// Supplies one complete two-day-small fixture with all fixed arm identities.
+    /// Supplies one complete finite fixture with all fixed arm identities.
     /// - Parameters:
+    ///   - rounds: Eligible operations per arm, four for ordinary negative controls.
     ///   - arms: Optional mutated arm set, default all required distinct arms.
     ///   - weeks: Optional altered virtual week pair.
     ///   - faults: Optional altered expected-fault row.
     ///   - finalOwners: Measured final owner count; nil only for an unmeasured partial run.
+    ///   - plateau: Measured resource classification, unavailable for the tiny fixture.
     /// - Returns: Compact internally consistent synthetic report.
-    private static func fixture(arms: [ReliabilityArmReport]? = nil,
+    private static func fixture(rounds: Int = 4, arms: [ReliabilityArmReport]? = nil,
         weeks: [ReliabilityWeekReport]? = nil, faults: [ReliabilityFaultReport]? = nil,
         checkpoints: [ReliabilityCheckpoint]? = nil,
         status: ReliabilityStatus = .complete, processExitCode: Int? = nil,
         durationSeconds: Int? = nil, checkpointSeconds: Double = 1,
-        identity: ReliabilityIdentity? = nil, finalOwners: Int? = 0) -> ReliabilityReport {
-        ReliabilityReport(schemaVersion: 1, requestedRounds: durationSeconds == nil ? 4 : nil,
+        identity: ReliabilityIdentity? = nil, finalOwners: Int? = 0,
+        plateau: ReliabilityPlateauEvidence = .unavailable) -> ReliabilityReport {
+        let total = rounds * ReliabilityArmID.allCases.count
+        let defaultCheckpoints: [ReliabilityCheckpoint] = rounds >= 8
+            ? (0...8).map { index in
+                let phase: ReliabilityCheckpointPhase = switch index {
+                case 0: .start
+                case 1...5: .steady
+                case 6: .quiescence
+                case 7: .recovery
+                default: .final
+                }
+                return ReliabilityCheckpoint(phase: phase,
+                    completedEligibleOperations: index * total / 8,
+                    wallSeconds: Double(index), peakRSSBytes: 100,
+                    liveRSSBytes: 100, descriptors: 10, threads: 10, activeOwners: 0,
+                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+            } : [
+                ReliabilityCheckpoint(phase: .start, completedEligibleOperations: 0,
+                    wallSeconds: 0, peakRSSBytes: 1, liveRSSBytes: nil,
+                    descriptors: nil, threads: nil, activeOwners: 0,
+                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0),
+                ReliabilityCheckpoint(phase: .final, completedEligibleOperations: total,
+                    wallSeconds: checkpointSeconds, peakRSSBytes: 1, liveRSSBytes: nil,
+                    descriptors: nil, threads: nil, activeOwners: 0,
+                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)]
+        var report = ReliabilityReport(schemaVersion: 1, requestedRounds: durationSeconds == nil ? rounds : nil,
             requestedDurationSeconds: durationSeconds,
             seed: 29, status: status,
             processExitCode: processExitCode ?? (status == .complete ? 0 : 1),
-            arms: arms ?? ReliabilityArmID.allCases.map { arm($0) },
+            arms: arms ?? ReliabilityArmID.allCases.map { arm($0, rounds: rounds) },
             weeks: weeks ?? [week(false), week(true)],
             faults: faults ?? ReliabilityFaultID.allCases.map { fault($0) },
-            checkpoints: checkpoints ?? [
-                ReliabilityCheckpoint(phase: .start, completedRounds: 0, wallSeconds: 0, peakRSSBytes: 1,
-                    liveRSSBytes: nil, descriptors: nil, threads: nil, activeOwners: 0,
-                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0),
-                ReliabilityCheckpoint(phase: .final, completedRounds: 4,
-                    wallSeconds: checkpointSeconds, peakRSSBytes: 1,
-                    liveRSSBytes: nil, descriptors: nil, threads: nil, activeOwners: 0,
-                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)],
+            checkpoints: checkpoints ?? defaultCheckpoints,
             finalOwners: finalOwners,
             identity: identity ?? ReliabilityIdentity(sourceCommit: String(repeating: "a", count: 40),
                 sourceTree: String(repeating: "b", count: 40),
                 lockSHA256: String(repeating: "c", count: 64),
                 executableSHA256: String(repeating: "d", count: 64),
                 compiler: "/usr/bin/swift\nSwift test fixture", operatingSystem: "offline fixture"))
+        report.resourcePlateau = plateau
+        return report
     }
 
-    /// Builds the exact four-success arm without retaining event history.
+    /// Builds one exact finite arm without retaining event history.
     /// - Parameters:
     ///   - id: One required workload identity.
+    ///   - rounds: Configured eligible population for this arm.
     ///   - confirmed: Completed eligible work.
     ///   - duplicateEffects: Extra physical duplicate effects.
     ///   - progressSequenceEnd: Final run-local sequence, 14 normally.
     ///   - ownersAfterStop: Retained local work after Stop.
     ///   - generationEnd: Final observed shard generation.
     /// - Returns: One fixed finite arm report.
-    private static func arm(_ id: ReliabilityArmID, confirmed: Int = 4,
-        duplicateEffects: Int = 0, progressSequenceEnd: UInt64 = 14,
+    private static func arm(_ id: ReliabilityArmID, rounds: Int = 4, confirmed: Int? = nil,
+        duplicateEffects: Int = 0, progressSequenceEnd: UInt64? = nil,
         ownersAfterStop: Int = 0, generationEnd: UInt64 = 1,
         maximumQueue: Int = ReliabilityPolicy.maximumQueue,
-        dailyConfirmed: [Int] = [1, 1, 1, 1, 0, 0, 0],
-        histogramCount: Int = 4) -> ReliabilityArmReport {
-        ReliabilityArmReport(id: id, configuredRounds: 4, eligible: 4, deliberatelyBlocked: 0,
-            confirmed: confirmed, definiteRejection: 0, definitelyUnsent: 0, expired: 0,
-            uncertain: 0, peerSends: id == .continuation ? 12 :
+        dailyConfirmed: [Int]? = nil,
+        histogramCount: Int? = nil) -> ReliabilityArmReport {
+        ReliabilityArmReport(id: id, configuredRounds: rounds, eligible: rounds, deliberatelyBlocked: 0,
+            confirmed: confirmed ?? rounds, definiteRejection: 0, definitelyUnsent: 0, expired: 0,
+            uncertain: 0, peerSends: id == .continuation ? rounds * 3 :
                 (id == .stableBotRepeated || id == .stableBotDistinct ||
-                    id == .aliasMigration || id == .hotPartition ? 8 : 4),
+                    id == .aliasMigration || id == .hotPartition ? rounds * 2 : rounds),
             sendsPerEligible: id == .continuation ? 3 :
                 (id == .stableBotRepeated || id == .stableBotDistinct ||
                     id == .aliasMigration || id == .hotPartition ? 2 : 1),
             duplicateEffects: duplicateEffects,
             earlySends: 0, expiredSends: 0, firstSuccessOrdinal: 1,
-            lastSuccessOrdinal: 4, firstMissOrdinal: nil, progressSequenceStart: 10,
-            progressSequenceEnd: progressSequenceEnd, generationStart: 1,
+            lastSuccessOrdinal: rounds, firstMissOrdinal: nil, progressSequenceStart: 10,
+            progressSequenceEnd: progressSequenceEnd ?? UInt64(10 + rounds), generationStart: 1,
             generationEnd: generationEnd, peakQueue: 1, maximumQueue: maximumQueue,
             peakMetadata: 8, maximumMetadata: id == .hotPartition
                 ? ReliabilityPolicy.hotPartitionMetadata : ReliabilityPolicy.maximumMetadata,
-            dailyConfirmed: dailyConfirmed,
+            dailyConfirmed: dailyConfirmed ?? (rounds >= 7
+                ? [rounds - 6, 1, 1, 1, 1, 1, 1] : [1, 1, 1, 1, 0, 0, 0]),
             latencyByClass: (id == .continuation ? [.initial, .originalEdit, .followup] :
                 (id == .stableBotRepeated || id == .stableBotDistinct ||
                     id == .aliasMigration || id == .hotPartition
                     ? [.initial, .botRest] : [.initial]))
-                .map { ReliabilityLatencyReport(kind: $0, distribution: histogram(count: histogramCount)) },
+                .map { ReliabilityLatencyReport(kind: $0,
+                    distribution: histogram(count: histogramCount ?? rounds)) },
             postUnblockProbeSucceeded: true, finalShardSucceeded: true, ownersAfterStop: ownersAfterStop)
     }
 

@@ -175,7 +175,8 @@ enum ReliabilityCheckpointPhase: String, Codable, Equatable, Sendable {
 /// One fixed-cardinality resource sample, not a per-command event record.
 struct ReliabilityCheckpoint: Codable, Sendable {
     let phase: ReliabilityCheckpointPhase
-    let completedRounds: Int
+    /// Total eligible operations completed across the ten churn arms; week and fault work is separate.
+    let completedEligibleOperations: Int
     let wallSeconds: Double
     let peakRSSBytes: UInt64
     let liveRSSBytes: UInt64?
@@ -185,6 +186,22 @@ struct ReliabilityCheckpoint: Codable, Sendable {
     let queued: Int
     let oldestQueueAgeMilliseconds: Double?
     let metadataRows: Int
+}
+
+/// Closed classification of one measured resource trend after the steady checkpoint.
+enum ReliabilityPlateauStatus: String, Codable, Equatable, Sendable {
+    case withinPolicy, growthOverTenPercent, unavailable
+}
+
+/// Per-metric post-quiescence evidence; unsupported OS gauges remain visibly unavailable.
+struct ReliabilityPlateauEvidence: Codable, Sendable {
+    let rss: ReliabilityPlateauStatus
+    let descriptors: ReliabilityPlateauStatus
+    let threads: ReliabilityPlateauStatus
+
+    /// No platform measurement has been supplied by an incomplete or tiny fixture.
+    static let unavailable = Self(rss: .unavailable, descriptors: .unavailable,
+        threads: .unavailable)
 }
 
 /// Exact local run identity, captured from the executable and committed tree.
@@ -360,6 +377,7 @@ struct ReliabilityReport: Codable, Sendable {
     let finalOwners: Int?
     let identity: ReliabilityIdentity
     var continuity: ReliabilityContinuity? = nil
+    var resourcePlateau: ReliabilityPlateauEvidence = .unavailable
 
     /// Bounds partial output even when cancellation or failure prevents qualification.
     /// A failed run may omit arms, but it cannot contain unlimited rows or arbitrary text.
@@ -424,6 +442,8 @@ struct ReliabilityReport: Codable, Sendable {
         try require(arms.count == ReliabilityArmID.allCases.count, "armCount")
         try require(Set(arms.map(\.id)).count == arms.count &&
             Set(arms.map(\.id)) == Set(ReliabilityArmID.allCases), "armIdentity")
+        let (eligibleTotal, totalOverflow) = expectedRounds.multipliedReportingOverflow(by: arms.count)
+        try require(!totalOverflow, "eligibleTotalOverflow")
         for arm in arms {
             let prefix = "arm.\(arm.id.rawValue)."
             try require(arm.configuredRounds == expectedRounds && arm.eligible == expectedRounds,
@@ -499,6 +519,8 @@ struct ReliabilityReport: Codable, Sendable {
                         throw ReliabilityValidationFailure.invalidReport(prefix + "latencyP99")
                     }
                 } else {
+                    // A seven-day two-minute cadence has only 5,040 observations per class.
+                    // Its p99 remains unavailable; later adoption needs a separate matched population.
                     try require(histogram.quantile(99) == .unavailable(.insufficientTailData),
                         prefix + "latencyP99Scope")
                 }
@@ -542,9 +564,9 @@ struct ReliabilityReport: Codable, Sendable {
         }
         try require((2...121).contains(checkpoints.count), "checkpointCount")
         try require(checkpoints.first?.phase == .start && checkpoints.last?.phase == .final &&
-            checkpoints.first?.completedRounds == 0 &&
+            checkpoints.first?.completedEligibleOperations == 0 &&
             checkpoints.first?.wallSeconds == 0, "checkpointStart")
-        try require(checkpoints.last?.completedRounds == expectedRounds &&
+        try require(checkpoints.last?.completedEligibleOperations == eligibleTotal &&
             (checkpoints.last?.wallSeconds ?? 0) > 0 &&
             checkpoints.last?.activeOwners == 0, "checkpointEnd")
         if let requestedDurationSeconds {
@@ -555,10 +577,15 @@ struct ReliabilityReport: Codable, Sendable {
             try require(checkpoints.count >= 9 && checkpoints.contains { $0.phase == .steady } &&
                 checkpoints.contains { $0.phase == .quiescence } &&
                 checkpoints.contains { $0.phase == .recovery }, "periodicCheckpoints")
+            guard let quiet = checkpoints.first(where: { $0.phase == .quiescence }),
+                  let recovery = checkpoints.first(where: { $0.phase == .recovery }) else {
+                throw ReliabilityValidationFailure.invalidReport("checkpointPhases")
+            }
+            try require(recovery.wallSeconds > quiet.wallSeconds, "quiescenceDuration")
         }
         for (index, checkpoint) in checkpoints.enumerated() {
-            try require(checkpoint.completedRounds >= 0 &&
-                checkpoint.completedRounds <= expectedRounds &&
+            try require(checkpoint.completedEligibleOperations >= 0 &&
+                checkpoint.completedEligibleOperations <= eligibleTotal &&
                 checkpoint.wallSeconds.isFinite && checkpoint.wallSeconds >= 0 &&
                 checkpoint.peakRSSBytes > 0 && checkpoint.activeOwners >= 0 &&
                 checkpoint.queued >= 0 && checkpoint.metadataRows >= 0 &&
@@ -569,17 +596,54 @@ struct ReliabilityReport: Codable, Sendable {
                 "checkpoint.\(index)")
             if index > 0 {
                 let prior = checkpoints[index - 1]
-                try require(checkpoint.completedRounds >= prior.completedRounds &&
+                try require(checkpoint.completedEligibleOperations >= prior.completedEligibleOperations &&
                     checkpoint.wallSeconds >= prior.wallSeconds &&
                     checkpoint.peakRSSBytes >= prior.peakRSSBytes &&
                     checkpoint.phase.rank >= prior.phase.rank,
                     "checkpointOrder")
                 if expectedRounds >= 8 {
-                    let maximumGap = (expectedRounds + 7) / 8
-                    try require(checkpoint.completedRounds - prior.completedRounds <= maximumGap,
+                    let maximumGap = eligibleTotal / 8 + (eligibleTotal % 8 == 0 ? 0 : 1)
+                    try require(checkpoint.completedEligibleOperations -
+                        prior.completedEligibleOperations <= maximumGap,
                         "checkpointInterval")
                 }
             }
+        }
+        if expectedRounds >= 8 {
+            guard let warm = checkpoints.last(where: { $0.phase == .steady }),
+                  let quietIndex = checkpoints.firstIndex(where: { $0.phase == .quiescence }) else {
+                throw ReliabilityValidationFailure.invalidReport("plateauPhases")
+            }
+            let quiet = checkpoints[quietIndex]
+            let later = Array(checkpoints[quietIndex...])
+            /// Classifies an actually sampled metric against the last steady and first quiet samples.
+            /// Missing data stays unavailable; observed growth over 10% requires investigation.
+            func classify(_ steady: UInt64?, _ quiescence: UInt64?,
+                          _ postQuiescence: [UInt64?]) -> ReliabilityPlateauStatus {
+                guard let steady, let quiescence,
+                      postQuiescence.allSatisfy({ $0 != nil }) else { return .unavailable }
+                let (warmLimit, warmOverflow) = steady.addingReportingOverflow(steady / 10)
+                let (quietLimit, quietOverflow) = quiescence.addingReportingOverflow(quiescence / 10)
+                guard !warmOverflow, !quietOverflow,
+                      quiescence <= warmLimit,
+                      postQuiescence.allSatisfy({ $0.map { $0 <= quietLimit } ?? false }) else {
+                    return .growthOverTenPercent
+                }
+                return .withinPolicy
+            }
+            let measured = ReliabilityPlateauEvidence(
+                rss: classify(warm.liveRSSBytes, quiet.liveRSSBytes,
+                    later.map(\.liveRSSBytes)),
+                descriptors: classify(warm.descriptors.map(UInt64.init),
+                    quiet.descriptors.map(UInt64.init), later.map { $0.descriptors.map(UInt64.init) }),
+                threads: classify(warm.threads.map(UInt64.init),
+                    quiet.threads.map(UInt64.init), later.map { $0.threads.map(UInt64.init) }))
+            try require(resourcePlateau.rss == measured.rss &&
+                resourcePlateau.descriptors == measured.descriptors &&
+                resourcePlateau.threads == measured.threads, "plateauClassification")
+            try require(resourcePlateau.rss == .withinPolicy &&
+                resourcePlateau.descriptors != .growthOverTenPercent &&
+                resourcePlateau.threads != .growthOverTenPercent, "resourcePlateau")
         }
         try require(finalOwners == 0, "finalOwners")
         func isHex(_ value: String, count: Int) -> Bool {
