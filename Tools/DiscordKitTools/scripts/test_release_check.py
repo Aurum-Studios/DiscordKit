@@ -2703,6 +2703,7 @@ class LocalCorrectionAuditChecks(unittest.TestCase):
             ("missing C10 corrective commit", lambda r: r["entries"][9].update(correctiveCommits=[])),
             ("wrong C11 predecessor hash", lambda r: r["entries"][10]["negative"]["rawLog"].update(sha256="0" * 64)),
             ("wrong C11 failure manifest", lambda r: r["entries"][10]["negative"]["secondaryRawLog"].update(sha256="0" * 64)),
+            ("wrong C11 primary exit", lambda r: r["entries"][10]["negative"].update(exitCode=2)),
             ("wrong C11 owner", lambda r: r["entries"][10].update(testID="Tests/corrections.py::other")),
             ("wrong valid docs ancestor", lambda r: r["entries"][7].update(correctiveCommits=[self.unrelated])),
             ("wrong valid list ancestor", lambda r: r["entries"][8].update(correctiveCommits=[self.unrelated])),

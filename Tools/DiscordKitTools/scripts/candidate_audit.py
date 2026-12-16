@@ -2059,7 +2059,8 @@ def validate_correction_receipt(repository, path, structure, candidate, index,
                                           negative["secondaryRawLog"],
                                           "candidateCorrections")
                 manifest = read_json(secondary)
-                require(negative["secondaryExitCode"] == 1 and
+                require(negative["exitCode"] == 1 and
+                        negative["secondaryExitCode"] == 1 and
                         digest(secondary) == CORRECTION_SECONDARY_NEGATIVE_HASHES[
                             identifier] and
                         isinstance(manifest, dict) and
