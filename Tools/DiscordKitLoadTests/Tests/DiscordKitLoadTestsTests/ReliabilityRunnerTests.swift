@@ -158,7 +158,7 @@ struct ReliabilityRunnerTests {
             completedEligibleOperations: 40,
             wallSeconds: 1, peakRSSBytes: 1, liveRSSBytes: 2,
             descriptors: nil, threads: nil, activeOwners: 0,
-            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: nil)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(checkpoints: badCheckpoint).validate()
         }
@@ -180,10 +180,10 @@ struct ReliabilityRunnerTests {
         let valid = Self.fixture(rounds: 8, plateau: measured)
         try valid.validate()
         var short = valid.checkpoints
-        short[8] = ReliabilityCheckpoint(phase: .final, completedEligibleOperations: 8,
-            wallSeconds: 8, peakRSSBytes: 100, liveRSSBytes: 100,
+        short[9] = ReliabilityCheckpoint(phase: .final, completedEligibleOperations: 8,
+            wallSeconds: 10, peakRSSBytes: 100, liveRSSBytes: 100,
             descriptors: 10, threads: 10, activeOwners: 0, queued: 0,
-            oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+            oldestQueueAgeMilliseconds: nil, metadataRows: nil)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(rounds: 8, checkpoints: short, plateau: measured).validate()
         }
@@ -191,22 +191,85 @@ struct ReliabilityRunnerTests {
         gap[1] = ReliabilityCheckpoint(phase: .steady, completedEligibleOperations: 20,
             wallSeconds: 1, peakRSSBytes: 100, liveRSSBytes: 100,
             descriptors: 10, threads: 10, activeOwners: 0, queued: 0,
-            oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+            oldestQueueAgeMilliseconds: nil, metadataRows: 4)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(rounds: 8, checkpoints: gap, plateau: measured).validate()
+        }
+        var missingSecondQuiet = valid.checkpoints
+        missingSecondQuiet.remove(at: 7)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8, checkpoints: missingSecondQuiet,
+                plateau: measured).validate()
+        }
+        var advancedDuringQuiet = valid.checkpoints
+        advancedDuringQuiet[7] = ReliabilityCheckpoint(phase: .quiescence,
+            completedEligibleOperations: 61, wallSeconds: 8.5,
+            peakRSSBytes: 100, liveRSSBytes: 100, descriptors: 10,
+            threads: 10, activeOwners: 0, queued: 0,
+            oldestQueueAgeMilliseconds: nil, metadataRows: nil)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8, checkpoints: advancedDuringQuiet,
+                plateau: measured).validate()
+        }
+        var tooShort = valid.checkpoints
+        tooShort[7] = ReliabilityCheckpoint(phase: .quiescence,
+            completedEligibleOperations: 60, wallSeconds: 7,
+            peakRSSBytes: 100, liveRSSBytes: 100, descriptors: 10,
+            threads: 10, activeOwners: 0, queued: 0,
+            oldestQueueAgeMilliseconds: nil, metadataRows: nil)
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.fixture(rounds: 8, checkpoints: tooShort,
+                plateau: measured).validate()
+        }
+        let residues: [(Int, Int, Int?)] = [(1, 0, nil), (0, 1, nil), (0, 0, 5)]
+        for (owners, queued, metadata) in residues {
+            var retained = valid.checkpoints
+            retained[7] = ReliabilityCheckpoint(phase: .quiescence,
+                completedEligibleOperations: 60, wallSeconds: 8.5,
+                peakRSSBytes: 100, liveRSSBytes: 100, descriptors: 10,
+                threads: 10, activeOwners: owners, queued: queued,
+                oldestQueueAgeMilliseconds: nil, metadataRows: metadata)
+            #expect(throws: ReliabilityValidationFailure.self) {
+                try Self.fixture(rounds: 8, checkpoints: retained,
+                    plateau: measured).validate()
+            }
+        }
+        let wrongScopes: [(Int, Int?)] = [(0, 0), (5, nil), (9, 0)]
+        for (index, metadata) in wrongScopes {
+            var samples = valid.checkpoints
+            let prior = samples[index]
+            samples[index] = ReliabilityCheckpoint(phase: prior.phase,
+                completedEligibleOperations: prior.completedEligibleOperations,
+                wallSeconds: prior.wallSeconds, peakRSSBytes: prior.peakRSSBytes,
+                liveRSSBytes: prior.liveRSSBytes, descriptors: prior.descriptors,
+                threads: prior.threads, activeOwners: prior.activeOwners,
+                queued: prior.queued, oldestQueueAgeMilliseconds: prior.oldestQueueAgeMilliseconds,
+                metadataRows: metadata)
+            #expect(throws: ReliabilityValidationFailure.self) {
+                try Self.fixture(rounds: 8, checkpoints: samples,
+                    plateau: measured).validate()
+            }
         }
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(rounds: 8).validate()
         }
         var growing = valid.checkpoints
-        growing[7] = ReliabilityCheckpoint(phase: .recovery,
-            completedEligibleOperations: 70, wallSeconds: 7, peakRSSBytes: 111,
+        growing[6] = ReliabilityCheckpoint(phase: .quiescence,
+            completedEligibleOperations: 60, wallSeconds: 6, peakRSSBytes: 110,
+            liveRSSBytes: 110, descriptors: 10, threads: 10, activeOwners: 0,
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: nil)
+        growing[7] = ReliabilityCheckpoint(phase: .quiescence,
+            completedEligibleOperations: 60, wallSeconds: 8.5, peakRSSBytes: 110,
+            liveRSSBytes: 100, descriptors: 10, threads: 10, activeOwners: 0,
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: nil)
+        growing[8] = ReliabilityCheckpoint(phase: .recovery,
+            completedEligibleOperations: 70, wallSeconds: 9, peakRSSBytes: 111,
             liveRSSBytes: 111, descriptors: 10, threads: 10, activeOwners: 0,
-            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
-        growing[8] = ReliabilityCheckpoint(phase: .final,
-            completedEligibleOperations: 80, wallSeconds: 8, peakRSSBytes: 111,
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 4)
+        growing[9] = ReliabilityCheckpoint(phase: .final,
+            completedEligibleOperations: 80, wallSeconds: 10, peakRSSBytes: 111,
             liveRSSBytes: 111, descriptors: 10, threads: 10, activeOwners: 0,
-            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: nil)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(rounds: 8, checkpoints: growing, plateau: measured).validate()
         }
@@ -216,10 +279,10 @@ struct ReliabilityRunnerTests {
             try Self.fixture(rounds: 8, checkpoints: growing, plateau: observedGrowth).validate()
         }
         var withoutRSS = valid.checkpoints
-        withoutRSS[6] = ReliabilityCheckpoint(phase: .quiescence,
-            completedEligibleOperations: 60, wallSeconds: 6, peakRSSBytes: 100,
+        withoutRSS[7] = ReliabilityCheckpoint(phase: .quiescence,
+            completedEligibleOperations: 60, wallSeconds: 8.5, peakRSSBytes: 100,
             liveRSSBytes: nil, descriptors: 10, threads: 10, activeOwners: 0,
-            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+            queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: nil)
         #expect(throws: ReliabilityValidationFailure.self) {
             try Self.fixture(rounds: 8, checkpoints: withoutRSS, plateau: measured).validate()
         }
@@ -276,6 +339,16 @@ struct ReliabilityRunnerTests {
         let matchedRunaway = try Self.durationMutation(runaway, section: "durationSession",
             field: "heartbeatACKs", value: 43)
         #expect(throws: ReliabilityValidationFailure.self) { try matchedRunaway.validate() }
+        let encoded = try JSONEncoder().encode(valid)
+        var object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var durationCheckpoints = try #require(object["checkpoints"] as? [[String: Any]])
+        durationCheckpoints[1].removeValue(forKey: "metadataRows")
+        object["checkpoints"] = durationCheckpoints
+        let missingDurationMetadata = try JSONDecoder().decode(ReliabilityReport.self,
+            from: JSONSerialization.data(withJSONObject: object))
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try missingDurationMetadata.validate()
+        }
     }
 
     /// The literal seven-day schedule derives 5,025 eligible command slots after
@@ -417,28 +490,36 @@ struct ReliabilityRunnerTests {
         plateau: ReliabilityPlateauEvidence = .unavailable) -> ReliabilityReport {
         let total = rounds * ReliabilityArmID.allCases.count
         let defaultCheckpoints: [ReliabilityCheckpoint] = rounds >= 8
-            ? (0...8).map { index in
+            ? (0...9).map { index in
                 let phase: ReliabilityCheckpointPhase = switch index {
                 case 0: .start
                 case 1...5: .steady
-                case 6: .quiescence
-                case 7: .recovery
+                case 6, 7: .quiescence
+                case 8: .recovery
                 default: .final
                 }
+                let completed: Int = switch index {
+                case 7: 6 * total / 8
+                case 8: 7 * total / 8
+                case 9: total
+                default: index * total / 8
+                }
+                let wall = index == 7 ? 8.5 : index == 8 ? 9 : index == 9 ? 10 : Double(index)
                 return ReliabilityCheckpoint(phase: phase,
-                    completedEligibleOperations: index * total / 8,
-                    wallSeconds: Double(index), peakRSSBytes: 100,
+                    completedEligibleOperations: completed,
+                    wallSeconds: wall, peakRSSBytes: 100,
                     liveRSSBytes: 100, descriptors: 10, threads: 10, activeOwners: 0,
-                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)
+                    queued: 0, oldestQueueAgeMilliseconds: nil,
+                    metadataRows: (1...5).contains(index) || index == 8 ? 4 : nil)
             } : [
                 ReliabilityCheckpoint(phase: .start, completedEligibleOperations: 0,
                     wallSeconds: 0, peakRSSBytes: 1, liveRSSBytes: nil,
                     descriptors: nil, threads: nil, activeOwners: 0,
-                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0),
+                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: nil),
                 ReliabilityCheckpoint(phase: .final, completedEligibleOperations: total,
                     wallSeconds: checkpointSeconds, peakRSSBytes: 1, liveRSSBytes: nil,
                     descriptors: nil, threads: nil, activeOwners: 0,
-                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: 0)]
+                    queued: 0, oldestQueueAgeMilliseconds: nil, metadataRows: nil)]
         var report = ReliabilityReport(schemaVersion: 1, requestedRounds: durationSeconds == nil ? rounds : nil,
             requestedDurationSeconds: durationSeconds,
             seed: 29, status: status,

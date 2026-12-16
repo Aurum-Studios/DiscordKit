@@ -202,7 +202,9 @@ struct ReliabilityCheckpoint: Codable, Sendable {
     let activeOwners: Int
     let queued: Int
     let oldestQueueAgeMilliseconds: Double?
-    let metadataRows: Int
+    /// Actual retained rows from a live rate authority, or nil when no such
+    /// authority exists at this process boundary. Prior samples are not copied.
+    let metadataRows: Int?
 }
 
 /// Closed classification of one measured resource trend after the steady checkpoint.
@@ -705,30 +707,55 @@ struct ReliabilityReport: Codable, Sendable {
         try require((2...121).contains(checkpoints.count), "checkpointCount")
         try require(checkpoints.first?.phase == .start && checkpoints.last?.phase == .final &&
             checkpoints.first?.completedEligibleOperations == 0 &&
-            checkpoints.first?.wallSeconds == 0, "checkpointStart")
+            checkpoints.first?.wallSeconds == 0 &&
+            checkpoints.first?.metadataRows == nil, "checkpointStart")
         try require(checkpoints.last?.completedEligibleOperations == eligibleTotal &&
             (checkpoints.last?.wallSeconds ?? 0) > 0 &&
-            checkpoints.last?.activeOwners == 0, "checkpointEnd")
+            checkpoints.last?.activeOwners == 0 &&
+            checkpoints.last?.metadataRows == nil, "checkpointEnd")
         if let requestedDurationSeconds {
             try require((checkpoints.last?.wallSeconds ?? 0) >= Double(requestedDurationSeconds),
                 "wallDuration")
         }
         if expectedRounds >= 8 {
-            try require(checkpoints.count >= 9 && checkpoints.contains { $0.phase == .steady } &&
-                checkpoints.contains { $0.phase == .quiescence } &&
+            try require(checkpoints.count >= 10 && checkpoints.contains { $0.phase == .steady } &&
                 checkpoints.contains { $0.phase == .recovery }, "periodicCheckpoints")
-            guard let quiet = checkpoints.first(where: { $0.phase == .quiescence }),
-                  let recovery = checkpoints.first(where: { $0.phase == .recovery }) else {
+            let quietIndices = checkpoints.indices.filter {
+                checkpoints[$0].phase == .quiescence
+            }
+            guard quietIndices.count == 2, quietIndices[1] == quietIndices[0] + 1,
+                  quietIndices[1] + 1 < checkpoints.count,
+                  let steady = checkpoints[..<quietIndices[0]].last(where: { $0.phase == .steady }) else {
                 throw ReliabilityValidationFailure.invalidReport("checkpointPhases")
             }
-            try require(recovery.wallSeconds > quiet.wallSeconds, "quiescenceDuration")
+            let quietStart = checkpoints[quietIndices[0]]
+            let quietEnd = checkpoints[quietIndices[1]]
+            let recovery = checkpoints[quietIndices[1] + 1]
+            try require(quietEnd.completedEligibleOperations == quietStart.completedEligibleOperations &&
+                quietStart.activeOwners == 0 && quietEnd.activeOwners == 0 &&
+                quietStart.queued == 0 && quietEnd.queued == 0 &&
+                steady.metadataRows != nil &&
+                quietStart.metadataRows == nil && quietEnd.metadataRows == nil,
+                "quiescenceOwnership")
+            try require(quietEnd.wallSeconds.isFinite && quietStart.wallSeconds.isFinite &&
+                quietEnd.wallSeconds - quietStart.wallSeconds >= 2,
+                "quiescenceDuration")
+            try require(recovery.phase == .recovery &&
+                recovery.completedEligibleOperations > quietEnd.completedEligibleOperations,
+                "postQuiescenceRecovery")
         }
         for (index, checkpoint) in checkpoints.enumerated() {
+            let metadataValid: Bool = switch checkpoint.phase {
+            case .steady, .recovery:
+                checkpoint.metadataRows.map { $0 >= 0 } ?? false
+            case .start, .quiescence, .final:
+                checkpoint.metadataRows == nil
+            }
             try require(checkpoint.completedEligibleOperations >= 0 &&
                 checkpoint.completedEligibleOperations <= eligibleTotal &&
                 checkpoint.wallSeconds.isFinite && checkpoint.wallSeconds >= 0 &&
                 checkpoint.peakRSSBytes > 0 && checkpoint.activeOwners >= 0 &&
-                checkpoint.queued >= 0 && checkpoint.metadataRows >= 0 &&
+                checkpoint.queued >= 0 && metadataValid &&
                 (checkpoint.liveRSSBytes.map { $0 > 0 && $0 <= checkpoint.peakRSSBytes } ?? true) &&
                 (checkpoint.descriptors.map { $0 >= 0 } ?? true) &&
                 (checkpoint.threads.map { $0 >= 0 } ?? true) &&
@@ -751,12 +778,12 @@ struct ReliabilityReport: Codable, Sendable {
         }
         if expectedRounds >= 8 {
             guard let warm = checkpoints.last(where: { $0.phase == .steady }),
-                  let quietIndex = checkpoints.firstIndex(where: { $0.phase == .quiescence }) else {
+                  let quietIndex = checkpoints.lastIndex(where: { $0.phase == .quiescence }) else {
                 throw ReliabilityValidationFailure.invalidReport("plateauPhases")
             }
             let quiet = checkpoints[quietIndex]
             let later = Array(checkpoints[quietIndex...])
-            /// Classifies an actually sampled metric against the last steady and first quiet samples.
+            /// Classifies an actually sampled metric against the last steady and post-idle quiet samples.
             /// Missing data stays unavailable; observed growth over 10% requires investigation.
             func classify(_ steady: UInt64?, _ quiescence: UInt64?,
                           _ postQuiescence: [UInt64?]) -> ReliabilityPlateauStatus {
@@ -984,7 +1011,8 @@ struct ReliabilityReport: Codable, Sendable {
                 checkpoint.completedEligibleOperations <= expectedEligible &&
                 checkpoint.wallSeconds.isFinite && checkpoint.wallSeconds >= 0 &&
                 checkpoint.peakRSSBytes > 0 && checkpoint.activeOwners >= 0 &&
-                checkpoint.queued >= 0 && checkpoint.metadataRows >= 0 &&
+                checkpoint.queued >= 0 &&
+                (checkpoint.metadataRows.map { $0 >= 0 } ?? false) &&
                 (checkpoint.liveRSSBytes.map { $0 > 0 && $0 <= checkpoint.peakRSSBytes } ?? true) &&
                 (checkpoint.descriptors.map { $0 >= 0 } ?? true) &&
                 (checkpoint.threads.map { $0 >= 0 } ?? true) &&
