@@ -84,21 +84,19 @@ bucket `discordkit-builds` when the storage context is configured. Create an R2
 S3 credential with **Object Read & Write** scoped to that bucket and keep public
 access disabled. [Cloudflare R2 credentials](https://developers.cloudflare.com/r2/api/tokens/)
 
-In **Versioned Settings → Context Parameters**, set the following values together.
-Use **Actions → Generate token for a secure value** in the DiscordKit project
-to store the secret access key and obtain its reference.
+Set `artifactStorage.r2AccountId` in **Versioned Settings → Context Parameters** to
+the 32-character Cloudflare account ID. When it is empty, the DSL leaves storage
+selection to TeamCity's default or inherited settings.
 
-| Context parameter | Server value |
-| --- | --- |
-| `artifactStorage.r2AccountId` | Cloudflare account ID, 32 lowercase hexadecimal characters |
-| `artifactStorage.r2AccessKeyId` | Bucket-scoped R2 S3 access key ID, 32 lowercase hexadecimal characters |
-| `artifactStorage.r2SecretRef` | TeamCity `credentialsJSON:` reference to the R2 S3 secret access key |
+The bucket-scoped access key ID and the `credentialsJSON:` reference to its secret
+are set in [settings.kts](../.teamcity/settings.kts). To rotate the key, use
+**Actions → Generate token for a secure value** in the DiscordKit project to store
+the new secret access key, then commit the new key ID and reference together.
+Keep the secret itself out of Git. Malformed identifiers fail settings generation.
 
-With all three parameters empty, the DSL leaves storage selection to TeamCity's
-default or inherited settings. Partial or malformed values fail settings
-generation. When all three are configured, the DSL activates
-`DiscordKitPrivateArtifacts` with presigned uploads, path-style addressing and
-post-upload integrity checks. [TeamCity S3-compatible storage](https://www.jetbrains.com/help/teamcity/storing-build-artifacts-in-amazon-s3.html)
+With the account ID set, the DSL activates `DiscordKitPrivateArtifacts` with
+presigned uploads, path-style addressing and post-upload integrity checks.
+[TeamCity S3-compatible storage](https://www.jetbrains.com/help/teamcity/storing-build-artifacts-in-amazon-s3.html)
 
 1. Verify the expected settings revision imported successfully and confirm in
    **Artifacts Storage** that `DiscordKitPrivateArtifacts` is active for DiscordKit.

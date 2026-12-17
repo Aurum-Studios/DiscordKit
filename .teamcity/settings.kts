@@ -33,9 +33,10 @@ val watchPullRequests = DslContext.getParameter("github.pullRequests", "false") 
 require(!watchPullRequests || statusToken.isNotEmpty()) { "Set github.statusTokenRef before enabling pull request discovery." }
 
 val artifactAccount = DslContext.getParameter("artifactStorage.r2AccountId", "").trim()
-val artifactAccessKeyId = DslContext.getParameter("artifactStorage.r2AccessKeyId", "").trim()
-val artifactSecret = credential("artifactStorage.r2SecretRef")
-val artifactStorageEnabled = listOf(artifactAccount, artifactAccessKeyId, artifactSecret).any { it.isNotEmpty() }
+// Rotate the key ID and its TeamCity secure-storage reference together. The secret stays in TeamCity.
+val artifactAccessKeyId = "2ff123a141c48623b7c4474fbc634ca0"
+val artifactSecret = "credentialsJSON:0f53c29c-185b-4953-a403-d9d1f04050dd"
+val artifactStorageEnabled = artifactAccount.isNotEmpty()
 val artifactStorageId = "DiscordKitPrivateArtifacts"
 val r2Identifier = Regex("[a-f0-9]{32}")
 require(!artifactStorageEnabled || (
