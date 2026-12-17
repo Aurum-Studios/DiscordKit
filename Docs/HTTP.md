@@ -183,6 +183,15 @@ may refuse discovery before the aggregate cap. Exhaustion never evicts an exhaus
 budget to create new allowance; inability to retain learned restrictions latches the
 shared authority unavailable. Operator recovery must preserve/reset only genuinely
 expired authority state, rather than silently constructing independent budgets.
+Alert on the critical `http.admission.unavailable` event and on
+`SchedulingSnapshot.authorityUnavailable` remaining true. Stop new sends that
+depend on that coordinator; do not turn its admission back on or retry uncertain
+mutations. Reconcile in-flight outcomes and the shared credential, bucket and
+global rate restrictions from trustworthy observations. Replace the coordinator
+and store only after the replacement has the required unexpired authority state
+and all affected clients will use that one shared authority. Replacing one client
+with an empty independent store can issue duplicate grants while old limits remain
+active.
 
 ### Reserve capacity for initial callbacks
 

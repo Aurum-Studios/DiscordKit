@@ -631,3 +631,57 @@ the full-SHA Knowledge Base log SHA-256 is
 `08a2c62c5bbdbe6e089640080bc085c0d927a416ad747d1365933c5cf9b900d8`.
 This versioned review-record commit requires a separate independent exact-SHA
 documentation follow-up before the Phase 6 entry gate can be treated as ready.
+
+## Phase 8 independent review attempt 1 · 17 December 2026
+
+The first independent review returned **changes required** for sealed candidate
+`ec89f61ac822eab337ef97a9fb1fc8f68d205caa` (tree
+`c92e4f901489055f927f2e34f012b53098294f08`) against approved base
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. Its tested product was
+`71d7ec20b6edc1a5a9d3a10866f996feafcb7de2`. The exact user-supplied
+review text is preserved separately in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase8-independent-review-attempt1/review.md`
+at SHA-256 `aca311063b567198e833e256449c0e5e7592bbe7319083ceac887b77716a07eb`.
+A more detailed review is in progress; this is the first verdict only.
+
+| Finding | Independent observation | Disposition required |
+| --- | --- | --- |
+| P1 stale route with deadline policy | A stale command terminates `run()` under `.continueInvocations` when the deadline policy is enabled; the control without that policy continues. The reviewer identified the same path for unregistered components. | Make the recoverable route diagnostic and continue under `.continueInvocations`, retain `.failFast`, and prove a following command is served for both route kinds and policies. |
+| P1 refused WebSocket dial | A refused real dial crashes a debug build with a leaked SwiftNIO upgrade promise; a refused first address can do so even when the IPv4 server accepts a later dial. | Settle every candidate promise on pre-activation close, loss and setup failure; prove both real transport cases. |
+| P2 evidence label | The 77-row aggregate negative matrix withholds each row's receipt list; it does not mutate product code. | Describe these as ledger rejection controls and identify separate failing-before-repair product evidence. |
+| P2 Foundation response and 429 recovery | Unknown-length response bodies are conservatively rejected. An unreadable 429 closes shared admission until authority is reconstructed. | Retain the documented limitation and make the operator alert and recovery procedure explicit; no transport behavior change is established by this observation. |
+| P3 future release tag | A later release using `v2.0.0+<number>` as predecessor will fail the current plain-semver predecessor gate. | Record follow-up before the release after 2.0.0; this does not qualify or block the current candidate's predecessor decision. |
+
+The reviewer ran focused probes on source exports on local macOS debug builds
+and reconciled the existing 119-file seal, ledger and local receipts. The reviewer
+did not rerun the complete suites, finite runner or DocC. The source fixes require
+a new tested product revision, affected qualification, new seal and fresh
+independent review. This receipt does not accept `AC-V04` or authorize a push,
+integration, hosted certification, approval or release.
+
+## Phase 8 independent review attempt 2, stopped early · 17 December 2026
+
+The second independent pass stopped at the user's request before a full-diff
+review and **gave no acceptance verdict**. It inspected the same rejected
+`ec89f61ac822eab337ef97a9fb1fc8f68d205caa` candidate. The exact partial
+report is retained separately in Git-common
+`air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase8-independent-review-attempt2-partial/review.md`
+at SHA-256 `28b195b7da68efdbbe3efbc115e967b1976c25242fb6662a38a5959aece6bb93`.
+
+Its reproduced AC-V03 defect is that coverage rows `P6-T23-LATE-READY`,
+`P6-T24-RELEASE-JOIN` and `P6-T25-PEER-CONTROL` name
+`readyFitsRetainedBudget` as their owning test. That test still passes when
+each later fix is absent. The reviewer identified failing READY tests for T23
+and a failing browser unsubscribe test for T24; the T25 row needs a fixture
+test that actually observes its held-write ordering. The review also found
+that `P4-D2` describes a documentation-only correction but points to a behavior
+test that passes without the wording change. Rebind these rows to truthful
+tests and receipts, or a non-test documentation receipt for `P4-D2`, before
+resealing. Their product tests were present in the old inventory; the error
+is the claimed finding-to-test relationship.
+
+The review independently reran the old candidate's local inventory and seal
+checks, but its own finite run stopped after eight of ten arms and does not
+qualify anything. The remaining notes in its section 3 are unverified leads,
+not confirmed defects. Its partial review cannot accept the repaired candidate;
+the new candidate will require its own exact-SHA independent verdict.

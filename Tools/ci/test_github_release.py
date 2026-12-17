@@ -17,6 +17,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 
 import github_release
 
@@ -112,16 +113,18 @@ class ReleaseGateTests(unittest.TestCase):
         """A newer, ambiguous or moved published stable tag blocks promotion."""
         class ShippedAPI:
             """Respond to only the release inventory and exact tag reads."""
-            def __init__(self, rows, ref):
-                """Store synthetic published rows and the shipped tag object."""
+            def __init__(self, rows, ref, tag="v1.1.69", ref_name=None):
+                """Store published rows, the queried tag and optional returned ref name."""
                 self.rows, self.ref = rows, ref
+                self.tag = tag
+                self.ref_name = ref_name or tag
 
             def request(self, path):
                 """Return read-only fake GitHub data for the requested path."""
                 if path == "releases?per_page=100&page=1":
                     return self.rows
-                if path == "git/ref/tags/v1.1.69":
-                    return {"ref": "refs/tags/v1.1.69", "object": self.ref}
+                if path == f"git/ref/tags/{quote(self.tag, safe='')}":
+                    return {"ref": f"refs/tags/{self.ref_name}", "object": self.ref}
                 if path == f"git/tags/{'b' * 40}":
                     return {"object": {"type": "commit", "sha": REVISION}}
                 raise AssertionError(path)
@@ -145,6 +148,37 @@ class ReleaseGateTests(unittest.TestCase):
             with self.subTest(rows=rows, ref=ref), self.assertRaises(ValueError):
                 github_release.require_current_shipped_release(
                     ShippedAPI(rows, ref), decision)
+        certified = {"tag_name": "v2.0.0+37", "draft": False, "prerelease": False}
+        promoted = {"previousTag": certified["tag_name"], "previousRevision": REVISION}
+        self.assertIsNone(github_release.require_current_shipped_release(
+            ShippedAPI([certified, {"tag_name": "v2.0.1+38", "draft": True,
+                                    "prerelease": False}], direct, tag=certified["tag_name"]),
+            promoted))
+        for rows in ([{**certified, "draft": True}],
+                     [{**certified, "prerelease": True}],
+                     [certified, {"tag_name": "v2.0.0", "draft": False,
+                                   "prerelease": False}],
+                     [certified, {"tag_name": "v2.0.0+38", "draft": False,
+                                  "prerelease": False}],
+                     [certified, {"tag_name": "v2.0.1+38", "draft": False,
+                                  "prerelease": False}],
+                     [certified, {"tag_name": "v2.0.0+bad", "draft": False,
+                                  "prerelease": False}]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                github_release.require_current_shipped_release(
+                    ShippedAPI(rows, direct, tag=certified["tag_name"]), promoted)
+        for ref, ref_name in (({"type": "commit", "sha": "c" * 40}, None),
+                              (direct, "v2.0.0+38")):
+            with self.subTest(ref=ref, ref_name=ref_name), self.assertRaises(ValueError):
+                github_release.require_current_shipped_release(
+                    ShippedAPI([certified], ref, tag=certified["tag_name"],
+                               ref_name=ref_name), promoted)
+        for tag in ("v2.0.0+0", "v2.0.0+01", "v2.0.0+37x", "v2.0.0+37+1",
+                    "v2.0.0-beta", "v2.0+37", "v02.0.0+37"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                github_release.require_current_shipped_release(
+                    ShippedAPI([certified], direct, tag=certified["tag_name"]),
+                    {**promoted, "previousTag": tag})
 
     def test_canonical_versions_and_full_revisions(self):
         """Read existing package versions and both promoted tag formats."""

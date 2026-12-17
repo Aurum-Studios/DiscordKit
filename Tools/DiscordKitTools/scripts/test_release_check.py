@@ -1011,7 +1011,7 @@ class CandidateAuditChecks(unittest.TestCase):
                  "resolutionStatus": "resolved", "pendingLocalDefect": False,
                  "verification": {"kind": "test", "testIDs": self.test_ids,
                                   "receiptIDs": ["positive"]},
-                 "negativeControl": {"disposition": "observed_rejected_behavior",
+                 "negativeControl": {"disposition": "observed_ledger_rejection",
                                      "receiptIDs": ["negative"],
                                      "witnessID": self.test_id,
                                      "findingID": "AC-R01",
@@ -1028,7 +1028,7 @@ class CandidateAuditChecks(unittest.TestCase):
                  "resolutionStatus": "resolved", "pendingLocalDefect": False,
                  "verification": {"kind": "non_test", "receiptType": "selector-provenance",
                                   "receiptIDs": ["selector"]},
-                 "negativeControl": {"disposition": "observed_rejected_behavior",
+                 "negativeControl": {"disposition": "observed_ledger_rejection",
                                      "receiptIDs": ["selector-negative"],
                                      "witnessID": "selector-provenance",
                                      "findingID": "P4-D1",
@@ -2135,6 +2135,51 @@ class CandidateAuditChecks(unittest.TestCase):
         no_control["candidateAudit"]["coverageLedger"]["sha256"] = self.digest(self.ledger_path)
         with self.assertRaisesRegex(ValueError, "candidateNegativeControl"):
             self.validate(report=no_control)
+
+    def test_negative_control_disposition_names_ledger_evidence(self):
+        """Old behavior claims and unknown kinds cannot pass as ledger controls."""
+        for disposition in ("observed_rejected_behavior", "unrecognized_control"):
+            with self.subTest(disposition=disposition):
+                ledger = copy.deepcopy(self.ledger)
+                ledger["findings"][0]["negativeControl"]["disposition"] = disposition
+                self.write_json(self.ledger_path, ledger)
+                changed = copy.deepcopy(self.report)
+                changed["candidateAudit"]["coverageLedger"]["sha256"] = self.digest(
+                    self.ledger_path)
+                with self.assertRaisesRegex(ValueError, "candidateNegativeControl"):
+                    audit.candidate_audit.validate_structure(
+                        self.root, changed, self.policy)
+
+    def test_finding_receipt_must_own_its_bound_test(self):
+        """A passed test in another disjoint job cannot support a finding row."""
+        ledger = copy.deepcopy(self.ledger)
+        ledger["findings"][0]["verification"]["receiptIDs"] = ["python-diagnostic"]
+        self.write_json(self.ledger_path, ledger)
+        changed = copy.deepcopy(self.report)
+        changed["candidateAudit"]["coverageLedger"]["sha256"] = self.digest(
+            self.ledger_path)
+        with self.assertRaisesRegex(ValueError, "candidateVerification"):
+            audit.candidate_audit.validate_structure(self.root, changed, self.policy)
+
+    def test_phase4_documentation_requires_exact_independent_review(self):
+        """A behavior test or substituted review cannot certify the wording correction."""
+        block = {"nonTestReceiptTypes": {"P4-D2": "phase4-documentation-review"}}
+        valid = {"kind": "non_test", "receiptType": "phase4-documentation-review",
+                 "receiptIDs": [audit.candidate_audit.PHASE4_DOC_REVIEW_ID]}
+        audit.candidate_audit.checked_non_test_verification("P4-D2", valid, block)
+        for changed in ({**valid, "receiptType": "selector-provenance"},
+                        {**valid, "receiptIDs": ["job-root-native"]},
+                        {**valid, "receiptIDs": []}):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "candidateNonTest"):
+                audit.candidate_audit.checked_non_test_verification("P4-D2", changed, block)
+        review = self.artifacts / "phase4-review.md"
+        review.write_bytes(b"independent Phase 4 wording review\n")
+        expected = self.digest(review)
+        with patch.object(audit.candidate_audit, "PHASE4_DOC_REVIEW_SHA256", expected):
+            audit.candidate_audit.validate_phase4_documentation_receipt(review)
+            review.write_bytes(b"substituted text\n")
+            with self.assertRaisesRegex(ValueError, "candidateNonTest"):
+                audit.candidate_audit.validate_phase4_documentation_receipt(review)
 
     def test_pending_defect_and_unreviewed_api_baseline_cannot_pass(self):
         """A passed local row and local API decision both need closed review state."""

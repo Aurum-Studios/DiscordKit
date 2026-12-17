@@ -48,7 +48,11 @@ four-file `previous-release/` bundle as same-chain artifacts. Both release
 jobs rederive the decision from the promoted source revision, require the
 current reviewed line and policy, and read the latest published stable
 GitHub release and peeled tag identity. A newer or ambiguous two- or
-three-component stable release blocks promotion for requalification.
+three-component stable release blocks promotion for requalification. A previous
+release tag may carry the positive certification number, such as `v2.0.0+37`;
+its exact tag and peeled commit must match the certified previous-release
+bundle. API snapshots and stable-line comparisons use the `2.0.0` base without
+metadata.
 **Subtask — Prepare GitHub Release** compares the normalized requested base
 before versioning or packaging, runs the release tool tests, and archives
 the exact certified Git tree. After preparation, the deployment downloads

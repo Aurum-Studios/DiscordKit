@@ -29,11 +29,11 @@ import zipfile
 RUN_ID = "20261214T004410Z"
 APPROVED_BASE = "ba8fbca7a5ce75215bca20a478b6f4aba99275de"
 FINDING_SET_SHA256 = "000b69abf427d98faecdc2d033aef4f552a5d5b05e218457a9c245b95272e7dc"
-TEST_SET_SHA256 = "153686de5e5a01ae8393a745e33c09728c9a80555c07579c6e6989e813e72e08"
+TEST_SET_SHA256 = "d3a7e64f7866ca0b9feb7cd8035c56e5bb2b639b336103bcdee8e2b69b201b91"
 CHECK_SET_SHA256 = "67c1d9d78fb1adb5e910b584869afe14618b385b5c5c600df40367330b8e3429"
-BINDING_MAP_SHA256 = "264b17c09e68313f8f25be4261cb75f19ceb413ff5feb4eddbdb4b5cb7df000a"
+BINDING_MAP_SHA256 = "8c3d8c6c70d4b83c9c42957d983d649773d20dade30072961d23b024eddd959e"
 FINDING_COUNT = 77
-TEST_COUNT = 131
+TEST_COUNT = 135
 VALIDATOR_TEST_IDS = frozenset({
     "Tools/DiscordKitTools/scripts/test_release_check.py::test_candidate_hash_api_decision_and_control_cannot_disappear",
     "Tools/DiscordKitTools/scripts/test_release_check.py::test_complete_candidate_fixture_and_non_test_receipt",
@@ -168,9 +168,12 @@ ALLOWED_DIAGNOSTIC_EXCLUSIONS = (
     ("Tools/ci/test_linux_ci.py::test_unavailable_linux_session_verification_fails_closed",
      "Linux cleanup requires verified session enumeration"),
 )
+PHASE4_DOC_REVIEW_ID = "phase4-review-P4-D2"
+PHASE4_DOC_REVIEW_SHA256 = "f9aa8ef85e14e478596690ab1dd68f37c3f31493bd4de75d734def30ce785955"
 NON_TEST_RECEIPTS = (("AC-V03", "candidate-aggregate"),
                      ("AC-V04", "hosted-handoff"),
                      ("P4-D1", "selector-provenance"),
+                     ("P4-D2", "phase4-documentation-review"),
                      ("P4-D3", "rendered-docc"))
 REQUIRED_LOCAL_PASSES = frozenset({
     "root-build", "root-tests", "tooling", "inventory", "generation",
@@ -463,7 +466,7 @@ def declared_test_method(path, method):
 
 
 def checked_negative_control(row, tested, status):
-    """Validate one finding's observed or explicit unavailable control."""
+    """Validate one finding's ledger rejection or explicit unavailable control."""
     control = row.get("negativeControl")
     require(isinstance(control, dict), "candidateNegativeControl")
     if status == "unverified" and control.get("disposition") == "explicit_unavailable":
@@ -472,7 +475,7 @@ def checked_negative_control(row, tested, status):
                 control.get("receiptIDs") == [], "candidateNegativeControl")
         return None
     require(control.get("disposition") in
-            {"observed_rejected_behavior", "observed_characterization"},
+            {"observed_ledger_rejection", "observed_characterization"},
             "candidateNegativeControl")
     control_ids = receipt_ids(control.get("receiptIDs"),
                               "candidateNegativeControl")
@@ -485,9 +488,23 @@ def checked_negative_control(row, tested, status):
             control.get("expectedRejection") == "candidateNegativeControl" and
             control.get("observedOutcome") ==
                 ("rejected" if control["disposition"] ==
-                 "observed_rejected_behavior" else "characterized"),
+                 "observed_ledger_rejection" else "characterized"),
             "candidateNegativeControl")
     return (next(iter(control_ids)), control)
+
+
+def checked_non_test_verification(identifier, verification, block):
+    """Bind non-test findings to their reviewed receipt type and exact historic proof."""
+    require(block.get("nonTestReceiptTypes", {}).get(identifier) ==
+            verification.get("receiptType"), "candidateNonTest")
+    if identifier == "P4-D2":
+        require(verification.get("receiptIDs") == [PHASE4_DOC_REVIEW_ID],
+                "candidateNonTest")
+
+
+def validate_phase4_documentation_receipt(receipt):
+    """Accept only the byte-exact independent Phase 4 review that resolved P4-D2."""
+    require(digest(receipt) == PHASE4_DOC_REVIEW_SHA256, "candidateNonTest")
 
 
 def negative_matrix(rows, tested, run_id):
@@ -749,6 +766,8 @@ def validate_structure(repository, report, policy):
         verification = row.get("verification")
         require(isinstance(verification, dict), "candidateVerification")
         kind = verification.get("kind")
+        verification_receipts = receipt_ids(verification.get("receiptIDs"),
+                                            "candidateVerification")
         row_excluded = set()
         if kind == "test":
             names = unique_strings(verification.get("testIDs"), "candidateVerification")
@@ -756,14 +775,21 @@ def validate_structure(repository, report, policy):
                     names.issubset(passed.union(excluded)) and
                     (status != "passed" or bool(names.intersection(passed))),
                     "candidateVerification")
+            require(verification_receipts and all(
+                receipt in job_receipts and
+                names.intersection(job_receipts[receipt]["selectedTestIDs"])
+                for receipt in verification_receipts) and
+                names.issubset(set().union(*(
+                    set(job_receipts[receipt]["selectedTestIDs"])
+                    for receipt in verification_receipts))),
+                "candidateVerification")
             row_excluded = names.intersection(excluded)
             bound_tests.update(names)
         elif kind == "non_test":
-            require(block.get("nonTestReceiptTypes", {}).get(identifier) ==
-                    verification.get("receiptType"), "candidateNonTest")
+            checked_non_test_verification(identifier, verification, block)
         else:
             raise ValueError("candidateVerification")
-        receipts.update(receipt_ids(verification.get("receiptIDs"), "candidateVerification"))
+        receipts.update(verification_receipts)
 
         checked = checked_negative_control(row, tested, status)
         if checked is not None:
@@ -2181,6 +2207,8 @@ def validate_seal(repository, report, structure, seal, evidence_root):
                 re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name),
                 "candidateSealReceipts")
         receipt = external_file(evidence_root, entry, "candidateSealReceipts")
+        if name == PHASE4_DOC_REVIEW_ID:
+            validate_phase4_documentation_receipt(receipt)
         if name == structure["apiReceiptID"]:
             validate_api_receipt(receipt, structure["apiReceiptExpected"],
                                  evidence_root)

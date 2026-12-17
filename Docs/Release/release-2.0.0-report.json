@@ -19,7 +19,7 @@
     "correctionAuditReceiptID": "correction-audit-local",
     "coverageLedger": {
       "path": "Docs/Tasks/LOCAL-2/20261214T004410Z/coverage.json",
-      "sha256": "9f0c5c1015b5528d9ca3b67607abf8fc2440ed8cfe0d184ce310c01da961d11b"
+      "sha256": "de51df0a856bbfdd52094df3930779f8016af1d4f95f3352a525672bf8ea72ff"
     },
     "reportPath": "Docs/Release/release-2.0.0-report.json",
     "runID": "20261214T004410Z",

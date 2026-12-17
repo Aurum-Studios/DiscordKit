@@ -86,8 +86,8 @@ def require_current_shipped_release(api, decision):
     """
     previous_tag = decision.get("previousTag")
     previous_revision = decision.get("previousRevision")
-    if (not isinstance(previous_tag, str) or not re.fullmatch(
-            rf"v{THREE_COMPONENT_VERSION}", previous_tag)
+    if (not isinstance(previous_tag, str)
+            or release_compatibility.SHIPPED_TAG.fullmatch(previous_tag) is None
             or not isinstance(previous_revision, str)
             or not re.fullmatch(r"[0-9a-f]{40}", previous_revision)):
         raise ValueError("Certified previous shipped release identity is incomplete")

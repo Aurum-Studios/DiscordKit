@@ -32,6 +32,12 @@ import api_baseline
 SHA1 = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 BUILD_ID = re.compile(r"[1-9][0-9]*|local")
+# A shipped tag may carry the positive TeamCity certification number. The API
+# snapshot still records only its canonical three-component stable base.
+VERSION_COMPONENT = r"(?:0|[1-9][0-9]*)"
+SHIPPED_TAG = re.compile(
+    rf"v(?P<base>{VERSION_COMPONENT}\.{VERSION_COMPONENT}\.{VERSION_COMPONENT})"
+    r"(?:\+(?P<certification>[1-9][0-9]*))?")
 BUNDLE_NAMES = ("release-line.json", "previous.json", "candidate.json",
                 "comparison.json", "fixtures.json", "identity.json",
                 "api-compatibility.json")
@@ -197,7 +203,8 @@ def build_decision(line: dict, baseline: dict, candidate: dict, comparison: dict
     require(isinstance(baseline, dict) and isinstance(candidate, dict)
             and "version" in baseline and "version" in candidate,
             "Release snapshot is missing its version")
-    require(previous["tag"] == f"v{previous['stableBase']}"
+    shipped_tag = SHIPPED_TAG.fullmatch(previous["tag"]) if isinstance(previous["tag"], str) else None
+    require(shipped_tag is not None and shipped_tag.group("base") == previous["stableBase"]
             and baseline["version"] == previous["stableBase"]
             and candidate["version"] == line["candidate"]["stableBase"],
             "Release snapshot identity differs")

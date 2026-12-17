@@ -1439,7 +1439,11 @@
     ],
     "requiredTestIDs": [
       "Browser/DiscordActivityBridge/ActivityBridge.test.mjs::abort churn keeps one upstream completion",
+      "Browser/DiscordActivityBridge/ActivityBridge.test.mjs::explicit unsubscribe after active abort observes ACK, timeout, host error and close",
       "Tests/DiscordActivitiesTests/ActivityClientExtraTests.swift::callerTimeoutDoesNotReplayOwnedWrite",
+      "Tests/DiscordActivitiesTests/ActivityClientExtraTests.swift::writerDeadlineClosesHeldPhysicalWrite",
+      "Tests/DiscordActivitiesTests/ActivityClientReviewTests.swift::incompleteReadyFails",
+      "Tests/DiscordActivitiesTests/ActivityClientReviewTests.swift::repeatedReadyClosesOnce",
       "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget",
       "Tests/DiscordBotDSLTests/BotFirstMissBoundaryTests.swift::readyPriorSuccessThenFirstMiss",
       "Tests/DiscordBotDSLTests/BotFirstMissInfrastructureTests.swift::readyPriorSuccessThenIngestionQueueFails",
@@ -1509,7 +1513,6 @@
       "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::startupIsNotMeasuredQuota",
       "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::stricterRecurringLimitSurvivesMigration",
       "Tests/DiscordHTTPTests/ReadSafetyTests.swift::messageDeleteDoesNotCancelCurrentUser",
-      "Tests/DiscordHTTPTests/ReadSafetyTests.swift::supersededLateCompletionCannotReplaceNewFlight",
       "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::bodylessResponseRejectsPayload",
       "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::cancellationAfterEOFStillCommitsBodyRestriction",
       "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::cancelledIncomplete429ClosesAuthority",
@@ -1537,6 +1540,7 @@
       "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::shutdownIsNotEOF",
       "Tests/DiscordRPCTests/RPCFramingTests.swift::unixWriteIncludesFrameHeader",
       "Tests/DiscordRPCTests/RPCQueuedCorrelationTests.swift::callerTimeoutDoesNotReplayOwnedWrite",
+      "Tests/DiscordRPCTests/RPCQueuedCorrelationTests.swift::writerDeadlineClosesHeldPhysicalWrite",
       "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionFreesGuildBeforeStop",
       "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionLeaveErrorStillFreesGuild",
       "Tests/DiscordVoiceTests/VoiceMediaPipelineTests.swift::idlePacingReanchorsWithoutCatchUp",
@@ -1837,21 +1841,22 @@
         "Tests/DiscordMLSTests/MLSLibDAVESelectionTests.swift::selectsEitherApplicableCandidate",
         "Tests/DiscordMLSTests/MLSNativeDAVEInteropTests.swift::initialCandidateAcceptedByMLSpp"
       ],
-      "P4-D2": [
-        "Tests/DiscordHTTPTests/ReadSafetyTests.swift::supersededLateCompletionCannotReplaceNewFlight"
-      ],
       "P5-T18-AUTO-LEAVE": [
         "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionFreesGuildBeforeStop",
         "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionLeaveErrorStillFreesGuild"
       ],
       "P6-T23-LATE-READY": [
-        "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+        "Tests/DiscordActivitiesTests/ActivityClientReviewTests.swift::incompleteReadyFails",
+        "Tests/DiscordActivitiesTests/ActivityClientReviewTests.swift::repeatedReadyClosesOnce"
       ],
       "P6-T24-RELEASE-JOIN": [
-        "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+        "Browser/DiscordActivityBridge/ActivityBridge.test.mjs::explicit unsubscribe after active abort observes ACK, timeout, host error and close"
       ],
       "P6-T25-PEER-CONTROL": [
-        "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+        "Tests/DiscordActivitiesTests/ActivityClientExtraTests.swift::callerTimeoutDoesNotReplayOwnedWrite",
+        "Tests/DiscordActivitiesTests/ActivityClientExtraTests.swift::writerDeadlineClosesHeldPhysicalWrite",
+        "Tests/DiscordRPCTests/RPCQueuedCorrelationTests.swift::callerTimeoutDoesNotReplayOwnedWrite",
+        "Tests/DiscordRPCTests/RPCQueuedCorrelationTests.swift::writerDeadlineClosesHeldPhysicalWrite"
       ],
       "SECOND-1": [
         "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::rejectionRequiresCompleteBody",
@@ -1882,6 +1887,7 @@
       "AC-V03": "candidate-aggregate",
       "AC-V04": "hosted-handoff",
       "P4-D1": "selector-provenance",
+      "P4-D2": "phase4-documentation-review",
       "P4-D3": "rendered-docc"
     },
     "allowedUnverifiedFindingIDs": [

@@ -115,7 +115,7 @@ class ConsumerTests(unittest.TestCase):
                 self.assertFalse((output / f"{side}.json").exists())
 
     def test_shipped_baseline_is_required(self):
-        """A prior pre-1.0 comparison cannot stand in for the shipped 1.1.69 contract."""
+        """Bind plain and certified shipped tags to the exact stable API base."""
         baseline = {"schemaVersion": 1, "version": "1.1.69", "platform": {"architecture": "arm64"},
                     "qualification": "source_api_snapshot_only", "modules": {"M": {
                         "symbols": {"s:M": {"kind": "swift.struct", "path": ["M"],
@@ -197,6 +197,44 @@ class ConsumerTests(unittest.TestCase):
         self.assertEqual(release.build_decision(
             additive_line, baseline, additive, additive_comparison,
             additive_fixtures, identity)["requiredIncrement"], "minor")
+        future_base = copy.deepcopy(candidate)
+        future_candidate = copy.deepcopy(future_base)
+        future_candidate["version"] = "2.0.1"
+        future_comparison = {"status": "passed", **release.api_baseline.compare_stable_release(
+            future_base, future_candidate, "2.0.1")}
+        future_line = copy.deepcopy(line)
+        future_line["previous"].update({"tag": "v2.0.0+37", "stableBase": "2.0.0",
+                                        "snapshotSHA256": release.digest(future_base)})
+        future_line["candidate"]["stableBase"] = "2.0.1"
+        future_line["migration"]["requiredIncrement"] = "none"
+        future_line["migration"]["reviewedComparisonSHA256"] = release.digest(future_comparison)
+        future_fixtures = copy.deepcopy(fixtures)
+        for receipt in future_fixtures.values():
+            for name in ("EmbedSwitch", "BareReserve", "BareAcquire"):
+                receipt[name] = 0
+            receipt["media"] = None
+        future_line["previous"]["consumerSHA256"] = release.digest(
+            future_fixtures["shipped"])
+        future_decision = release.build_decision(
+            future_line, future_base, future_candidate, future_comparison,
+            future_fixtures, identity)
+        self.assertEqual(future_decision["previousTag"], "v2.0.0+37")
+        self.assertEqual(future_decision["requiredIncrement"], "none")
+        self.assertEqual(release.verify_decision(
+            future_decision, future_line, future_base, future_candidate,
+            future_comparison, future_fixtures, identity), future_decision)
+        for tag in ("v2.0.0+0", "v2.0.0+01", "v2.0.0+37x", "v2.0.0+37+1",
+                    "v2.0.0-beta", "v2.0+37", "v02.0.0+37", "v2.0.1+37"):
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "Release snapshot identity"):
+                wrong_line = copy.deepcopy(future_line)
+                wrong_line["previous"]["tag"] = tag
+                release.build_decision(wrong_line, future_base, future_candidate,
+                                       future_comparison, future_fixtures, identity)
+        wrong_future_base = copy.deepcopy(future_base)
+        wrong_future_base["version"] = "1.1.69"
+        with self.assertRaisesRegex(ValueError, "Release snapshot identity"):
+            release.build_decision(future_line, wrong_future_base, future_candidate,
+                                   future_comparison, future_fixtures, identity)
         with tempfile.TemporaryDirectory() as temporary:
             bundle = Path(temporary) / "api-compatibility"
             self.assertEqual(release.write_bundle(bundle, line, baseline, candidate,
@@ -254,6 +292,17 @@ class ConsumerTests(unittest.TestCase):
                        "chainId": "35", **toolchain}
             self.assertEqual(release.verify_previous_producer(
                 line, receipt, baseline, shipped, archive, "d" * 40, "e" * 40, "35", "37"), receipt)
+            promoted_line = copy.deepcopy(line)
+            promoted_line["previous"]["tag"] = "v1.1.69+37"
+            promoted_receipt = copy.deepcopy(receipt)
+            promoted_receipt["tag"] = "v1.1.69+37"
+            self.assertEqual(release.verify_previous_producer(
+                promoted_line, promoted_receipt, baseline, shipped, archive,
+                "d" * 40, "e" * 40, "35", "37"), promoted_receipt)
+            with self.assertRaisesRegex(ValueError, "producer tag differs"):
+                release.verify_previous_producer(
+                    promoted_line, receipt, baseline, shipped, archive,
+                    "d" * 40, "e" * 40, "35", "37")
             with self.assertRaisesRegex(ValueError, "fields"):
                 release.verify_previous_producer(
                     line, {}, baseline, shipped, archive, "d" * 40, "e" * 40, "35", "37")

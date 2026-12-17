@@ -25,7 +25,7 @@
       "id": "AC-Q01",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-Q01",
         "mutationID": "AC-Q01:withhold-negative-control",
@@ -76,7 +76,7 @@
       "id": "AC-Q02",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-Q02",
         "mutationID": "AC-Q02:withhold-negative-control",
@@ -127,7 +127,7 @@
       "id": "AC-Q03",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-Q03",
         "mutationID": "AC-Q03:withhold-negative-control",
@@ -177,7 +177,7 @@
       "id": "AC-Q04",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-Q04",
         "mutationID": "AC-Q04:withhold-negative-control",
@@ -228,7 +228,7 @@
       "id": "AC-Q05",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-Q05",
         "mutationID": "AC-Q05:withhold-negative-control",
@@ -280,7 +280,7 @@
       "id": "AC-Q06",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-Q06",
         "mutationID": "AC-Q06:withhold-negative-control",
@@ -334,7 +334,7 @@
       "id": "AC-R01",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R01",
         "mutationID": "AC-R01:withhold-negative-control",
@@ -399,7 +399,7 @@
       "id": "AC-R02",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R02",
         "mutationID": "AC-R02:withhold-negative-control",
@@ -453,7 +453,7 @@
       "id": "AC-R03",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R03",
         "mutationID": "AC-R03:withhold-negative-control",
@@ -503,7 +503,7 @@
       "id": "AC-R04",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R04",
         "mutationID": "AC-R04:withhold-negative-control",
@@ -553,7 +553,7 @@
       "id": "AC-R05",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R05",
         "mutationID": "AC-R05:withhold-negative-control",
@@ -602,7 +602,7 @@
       "id": "AC-R06",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R06",
         "mutationID": "AC-R06:withhold-negative-control",
@@ -635,7 +635,7 @@
       ],
       "correctiveDisposition": "committed",
       "documentation": [
-        "Docs/Client.md"
+        "Docs/HTTP.md"
       ],
       "exclusions": {
         "claims": [],
@@ -652,7 +652,7 @@
       "id": "AC-R07",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R07",
         "mutationID": "AC-R07:withhold-negative-control",
@@ -702,7 +702,7 @@
       "id": "AC-R08",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R08",
         "mutationID": "AC-R08:withhold-negative-control",
@@ -754,7 +754,7 @@
       "id": "AC-R09",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R09",
         "mutationID": "AC-R09:withhold-negative-control",
@@ -804,7 +804,7 @@
       "id": "AC-R10",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R10",
         "mutationID": "AC-R10:withhold-negative-control",
@@ -853,7 +853,7 @@
       "id": "AC-R11",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R11",
         "mutationID": "AC-R11:withhold-negative-control",
@@ -902,7 +902,7 @@
       "id": "AC-R12",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R12",
         "mutationID": "AC-R12:withhold-negative-control",
@@ -951,7 +951,7 @@
       "id": "AC-R13",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R13",
         "mutationID": "AC-R13:withhold-negative-control",
@@ -1001,7 +1001,7 @@
       "id": "AC-R14",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R14",
         "mutationID": "AC-R14:withhold-negative-control",
@@ -1051,7 +1051,7 @@
       "id": "AC-R15",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R15",
         "mutationID": "AC-R15:withhold-negative-control",
@@ -1100,7 +1100,7 @@
       "id": "AC-R16",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R16",
         "mutationID": "AC-R16:withhold-negative-control",
@@ -1150,7 +1150,7 @@
       "id": "AC-R17",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R17",
         "mutationID": "AC-R17:withhold-negative-control",
@@ -1200,7 +1200,7 @@
       "id": "AC-R18",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R18",
         "mutationID": "AC-R18:withhold-negative-control",
@@ -1253,7 +1253,7 @@
       "id": "AC-R19",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R19",
         "mutationID": "AC-R19:withhold-negative-control",
@@ -1303,7 +1303,7 @@
       "id": "AC-R20",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R20",
         "mutationID": "AC-R20:withhold-negative-control",
@@ -1353,7 +1353,7 @@
       "id": "AC-R21",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R21",
         "mutationID": "AC-R21:withhold-negative-control",
@@ -1410,7 +1410,7 @@
       "id": "AC-R22",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R22",
         "mutationID": "AC-R22:withhold-negative-control",
@@ -1466,7 +1466,7 @@
       "id": "AC-R23",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-R23",
         "mutationID": "AC-R23:withhold-negative-control",
@@ -1524,7 +1524,7 @@
       "id": "AC-V01",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-V01",
         "mutationID": "AC-V01:withhold-negative-control",
@@ -1581,7 +1581,7 @@
       "id": "AC-V02",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-V02",
         "mutationID": "AC-V02:withhold-negative-control",
@@ -1664,7 +1664,7 @@
       "id": "AC-V03",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "AC-V03",
         "mutationID": "AC-V03:withhold-negative-control",
@@ -1749,7 +1749,7 @@
       "id": "C1",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C1",
         "mutationID": "C1:withhold-negative-control",
@@ -1798,7 +1798,7 @@
       "id": "C2",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C2",
         "mutationID": "C2:withhold-negative-control",
@@ -1848,7 +1848,7 @@
       "id": "C3",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C3",
         "mutationID": "C3:withhold-negative-control",
@@ -1897,7 +1897,7 @@
       "id": "C4",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C4",
         "mutationID": "C4:withhold-negative-control",
@@ -1946,7 +1946,7 @@
       "id": "C5",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C5",
         "mutationID": "C5:withhold-negative-control",
@@ -1995,7 +1995,7 @@
       "id": "C6",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C6",
         "mutationID": "C6:withhold-negative-control",
@@ -2043,7 +2043,7 @@
       "id": "C7",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C7",
         "mutationID": "C7:withhold-negative-control",
@@ -2091,7 +2091,7 @@
       "id": "C8",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C8",
         "mutationID": "C8:withhold-negative-control",
@@ -2139,7 +2139,7 @@
       "id": "C9",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "C9",
         "mutationID": "C9:withhold-negative-control",
@@ -2188,7 +2188,7 @@
       "id": "CR1",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "CR1",
         "mutationID": "CR1:withhold-negative-control",
@@ -2235,7 +2235,7 @@
       "id": "CR2",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "CR2",
         "mutationID": "CR2:withhold-negative-control",
@@ -2282,7 +2282,7 @@
       "id": "CR3",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "CR3",
         "mutationID": "CR3:withhold-negative-control",
@@ -2329,7 +2329,7 @@
       "id": "CR4",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "CR4",
         "mutationID": "CR4:withhold-negative-control",
@@ -2376,7 +2376,7 @@
       "id": "CR5",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "CR5",
         "mutationID": "CR5:withhold-negative-control",
@@ -2426,7 +2426,7 @@
       "id": "CR6",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "CR6",
         "mutationID": "CR6:withhold-negative-control",
@@ -2478,7 +2478,7 @@
       "id": "D1",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "D1",
         "mutationID": "D1:withhold-negative-control",
@@ -2525,7 +2525,7 @@
       "id": "D2",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "D2",
         "mutationID": "D2:withhold-negative-control",
@@ -2572,7 +2572,7 @@
       "id": "D3",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "D3",
         "mutationID": "D3:withhold-negative-control",
@@ -2618,7 +2618,7 @@
       "id": "D4",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "D4",
         "mutationID": "D4:withhold-negative-control",
@@ -2664,7 +2664,7 @@
       "id": "D5",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "D5",
         "mutationID": "D5:withhold-negative-control",
@@ -2711,7 +2711,7 @@
       "id": "D6",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "D6",
         "mutationID": "D6:withhold-negative-control",
@@ -2758,7 +2758,7 @@
       "id": "F01",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "F01",
         "mutationID": "F01:withhold-negative-control",
@@ -2804,7 +2804,7 @@
       "id": "F02",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "F02",
         "mutationID": "F02:withhold-negative-control",
@@ -2850,7 +2850,7 @@
       "id": "F03",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "F03",
         "mutationID": "F03:withhold-negative-control",
@@ -2896,7 +2896,7 @@
       "id": "F04",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "F04",
         "mutationID": "F04:withhold-negative-control",
@@ -2942,7 +2942,7 @@
       "id": "F05",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "F05",
         "mutationID": "F05:withhold-negative-control",
@@ -2989,7 +2989,7 @@
       "id": "F06",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "F06",
         "mutationID": "F06:withhold-negative-control",
@@ -3035,7 +3035,7 @@
       "id": "P2-D6-ALIGNMENT",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P2-D6-ALIGNMENT",
         "mutationID": "P2-D6-ALIGNMENT:withhold-negative-control",
@@ -3081,7 +3081,7 @@
       "id": "P2-T05-GATEWAY",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P2-T05-GATEWAY",
         "mutationID": "P2-T05-GATEWAY:withhold-negative-control",
@@ -3133,7 +3133,7 @@
       "id": "P3-SELECTED-DIAL",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P3-SELECTED-DIAL",
         "mutationID": "P3-SELECTED-DIAL:withhold-negative-control",
@@ -3183,7 +3183,7 @@
       "id": "P4-D1",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P4-D1",
         "mutationID": "P4-D1:withhold-negative-control",
@@ -3227,7 +3227,7 @@
       "id": "P4-D2",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P4-D2",
         "mutationID": "P4-D2:withhold-negative-control",
@@ -3244,13 +3244,11 @@
       "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
       "title": "P4-D2",
       "verification": {
-        "kind": "test",
+        "kind": "non_test",
         "receiptIDs": [
-          "job-root-native"
+          "phase4-review-P4-D2"
         ],
-        "testIDs": [
-          "Tests/DiscordHTTPTests/ReadSafetyTests.swift::supersededLateCompletionCannotReplaceNewFlight"
-        ]
+        "receiptType": "phase4-documentation-review"
       }
     },
     {
@@ -3274,7 +3272,7 @@
       "id": "P4-D3",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P4-D3",
         "mutationID": "P4-D3:withhold-negative-control",
@@ -3318,7 +3316,7 @@
       "id": "P5-T18-AUTO-LEAVE",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P5-T18-AUTO-LEAVE",
         "mutationID": "P5-T18-AUTO-LEAVE:withhold-negative-control",
@@ -3365,7 +3363,7 @@
       "id": "P6-T23-LATE-READY",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P6-T23-LATE-READY",
         "mutationID": "P6-T23-LATE-READY:withhold-negative-control",
@@ -3387,7 +3385,8 @@
           "job-root-native"
         ],
         "testIDs": [
-          "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+          "Tests/DiscordActivitiesTests/ActivityClientReviewTests.swift::incompleteReadyFails",
+          "Tests/DiscordActivitiesTests/ActivityClientReviewTests.swift::repeatedReadyClosesOnce"
         ]
       }
     },
@@ -3411,7 +3410,7 @@
       "id": "P6-T24-RELEASE-JOIN",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P6-T24-RELEASE-JOIN",
         "mutationID": "P6-T24-RELEASE-JOIN:withhold-negative-control",
@@ -3430,10 +3429,10 @@
       "verification": {
         "kind": "test",
         "receiptIDs": [
-          "job-root-native"
+          "job-browser-node"
         ],
         "testIDs": [
-          "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+          "Browser/DiscordActivityBridge/ActivityBridge.test.mjs::explicit unsubscribe after active abort observes ACK, timeout, host error and close"
         ]
       }
     },
@@ -3443,6 +3442,7 @@
       ],
       "correctiveDisposition": "committed",
       "documentation": [
+        "Docs/Activities.md",
         "Docs/RPC.md"
       ],
       "exclusions": {
@@ -3457,7 +3457,7 @@
       "id": "P6-T25-PEER-CONTROL",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "P6-T25-PEER-CONTROL",
         "mutationID": "P6-T25-PEER-CONTROL:withhold-negative-control",
@@ -3479,7 +3479,10 @@
           "job-root-native"
         ],
         "testIDs": [
-          "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+          "Tests/DiscordActivitiesTests/ActivityClientExtraTests.swift::callerTimeoutDoesNotReplayOwnedWrite",
+          "Tests/DiscordActivitiesTests/ActivityClientExtraTests.swift::writerDeadlineClosesHeldPhysicalWrite",
+          "Tests/DiscordRPCTests/RPCQueuedCorrelationTests.swift::callerTimeoutDoesNotReplayOwnedWrite",
+          "Tests/DiscordRPCTests/RPCQueuedCorrelationTests.swift::writerDeadlineClosesHeldPhysicalWrite"
         ]
       }
     },
@@ -3507,7 +3510,7 @@
       "id": "SECOND-1",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "SECOND-1",
         "mutationID": "SECOND-1:withhold-negative-control",
@@ -3557,7 +3560,7 @@
       "id": "SECOND-2",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "SECOND-2",
         "mutationID": "SECOND-2:withhold-negative-control",
@@ -3607,7 +3610,7 @@
       "id": "SECOND-3",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "SECOND-3",
         "mutationID": "SECOND-3:withhold-negative-control",
@@ -3657,7 +3660,7 @@
       "id": "SECOND-4",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "SECOND-4",
         "mutationID": "SECOND-4:withhold-negative-control",
@@ -3707,7 +3710,7 @@
       "id": "SECOND-5",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "SECOND-5",
         "mutationID": "SECOND-5:withhold-negative-control",
@@ -3757,7 +3760,7 @@
       "id": "SECOND-6",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "SECOND-6",
         "mutationID": "SECOND-6:withhold-negative-control",
@@ -3807,7 +3810,7 @@
       "id": "SECOND-7",
       "missingFields": [],
       "negativeControl": {
-        "disposition": "observed_rejected_behavior",
+        "disposition": "observed_ledger_rejection",
         "expectedRejection": "candidateNegativeControl",
         "findingID": "SECOND-7",
         "mutationID": "SECOND-7:withhold-negative-control",
