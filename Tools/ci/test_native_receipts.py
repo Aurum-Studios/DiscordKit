@@ -30,7 +30,7 @@ class NativeReceiptTrustTests(unittest.TestCase):
         self.compatibility = {"identity": {"commit": "a" * 40, "sourceSHA256": "b" * 64,
             "dependencyPinsSHA256": {"Package.resolved": "c" * 64}, "repository": str(Path.cwd()),
             "platform": "linux-x64", "system": "Linux", "machine": "x64",
-            "swiftVersion": "Swift version 6.4.1", "swiftTarget": "x86_64-unknown-linux-gnu",
+            "swiftVersion": "Swift version 6.4.2", "swiftTarget": "x86_64-unknown-linux-gnu",
             "buildSystem": "native", "runtime": {"requiredRuntime": "fixture"}, "buildEnvironment": {}},
             "build": {"testPackages": ["."]}}
         tests = {".": {"CoreTests": ["CoreTests.Suite/test()"]}}

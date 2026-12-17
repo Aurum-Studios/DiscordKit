@@ -78,7 +78,7 @@ def candidate_repository(repository):
              "relationships": []}
     graph_dir = repository / ".build/fake-previous-graphs"
     write_json(graph_dir / "Owned.symbols.json", graph)
-    toolchain = {"compiler": "Swift test 6.4.1", "sdk": "MacOSX26.sdk",
+    toolchain = {"compiler": "Swift test 6.4.2", "sdk": "MacOSX26.sdk",
                  "target": "arm64-apple-macosx14.0", "platform": baseline["platform"]}
     shipped = fixture_receipt("shipped", previous_revision, previous_lock, sources, toolchain)
     line = {"schemaVersion": 1,

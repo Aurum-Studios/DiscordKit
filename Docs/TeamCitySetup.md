@@ -205,7 +205,7 @@ Jobs check the installed tools at runtime and report their versions. Provide
 Git and Python 3.12 or newer on each agent. The browser bridge and CI helper
 checks also require Node.js 24 and npm on the Linux agent.
 
-Qualify Ubuntu 24.04 x64 and macOS 26 or 27 ARM64 with Swift 6.4.1. Native Linux
+Qualify Ubuntu 24.04 x64 and macOS 26 or 27 ARM64 with Swift 6.4.2. Native Linux
 steps run directly on the existing containerized TeamCity agent. Its image
 contains the [official Swift toolchain](https://hub.docker.com/_/swift) pinned
 by digest in the TeamCity settings and reports the matching
@@ -228,7 +228,7 @@ admitting agents that exchange native artifacts. [CI lanes and evidence](CI.md),
 The Linux certification jobs can also use `windows.ci.aurum-studios.com`
 through its `AurumCI` WSL2 distribution. The Windows service account must
 be able to launch the distribution and use a full Git checkout. Inside WSL,
-provide the verified Ubuntu 24.04 x64 toolchain, including Swift 6.4.1 at
+provide the verified Ubuntu 24.04 x64 toolchain, including Swift 6.4.2 at
 `/opt/discordkit/swift/usr/bin` and Python 3.12 or newer. Repository checks use
 Linux Node.js 24 and npm, with a checksum-verified download when needed.
 The bridge stages the exact TeamCity revision and inputs in a clean,

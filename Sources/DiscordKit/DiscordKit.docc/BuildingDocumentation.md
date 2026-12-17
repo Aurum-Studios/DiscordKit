@@ -8,7 +8,7 @@ Generate independent product archives and a combined library archive with strict
 
 ### Build locally
 
-Use the Swift 6.4.1 toolchain pinned by CI and its accompanying DocC. From a
+Use the swift.org Swift 6.4.2 toolchain pinned by CI and its accompanying DocC. From a
 cold checkout or source export with no root or nested `.build`, run the complete
 local archive command:
 

@@ -5,7 +5,7 @@
 
 """Inject selection and execution faults into the pinned Swift Testing ABI mapping.
 
-Fixtures are deliberately synthetic representations of the upstream 6.4.1 ABI,
+Fixtures are deliberately synthetic representations of the upstream 6.4.2 ABI,
 not claims that any native platform has executed or qualified this phase.
 """
 

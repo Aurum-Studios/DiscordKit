@@ -79,7 +79,7 @@ class SourcePackageTests(unittest.TestCase):
             if command == ["swift", "-print-target-info"]:
                 return json.dumps({"target": {"triple": selected_triple}})
             if command == ["swift", "--version"]:
-                return f"Swift version 6.4.1\nTarget: {selected_triple}\n"
+                return f"Swift version 6.4.2\nTarget: {selected_triple}\n"
             return self.check_output(command, **kwargs)
 
         with ExitStack() as patches:

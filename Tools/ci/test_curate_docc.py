@@ -168,7 +168,7 @@ class ReferenceCurationTests(unittest.TestCase):
                       files[Path("Reference/Value.md")])
 
     def test_public_task_local_projections_match_committed_logging_navigation(self):
-        """Swift 6.4.1 emits owned public projections without source locations."""
+        """Swift 6.4.2 emits owned public projections without source locations."""
         module = "DiscordLogging"
         parent = symbol("DiscordLog", "swift.enum", module=module)
         names = ("loggerFactory", "context", "configuration")

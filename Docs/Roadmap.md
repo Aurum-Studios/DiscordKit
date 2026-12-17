@@ -33,7 +33,7 @@ copyright:end -->
 
   The Aurum GitHub connection verified `v1.1.69` as the latest published
   stable release on 2026-12-16, subject to a promotion-time recheck. Hosted
-  Swift 6.4.1 qualification, nonpersonal certification, the named human
+  Swift 6.4.2 qualification, nonpersonal certification, the named human
   TeamCity approval and release remain open. MiniCarson's uninterrupted
   seven-day Linux run, consumer qualification and rollout are separate
   adoption gates. [Current run evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)

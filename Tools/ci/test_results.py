@@ -4,7 +4,7 @@
 # Copyright (c) 2026 Aurum Studios.
 # https://aurum-studios.com
 
-"""Reconcile Swift 6.4.1's structured runtime events with producer discovery.
+"""Reconcile Swift 6.4.2's structured runtime events with producer discovery.
 
 Invoke ``swift test --skip-build --no-parallel --event-stream-version 6.4
 --event-stream-output-path <absolute-path>``. The event file is independent of
@@ -28,14 +28,14 @@ only for that graph, and ABI.Record+Streaming encodes those as test definitions.
 Unselected function definitions therefore indicate an incorrect filter too.
 
 Pinned upstream evidence (the fixture tests below model these encodings):
-https://github.com/swiftlang/swift-package-manager/blob/swift-6.4.1-RELEASE/Sources/Commands/SwiftTestCommand.swift
-https://github.com/swiftlang/swift-testing/blob/swift-6.4.1-RELEASE/Documentation/ABI/JSON.md
-https://github.com/swiftlang/swift-testing/blob/swift-6.4.1-RELEASE/Sources/Testing/Test.ID.swift
-https://github.com/swiftlang/swift-testing/blob/swift-6.4.1-RELEASE/Sources/Testing/ABI/Encoded/ABI.EncodedEvent.swift
-https://github.com/swiftlang/swift-testing/blob/swift-6.4.1-RELEASE/Sources/Testing/ABI/ABI.VersionNumber.swift
-https://github.com/swiftlang/swift-testing/blob/swift-6.4.1-RELEASE/Sources/Testing/Running/Runner.Plan.swift
-https://github.com/swiftlang/swift-testing/blob/swift-6.4.1-RELEASE/Sources/Testing/Running/Runner.swift
-https://github.com/swiftlang/swift-testing/blob/swift-6.4.1-RELEASE/Sources/Testing/ABI/ABI.Record%2BStreaming.swift
+https://github.com/swiftlang/swift-package-manager/blob/swift-6.4.2-RELEASE/Sources/Commands/SwiftTestCommand.swift
+https://github.com/swiftlang/swift-testing/blob/swift-6.4.2-RELEASE/Documentation/ABI/JSON.md
+https://github.com/swiftlang/swift-testing/blob/swift-6.4.2-RELEASE/Sources/Testing/Test.ID.swift
+https://github.com/swiftlang/swift-testing/blob/swift-6.4.2-RELEASE/Sources/Testing/ABI/Encoded/ABI.EncodedEvent.swift
+https://github.com/swiftlang/swift-testing/blob/swift-6.4.2-RELEASE/Sources/Testing/ABI/ABI.VersionNumber.swift
+https://github.com/swiftlang/swift-testing/blob/swift-6.4.2-RELEASE/Sources/Testing/Running/Runner.Plan.swift
+https://github.com/swiftlang/swift-testing/blob/swift-6.4.2-RELEASE/Sources/Testing/Running/Runner.swift
+https://github.com/swiftlang/swift-testing/blob/swift-6.4.2-RELEASE/Sources/Testing/ABI/ABI.Record%2BStreaming.swift
 """
 
 import json

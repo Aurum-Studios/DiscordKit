@@ -2,33 +2,33 @@
   "schemaVersion": 1,
   "cacheSchemaVersion": 1,
   "installerPolicy": "authenticated-swift-distribution-v1",
-  "swiftVersion": "6.4.1",
+  "swiftVersion": "6.4.2",
   "allowanceSeconds": 600,
   "maximumDistributionBytes": 2147483648,
   "platforms": {
     "linux-x64": {
       "cacheEnabled": true,
-      "distributionURL": "https://download.swift.org/swift-6.4.1-release/ubuntu2404/swift-6.4.1-RELEASE/swift-6.4.1-RELEASE-ubuntu24.04.tar.gz",
-      "distributionSHA256": "7d246c7114077ad01dba4ad897628446ada4c489d6c7dbcf39ae3f25cbe17e8b",
+      "distributionURL": "https://download.swift.org/swift-6.4.2-release/ubuntu2404/swift-6.4.2-RELEASE/swift-6.4.2-RELEASE-ubuntu24.04.tar.gz",
+      "distributionSHA256": "2e9ebec040ad459dd89a6d093a02d8314939135104850fae4d5c0f174fb3ba8c",
       "signature": "gpg-detached",
       "signerFingerprints": [
         "52BB7E3DE28A71BE22EC05FFEF80A866B47A981F"
       ],
-      "installationPath": "/opt/discordkit/swift-6.4.1-RELEASE-ubuntu24.04",
-      "archiveRoot": "swift-6.4.1-RELEASE-ubuntu24.04"
+      "installationPath": "/opt/discordkit/swift-6.4.2-RELEASE-ubuntu24.04",
+      "archiveRoot": "swift-6.4.2-RELEASE-ubuntu24.04"
     },
     "macos-arm64": {
       "cacheEnabled": true,
-      "distributionURL": "https://download.swift.org/swift-6.4.1-release/xcode/swift-6.4.1-RELEASE/swift-6.4.1-RELEASE-osx.pkg",
-      "distributionSHA256": "c34e7e5fb0be4bcd61decfd40db1766434d8952d68e37aed90bcff4e8547951c",
+      "distributionURL": "https://download.swift.org/swift-6.4.2-release/xcode/swift-6.4.2-RELEASE/swift-6.4.2-RELEASE-osx.pkg",
+      "distributionSHA256": "0a7d8489900d21dbf5f0187cb570e646a4c0226d0ddef2cbde8c7f54dfe79736",
       "signature": "apple-package",
       "signer": "Developer ID Installer: Swift Open Source (V9AUD2URP3)",
-      "toolchainDirectory": "swift-6.4.1-RELEASE.xctoolchain"
+      "toolchainDirectory": "swift-6.4.2-RELEASE.xctoolchain"
     },
     "windows-x64": {
       "cacheEnabled": false,
       "installer": "compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f",
-      "distribution": "swift-6.4.1-RELEASE-windows10"
+      "distribution": "swift-6.4.2-RELEASE-windows10"
     }
   }
 }

@@ -407,7 +407,7 @@ class CIHelpersTests(unittest.TestCase):
 
     def test_android_refuses_mismatched_toolchains_ndk_and_device_architecture(self):
         """Misconfigured infrastructure cannot qualify an unbuilt ABI or incompatible SDK."""
-        valid = ["Swift version 6.4.1", "swift-6.4.1-RELEASE_android", "Pkg.Revision = 30.0.1\n", "arm64-v8a\n"]
+        valid = ["Swift version 6.4.2", "swift-6.4.2-RELEASE_android", "Pkg.Revision = 30.0.1\n", "arm64-v8a\n"]
         qualify_android.validate_prerequisites(*valid)
         for position, invalid in [(0, "Swift version 6.4.0"), (0, "Swift version 6.3.1"),
                                   (1, "main"), (2, "Pkg.Revision = 29.0.0"), (3, "x86_64")]:

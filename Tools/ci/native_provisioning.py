@@ -42,7 +42,7 @@ def load_policy(path=POLICY_PATH):
     """Require exact release pins and finite resource limits before any download."""
     policy = json.loads(path.read_text())
     if (policy.get("schemaVersion") != 1 or policy.get("cacheSchemaVersion") != 1
-            or policy.get("swiftVersion") != "6.4.1"
+            or policy.get("swiftVersion") != "6.4.2"
             or policy.get("installerPolicy") != "authenticated-swift-distribution-v1"
             or policy.get("allowanceSeconds") != 600
             or policy.get("maximumDistributionBytes") != 2 * 1024 ** 3
@@ -52,16 +52,16 @@ def load_policy(path=POLICY_PATH):
         distribution = policy["platforms"][target]
         if (distribution.get("cacheEnabled") is not True
                 or not re.fullmatch(r"[0-9a-f]{64}", distribution.get("distributionSHA256", ""))
-                or not distribution.get("distributionURL", "").startswith("https://download.swift.org/swift-6.4.1-release/")):
+                or not distribution.get("distributionURL", "").startswith("https://download.swift.org/swift-6.4.2-release/")):
             raise ValueError("authenticated distribution requires an exact official URL and SHA256 pin")
     linux = policy["platforms"]["linux-x64"]
     macos = policy["platforms"]["macos-arm64"]
     if (linux.get("signature") != "gpg-detached"
             or linux.get("signerFingerprints") != ["52BB7E3DE28A71BE22EC05FFEF80A866B47A981F"]
-            or linux.get("installationPath") != "/opt/discordkit/swift-6.4.1-RELEASE-ubuntu24.04"
+            or linux.get("installationPath") != "/opt/discordkit/swift-6.4.2-RELEASE-ubuntu24.04"
             or macos.get("signature") != "apple-package"
             or macos.get("signer") != "Developer ID Installer: Swift Open Source (V9AUD2URP3)"
-            or macos.get("toolchainDirectory") != "swift-6.4.1-RELEASE.xctoolchain"):
+            or macos.get("toolchainDirectory") != "swift-6.4.2-RELEASE.xctoolchain"):
         raise ValueError("Swift signature and deterministic installation policy must remain enabled")
     if policy["platforms"]["windows-x64"].get("cacheEnabled") is not False:
         raise ValueError("Windows distribution caching is not qualified")

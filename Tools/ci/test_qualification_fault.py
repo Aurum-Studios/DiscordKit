@@ -66,7 +66,7 @@ class QualificationFaultTests(unittest.TestCase):
         inventory = {".": {"DiscordBitsTests": self.bits, "OtherTests": ["OtherTests.Suite/check()"]}}
         compatibility = {"identity": {"commit": self.commit, "sourceSHA256": "b" * 64,
             "dependencyPinsSHA256": {"Package.resolved": "c" * 64}, "repository": str(self.repository),
-            "platform": "linux-x64", "system": "Linux", "machine": "x64", "swiftVersion": "Swift 6.4.1",
+            "platform": "linux-x64", "system": "Linux", "machine": "x64", "swiftVersion": "Swift 6.4.2",
             "swiftTarget": "x86_64-unknown-linux-gnu", "buildSystem": "native", "runtime": {"fixture": True},
             "buildEnvironment": {}}, "build": {"testPackages": ["."], "testExclusions": {}}}
         self.metadata = {"formatVersion": 2, "status": "passed", "component": "root",

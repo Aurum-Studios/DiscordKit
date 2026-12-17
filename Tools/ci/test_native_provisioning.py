@@ -86,9 +86,9 @@ class ProvisioningTests(unittest.TestCase):
         policy = provisioning.load_policy()
         self.assertEqual(policy["allowanceSeconds"], scheduling_policy.load_policy()["reservesSeconds"]["setup"])
         self.assertEqual(policy["platforms"]["linux-x64"]["distributionSHA256"],
-                         "7d246c7114077ad01dba4ad897628446ada4c489d6c7dbcf39ae3f25cbe17e8b")
+                         "2e9ebec040ad459dd89a6d093a02d8314939135104850fae4d5c0f174fb3ba8c")
         self.assertEqual(policy["platforms"]["macos-arm64"]["distributionSHA256"],
-                         "c34e7e5fb0be4bcd61decfd40db1766434d8952d68e37aed90bcff4e8547951c")
+                         "0a7d8489900d21dbf5f0187cb570e646a4c0226d0ddef2cbde8c7f54dfe79736")
 
     def test_policy_rejects_disabled_signatures_missing_pins_and_unbounded_limits(self):
         for field, value in (("signature", None), ("distributionSHA256", "unknown")):
@@ -181,7 +181,7 @@ class ProvisioningTests(unittest.TestCase):
                            ("xcrun", "--sdk", "macosx", "--show-sdk-build-version"): "25F70"}
                 binary = Path.home() / "Library/Developer/Toolchains" / self.policy["platforms"][
                     "macos-arm64"]["toolchainDirectory"] / "usr/bin"
-                version = "Apple Swift version 6.4.1 (swift-6.4.1-RELEASE)\nTarget: arm64-apple-macosx26.0"
+                version = "Apple Swift version 6.4.2 (swift-6.4.2-RELEASE)\nTarget: arm64-apple-macosx26.0"
                 info = {"compilerVersion": version.splitlines()[0], "target": {"triple": "arm64-apple-macosx26.0"},
                         "paths": {"runtimeResourcePath": str(binary.parent / "lib/swift"),
                                   "runtimeLibraryPaths": [str(binary.parent / "lib/swift/macosx")]}}
@@ -396,7 +396,7 @@ class ProvisioningTests(unittest.TestCase):
             if name == "verify-distribution-signature":
                 return GPG_STATUS
             if name == "compiler-version":
-                return "Swift version 6.4.1 (swift-6.4.1-RELEASE)"
+                return "Swift version 6.4.2 (swift-6.4.2-RELEASE)"
             if name == "compiler-target":
                 return json.dumps(target_info)
             raise AssertionError(name)
@@ -404,7 +404,7 @@ class ProvisioningTests(unittest.TestCase):
         def install(plan, policy):
             events.append("install")
             self.assertIn("verify-distribution-signature", events)
-            return Path("/opt/discordkit/swift-6.4.1-RELEASE-ubuntu24.04/usr/bin")
+            return Path("/opt/discordkit/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin")
 
         for plan, cache_hit in ((cold, False), (hit, True)):
             events.clear()

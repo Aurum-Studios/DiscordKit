@@ -211,7 +211,7 @@ class RuntimeClosureTests(unittest.TestCase):
         """Accept unowned Swift files in the OCI toolchain while requiring system packages."""
         with tempfile.TemporaryDirectory() as directory:
             facts, _ = self.observe(Path(directory))
-        facts['containerImage'] = 'docker.io/library/swift:6.4.1-noble@sha256:' + 'b' * 64
+        facts['containerImage'] = 'docker.io/library/swift:6.4.2-noble@sha256:' + 'b' * 64
         facts['toolchainRoot'] = '/usr'
         facts['nativeTools']['clang']['path'] = '/usr/bin/clang'
         facts['libraries']['/usr/lib/swift/linux/libswiftCore.so'] = {'sha256': 'a' * 64, 'packages': []}
@@ -224,7 +224,7 @@ class RuntimeClosureTests(unittest.TestCase):
         """The shared agent records the separately scoped Swift installation and its base pin."""
         with tempfile.TemporaryDirectory() as directory:
             facts, _ = self.observe(Path(directory))
-        facts['containerImage'] = 'docker.io/library/swift:6.4.1-noble@sha256:' + 'b' * 64
+        facts['containerImage'] = 'docker.io/library/swift:6.4.2-noble@sha256:' + 'b' * 64
         facts['toolchainRoot'] = '/opt/discordkit/swift'
         facts['nativeTools']['clang']['path'] = '/opt/discordkit/swift/usr/bin/clang'
         facts['libraries']['/opt/discordkit/swift/usr/lib/swift/linux/libswiftCore.so'] = {

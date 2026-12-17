@@ -31,7 +31,7 @@ import time
 import uuid
 
 
-SWIFT_VERSION = "6.4.1"
+SWIFT_VERSION = "6.4.2"
 STAGES = ("root", "authoring", "tooling", "benchmarks", "helpers", "audit", "consumers", "release")
 PLATFORMS = ("linux-x64", "macos-arm64", "windows-x64")
 WINDOWS_HOST = sys.platform == "win32"

@@ -8,7 +8,7 @@ https://aurum-studios.com
 # DiscordKit continuous integration
 
 DiscordKit’s TeamCity chain verifies the same candidate on Ubuntu 24.04 x64
-and macOS 26 or 27 ARM64 with Swift 6.4.1. The [versioned settings](../.teamcity/settings.kts)
+and macOS 26 or 27 ARM64 with Swift 6.4.2. The [versioned settings](../.teamcity/settings.kts)
 use Kotlin-defined Pipelines on TeamCity 2026.2 and the three-agent Aurum
 Studios fleet. Actual concurrency depends on agent availability and
 compatibility. The latest source layout and display names can be verified
@@ -84,9 +84,9 @@ seven-file `api-compatibility/` decision. Certification verifies and republishes
 both bundles, requires schema-2 `apiCompatibility` evidence, and withholds a
 receipt for missing, stale, foreign, cancelled or corrupt inputs. Earlier
 schema-1 certification receipts remain historical and cannot promote.
-The current local release line was generated with Apple Swift 6.4.2; hosted
-Swift 6.4.1 must establish its own reviewed same-toolchain line before this
-gate can pass.
+The release line is pinned to the swift.org Swift 6.4.2 toolchain that TeamCity
+provisions. Xcode's Swift 6.4.2 reports a different compiler identity and
+cannot satisfy this gate.
 
 Between test groups, the native driver clears the selected SwiftPM output
 before restoring its verified archive. Each phase keeps separate diagnostics.
@@ -150,8 +150,8 @@ A fresh local archive uses
 cold checkout. The helper builds the root and both authoring packages' test
 modules with pinned native flags before graph emission, then validates curation,
 examples and strict DocC conversion. This local sequence is distinct from the
-same-chain hosted artifact consumer; Swift 6.4.2 execution does not qualify the
-CI-pinned Swift 6.4.1 compiler.
+same-chain hosted artifact consumer. Running it with Xcode's compiler does not
+qualify the CI-pinned swift.org Swift 6.4.2 toolchain.
 
 From a checkout of the same revision, reconstruct and extract the archive.
 

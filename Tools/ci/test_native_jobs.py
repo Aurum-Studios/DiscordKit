@@ -336,11 +336,11 @@ class NativeArtifactTests(unittest.TestCase):
         self.archive = self.root / "compiled.tar.gz"
         self.current = {"repository": str(self.repository), "platform": "linux-x64", "commit": "a" * 40,
                         "sourceSHA256": "b" * 64, "system": "Linux", "machine": "x64",
-                        "swiftVersion": "Swift version 6.4.1", "swiftTarget": "x86_64-unknown-linux-gnu",
+                        "swiftVersion": "Swift version 6.4.2", "swiftTarget": "x86_64-unknown-linux-gnu",
                         "buildSystem": "native", "dependencyPinsSHA256": {"Package.resolved": "c" * 64},
                         "buildEnvironment": jobs.build_environment(),
                         "runtime": {"policyVersion": 1, "system": "Linux", "release": "fixture",
-                                    "version": "fixture", "swiftVersion": "Swift version 6.4.1",
+                                    "version": "fixture", "swiftVersion": "Swift version 6.4.2",
                                     "swiftTarget": "x86_64-unknown-linux-gnu",
                                     "swiftTargetInfo": {"target": {"triple": "x86_64-unknown-linux-gnu"}},
                                     "image": {"kind": "unmanaged"}, "osRuntime": {"fixture": "same"}, "xcode": None}}
@@ -1204,7 +1204,7 @@ class NativeSourceTests(unittest.TestCase):
                 stack.enter_context(patch.object(jobs.platform, "machine", return_value="x86_64"))
                 stack.enter_context(patch.object(jobs.platform, "freedesktop_os_release", return_value={"ID": "ubuntu", "VERSION_ID": distribution}, create=True))
                 stack.enter_context(patch.object(jobs, "source_identity", return_value={"commit": "a" * 40}))
-                target_info = {"compilerVersion": "Swift version 6.4.1", "target": {
+                target_info = {"compilerVersion": "Swift version 6.4.2", "target": {
                     "triple": target, "unversionedTriple": target, "moduleTriple": target}, "paths": {
                     "runtimeLibraryPaths": ["/fixture/swift/linux"],
                     "runtimeLibraryImportPaths": ["/fixture/swift/linux"],
@@ -1212,7 +1212,7 @@ class NativeSourceTests(unittest.TestCase):
 
                 def query(arguments, *args, **kwargs):
                     if arguments == ["swift", "--version"]:
-                        return "Swift version 6.4.1"
+                        return "Swift version 6.4.2"
                     if arguments == ["swift", "-print-target-info"]:
                         return json.dumps(target_info)
                     if arguments == ["ldd", "--version"]:

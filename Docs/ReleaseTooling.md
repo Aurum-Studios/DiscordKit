@@ -93,9 +93,9 @@ An interruption can leave a tag or partial draft. Inspect the TeamCity build and
 GitHub's tag, release, and asset state before choosing a new version or manually
 recovering the interrupted release.
 
-The local T26 source line uses Apple Swift 6.4.2 and a checked local
-`v1.1.69` tag. TeamCity provisions Swift 6.4.1, so that line needs a
-separately reviewed same-toolchain baseline before hosted certification.
+The release line uses the swift.org Swift 6.4.2 toolchain that TeamCity
+provisions and a checked local `v1.1.69` tag. The certification chain must
+reproduce that line before promotion.
 The latest published stable release must also be checked at the actual
 release checkpoint. Local fake-provider promotion tests demonstrate refusal
 and asset matching only; they neither certify the hosted chain nor publish.
@@ -148,8 +148,8 @@ from an isolated tag export after platform qualification. TestCore verifies
 its same-chain build ID, revision, toolchain, graph and fixture digests, then
 publishes `api-compatibility/` with the release line, both snapshots,
 comparison, fixtures, identity and decision JSON. A missing or mismatched
-file blocks that job. The local Swift 6.4.2 evidence is distinct from
-the hosted pinned toolchain and must be reproduced there.
+file blocks that job. The committed line was generated
+locally with the same pinned toolchain and must be reproduced by TeamCity.
 
 Use the directory printed by SwiftPM if it differs. Compile for the same target,
 architecture and deployment scope as the baseline. Preserve older versioned

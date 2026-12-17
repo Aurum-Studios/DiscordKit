@@ -95,7 +95,7 @@ def compiler_command(repository, scratch_path, target, swift="swift", cache_path
     """
     validate_jobs(jobs)
     # Separate negative targets trigger a SwiftBuild module-map registry crash
-    # on Swift 6.4.1; the native engine retains the actual semantic checks.
+    # on Swift 6.4.2; the native engine retains the actual semantic checks.
     command = [swift, "build", "--build-system", "native", "--disable-experimental-prebuilts",
             "--disable-sandbox", "--force-resolved-versions", "--package-path",
             str(repository / "Tests/Fixtures/DSLCompile"), "--scratch-path", str(scratch_path),

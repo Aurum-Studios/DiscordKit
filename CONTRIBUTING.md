@@ -122,7 +122,7 @@ when those become part of an implemented feature.
 ### TeamCity CI and platform source packages
 
 The [offline certification chain](Docs/CI.md) qualifies Ubuntu 24.04 x64 and
-macOS ARM64 using Swift 6.4.1. All platform qualifications precede the parallel
+macOS ARM64 using Swift 6.4.2. All platform qualifications precede the parallel
 builds. The full build phase must pass before independent runtime suites,
 compiler fixtures and audits start. macOS also runs the public API, DocC and
 Apple SDK checks. The upstream maintenance check requires a reviewed current

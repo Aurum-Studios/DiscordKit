@@ -1079,8 +1079,8 @@ class LinuxPreflightTests(unittest.TestCase):
 
     def test_wrong_swift_version_and_nonlinux_target_are_rejected(self):
         """Installed-command success cannot qualify a mismatched compiler or Apple cross target."""
-        for version, triple, message in (("Swift version 6.4.0\n", "x86_64-unknown-linux-gnu", "expected Swift 6.4.1"),
-                                         ("Swift version 6.4.1\n", "arm64-apple-macosx", "native Linux Swift target")):
+        for version, triple, message in (("Swift version 6.4.0\n", "x86_64-unknown-linux-gnu", "expected Swift 6.4.2"),
+                                         ("Swift version 6.4.2\n", "arm64-apple-macosx", "native Linux Swift target")):
             with self.subTest(version=version, triple=triple), tempfile.TemporaryDirectory() as temporary:
                 repository = Path(temporary)
                 target = {"target": {"triple": triple}}
@@ -1095,7 +1095,7 @@ class LinuxPreflightTests(unittest.TestCase):
         """The approved host/compiler pair passes using read-only, explicitly bounded compiler queries."""
         with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
             repository = Path(temporary)
-            version = "Swift version 6.4.1 (swift-6.4.1-RELEASE)\nTarget: x86_64-unknown-linux-gnu\n"
+            version = "Swift version 6.4.2 (swift-6.4.2-RELEASE)\nTarget: x86_64-unknown-linux-gnu\n"
             target = {"target": {"triple": "x86_64-unknown-linux-gnu"}}
             with self.host_mocks(), patch.object(linux_ci.shutil, "which",
                     side_effect=lambda name: None if name == "node" else "/fixture/" + name), \
@@ -1178,11 +1178,11 @@ class NativePreflightTests(unittest.TestCase):
     def test_wrong_architecture_compiler_version_and_target_remain_failed(self):
         """Rejected evidence remains available and cannot leave a terminal passed report."""
         for target, system, machine, triple, version, message in (
-                ("macos-arm64", "Darwin", "x86_64", "arm64-apple-macosx13.0", "6.4.1", "host architecture"),
-                ("macos-arm64", "Darwin", "arm64", "x86_64-apple-macosx13.0", "6.4.1", "Swift target"),
-                ("windows-x64", "Windows", "ARM64", "x86_64-unknown-windows-msvc", "6.4.1", "host architecture"),
-                ("windows-x64", "Windows", "AMD64", "x86_64-unknown-linux-gnu", "6.4.1", "Swift target"),
-                ("windows-x64", "Windows", "AMD64", "x86_64-unknown-windows-msvc", "6.4.10", "expected Swift")):
+                ("macos-arm64", "Darwin", "x86_64", "arm64-apple-macosx13.0", "6.4.2", "host architecture"),
+                ("macos-arm64", "Darwin", "arm64", "x86_64-apple-macosx13.0", "6.4.2", "Swift target"),
+                ("windows-x64", "Windows", "ARM64", "x86_64-unknown-windows-msvc", "6.4.2", "host architecture"),
+                ("windows-x64", "Windows", "AMD64", "x86_64-unknown-linux-gnu", "6.4.2", "Swift target"),
+                ("windows-x64", "Windows", "AMD64", "x86_64-unknown-windows-msvc", "6.4.20", "expected Swift")):
             with self.subTest(target=target, machine=machine, triple=triple, version=version), \
                     tempfile.TemporaryDirectory() as temporary:
                 repository = Path(temporary)
@@ -1195,7 +1195,7 @@ class NativePreflightTests(unittest.TestCase):
                 self.assertTrue((output / "target.json").is_file())
 
     @staticmethod
-    def host_mocks(system, machine, triple, version="6.4.1"):
+    def host_mocks(system, machine, triple, version="6.4.2"):
         """Model one native host without starting a compiler or reading another OS's files."""
         stack = ExitStack()
         stack.enter_context(patch.object(linux_ci.platform, "system", return_value=system))

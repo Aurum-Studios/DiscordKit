@@ -70,7 +70,7 @@ def selection(component, attempt):
     metadata = {'formatVersion': 2, 'status': 'passed', 'component': component,
         'compatibility': {'identity': {'commit': REVISION, 'sourceSHA256': 'b' * 64,
             'dependencyPinsSHA256': {'Package.resolved': 'c' * 64}, 'repository': str(evidence.ROOT),
-            'platform': 'linux-x64', 'system': 'Linux', 'machine': 'x64', 'swiftVersion': 'Swift 6.4.1',
+            'platform': 'linux-x64', 'system': 'Linux', 'machine': 'x64', 'swiftVersion': 'Swift 6.4.2',
             'swiftTarget': 'linux', 'buildSystem': 'native', 'runtime': {'compiler': 'fixture'},
             'buildEnvironment': {}}, 'build': {'testPackages': [package]}},
         'tests': tests, 'buildRoots': ['.build'], 'payloadSHA256': 'd' * 64, 'producer': producer}

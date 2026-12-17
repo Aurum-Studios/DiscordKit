@@ -118,13 +118,13 @@ class BuildCompatibilityFactsTests(unittest.TestCase):
             "windows-x64": ("Windows", "AMD64", "x86_64-unknown-windows-msvc"),
         }[target]
         info = target_info if target_info is not None else {
-            "compilerVersion": "Swift version 6.4.1 (fixture)",
+            "compilerVersion": "Swift version 6.4.2 (fixture)",
             "target": {"triple": triple, "unversionedTriple": triple, "moduleTriple": triple},
             "paths": {"runtimeLibraryPaths": ["/toolchain/lib/swift"],
                       "runtimeLibraryImportPaths": ["/toolchain/lib/swift"],
                       "runtimeResourcePath": "/toolchain/lib/swift"}}
         outputs = {
-            ("swift", "--version"): "Swift version 6.4.1 (fixture)\nTarget: " + triple,
+            ("swift", "--version"): "Swift version 6.4.2 (fixture)\nTarget: " + triple,
             ("swift", "-print-target-info"): json.dumps(info),
             ("ldd", "--version"): "ldd (Ubuntu GLIBC 2.39-0ubuntu8.7) 2.39\nCopyright fixture",
             ("sw_vers", "-productVersion"): "26.1",
@@ -237,8 +237,8 @@ class BuildCompatibilityFactsTests(unittest.TestCase):
     def test_missing_target_or_runtime_paths_fail_closed(self):
         """Target JSON is validated before it becomes an equality-bearing identity."""
         for info in ({}, {"compilerVersion": "unknown"},
-                     {"compilerVersion": "Swift version 6.4.1", "target": {"triple": "unknown"}},
-                     {"compilerVersion": "Swift version 6.4.1", "target": {
+                     {"compilerVersion": "Swift version 6.4.2", "target": {"triple": "unknown"}},
+                     {"compilerVersion": "Swift version 6.4.2", "target": {
                          "triple": "x86_64-unknown-linux-gnu", "moduleTriple": "x86_64-unknown-linux-gnu",
                          "unversionedTriple": "x86_64-unknown-linux-gnu"}, "paths": {
                          "runtimeLibraryPaths": [], "runtimeLibraryImportPaths": [], "runtimeResourcePath": ""}}):
@@ -289,9 +289,9 @@ class BuildCompatibilityFactsTests(unittest.TestCase):
             if arguments == ["sw_vers", "-buildVersion"]:
                 return "25B78"
             if arguments == ["swift", "--version"]:
-                return "Swift version 6.4.1 (fixture)"
+                return "Swift version 6.4.2 (fixture)"
             if arguments == ["swift", "-print-target-info"]:
-                return json.dumps({"compilerVersion": "Swift version 6.4.1", "target": {
+                return json.dumps({"compilerVersion": "Swift version 6.4.2", "target": {
                     "triple": "arm64-apple-macosx26.0", "unversionedTriple": "arm64-apple-macosx",
                     "moduleTriple": "arm64-apple-macos"}, "paths": {
                     "runtimeLibraryPaths": ["/swift"], "runtimeLibraryImportPaths": ["/swift"],
@@ -339,7 +339,7 @@ class VerifiedProvisioningFactsTests(unittest.TestCase):
         policy = provisioning.load_policy()
         distribution = policy['platforms']['linux-x64']
         triple = 'x86_64-unknown-linux-gnu'
-        info = {'compilerVersion': 'Swift version 6.4.1 (fixture)',
+        info = {'compilerVersion': 'Swift version 6.4.2 (fixture)',
                 'target': {'triple': triple, 'unversionedTriple': triple, 'moduleTriple': triple},
                 'paths': {'runtimeLibraryPaths': ['/toolchain/lib/swift'],
                           'runtimeLibraryImportPaths': ['/toolchain/lib/swift'],
@@ -356,7 +356,7 @@ class VerifiedProvisioningFactsTests(unittest.TestCase):
                 'image': image,
                 'cache': {'hit': hit, 'key': provisioning.compatibility_key(policy, 'linux-x64', image)},
                 'binPath': distribution['installationPath'] + '/usr/bin',
-                'swiftVersion': 'Swift version 6.4.1 (fixture)\nTarget: ' + triple, 'targetInfo': info}
+                'swiftVersion': 'Swift version 6.4.2 (fixture)\nTarget: ' + triple, 'targetInfo': info}
 
     def facts(self, path, record, *, shadow=False):
         path.write_text(json.dumps(record))

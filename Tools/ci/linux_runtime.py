@@ -39,7 +39,7 @@ MAX_FACT_BYTES = 120 * 1024
 CRT_PACKAGES = ('libc6-dev', 'libgcc-13-dev', 'libstdc++-13-dev', 'linux-libc-dev')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 PACKAGE = re.compile(r'[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?')
-SWIFT_IMAGE = re.compile(r'docker\.io/library/swift:6\.4\.1-noble@sha256:[0-9a-f]{64}')
+SWIFT_IMAGE = re.compile(r'docker\.io/library/swift:6\.4\.2-noble@sha256:[0-9a-f]{64}')
 IMAGE_TOOLCHAIN_DIRECTORIES = ('lib/swift', 'lib/swift_static', 'lib/clang', 'libexec/swift')
 AGENT_TOOLCHAIN = Path('/opt/discordkit/swift')
 
