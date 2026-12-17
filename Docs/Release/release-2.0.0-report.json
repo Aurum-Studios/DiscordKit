@@ -3,7 +3,7 @@
     "aggregateMutationReceiptID": "negative-matrix-local",
     "apiDecision": {
       "baselineTag": "v1.1.69",
-      "candidateCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "candidateCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "line": {
         "path": "Docs/Release/release-line.json",
         "sha256": "72c7dc3c98186adb88e7e202e5549a7482ce05bc7cc789afd88cb56fe7246170"
@@ -12,24 +12,24 @@
       "requiredIncrement": "major",
       "review": {
         "path": "Docs/Release/api-decision-2.0.0.json",
-        "sha256": "aed9bd8ea70e5d11782305bbca439b18b0d07e65f59e6c095b6cca5ec97f0bc2"
+        "sha256": "8d3edcec2fcf465e638ae508a1fbae7a9079eb9af7b2aa246680586c30b402c9"
       }
     },
     "approvedBase": "ba8fbca7a5ce75215bca20a478b6f4aba99275de",
     "correctionAuditReceiptID": "correction-audit-local",
     "coverageLedger": {
       "path": "Docs/Tasks/LOCAL-2/20261214T004410Z/coverage.json",
-      "sha256": "de51df0a856bbfdd52094df3930779f8016af1d4f95f3352a525672bf8ea72ff"
+      "sha256": "6c30d8fb6f184e71122a23d3d77cf5a5760960e9996361a51608f5c07d2a532c"
     },
     "reportPath": "Docs/Release/release-2.0.0-report.json",
     "runID": "20261214T004410Z",
     "sealKind": "external",
     "testInventory": {
       "path": "Docs/Release/test-inventory.json",
-      "sha256": "3e29dac5e4c9aec4ded5f8319da3a723542cce4d077e3f22b2ea1507af0e45d6"
+      "sha256": "b69eb289fbc7b08bcd379b3e67e34341c4bcc3e7e99b68552801ac69eb2ad751"
     },
-    "testedProductCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-    "testedProductTree": "1b8253de126bf0ec63bff3da42c8a8eb296742ea"
+    "testedProductCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+    "testedProductTree": "a06078c44869e0c0b0bdbc0913e456ced8f3be2e"
   },
   "checks": [
     {
@@ -40,7 +40,7 @@
       ],
       "excludedClaims": [],
       "id": "root-build",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -51,7 +51,7 @@
       ],
       "excludedClaims": [],
       "id": "root-tests",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -62,7 +62,7 @@
       ],
       "excludedClaims": [],
       "id": "tooling",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -76,7 +76,7 @@
       ],
       "excludedClaims": [],
       "id": "inventory",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -87,7 +87,7 @@
       ],
       "excludedClaims": [],
       "id": "generation",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -98,7 +98,7 @@
       ],
       "excludedClaims": [],
       "id": "parity",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -109,7 +109,7 @@
       ],
       "excludedClaims": [],
       "id": "declaration-docs",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -120,7 +120,7 @@
       ],
       "excludedClaims": [],
       "id": "docc",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -131,7 +131,7 @@
       ],
       "excludedClaims": [],
       "id": "product-isolation",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -142,7 +142,7 @@
       ],
       "excludedClaims": [],
       "id": "api-baseline",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -153,7 +153,7 @@
       ],
       "excludedClaims": [],
       "id": "examples",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -164,7 +164,7 @@
       ],
       "excludedClaims": [],
       "id": "browser",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -175,7 +175,7 @@
       ],
       "excludedClaims": [],
       "id": "social-catalog",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -186,7 +186,7 @@
       ],
       "excludedClaims": [],
       "id": "local-load",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -317,7 +317,7 @@
       ],
       "excludedClaims": [],
       "id": "semantic-documentation",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -338,7 +338,7 @@
       ],
       "excludedClaims": [],
       "id": "upstream-collection",
-      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "scope": "Local exact f00e source-bound result; hosted and live acceptance separate.",
       "status": "passed"
     },
     {
@@ -395,60 +395,63 @@
   ],
   "observedLocalStageEvidence": {
     "all16SourceProof": {
-      "auditorSHA256": "1a7f6dd025aab6c6e82c472cd2a83ef3fe50d125e13552b6738fb1b6fbe65387",
-      "outerExitSHA256": "dd116e4e1cf1818f6c9452ee6a33dcfd3ff84624a600ecce7dbaa3a86a3b5804",
-      "passedLocalChecks": 16,
-      "receiptSHA256": "ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3",
-      "sourceBoundSidecars": 17,
-      "status": "audited_local_sources_not_candidate_seal"
+      "auditReceiptSHA256": "443f312baf914f54f3653194e5af863fbb562d3bbf38ac65f1eed75f5ce137ec",
+      "checks": 16,
+      "sidecars": 17,
+      "status": "passed_local_source_proof_only"
     },
     "coldDocCLocal": {
-      "attempt1ManifestSHA256": "96c7a59e572ece1434f09cef5b799f4083ea4a245dd23b4cacf5ba2012810d99",
-      "attempt2ManifestSHA256": "8a8a68d4ea01ee3bb21591bcc3bba60e2966702c5aa13ed6f4193212502e8bcf",
-      "moduleRoots": 36,
-      "normalizedComparisonSHA256": "11ab3c5f573150fcc65d88e24de4d124f9e7a246763c77b5a7aad380686883e1",
-      "p4d3ReceiptSHA256": "53bd5c1d654d746eac6f6acda00b24224094de955ce735e24d92f71b409c63d4",
-      "p4d3RetainedManifestSHA256": "573f114e8bdf7930a932ad3c080cb8dbeccf7af06e2872bc2560be9e7a314e02",
-      "rawComparisonFailureSHA256": "ca4b7940dd5e1f4fb351eb88af4614c085b2167c5b0640c38dc2909343db688c",
-      "routes": 41,
-      "status": "two_independent_local_cold_exports_sealed"
+      "attempt1ManifestSHA256": "04972fc42d22bf85ad7cad5b320e039fa5c3edf812970e98ec4295fdb5b2fdee",
+      "attempt2ManifestSHA256": "c06bb96dc0599ec607068e8528531d447bb8c6badae7d3b085501fe538dc0b55",
+      "comparisonManifestSHA256": "41ea8cf3b688fc5f523a1b9eae47c60f74d8e15e95aaa648984d38e01f513e3a",
+      "sourceCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "status": "attested_two_cold_exports_local_only"
     },
     "documentationLocal": {
-      "asOfUTC": "2026-12-17",
-      "ciStaticManifestSHA256": "7350130ce18ecec8356cf475b9eff931217bda2346c49da96eb6aa0212f02083",
-      "cliTerminalSHA256": "c27fd24690785cbe0ccf5922dabca8770b875c95e1a75e5eaadfc1f9f19d76a5",
-      "graphTerminalSHA256": "ca8b841ad5f0eec3d653d30dfd1e9e5199174958a281fd401df464f97e36ef43",
-      "noncompilerManifestSHA256": "55bc8af9e83570d78886c4666abbcca99412b108fa7a776c1d99f86f57402781",
-      "siteTerminalSHA256": "ec4d6724b13355e18d4e2b0c4621a75b23904bd04583f11e441f96c44af6894e",
-      "status": "source_stage_commands_passed_report_checks_unverified",
-      "toolsTerminalSHA256": "4d0d7139a74a4006517c546b5c4212f5423a62ae94e3505f6dca8d113a0dd48d"
+      "ciStaticManifestSHA256": "27a34f45e6b3295a055d0bae5d8b6b4d4e11af9ece0ece1b6941a113d42bbb44",
+      "cliTerminalSHA256": "c0b270f03ab83c53c90abe891c23153b89d95cdf216cc658e7f4eeed060b5780",
+      "graphTerminalSHA256": "58d63e844363adc029e882b2852e662ef0a65231e08bf1be7f70081671ef6691",
+      "noncompilerManifestSHA256": "1ffae4c45c72aabc1be142b2efabac8cb82514b04e095b99e76d11c8f2204e99",
+      "siteInventorySHA256": "33153cb6b14295bd0fcabbeb4ba76e53edf735f1a360871f9ebabeb09f6cf7f3",
+      "siteRenderedAuditSHA256": "ffa93c61633cfe27e6529b143d33c63323c64bee0a411d151ed7dc6fa8122181",
+      "siteTerminalSHA256": "4ac1c51ee9764b7a2c77f1517832371629ae7f2e482fa54f644340fde175dcb0",
+      "sourceCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "status": "passed_local_documentation_stages_only",
+      "toolsTerminalSHA256": "ed5bef2ae2aa7226b611f65cde2116ea341724b26199ad617a7dbdb5d0553a92"
     },
     "downstream": {
-      "manifestSHA256": "eb16d2fdbbd55db291c8c3255e48a75e2941b8446069aba0ef67786533d2a967",
-      "sourceCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "status": "passed"
+      "manifestSHA256": "4d2c556bc896bc32f9752054cb1d87d4520473186be78677c4de7b76504170c2",
+      "sourceCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "status": "observed_local_downstream_pending_candidate_inventory"
     },
     "finite40961": {
-      "manifestSHA256": "efdf22ae090b9faac1d91811a57f751628f0b7191cb313956f963cefba6c8538",
-      "sourceCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "status": "passed"
+      "manifestSHA256": "5ac2392ffca277486225bf43c1bff522315ee4a191037421798623226c519502",
+      "reportSHA256": "5b22f9c4d9646e303d4deb02255050355413c110217e715b1ab3ac7a35533f64",
+      "sourceCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "status": "qualified_local_finite_only"
+    },
+    "reviewGate": {
+      "firstIndependentReview": "changes_required",
+      "secondIndependentReview": "stopped_without_verdict",
+      "status": "waived_by_user_not_passed",
+      "waiverSHA256": "09a90f30c73fc7fdf18532672a502be3326ffa2b6f8b5067aef11a46553a91ab"
     },
     "rootOfficial": {
       "excluded": 10,
-      "inventorySHA256": "3e29dac5e4c9aec4ded5f8319da3a723542cce4d077e3f22b2ea1507af0e45d6",
+      "inventorySHA256": "b69eb289fbc7b08bcd379b3e67e34341c4bcc3e7e99b68552801ac69eb2ad751",
       "jobs": 15,
-      "manifestSHA256": "bdbaf0c20319e14ce4294d091c3ffb0fea44098a6192577886e3d435bd4e626b",
-      "passed": 4624,
-      "retentionExitSHA256": "881010da1e6b35ff8289ef57ff3af4e15e328dff89ec16f45d1709b76838cdc1",
-      "selected": 4634,
-      "sourceCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "status": "passed_local_only"
+      "manifestSHA256": "a9c3dc641820a670e52f26a8317e378cf9b19d538c942a12412d1df4c04f303b",
+      "passed": 4631,
+      "selected": 4641,
+      "sourceCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "status": "root_five_gates_local_only"
     },
     "t26LocalSwift642": {
       "comparisonCanonicalSHA256": "a32ff4798ab289e612ac9da7c80aaa02ef0127058e276e1875bd4a84f0d79209",
-      "manifestSHA256": "80e0084de21a78da8e495c8481edb7c32b77603f75a7a1552870eaaabbd1b4c6",
-      "resultSHA256": "05b9a0379adbce9c29888d716c50e2a595a5dd3a0df24151f61eb57697d6e5ff",
-      "retentionExitSHA256": "adbe34272632d800a044b2ffbc73db6252e454adfdbe776e3f8f891ca469cfe9",
+      "manifestSHA256": "57af5d805254722ff29e4d0ddfafceff134a26e66678366123f1cd2b5724332f",
+      "outerExitSHA256": "0652910facf938ded0fef14df1aa167c685d4d952f798f0b8c5644de07cc96ed",
+      "resultSHA256": "7756e45c1ef9af1546cf565df08d3718a17cc9786c160dd6a844ba75f123d001",
+      "sourceCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "status": "passed_local_swift642_only"
     }
   },

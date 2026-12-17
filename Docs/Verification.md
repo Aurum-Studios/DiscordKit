@@ -9,57 +9,72 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
-The finite reliability run was repeated at clean Phase 8 product commit
-`71d7ec20b6edc1a5a9d3a10866f996feafcb7de2` (tree
-`1b8253de126bf0ec63bff3da42c8a8eb296742ea`) on Apple Swift 6.4.2/macOS
-arm64. Its complete-root-budget receipt retained ten arms with 40,961 of
-40,961 eligible commands each (409,610 total), 655,376 physical typed-effect
-sends, two virtual-week controls, eight fault rows and zero final owners. Real
-idle measured 2.127142166 seconds and RSS remained `withinPolicy`. The report
-SHA-256 is `ff2a02dde4b9f1e105f7d85ac0f45cbbadb556386702442dfe8537c3e9714e90`;
+The current clean Phase 8 product is
+`f00e67126fe79b3b2c5f63435ad5119b76e22777` (tree
+`a06078c44869e0c0b0bdbc0913e456ced8f3be2e`). Its Apple Swift
+6.4.2/macOS arm64 finite reliability run confirmed all 409,610 eligible
+operations across ten 40,961-round arms. Two virtual-week controls and eight
+fault rows retained their separate outcomes; the run ended with zero owners,
+zero duplicate effects and RSS `withinPolicy`. Descriptor and thread gauges
+remain unavailable. The report SHA-256 is
+`5b22f9c4d9646e303d4deb02255050355413c110217e715b1ab3ac7a35533f64`,
 the launched executable SHA-256 is
-`865d4db5565636ed3579aaafd51a6c7a84943364fc3de3744ef9c69ca48783c9`.
-The Git-common manifest has SHA-256
-`efdf22ae090b9faac1d91811a57f751628f0b7191cb313956f963cefba6c8538`.
-These are local finite results, not a candidate seal, hosted certification,
-uninterrupted seven-day Linux run or consumer adoption. The 71d downstream
-matrix passed separately with manifest SHA-256
-`eb16d2fdbbd55db291c8c3255e48a75e2941b8446069aba0ef67786533d2a967`.
+`f143c9258ab5b85339fb68a35da17a6cc6fa39729b5cb6996b6bed83206fafe3`,
+and its Git-common manifest SHA-256 is
+`5ac2392ffca277486225bf43c1bff522315ee4a191037421798623226c519502`.
+This is finite local evidence, not the uninterrupted seven-day Linux run or
+MiniCarson adoption.
 
-The complete-budget 71d root attempt 6 passed five default/native gates.
-Its Git-common manifest SHA-256 is
-`bdbaf0c20319e14ce4294d091c3ffb0fea44098a6192577886e3d435bd4e626b`;
-the inventory SHA-256 is
-`3e29dac5e4c9aec4ded5f8319da3a723542cce4d077e3f22b2ea1507af0e45d6`.
-Fifteen disjoint jobs selected 4,634 methods, passed 4,624 and explicitly
-excluded ten. Earlier interrupted, scratch-mismatch and budget-incomplete
-root attempts remain separately retained diagnostics. The 71d local T26
-Apple Swift 6.4.2 comparison to the reviewed `v1.1.69` source anchor
-requires the 2.0.0 major increment; its compact manifest SHA-256 is
-`80e0084de21a78da8e495c8481edb7c32b77603f75a7a1552870eaaabbd1b4c6`.
-Hosted Swift 6.4.1 and binary ABI remain unverified.
+The `f00e` downstream matrix is a reconciled three-attempt composite with
+Git-common manifest SHA-256
+`4d2c556bc896bc32f9752054cb1d87d4520473186be78677c4de7b76504170c2`;
+the budget and parser failures remain separate. The default/native root gates
+passed with manifest SHA-256
+`a9c3dc641820a670e52f26a8317e378cf9b19d538c942a12412d1df4c04f303b`.
+Fifteen disjoint jobs selected 4,641 methods, passed 4,631 and explicitly
+excluded ten: two MLS opt-in cases and eight nonrequired CI Python skips. The
+source-bound inventory has SHA-256
+`b69eb289fbc7b08bcd379b3e67e34341c4bcc3e7e99b68552801ac69eb2ad751`.
+No excluded test is counted as a pass. Earlier failed root and downstream
+attempts retain their own receipts.
 
-Two independent 71d clean-export DocC attempts passed strict 36-module
-reference, 41-route navigation and 33+1+2 conversion checks, with separate
-Git-common manifest SHA-256 values
-`96c7a59e572ece1434f09cef5b799f4083ea4a245dd23b4cacf5ba2012810d99`
-and `8a8a68d4ea01ee3bb21591bcc3bba60e2966702c5aa13ed6f4193212502e8bcf`.
-The raw archive comparator failed and its receipt remains separate; a
-normalized semantic comparison passed. Rendered P4-D3 evidence has receipt
-SHA-256 `53bd5c1d654d746eac6f6acda00b24224094de955ce735e24d92f71b409c63d4`.
-The December 17 local CI, noncompiler documentation, documentation CLI,
-release graph and site archive stages passed separately; the site stage
-proves a build/file inventory while cold DocC proves routes. The source report
-marks 16 source-backed local checks passed and 15 checks unverified.
-The local all-16 source-proof audit receipt has SHA-256
-`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`.
-The official C1 77-row negative matrix passed; the strict C2 correction
-audit and final documentation SHA follow this commit. This report does not
-certify the candidate without its external seal.
+The local T26 Apple Swift 6.4.2 comparison to the reviewed `v1.1.69` source
+anchor requires the 2.0.0 major increment. Its compact manifest SHA-256 is
+`57af5d805254722ff29e4d0ddfafceff134a26e66678366123f1cd2b5724332f`;
+the separate 37-shard candidate symbol-graph archive has SHA-256
+`c2d0650791c1b997d14d40316af4bdf7c4a9798b22cebc6ec7abd6200f9340bb`.
+Hosted Swift 6.4.1 and binary ABI remain unverified. Two independent `f00e`
+clean-export DocC attempts passed strict 33 + 1 + 2 public-module conversion,
+36-module merged reference and rendered guide checks. Their Git-common
+manifest SHA-256 values are
+`04972fc42d22bf85ad7cad5b320e039fa5c3edf812970e98ec4295fdb5b2fdee`
+and `c06bb96dc0599ec607068e8528531d447bb8c6badae7d3b085501fe538dc0b55`.
+The raw archive bytes differ. Independent semantic comparison passed after
+normalizing three generated indexes; its manifest SHA-256 is
+`41ea8cf3b688fc5f523a1b9eae47c60f74d8e15e95aaa648984d38e01f513e3a`.
+Known compiler warnings were retained and checked separately from strict DocC
+diagnostics.
+
+The exact `f00e` documentation tool, CLI and release graph checks passed with
+separate observed outer exits. The local TeamCity DSL and nine noncompiler
+checks were repeated to capture their previously missing observed outer exits;
+these establish only local checks. The standalone documentation site stage
+passed with a 34,600-file inventory. The all-16 source-proof audit passed
+locally. The official 77-row negative matrix, strict C01–C11 audit,
+final documentation revision and candidate seal use separate exact
+postcommit receipts. The first independent review
+required changes and the second stopped early. The user waived any further
+independent review for 2.0.0; the separate waiver receipt has SHA-256
+`09a90f30c73fc7fdf18532672a502be3326ffa2b6f8b5067aef11a46553a91ab`.
+A waiver is not an acceptance verdict. Hosted
+Swift 6.4.1, complete nonpersonal certification, named human TeamCity approval,
+publication and MiniCarson adoption remain separate gates. The prior
+`71d7ec20` receipts and unsuffixed C2 seal remain historical for their exact
+source revision and cannot certify `f00e`.
 
 The earlier 36b finite run, report SHA-256
 `2f560efb6807ffaf2d36f6f3144b6d5aa267027ddb58ed464b30a079172724c7`,
-was accepted for its own source revision but does not certify 71d. Its other
+was accepted for its own source revision but does not certify `f00e`. Its other
 root, API and DocC receipts remain historical.
 
 The earlier accepted T29 **local finite** qualification ran at clean
@@ -114,7 +129,8 @@ implementation changes only tests. Full curation reported zero drift at
 examples, and copyright/diff checks passed. These are local results, not
 hosted Swift 6.4.1, other-platform, real Discord, seven-day, consumer or
 release qualification. T29's later local finite results are recorded above;
-T30's complete-candidate seal and independent review remain open.
+At that T28 point the T30 seal remained open; the later review attempts
+and waiver are recorded above.
 
 Phase 7 T27's evaluated SwiftPM graph audit now checks the documented
 Mermaid direct edges; its exact `c53f322e5b6dac4130cb01062e8e9971a4af234f`

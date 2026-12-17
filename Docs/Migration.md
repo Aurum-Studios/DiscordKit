@@ -11,18 +11,22 @@ https://aurum-studios.com
 
 The local source comparison uses the checked-out `v1.1.69` tag at
 `8bfc38b5d6956340442cb7e92e66678f25176846` as the previous stable
-consumer. The Aurum GitHub connection verified that tag as the latest published
-stable release on 2026-12-16; recheck it at promotion. At clean product source
-`21b45aa62b91449e15d27f16fff35965ce48fb25`, its graph and the candidate
-graph have the same 33 runtime modules on Apple Swift 6.4.2, macOS arm64
-targeting macOS 14. This preliminary T30 comparison adds 357 public symbols
-and 423 relationships, changes five declaration fingerprints, and removes four
+consumer. The Aurum GitHub connection verified it as the latest published
+stable release on 2026-12-16; recheck that status at promotion. At clean
+product source `f00e67126fe79b3b2c5f63435ad5119b76e22777` (tree
+`a06078c44869e0c0b0bdbc0913e456ced8f3be2e`), the shipped and candidate
+graphs cover the same 33 runtime modules on Apple Swift 6.4.2, macOS arm64
+targeting macOS 14. The local T26 comparison adds 357 public symbols and 423
+relationships, changes five declaration fingerprints, and removes four
 initializer symbols and their four member relationships. New enum cases,
 required protocol members and declaration changes require a major source
-version increment; the proposed base is 2.0.0. Repeat the graph and decision
-on the final candidate, then establish a separate same-toolchain baseline and
-decision for hosted Swift 6.4.1. The [release line](Release/release-line.json)
-and [shipped graph](Release/api-baseline-1.1.69.json) preserve the local anchor.
+version increment; the proposed base is 2.0.0. The local T26 manifest has
+SHA-256 `57af5d805254722ff29e4d0ddfafceff134a26e66678366123f1cd2b5724332f`.
+Its 37 candidate symbol graphs have a separate exact archive. The final
+documentation descendant must reconcile this decision and its source identity.
+A separate same-toolchain baseline and decision for hosted Swift 6.4.1 remain
+unverified. The [release line](Release/release-line.json) and
+[shipped graph](Release/api-baseline-1.1.69.json) preserve the local anchor.
 This comparison is source-only and does not qualify another platform, binary
 compatibility or publication.
 

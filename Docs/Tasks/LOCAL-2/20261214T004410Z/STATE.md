@@ -1584,3 +1584,47 @@ inspection and external local seal follow this commit. AC-V04, hosted Swift
 6.4.1, other platforms, nonpersonal certification, named human approval and
 publication are unverified. No MiniCarson operation, tracker issue, Knowledge Base publication, push or
 main/rev integration occurred. This run stops at the local T30 handoff.
+
+## Phase 8 review rework and final local candidate — candidate record
+
+This section records the tested f00e product and the documentation
+commit prepared for the external final-SHA seal.
+The preserved C2 seal covers rejected candidate
+`ec89f61ac822eab337ef97a9fb1fc8f68d205caa`; it does not cover the
+current clean product source `f00e67126fe79b3b2c5f63435ad5119b76e22777`
+(tree `a06078c44869e0c0b0bdbc0913e456ced8f3be2e`).
+
+The first independent review requested changes for two P1 behaviors. The
+second independent review stopped without a verdict and identified four
+ledger/documentation misbindings. The user authorized the corrections and
+expressly waived another independent source or documentation review for
+2.0.0. Record those gates as **waived by user**, never passed. Commits
+`44d5427a7541b095a7c8a2f7ded48744e37f8492`,
+`d53211d271bdbb8f5ff716d5faa833ee0ae5723c` and
+`f00e67126fe79b3b2c5f63435ad5119b76e22777` are the corrective lineage.
+The private mapping and precise review receipts are in the retained local
+review rework record; this addendum does not change their verdicts.
+
+The f00e product has a fresh 40,961-round finite receipt, a completed
+three-attempt downstream composite, five root gates with a disjoint 4,641-test
+inventory, local CI/noncompiler receipts, and an Apple Swift 6.4.2 T26
+comparison. Both cold DocC attempts and semantic comparison passed with separate
+receipts. The four documentation stages and complete 16-check source-proof
+audit passed locally (audit receipt SHA-256 `443f312baf914f54f3653194e5af863fbb562d3bbf38ac65f1eed75f5ce137ec`). All failed/interrupted attempts have
+separate retained receipts. Hosted Swift 6.4.1, Linux, certification,
+TeamCity approval and publication remain unverified.
+
+At this record’s preparation, ownership stayed with `impl/LOCAL2`; the
+standard checkout was still on `main` at approved base
+`ba8fbca7a5ce75215bca20a478b6f4aba99275de`. `rev/LOCAL2`
+was pinned to C2 until the verified final handoff. Nineteen
+obsolete unattached local branches were archived before retirement; retain
+the attached final-gates branch for its historical source-proof paths. No
+unrelated checkout or provider state is changed by this local record.
+
+The provisional 77-row matrix is a precommit prerequisite for this
+Docs-only record. Its exact descendant requires affected final-SHA
+checks and an external seal before authorized protected integration
+and hosted qualification. The requested handoff stops at the named
+human TeamCity approval boundary; this record grants no self-approval
+or release publication.

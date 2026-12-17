@@ -10,26 +10,33 @@ copyright:end -->
 - The [2.0.0 plan](Plans/LOCAL-2.md) retains the approved
   `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Independent review
   accepted the sealed Phase 6 `930e30a29bfe7042c9adcc85d307740eb41236a3`
-  predecessor. Phase 7 T26, T26b, T27 and T27b are complete locally on
-  `impl/LOCAL2`; each product commit has focused independent review. The
-  Phase 7 product `ebbb591ee0df02bfd436e5498bc194b8e8decd58`
-  passed the cold 36-module DocC procedure. Phase 8 T28 progress snapshots
-  and joined shutdown passed scoped local qualification at clean
-  `8e7f1dce7b858ee0a5ea979c334dd0df9e582677`; its refreshed public
-  reference passed a strict 36-module archive. T29's 40,961-round finite
-  qualification passed locally at `f8a34c10` and was repeated under the
-  complete resource budget on current product `71d7ec20`. The 71d
-  downstream matrix, complete-budget root6 inventory, local Swift 6.4.2 API
-  comparison and two strict cold DocC exports passed. T30's local all-16
-  source-proof audit passed; the preliminary report remains unsealed. The
-  official C1 77-row negative matrix and preliminary C01-C11 input audit
-  passed with separate receipts. The strict C2 correction audit, final
-  documentation SHA and local seal follow this commit. The Aurum
-  GitHub connection verified `v1.1.69` as the latest published stable release
-  on 2026-12-16, subject to a promotion-time recheck. Hosted Swift 6.4.1,
-  the uninterrupted seven-day Linux run, consumer adoption and release remain
-  open.
-  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#t30-exact71d-local-qualification--audit-pending)
+  predecessor, and Phase 7 T26–T27b has local qualification. Phase 8 T28
+  progress snapshots and joined shutdown and T29's finite runner are
+  implemented. The current clean product source is
+  `f00e67126fe79b3b2c5f63435ad5119b76e22777` after corrections from
+  two independent review attempts. Neither attempt accepted this candidate;
+  the user waived further independent review for 2.0.0. That waiver is not
+  an independent acceptance verdict.
+
+  At `f00e6712`, the 40,961-round run passed ten local arms with 409,610
+  eligible operations confirmed. The downstream composite and default/native
+  root gates passed; 15 disjoint test jobs selected 4,641 methods, passed
+  4,631 and explicitly excluded ten. The Apple Swift 6.4.2 API comparison
+  requires a major version. Two strict cold DocC exports passed a separate
+  semantic comparison; their raw archive bytes differ. The documentation
+  tool, CLI, release graph and standalone site checks passed locally.
+  The all-16 source-proof audit passed with a separate observed outer
+  exit. The official 77-row negative matrix, strict C01–C11 audit,
+  final documentation SHA and local seal require exact external
+  receipts for the Docs-only candidate. The earlier `71d7ec20` qualification and seal
+  remain historical evidence for that revision.
+
+  The Aurum GitHub connection verified `v1.1.69` as the latest published
+  stable release on 2026-12-16, subject to a promotion-time recheck. Hosted
+  Swift 6.4.1 qualification, nonpersonal certification, the named human
+  TeamCity approval and release remain open. MiniCarson's uninterrupted
+  seven-day Linux run, consumer qualification and rollout are separate
+  adoption gates. [Current run evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

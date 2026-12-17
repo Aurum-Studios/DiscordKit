@@ -4717,3 +4717,56 @@ synthetic control is a pass. Hosted Swift 6.4.1, nonpersonal certification,
 named human TeamCity approval, publication and MiniCarson adoption are not part of this local
 handoff. No tracker issue, Knowledge Base publication, provider write, push,
 merge or main/rev modification occurred.
+
+## Phase 8 review rework — f00e source evidence and external seal
+
+This draft supplements the historical C2 evidence. The first review retained
+at Git-common
+`20261214T004410Z-phase8-independent-review-attempt1/review.md` has SHA-256
+`aca311063b567198e833e256449c0e5e7592bbe7319083ceac887b77716a07eb`
+and a **changes required** verdict. The second, stopped review at
+`20261214T004410Z-phase8-independent-review-attempt2-partial/review.md`
+has SHA-256
+`28b195b7da68efdbbe3efbc115e967b1976c25242fb6662a38a5959aece6bb93`
+and **no acceptance verdict**. The user review waiver receipt SHA-256 is
+`09a90f30c73fc7fdf18532672a502be3326ffa2b6f8b5067aef11a46553a91ab`.
+No new independent review is claimed.
+
+| Corrective item | Exact commit or disposition | Verification boundary |
+| --- | --- | --- |
+| P1 stale slash/component under `.continueInvocations` | `44d5427a7541b095a7c8a2f7ded48744e37f8492` | Both continue and fail-fast policies passed focused tests; full f00e root gates passed. The route and migration guides were updated. |
+| P1 refused or losing WebSocket dial upgrade promise | `44d5427a7541b095a7c8a2f7ded48744e37f8492` | Real refused-dial and parallel-localhost tests passed; the WebSocket suite and source-bound root gates passed. |
+| P2 negative-control wording | `d53211d271bdbb8f5ff716d5faa833ee0ae5723c` | The tracked 76 controls use `observed_ledger_rejection`; their exact official replay is a separate postcommit receipt, never a product-rejection claim. AC-V04 remains explicitly unavailable. |
+| P2 Foundation unknown body length | Characterized limitation, no transport change | Transport and migration guides explain conservative rejection; do not claim a measured Discord frequency or product fix. |
+| P2 unreadable shared 429 | `d53211d271bdbb8f5ff716d5faa833ee0ae5723c` documentation | Operator guide explains stop, reconcile and safe authority replacement. No automatic reset behavior changed. |
+| P3 positive build metadata successor | `d53211d271bdbb8f5ff716d5faa833ee0ae5723c` | Focused release compatibility/GitHub release tests passed; the root/downstream f00e suites include them. Hosted predecessor proof remains separate. |
+| Second review P6-T23-LATE-READY | `d53211d271bdbb8f5ff716d5faa833ee0ae5723c` | Ledger now binds the two READY nonce tests to `job-root-native`. |
+| Second review P6-T24-RELEASE-JOIN | Same commit | Ledger now binds the Node bridge release test to `job-browser-node`. |
+| Second review P6-T25-PEER-CONTROL | Same commit | Ledger now binds the held-write Activity and RPC peer tests to `job-root-native`; the fixture-only correction has no claimed clean pre-fix red. |
+| Second review P4-D2 wording | Same commit | This is a non-test documentation row, backed by the exact accepted Phase 4 review SHA-256 `f9aa8ef85e14e478596690ab1dd68f37c3f31493bd4de75d734def30ce785955`. |
+| Root test case-map drift | `f00e67126fe79b3b2c5f63435ad5119b76e22777` | The committed expected case map is SHA-256 `28e340d867080a1b8b29ac705fa38c25f9d9438d77dbe142925f7b1aaa056359`. |
+
+The current source-bound local receipts are:
+
+| Gate | Git-common manifest SHA-256 | Scope |
+| --- | --- | --- |
+| T29 finite | `5ac2392ffca277486225bf43c1bff522315ee4a191037421798623226c519502` | 409,610 eligible = confirmed; 10 arms, eight faults, two virtual weeks, zero duplicate effects/final owners. |
+| Downstream composite | `4d2c556bc896bc32f9752054cb1d87d4520473186be78677c4de7b76504170c2` | 56 exit-zero commands and 14 jobs. Earlier budget and parser attempts remain failures. |
+| Five root gates | `a9c3dc641820a670e52f26a8317e378cf9b19d538c942a12412d1df4c04f303b` | Mac default/native only; native opt-ins remain exclusions. |
+| Disjoint test inventory | `a8d491aaf06abb58849bff2be79ce403d4e401af08b313be079984a6e5457185` | 15 jobs, 4,641 selected, 4,631 passed, ten excluded; exact inventory file SHA-256 `b69eb289fbc7b08bcd379b3e67e34341c4bcc3e7e99b68552801ac69eb2ad751`. |
+| Local CI static | `27a34f45e6b3295a055d0bae5d8b6b4d4e11af9ece0ece1b6941a113d42bbb44` | Java 21/Maven 3.9.16 DSL and release wiring, not live TeamCity. |
+| Local noncompiler | `1ffae4c45c72aabc1be142b2efabac8cb82514b04e095b99e76d11c8f2204e99` | Nine offline/source checks, including semantic maintenance review dated 16 December and due 23 December. |
+| T26 Apple Swift 6.4.2 | `57af5d805254722ff29e4d0ddfafceff134a26e66678366123f1cd2b5724332f` | Local major-version decision against reviewed `v1.1.69` anchor; hosted Swift 6.4.1 unavailable. |
+| T27b cold attempts | `04972fc42d22bf85ad7cad5b320e039fa5c3edf812970e98ec4295fdb5b2fdee`, `c06bb96dc0599ec607068e8528531d447bb8c6badae7d3b085501fe538dc0b55` | Two preserved 36-module, 34,600-file cold archives; semantic comparison SHA-256 `41ea8cf3b688fc5f523a1b9eae47c60f74d8e15e95aaa648984d38e01f513e3a`; raw bytes differed. |
+| Documentation site | `4ac1c51ee9764b7a2c77f1517832371629ae7f2e482fa54f644340fde175dcb0`; selected rendered page audit `ffa93c61633cfe27e6529b143d33c63323c64bee0a411d151ed7dc6fa8122181` | Standalone local 34,600-file archive; hosted publication remains open. |
+| All-16 source proof | `443f312baf914f54f3653194e5af863fbb562d3bbf38ac65f1eed75f5ce137ec` | Sixteen local checks and seventeen source-bound sidecars passed independent local replay. |
+
+The 77-row coverage ledger binds the f00e 4,641-test inventory. Its 76
+available controls use symbolic current-candidate witness IDs; the
+provisional matrix is a precommit prerequisite. AC-V04 remains
+explicitly unavailable. The strict C01–C11 audit, official matrix,
+final documentation SHA and external seal use separate postcommit
+receipts. The old C2 seal is immutable historical
+evidence. These local receipts cannot establish protected integration,
+hosted certification, named TeamCity approval, GitHub publication or
+MiniCarson adoption.

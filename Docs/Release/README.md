@@ -24,21 +24,30 @@ published stable release on 2026-12-16. Promotion must recheck that status;
 the hosted same-toolchain Swift 6.4.1 producer and certification remain open.
 
 The Phase 8 [local verification record](../Verification.md#local-200-work)
-separates the completed 40,961-round finite run from the pending seven-day
-Linux adoption run. The exact 71d root6 inventory, local Apple Swift 6.4.2
-API comparison and two strict cold DocC exports have separate passing local
-receipts. The [2.0.0 candidate checklist](release-2.0.0.md) and
-[local API decision](api-decision-2.0.0.json) record those outcomes and keep
-hosted Swift 6.4.1 open. The [draft schema-2 report](release-2.0.0-report.json)
-and [77-row ledger](../Tasks/LOCAL-2/20261214T004410Z/coverage.json) remain
-unsealed: the local all-16 source-proof audit passed (receipt SHA-256
-`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`).
-The official C1 77-row negative matrix passed with aggregate receipt SHA-256
-`a766f2ec273979969c163e3778387cf9fcd22ea40574e87e5a1cf1f86472124f`.
-A separate preliminary C01-C11 input audit passed on clean C1 with receipt
-SHA-256 `9ed6c2bfda2e7458bf493ddc7618ba88e6c6bbe2a7a60c61148ca0a7dbffac89`;
-its status is not a final correction pass. The strict C2 correction audit,
-final documentation SHA and external local seal follow this commit.
+separates the completed 40,961-round finite run from MiniCarson's separate
+uninterrupted seven-day Linux adoption run. At clean product
+`f00e67126fe79b3b2c5f63435ad5119b76e22777`, the finite run,
+reconciled downstream matrix, default/native root gates and 4,641-method
+inventory have source-bound local receipts. The Apple Swift 6.4.2 T26
+comparison requires a major version, and two strict cold DocC exports passed
+semantic comparison while their raw archive bytes differed. The local
+TeamCity DSL, noncompiler, documentation tool, CLI and release graph stages
+also passed with observed outer exits. The standalone documentation site
+passed with a 34,600-file inventory (terminal SHA-256 `4ac1c51ee9764b7a2c77f1517832371629ae7f2e482fa54f644340fde175dcb0`).
+These local results do not establish the hosted Swift 6.4.1 decision or certification.
+
+The linked [2.0.0 checklist](release-2.0.0.md),
+[local API decision](api-decision-2.0.0.json),
+[draft schema-2 report](release-2.0.0-report.json) and
+[77-row ledger](../Tasks/LOCAL-2/20261214T004410Z/coverage.json) bind the current `f00e6712` tested product. The historical `71d7ec20`
+receipts remain limited to their own source. The current all-16 source-proof
+audit passed locally (receipt SHA-256 `443f312baf914f54f3653194e5af863fbb562d3bbf38ac65f1eed75f5ce137ec`). The official 77-row negative matrix, strict correction audit, exact
+final documentation SHA and external seal are bound by separate
+postcommit receipts. The first independent review
+required changes and the second stopped early. The user waived further
+independent review for 2.0.0; this waiver is not an acceptance verdict. The
+release remains unpublished and requires separate hosted certification and
+named human TeamCity approval.
 
 The [0.18.0 semantic logging record](semantic-logging-report.json) and its
 [baseline](api-baseline-0.18.0.json) retain their historical scope. See

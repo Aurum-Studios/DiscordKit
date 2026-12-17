@@ -1,6 +1,6 @@
 {
   "approvedBase": "ba8fbca7a5ce75215bca20a478b6f4aba99275de",
-  "draftStatus": "provisional_observed77_requires_official_clean_commit_receipts",
+  "draftStatus": "local_source_evidence_recorded_external_audit_and_seal_required",
   "findings": [
     {
       "correctiveCommits": [
@@ -33,13 +33,13 @@
         "receiptIDs": [
           "negative-AC-Q01"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-Q01"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Observe Identify/Resume age with ACK-only traffic and no forced retry.",
       "verification": {
         "kind": "test",
@@ -84,13 +84,13 @@
         "receiptIDs": [
           "negative-AC-Q02"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-Q02"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Attribute overflow or projection loss to the right queue and stage.",
       "verification": {
         "kind": "test",
@@ -135,13 +135,13 @@
         "receiptIDs": [
           "negative-AC-Q03"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-Q03"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Prove cancellation ends with caller ownership or closed ingress.",
       "verification": {
         "kind": "test",
@@ -185,13 +185,13 @@
         "receiptIDs": [
           "negative-AC-Q04"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-Q04"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Test post-ready backend failure, bounded pending and recovery.",
       "verification": {
         "kind": "test",
@@ -236,13 +236,13 @@
         "receiptIDs": [
           "negative-AC-Q05"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-Q05"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Distinguish caller timeout from writer progress and include IPC framing.",
       "verification": {
         "kind": "test",
@@ -288,13 +288,13 @@
         "receiptIDs": [
           "negative-AC-Q06"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-Q06"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Show joined cleanup, cooperative dependency behavior and remaining owner age.",
       "verification": {
         "kind": "test",
@@ -342,13 +342,13 @@
         "receiptIDs": [
           "negative-AC-R01"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R01"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Rate records outlive their useful scopes",
       "verification": {
         "kind": "test",
@@ -407,13 +407,13 @@
         "receiptIDs": [
           "negative-AC-R02"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R02"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Acknowledgements wait for unrelated work",
       "verification": {
         "kind": "test",
@@ -461,13 +461,13 @@
         "receiptIDs": [
           "negative-AC-R03"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R03"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Cancellation can target the losing socket",
       "verification": {
         "kind": "test",
@@ -511,13 +511,13 @@
         "receiptIDs": [
           "negative-AC-R04"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R04"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "A retiring shard still advertises readiness",
       "verification": {
         "kind": "test",
@@ -561,13 +561,13 @@
         "receiptIDs": [
           "negative-AC-R05"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R05"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "A successful renewal can look like ownership loss",
       "verification": {
         "kind": "test",
@@ -610,13 +610,13 @@
         "receiptIDs": [
           "negative-AC-R06"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R06"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "A failed dial discards a valid Resume opportunity",
       "verification": {
         "kind": "test",
@@ -660,13 +660,13 @@
         "receiptIDs": [
           "negative-AC-R07"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R07"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "A routine shared-read cancellation can stop the whole bot",
       "verification": {
         "kind": "test",
@@ -710,13 +710,13 @@
         "receiptIDs": [
           "negative-AC-R08"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R08"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "A rate reservation can expire before submission",
       "verification": {
         "kind": "test",
@@ -762,13 +762,13 @@
         "receiptIDs": [
           "negative-AC-R09"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R09"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Backoff holds capacity needed by unrelated writes",
       "verification": {
         "kind": "test",
@@ -812,13 +812,13 @@
         "receiptIDs": [
           "negative-AC-R10"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R10"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Normal callbacks can misreport a definite local refusal",
       "verification": {
         "kind": "test",
@@ -861,13 +861,13 @@
         "receiptIDs": [
           "negative-AC-R11"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R11"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "A completed handler can cancel a claimed automatic deferral",
       "verification": {
         "kind": "test",
@@ -910,13 +910,13 @@
         "receiptIDs": [
           "negative-AC-R12"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R12"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Unsent requests consume socket-lifetime correlation keys",
       "verification": {
         "kind": "test",
@@ -959,13 +959,13 @@
         "receiptIDs": [
           "negative-AC-R13"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R13"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Sparse updates keep old fields fresh indefinitely",
       "verification": {
         "kind": "test",
@@ -1009,13 +1009,13 @@
         "receiptIDs": [
           "negative-AC-R14"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R14"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "A confirmed integration deletion leaves cached webhooks visible",
       "verification": {
         "kind": "test",
@@ -1059,13 +1059,13 @@
         "receiptIDs": [
           "negative-AC-R15"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R15"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "A failed voice session keeps its guild slot",
       "verification": {
         "kind": "test",
@@ -1108,13 +1108,13 @@
         "receiptIDs": [
           "negative-AC-R16"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R16"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Voice readiness precedes usable media and can override speaking intent",
       "verification": {
         "kind": "test",
@@ -1158,13 +1158,13 @@
         "receiptIDs": [
           "negative-AC-R17"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R17"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Slow UDP setup prevents timely control reads and breaks retry",
       "verification": {
         "kind": "test",
@@ -1208,13 +1208,13 @@
         "receiptIDs": [
           "negative-AC-R18"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R18"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Audio can stay silent after an idle interval",
       "verification": {
         "kind": "test",
@@ -1261,13 +1261,13 @@
         "receiptIDs": [
           "negative-AC-R19"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R19"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Speaker turnover exhausts a different limit than active speakers",
       "verification": {
         "kind": "test",
@@ -1311,13 +1311,13 @@
         "receiptIDs": [
           "negative-AC-R20"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R20"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Activity start reports success after rejecting READY",
       "verification": {
         "kind": "test",
@@ -1361,13 +1361,13 @@
         "receiptIDs": [
           "negative-AC-R21"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R21"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "The browser bridge accumulates uncounted release promises",
       "verification": {
         "kind": "test",
@@ -1418,13 +1418,13 @@
         "receiptIDs": [
           "negative-AC-R22"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R22"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Certification is comparing a different version line from the consumer",
       "verification": {
         "kind": "test",
@@ -1474,13 +1474,13 @@
         "receiptIDs": [
           "negative-AC-R23"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-R23"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "The architecture guide and clean-build instructions drift from the implementation",
       "verification": {
         "kind": "test",
@@ -1532,13 +1532,13 @@
         "receiptIDs": [
           "negative-AC-V01"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-V01"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Trace the first missing command stage with safe bounded counters.",
       "verification": {
         "kind": "test",
@@ -1589,13 +1589,13 @@
         "receiptIDs": [
           "negative-AC-V02"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-V02"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Reconcile virtual and real-duration progress, cleanup and pressure receipts separately.",
       "verification": {
         "kind": "test",
@@ -1640,7 +1640,10 @@
         "89e29f8b25a2f34969e912d56a819c96a08e0a51",
         "9e948a45b68a8328f689a316b6d5af7af8c51753",
         "36b4268832a6dcceca81a2ebf98ef553d52c32dc",
-        "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2"
+        "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "44d5427a7541b095a7c8a2f7ded48744e37f8492",
+        "d53211d271bdbb8f5ff716d5faa833ee0ae5723c",
+        "f00e67126fe79b3b2c5f63435ad5119b76e22777"
       ],
       "correctiveDisposition": "committed",
       "documentation": [
@@ -1672,13 +1675,13 @@
         "receiptIDs": [
           "negative-AC-V03"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-AC-V03"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Reconcile the exact local candidate, docs, examples, migration and audits.",
       "verification": {
         "kind": "non_test",
@@ -1703,20 +1706,20 @@
           "hosted/release/adoption gates pending"
         ],
         "disposition": "listed",
-        "reason": "External hosted certification, named approval, publication and adoption gates remain unverified."
+        "reason": "External integration, hosted certification, named approval, publication and adoption gates remain unverified. A further independent 2.0.0 review was waived, not passed."
       },
       "id": "AC-V04",
       "missingFields": [],
       "negativeControl": {
         "disposition": "explicit_unavailable",
-        "reason": "Hosted certification and named approval were not available in this local handoff.",
+        "reason": "The user waived a further independent 2.0.0 source/documentation review; integration, hosted certification and named human TeamCity approval remain unverified at this local stage.",
         "receiptIDs": []
       },
-      "noChangeReason": "Hosted certification, human approval, publication and adoption are separate external gates",
+      "noChangeReason": "A further independent 2.0.0 review was waived by the user; integration, hosted certification, named human approval, publication and adoption remain separate gates.",
       "pendingLocalDefect": false,
       "resolutionStatus": "pending_external",
       "status": "unverified",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Verify review, integrated candidate, certification, exact release, adoption and cleanup independently.",
       "verification": {
         "kind": "non_test",
@@ -1757,14 +1760,14 @@
         "receiptIDs": [
           "negative-C1"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C1"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C1 \u00b7 AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C1 · AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -1806,14 +1809,14 @@
         "receiptIDs": [
           "negative-C2"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C2"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C2 \u00b7 AC-R01a/b",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C2 · AC-R01a/b",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -1856,14 +1859,14 @@
         "receiptIDs": [
           "negative-C3"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C3"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C3 \u00b7 AC-R01b and AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C3 · AC-R01b and AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -1905,14 +1908,14 @@
         "receiptIDs": [
           "negative-C4"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C4"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C4 \u00b7 AC-R01b",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C4 · AC-R01b",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -1954,14 +1957,14 @@
         "receiptIDs": [
           "negative-C5"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C5"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C5 \u00b7 AC-R01a/b and AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C5 · AC-R01a/b and AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2003,14 +2006,14 @@
         "receiptIDs": [
           "negative-C6"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C6"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C6 \u00b7 AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C6 · AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2051,14 +2054,14 @@
         "receiptIDs": [
           "negative-C7"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C7"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C7 \u00b7 AC-R01b and AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C7 · AC-R01b and AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2099,14 +2102,14 @@
         "receiptIDs": [
           "negative-C8"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C8"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C8 \u00b7 AC-R01b and AC-R09",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C8 · AC-R01b and AC-R09",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2147,14 +2150,14 @@
         "receiptIDs": [
           "negative-C9"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-C9"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "C9 \u00b7 AC-R01b and AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "C9 · AC-R01b and AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2196,13 +2199,13 @@
         "receiptIDs": [
           "negative-CR1"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-CR1"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "CR1",
       "verification": {
         "kind": "test",
@@ -2243,13 +2246,13 @@
         "receiptIDs": [
           "negative-CR2"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-CR2"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "CR2",
       "verification": {
         "kind": "test",
@@ -2290,13 +2293,13 @@
         "receiptIDs": [
           "negative-CR3"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-CR3"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "CR3",
       "verification": {
         "kind": "test",
@@ -2337,13 +2340,13 @@
         "receiptIDs": [
           "negative-CR4"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-CR4"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "CR4",
       "verification": {
         "kind": "test",
@@ -2384,13 +2387,13 @@
         "receiptIDs": [
           "negative-CR5"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-CR5"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "CR5",
       "verification": {
         "kind": "test",
@@ -2434,13 +2437,13 @@
         "receiptIDs": [
           "negative-CR6"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-CR6"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Known unreadable 429 head and shared precompletion fence",
       "verification": {
         "kind": "test",
@@ -2486,13 +2489,13 @@
         "receiptIDs": [
           "negative-D1"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-D1"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "D1",
       "verification": {
         "kind": "test",
@@ -2533,13 +2536,13 @@
         "receiptIDs": [
           "negative-D2"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-D2"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "D2",
       "verification": {
         "kind": "test",
@@ -2580,13 +2583,13 @@
         "receiptIDs": [
           "negative-D3"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-D3"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "D3",
       "verification": {
         "kind": "test",
@@ -2626,13 +2629,13 @@
         "receiptIDs": [
           "negative-D4"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-D4"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "D4",
       "verification": {
         "kind": "test",
@@ -2672,13 +2675,13 @@
         "receiptIDs": [
           "negative-D5"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-D5"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "D5",
       "verification": {
         "kind": "test",
@@ -2719,13 +2722,13 @@
         "receiptIDs": [
           "negative-D6"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-D6"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "D6",
       "verification": {
         "kind": "test",
@@ -2766,14 +2769,14 @@
         "receiptIDs": [
           "negative-F01"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-F01"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "F01 \u00b7 AC-R01b",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "F01 · AC-R01b",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2812,14 +2815,14 @@
         "receiptIDs": [
           "negative-F02"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-F02"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "F02 \u00b7 AC-R01a/b",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "F02 · AC-R01a/b",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2858,14 +2861,14 @@
         "receiptIDs": [
           "negative-F03"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-F03"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "F03 \u00b7 AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "F03 · AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2904,14 +2907,14 @@
         "receiptIDs": [
           "negative-F04"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-F04"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "F04 \u00b7 AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "F04 · AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2950,14 +2953,14 @@
         "receiptIDs": [
           "negative-F05"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-F05"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "F05 \u00b7 AC-R01/08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "F05 · AC-R01/08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -2997,14 +3000,14 @@
         "receiptIDs": [
           "negative-F06"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-F06"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "F06 \u00b7 Diagnostics",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "F06 · Diagnostics",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3043,13 +3046,13 @@
         "receiptIDs": [
           "negative-P2-D6-ALIGNMENT"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P2-D6-ALIGNMENT"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "Phase 2 full-gate D6 control alignment",
       "verification": {
         "kind": "test",
@@ -3089,13 +3092,13 @@
         "receiptIDs": [
           "negative-P2-T05-GATEWAY"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P2-T05-GATEWAY"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "T05 normal Gateway adapter coverage correction",
       "verification": {
         "kind": "test",
@@ -3141,14 +3144,14 @@
         "receiptIDs": [
           "negative-P3-SELECTED-DIAL"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P3-SELECTED-DIAL"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "Phase 3 review repair \u2014 selected dial handoff and provenance",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "Phase 3 review repair — selected dial handoff and provenance",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3191,13 +3194,13 @@
         "receiptIDs": [
           "negative-P4-D1"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P4-D1"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "P4-D1",
       "verification": {
         "kind": "non_test",
@@ -3235,13 +3238,13 @@
         "receiptIDs": [
           "negative-P4-D2"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P4-D2"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "P4-D2",
       "verification": {
         "kind": "non_test",
@@ -3280,13 +3283,13 @@
         "receiptIDs": [
           "negative-P4-D3"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P4-D3"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
       "title": "P4-D3",
       "verification": {
         "kind": "non_test",
@@ -3324,14 +3327,14 @@
         "receiptIDs": [
           "negative-P5-T18-AUTO-LEAVE"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P5-T18-AUTO-LEAVE"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "Phase 5 T18 fixture repair \u2014 automatic leave failure",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "Phase 5 T18 fixture repair — automatic leave failure",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3371,14 +3374,14 @@
         "receiptIDs": [
           "negative-P6-T23-LATE-READY"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P6-T23-LATE-READY"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "Phase 6 T23\u2013T25 \u2014 complete local qualification",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "Phase 6 T23–T25 — complete local qualification",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3418,14 +3421,14 @@
         "receiptIDs": [
           "negative-P6-T24-RELEASE-JOIN"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P6-T24-RELEASE-JOIN"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "Phase 6 T23\u2013T25 \u2014 complete local qualification",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "Phase 6 T23–T25 — complete local qualification",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3465,14 +3468,14 @@
         "receiptIDs": [
           "negative-P6-T25-PEER-CONTROL"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-P6-T25-PEER-CONTROL"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "Phase 6 T23\u2013T25 \u2014 complete local qualification",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "Phase 6 T23–T25 — complete local qualification",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3518,14 +3521,14 @@
         "receiptIDs": [
           "negative-SECOND-1"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-SECOND-1"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "1 \u00b7 AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "1 · AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3568,14 +3571,14 @@
         "receiptIDs": [
           "negative-SECOND-2"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-SECOND-2"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "2 \u00b7 AC-R01b, AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "2 · AC-R01b, AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3618,14 +3621,14 @@
         "receiptIDs": [
           "negative-SECOND-3"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-SECOND-3"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "3 \u00b7 AC-R01b",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "3 · AC-R01b",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3668,14 +3671,14 @@
         "receiptIDs": [
           "negative-SECOND-4"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-SECOND-4"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "4 \u00b7 AC-R01a, AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "4 · AC-R01a, AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3718,14 +3721,14 @@
         "receiptIDs": [
           "negative-SECOND-5"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-SECOND-5"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "5 \u00b7 AC-R01a, AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "5 · AC-R01a, AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3768,14 +3771,14 @@
         "receiptIDs": [
           "negative-SECOND-6"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-SECOND-6"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "6 \u00b7 AC-R01b, AC-R08",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "6 · AC-R01b, AC-R08",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3818,14 +3821,14 @@
         "receiptIDs": [
           "negative-SECOND-7"
         ],
-        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
         "witnessID": "withheld-SECOND-7"
       },
       "pendingLocalDefect": false,
       "resolutionStatus": "resolved",
       "status": "passed",
-      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-      "title": "7 \u00b7 AC-R09, AC-R02 prerequisite",
+      "testedCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+      "title": "7 · AC-R09, AC-R02 prerequisite",
       "verification": {
         "kind": "test",
         "receiptIDs": [
@@ -3840,6 +3843,6 @@
   "runID": "20261214T004410Z",
   "schemaVersion": 1,
   "sourcePlanningMapSHA256": "c9d0eed168782d3a9bb155eb0090d2ee8410fccbfcf94d42b05b7a34a73c4b73",
-  "testedProductCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
-  "testedProductTree": "1b8253de126bf0ec63bff3da42c8a8eb296742ea"
+  "testedProductCommit": "f00e67126fe79b3b2c5f63435ad5119b76e22777",
+  "testedProductTree": "a06078c44869e0c0b0bdbc0913e456ced8f3be2e"
 }
