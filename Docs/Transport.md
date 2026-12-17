@@ -209,7 +209,9 @@ after selection it closes the selected live channel. An inactive or stale connec
 result fails as `NIOAdapterFailure.connectionFailed`, while explicit transport-owner
 shutdown reports `TransportFailure.closed`. HTTP response and WebSocket upgrade
 completion are bound to the selected channel, so a losing candidate cannot supply a
-wire or settle the winner's upgrade. HTTP idle reuse selects its existing channel.
+wire or settle the winner's upgrade. Each candidate's upgrade completion also
+settles when its channel closes, including a refused dial that closes before an
+HTTP observer is active. HTTP idle reuse selects its existing channel.
 The selected wire and pending reads or body cleanup close and join before the pool
 slot is released. A losing channel's initializer also joins before a successful
 HTTP wire becomes idle, so a delayed initializer cannot outlive its pool lease.

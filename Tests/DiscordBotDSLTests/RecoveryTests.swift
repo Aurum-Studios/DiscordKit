@@ -218,6 +218,49 @@ struct RecoveryTests {
         #expect(await fixture.initialHTTP.executionCount == 2)
     }
 
+    /// A stale command or button reports one safe diagnostic and releases its dispatcher slot for the next command.
+    /// - Parameter component: Selects an old button custom ID instead of an unregistered slash command.
+    /// - Throws: Unexpected routing, diagnostic, response or joined-shutdown failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func deadlineStaleInteractionContinues(component: Bool) async throws {
+        let fixture = try RecoveryFixture(mode: .staleCommand, deadlinePolicy: true, staleComponent: component)
+        let runtime = try fixture.runtime(), owner = Task { try await runtime.run() }
+        fixture.socket.release(0)
+        try await fixture.evidence.observed.wait()
+        let failed = fixture.evidence.snapshot()
+        #expect(failed.diagnostics.map(\.category) == [.gatewayInteractionUnmatchedCommand])
+        #expect(failed.diagnostics.map(\.stage) == [.interactions])
+        #expect(failed.failures == 0 && failed.state == nil)
+        #expect(await fixture.initialHTTP.executionCount == 0)
+        #expect(await runtime.phase == .running)
+        fixture.socket.release(1)
+        try await fixture.evidence.succeeded.wait()
+        #expect(fixture.evidence.snapshot().successes == 1)
+        #expect(fixture.evidence.snapshot().diagnostics.count == 1)
+        #expect(await fixture.initialHTTP.executionCount == 1)
+        try await runtime.shutdown()
+        try await owner.value
+        await fixture.expectEmpty()
+    }
+
+    /// The same unmatched command and button remain terminal when the caller selects fail-fast behavior.
+    /// - Parameter component: Selects an old button custom ID instead of an unregistered slash command.
+    /// - Throws: Unexpected fixture, missing terminal failure or incomplete joined cleanup.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [false, true])
+    func deadlineStaleInteractionFailFast(component: Bool) async throws {
+        let fixture = try RecoveryFixture(mode: .staleCommand, deadlinePolicy: true,
+            failFast: true, staleComponent: component)
+        let runtime = try fixture.runtime(), owner = Task { try await runtime.run() }
+        fixture.socket.release(0)
+        await #expect(throws: GatewayInteractionFailure.unmatchedCommand) { try await owner.value }
+        #expect(fixture.evidence.snapshot().diagnostics.map(\.category) == [.gatewayInteractionUnmatchedCommand])
+        #expect(await runtime.phase != .running)
+        #expect(await fixture.initialHTTP.executionCount == 0)
+        await fixture.expectEmpty()
+    }
+
     /// Every selected failure is observed once, then the same runtime serves another command and event.
     /// HTTP submission counts prove uncertain mutations, rejected callbacks and failed response decoding
     /// are not replayed. Pending, deferred, indeterminate and expired ownership remain with the responder.
@@ -507,13 +550,16 @@ private struct RecoveryFixture {
     ///   - terminalMode: Optional security, owner, or scoped-read control selected by the caller.
     ///   - secondaryStore: Optional authority that rejects release/completion after primary failure.
     ///   - secondaryContinuation: Whether the failing authority belongs to continuations, default initial.
-    ///   - failFast: Whether explicit read supersession remains terminal under the default policy.
+    ///   - failFast: Whether an invocation failure remains terminal under the default policy.
+    ///   - staleComponent: Sends an old button instead of an old slash command in the first frame.
     /// - Throws: Invalid fixture or production finite configuration.
     init(mode: RecoveryMode, terminalMode: String? = nil, secondaryStore: RecoverySecondaryFailureStore? = nil,
-         secondaryContinuation: Bool = false, deadlinePolicy: Bool = false, failFast: Bool = false) throws {
+         secondaryContinuation: Bool = false, deadlinePolicy: Bool = false, failFast: Bool = false,
+         staleComponent: Bool = false) throws {
         let clock = self.clock, evidence = self.evidence, responseBodies = self.responseBodies
         let readStarted = self.readStarted, readGate = self.readGate, readCoalescer = self.readCoalescer
-        socket = RecoverySocket(firstName: mode == .staleCommand ? "stale" : "failure")
+        socket = RecoverySocket(firstName: mode == .staleCommand ? "stale" : "failure",
+            firstComponent: staleComponent)
         transport = RecoveryTransport(socket: socket)
         var botSteps: [ScriptedHTTPTransport.Step] = [{ _ in
             try Self.response(#"{"url":"wss://gateway.discord.gg/?RECOVERY_URL_SECRET","shards":1,"session_start_limit":{"total":100,"remaining":100,"reset_after":3600000,"max_concurrency":1}}"#)
@@ -766,6 +812,15 @@ private struct RecoveryFixture {
             .init(name: "X-Fixture", value: "RECOVERY_HEADER_SECRET")],
             body: try RequestBody(bytes: Data(json.utf8), contentType: "application/json").makeStream())
     }
+
+    /// Creates one old button invocation with no registered route and no response authority use.
+    /// - Parameter id: Distinct synthetic interaction snowflake text.
+    /// - Returns: Complete bounded component interaction JSON for the client-owned socket frame.
+    static func componentInteraction(id: String) -> String {
+        "{\"id\":\"\(id)\",\"application_id\":\"9\",\"type\":3,\"token\":\"RECOVERY_TOKEN_SECRET_\(id)\",\"version\":1," +
+        "\"data\":{\"custom_id\":\"old-button\",\"component_type\":2},\"app_permissions\":\"0\",\"entitlements\":[]," +
+        "\"authorizing_integration_owners\":{},\"attachment_size_limit\":1048576}"
+    }
 }
 
 /// A finite real authority whose cleanup succeeds remotely before a simulated lost authority reply.
@@ -852,12 +907,18 @@ private actor RecoverySocket: WebSocketConnection {
     nonisolated let secondQueued = TestBarrier()
     private nonisolated let gates = [TestBarrier(), TestBarrier(), TestBarrier()]
     private let firstName: String
+    private let firstComponent: Bool
     private var nextIndex = 0
     private var closed = false
     private(set) var closes = 0
     /// Stores a finite first command selection without executing I/O.
-    /// - Parameter firstName: Exact name, including the stale registration branch.
-    init(firstName: String) { self.firstName = firstName }
+    /// - Parameters:
+    ///   - firstName: Exact command name, including the stale registration branch.
+    ///   - firstComponent: Whether the first invocation is an old unregistered button.
+    init(firstName: String, firstComponent: Bool) {
+        self.firstName = firstName
+        self.firstComponent = firstComponent
+    }
     /// Releases one bounded predeclared frame, without enqueuing unbounded work.
     /// - Parameter index: Fixture frame slot in zero through two.
     nonisolated func release(_ index: Int) { gates[index].open() }
@@ -886,7 +947,9 @@ private actor RecoverySocket: WebSocketConnection {
             return .text(#"{"op":0,"s":1,"t":"READY","d":{"session_id":"offline","resume_gateway_url":"wss://gateway.discord.gg"}}"#)
         case 2, 3:
             try await gates[index - 2].wait()
-            let json = RecoveryFixture.interaction(name: index == 2 ? firstName : "success", id: String(index))
+            let json = index == 2 && firstComponent
+                ? RecoveryFixture.componentInteraction(id: String(index))
+                : RecoveryFixture.interaction(name: index == 2 ? firstName : "success", id: String(index))
             return .text("{\"op\":0,\"s\":\(index),\"t\":\"INTERACTION_CREATE\",\"d\":\(json)}")
         case 4:
             secondQueued.open()

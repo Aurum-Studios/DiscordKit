@@ -326,6 +326,49 @@ private final class WebSocketTestHandler: ChannelInboundHandler {
         await transport.close(); await peer.close()
     }
 
+    /// A refused loopback dial must settle its unselected upgrade completion and
+    /// return admission without triggering SwiftNIO's leaked-promise debug trap.
+    /// Repetition exercises fresh candidate-local promises on the same transport.
+    /// - Throws: Ephemeral port reservation or transport setup failure.
+    @Test func refusedDialSettlesEveryUpgradePromise() async throws {
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        let listener = try await ServerBootstrap(group: group).bind(host: "127.0.0.1", port: 0).get()
+        let port = try #require(listener.localAddress?.port)
+        try await listener.close().get()
+        try await group.shutdownGracefully()
+
+        let transport = try NIOWebSocketTransport(configuration: NIOWebSocketConfiguration(maximumConnections: 1))
+        let request = HTTPRequest(method: "GET", url: URL(string: "ws://127.0.0.1:\(port)/gateway")!)
+        for _ in 0..<3 {
+            await #expect(throws: NIOAdapterFailure.connectionFailed) {
+                try await transport.connectWebSocket(request, context: context())
+            }
+            #expect(await transport.connectionCount() == 0)
+        }
+        await transport.close()
+    }
+
+    /// An IPv4-only peer reached through localhost remains usable when a refused
+    /// IPv6 dial candidate closes before the IPv4 candidate wins the upgrade.
+    /// The successful text exchange proves the winner was not settled by its loser.
+    /// - Throws: Local peer setup, dual-address dialing or round-trip failure.
+    @Test func refusedAddressDoesNotSettleWorkingUpgrade() async throws {
+        let peer = try await WebSocketTestPeer.open()
+        let transport: NIOWebSocketTransport
+        do { transport = try NIOWebSocketTransport(configuration: NIOWebSocketConfiguration()) }
+        catch { await peer.close(); throw error }
+        do {
+            let port = try #require(peer.channel.localAddress?.port)
+            let request = HTTPRequest(method: "GET", url: URL(string: "ws://localhost:\(port)/gateway")!)
+            let connection = try await transport.connectWebSocket(request, context: context())
+            try await connection.send(.text("connected"), context: context())
+            #expect(try await connection.receive(context: context()) == .text("connected"))
+            await connection.close()
+            #expect(await transport.connectionCount() == 0)
+        } catch { await transport.close(); await peer.close(); throw error }
+        await transport.close(); await peer.close()
+    }
+
     /// Reassembles UTF-8 split across fragments while ping/pong bypasses user reads,
     /// then preserves the next complete message's wire ordering.
     /// - Throws: Local peer, upgrade or receive errors.

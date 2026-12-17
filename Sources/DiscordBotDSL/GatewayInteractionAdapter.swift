@@ -568,6 +568,11 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
                 return result
             } catch {
                 self.progress.failed(.validatedInteraction, reason: Self.progressFailure(error))
+                if (error as? GatewayInteractionFailure) == .unmatchedCommand {
+                    try await self.reportDeadlineFailure(error)
+                    // An old route has no safe response, but must not end a continuing dispatcher.
+                    return .unserved(.unsupportedRefusal)
+                }
                 throw error
             }
         }, handle: { event in
@@ -663,7 +668,16 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
     /// - Returns: Nil after normal completion, or a reason that requires one refusal/unserved decision.
     /// - Throws: Terminal owner or unrecovered invocation failure after all partial claims unwind.
     private func deadlineHandle(_ event: GatewayEvent) async throws -> GatewayEventHandlerDeadlineReason? {
-        switch try await deadlinePreflight(event) {
+        let preflight: GatewayEventHandlerPreflight
+        do { preflight = try await deadlinePreflight(event) }
+        catch {
+            if (error as? GatewayInteractionFailure) == .unmatchedCommand {
+                try reportDeadlineFailure(error)
+                return .unsupportedRefusal
+            }
+            throw error
+        }
+        switch preflight {
         case .normal: break
         case .refuse(let reason), .unserved(let reason): return reason
         }
@@ -681,6 +695,10 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
         } catch {
             await tickets.release(ticket)
             if (error as? DiscordError) == .validation(.limitExceeded) { return .routerFull }
+            if (error as? GatewayInteractionFailure) == .unmatchedCommand {
+                try reportDeadlineFailure(error)
+                return .unsupportedRefusal
+            }
             throw error
         }
         let lifetime = GatewayInvocationLifetime()
@@ -729,7 +747,7 @@ public actor GatewayInteractionAdapter<C: Clock> where C.Duration == Duration {
             if (original as? GatewayInteractionFailure) == .expiredBeforeExecution { return .expiredBeforeExecution }
             if (original as? GatewayInteractionFailure) == .invalidGeneration { return .invalidGeneration }
             try reportDeadlineFailure(error)
-            return nil
+            return (original as? GatewayInteractionFailure) == .unmatchedCommand ? .unsupportedRefusal : nil
         }
     }
 

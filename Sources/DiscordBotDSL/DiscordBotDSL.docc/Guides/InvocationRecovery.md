@@ -32,6 +32,10 @@ without invoking a handler. Its one refusal slot still uses the original
 callback deadline and cannot reply twice after an uncertain send. An initial
 handler ticket is released on confirmed acknowledgement, while all normal
 handler and policy permits remain owned through cleanup.
+For a well-formed command or component whose route was removed, the adapter
+records one safe unmatched-route diagnostic and leaves the interaction unserved
+without a callback. `.continueInvocations` keeps the owner available for the
+next interaction; `.failFast` still ends it.
 
 Malformed input or routing shape, failed typed preparation, untrusted provenance,
 wrong application, input overflow/continuity loss, cancellation and owner/setup

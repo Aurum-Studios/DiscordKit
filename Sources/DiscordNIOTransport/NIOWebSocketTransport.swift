@@ -199,6 +199,14 @@ public actor NIOWebSocketTransport: WebSocketTransport, TransportResource {
                                 try channel.pipeline.syncOperations.addHandler(NIOSSLClientHandler(context: tls.context, serverHostname: target.host))
                             }
                             let completion = WebSocketUpgradeCompletion(channel.eventLoop.makePromise(of: WebSocketWire.self))
+                            // A refused or losing dial may close before the HTTP observer ever
+                            // receives channelInactive. Settle its candidate-local promise even
+                            // when no caller selects or awaits this upgrade.
+                            channel.closeFuture.whenComplete { _ in completion.fail(NIOAdapterFailure.connectionFailed) }
+                            var initialized = false
+                            defer {
+                                if !initialized { completion.fail(NIOAdapterFailure.upgradeRejected) }
+                            }
                             let observer = WebSocketUpgradeObserver(completion: completion)
                             let boundObserver = NIOLoopBound(observer, eventLoop: channel.eventLoop)
                             let upgrader = NIOWebSocketClientUpgrader(maxFrameSize: configuration.maximumMessageBytes) { channel, response in
@@ -223,6 +231,7 @@ public actor NIOWebSocketTransport: WebSocketTransport, TransportResource {
                                 leftOverBytesStrategy: .forwardBytes, decoderLimitConfiguration: limits,
                                 withClientUpgrade: ([upgrader], { _ in }))
                             try channel.pipeline.syncOperations.addHandler(observer)
+                            initialized = true
                             return WebSocketDialCandidate(channel: channel, completion: completion)
                         }
                     }
@@ -458,6 +467,8 @@ private struct WebSocketDialCandidate: Sendable {
 }
 
 /// Exactly-once candidate-local upgrade completion, with synchronized reservation.
+/// Every created promise is settled by upgrade, initialization failure or channel
+/// closure, including candidates that the connector never selects.
 private final class WebSocketUpgradeCompletion: Sendable {
     let promise: EventLoopPromise<WebSocketWire>
     let finished = NIOLockedValueBox(false)

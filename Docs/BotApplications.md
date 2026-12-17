@@ -149,8 +149,11 @@ and runtime retain their fail-fast contracts.
 
 Recovery applies to ordinary matched-handler errors, initial callback rejection or
 uncertainty, continuation/API/decoding failures, expired acknowledgement/token
-windows and structurally valid unmatched/stale command routes. Synchronous typed
-input preparation, malformed/unsupported routing shapes, missing receipt provenance,
+windows and structurally valid unmatched/stale command routes. With the deadline
+policy, a retired command or component records one safe diagnostic and is left
+unserved without a callback; `.continueInvocations` still serves the next route.
+`.failFast` stops the owner. Synchronous typed input preparation,
+malformed/unsupported routing shapes, missing receipt provenance,
 wrong application identity, input overflow/continuity, owner cancellation and host
 setup/control failures remain terminal. Closed/missing HTTP coordinators, invalid
 reservations, closed/invalid transport owners, client/Gateway/lease failures and response-context configuration errors
@@ -226,15 +229,16 @@ an immutable `BotFailureDiagnostic`. Callbacks may overlap across shards, must r
 promptly and own any application retention. The library starts no observer task or
 queue and retains no per-token history. A throwing observer cannot be supplied.
 
-Diagnostics contain one of eight fixed stages (`setup`, `client`, `events`,
-`interactions`, `acknowledgement`, `continuation`, `handler`, `cleanup`), a closed
-`BotFailureCategory`, and optional numeric HTTP status/API code/fatal Gateway close
-code. Unknown injected errors are `unclassified`. No error descriptions, dynamic
-type names, payloads, options, tokens, headers, URLs or identifiers enter observer
-values or runtime failure logs. Status/code and mutation uncertainty never establish
-retry safety. A closed safe owner marker is captured before HTTP/continuation error
-translation, so mutation uncertainty cannot turn a failed shared authority into a
-recoverable invocation. Public response errors retain their existing semantics.
+Diagnostics carry a fixed `BotFailureStage` for the observed lifecycle, wire,
+raw queue, transfer, projection, invalid input or delivery boundary. Each also
+carries a closed `BotFailureCategory` and optional numeric HTTP status, API code
+or fatal Gateway close code. Unknown injected errors are `unclassified`. No error
+descriptions, dynamic type names, payloads, options, tokens, headers, URLs or
+identifiers enter observer values or runtime failure logs. Status/code and
+mutation uncertainty never establish retry safety. A closed safe owner marker
+is captured before HTTP/continuation error translation, so mutation uncertainty
+cannot turn a failed shared authority into a recoverable invocation. Public
+response errors retain their existing semantics.
 `BotFailureDiagnostic.classify(_:stage:)` handles aggregate primary and
 at most two additional errors separately; nested aggregates remain unclassified.
 Runtime-produced `BotRuntimeFailures.diagnostics` preserves those bounded original

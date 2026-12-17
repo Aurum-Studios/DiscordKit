@@ -166,6 +166,37 @@ closed deadline observer exposes the first blocking reason and joined refusal
 result without token, route or submitted input. This is local source behavior;
 release and consumer adoption still require their separate gates.
 
+Exhaustive switches over the public `GatewayInteractionFailure` must also handle
+`expiredBeforeExecution` and `invalidGeneration`. Under the deadline policy,
+an expired receipt or invalid socket generation is left unserved without a
+replacement callback; a handler's execution-admission check can report the
+same errors before its next effect. Do not replay that callback; only a distinct
+fresh interaction may enter a current run. See
+[deadline-aware bot admission](BotApplications.md#admit-only-live-ordered-interactions).
+
+Hosts using optional read reuse can pass bounded dependency tags to the new
+`RequestCoalescer.run(key:tags:operation:)` and
+`invalidate(identity:tags:)` overloads. The earlier unscoped calls remain
+available. A successful local write or explicit invalidation supersedes
+intersecting in-flight reads within one authorization identity; affected
+callers receive `HTTPReadFailure.superseded`, while disjoint reads continue.
+An empty dependency set is conservatively broad. Treat supersession as a
+fresh-read decision, not as permission to replay a mutation. A closed
+coalescer still reports `HTTPReadFailure.closed` and remains terminal to a
+bot runtime. See [read reuse and invalidation](HTTP.md#coalescing-freshness-and-bounded-ownership).
+
+Sparse `EntityCache` observations no longer renew the expiry of fields or
+completeness inherited from an earlier snapshot. Request an explicit joined
+refresh when those facts expire; a full replacement earns a new TTL. See
+[optional entity projections](Client.md#optional-entity-projections). A
+confirmed `GuildEndpoints.deleteIntegration` also invalidates webhook list
+and individual-read entries in the same bot identity, and joins matching
+in-flight reads before returning. A failed or uncertain deletion does not
+claim that local state changed; reconcile its outcome without replaying the
+unsafe DELETE. The local invalidation does not establish when Discord finishes
+its provider-side cascade. See [guild request reduction](Guilds.md#request-reduction-and-explicit-bulk-work)
+and [webhook ownership](WebhooksInteractionsVoice.md#webhook-ownership-and-execution).
+
 The local continuity repair adds `ClientFailure.privateReceiverFailed`, fixed
 `BotFailureStage` queue/input values and closed `BotFailureCategory` entries for
 ordered transfer and projection. Source consumers with exhaustive switches on

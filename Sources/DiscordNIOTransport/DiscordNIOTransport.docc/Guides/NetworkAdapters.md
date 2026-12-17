@@ -94,7 +94,9 @@ When NIO races address-family candidates, it binds HTTP wire state and WebSocket
 upgrade completion to the channel returned by the connector. Cancellation before
 selection closes every initialized candidate; after selection it closes the
 winner and joins initializer and native closure before releasing the connection
-slot. A losing candidate cannot complete the selected upgrade. A failed or inactive peer is
+slot. A losing candidate cannot complete the selected upgrade. Its own upgrade
+completion settles on channel close, including a refused connection before HTTP
+upgrade observation begins. A failed or inactive peer is
 reported as `NIOAdapterFailure.connectionFailed`; explicit adapter shutdown uses
 `TransportFailure.closed`. An operating-system DNS lookup already in progress can
 outlive cancellation, so an outage involving a blocked resolver needs separate
