@@ -12,12 +12,17 @@ during final-candidate qualification. Its `T30-C01`–`T30-C11` labels are stabl
 within run `20261214T004410Z`; they do not change the 77 pinned finding IDs.
 The tested product SHA `71d7ec20b6edc1a5a9d3a10866f996feafcb7de2` and
 its tree `1b8253de126bf0ec63bff3da42c8a8eb296742ea` have source-bound
-local gate receipts. The preliminary C01-C11 input audit, final correction
-audit and candidate seal remain pending. Earlier failed attempts remain failed
-even when a focused later control passed. A separate correction audit sidecar
-must bind each row to the tested product and its negative provenance.
+local gate receipts. A preliminary C01-C11 input audit on clean
+`cf66a4304bc3c8c6b48e4a8c0b20e9b7609cdd88` verified the pinned red and
+green evidence for all eleven rows. Its separate external receipt has SHA-256
+`9ed6c2bfda2e7458bf493ddc7618ba88e6c6bbe2a7a60c61148ca0a7dbffac89`.
+The committed strict correction audit and candidate seal follow this
+documentation commit; this register alone certifies neither. Earlier
+failed attempts remain failed even when a focused later control passed.
+A separate final correction audit sidecar must bind each row to the
+tested product and its negative provenance.
 
-Local candidate disposition: preliminary input audit pending; final correction audit and seal not yet run.
+Local candidate disposition: complete; exact tested SHA/tree are bound by the external correction audit receipt.
 
 | ID | Correction and owning test | Corrective commit(s) | Current guide and exclusion |
 | --- | --- | --- | --- |

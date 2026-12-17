@@ -32,9 +32,13 @@ receipts. The [2.0.0 candidate checklist](release-2.0.0.md) and
 hosted Swift 6.4.1 open. The [draft schema-2 report](release-2.0.0-report.json)
 and [77-row ledger](../Tasks/LOCAL-2/20261214T004410Z/coverage.json) remain
 unsealed: the local all-16 source-proof audit passed (receipt SHA-256
-`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`),
-while the official aggregate negative matrix, correction audit, final
-documentation SHA and external local seal remain open.
+`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`).
+The official C1 77-row negative matrix passed with aggregate receipt SHA-256
+`a766f2ec273979969c163e3778387cf9fcd22ea40574e87e5a1cf1f86472124f`.
+A separate preliminary C01-C11 input audit passed on clean C1 with receipt
+SHA-256 `9ed6c2bfda2e7458bf493ddc7618ba88e6c6bbe2a7a60c61148ca0a7dbffac89`;
+its status is not a final correction pass. The strict C2 correction audit,
+final documentation SHA and external local seal follow this commit.
 
 The [0.18.0 semantic logging record](semantic-logging-report.json) and its
 [baseline](api-baseline-0.18.0.json) retain their historical scope. See

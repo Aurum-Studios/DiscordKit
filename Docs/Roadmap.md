@@ -22,8 +22,9 @@ copyright:end -->
   downstream matrix, complete-budget root6 inventory, local Swift 6.4.2 API
   comparison and two strict cold DocC exports passed. T30's local all-16
   source-proof audit passed; the preliminary report remains unsealed. The
-  official 77-row negative matrix, correction audit, final documentation
-  SHA and local seal remain open. The Aurum
+  official C1 77-row negative matrix and preliminary C01-C11 input audit
+  passed with separate receipts. The strict C2 correction audit, final
+  documentation SHA and local seal follow this commit. The Aurum
   GitHub connection verified `v1.1.69` as the latest published stable release
   on 2026-12-16, subject to a promotion-time recheck. Hosted Swift 6.4.1,
   the uninterrupted seven-day Linux run, consumer adoption and release remain

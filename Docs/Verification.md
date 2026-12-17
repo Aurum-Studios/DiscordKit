@@ -49,11 +49,13 @@ normalized semantic comparison passed. Rendered P4-D3 evidence has receipt
 SHA-256 `53bd5c1d654d746eac6f6acda00b24224094de955ce735e24d92f71b409c63d4`.
 The December 17 local CI, noncompiler documentation, documentation CLI,
 release graph and site archive stages passed separately; the site stage
-proves a build/file inventory while cold DocC proves routes. The current preliminary report marks 16 source-backed local checks passed
-and 15 checks unverified. The local all-16 source-proof audit receipt has SHA-256
-`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`;
-the official 77-row negative matrix, correction audit and final documentation
-SHA remain open. This report is not a sealed candidate.
+proves a build/file inventory while cold DocC proves routes. The source report
+marks 16 source-backed local checks passed and 15 checks unverified.
+The local all-16 source-proof audit receipt has SHA-256
+`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`.
+The official C1 77-row negative matrix passed; the strict C2 correction
+audit and final documentation SHA follow this commit. This report does not
+certify the candidate without its external seal.
 
 The earlier 36b finite run, report SHA-256
 `2f560efb6807ffaf2d36f6f3144b6d5aa267027ddb58ed464b30a079172724c7`,

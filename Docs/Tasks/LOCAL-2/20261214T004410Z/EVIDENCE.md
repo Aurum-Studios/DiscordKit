@@ -4703,11 +4703,17 @@ with receipt SHA-256 `ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f604
 and observed outer-exit SHA-256
 `dd116e4e1cf1818f6c9452ee6a33dcfd3ff84624a600ecce7dbaa3a86a3b5804`.
 P4-D1 and P4-D3 have typed local receipts; AC-V04 remains unverified. The
-official 77-row negative matrix, C01-C11 correction audit, final
-documentation SHA and external local seal remain open. No preliminary row or
-check status certifies the candidate. No skipped
-test, missing platform, historical 36b result or synthetic control is a
-pass. Hosted Swift 6.4.1, nonpersonal certification, named human TeamCity
-approval, publication and MiniCarson adoption are not part of this local
+official 77-row negative matrix passed on clean C1
+`cf66a4304bc3c8c6b48e4a8c0b20e9b7609cdd88`: aggregate receipt SHA-256
+`a766f2ec273979969c163e3778387cf9fcd22ea40574e87e5a1cf1f86472124f`
+and 76 row witnesses derive from the same raw 77 results. The preliminary
+C01-C11 input audit passed on C1, receipt SHA-256
+`9ed6c2bfda2e7458bf493ddc7618ba88e6c6bbe2a7a60c61148ca0a7dbffac89`;
+its status is explicitly not a final correction pass. A C2 matrix recheck,
+strict correction audit, final documentation SHA and external local seal
+follow this commit. No preliminary row or check status certifies the
+candidate. No skipped test, missing platform, historical 36b result or
+synthetic control is a pass. Hosted Swift 6.4.1, nonpersonal certification,
+named human TeamCity approval, publication and MiniCarson adoption are not part of this local
 handoff. No tracker issue, Knowledge Base publication, provider write, push,
 merge or main/rev modification occurred.

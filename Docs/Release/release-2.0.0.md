@@ -41,12 +41,15 @@ remain historical.
 
 - The local all-16 source-proof audit passed with receipt SHA-256
   `ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`.
-  The preliminary report marks 16 local checks passed and 15 unverified;
-  it is not a candidate seal.
-- Complete the official 77-row negative matrix and C01-C11 correction audit,
-  including AC-V03's final non-test binding. P4-D1 and P4-D3 have separate
-  typed local receipts. AC-V04 stays
-  explicitly unverified as a hosted handoff; no skipped test is a pass.
+  The source report marks 16 local checks passed and 15 unverified;
+  it requires a separate external candidate seal.
+- The official C1 77-row negative matrix passed with aggregate receipt
+  SHA-256 `a766f2ec273979969c163e3778387cf9fcd22ea40574e87e5a1cf1f86472124f`.
+  The preliminary C01-C11 input audit passed on C1 with receipt SHA-256
+  `9ed6c2bfda2e7458bf493ddc7618ba88e6c6bbe2a7a60c61148ca0a7dbffac89`;
+  it is not the strict final correction audit. The C2 matrix recheck and
+  strict audit follow this commit. P4-D1 and P4-D3 retain typed receipts.
+  AC-V04 stays explicitly unverified as a hosted handoff; no skipped test is a pass.
 - Commit the final documentation-only descendant, rerun affected T26/T27b,
   links and documentation checks on that exact SHA, inspect the complete diff
   and history, and write a separate external local candidate seal.

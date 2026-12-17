@@ -1573,9 +1573,14 @@ The [draft 77-row ledger](coverage.json) and
 unsealed. The local all-16 source-proof audit passed (receipt SHA-256
 `ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`),
 and the preliminary report marks 16 local checks passed and 15 unverified.
-The official 77-row negative matrix, C01-C11 correction audit, final
-documentation SHA, complete diff/history inspection and external local seal
-remain open. AC-V04, hosted Swift 6.4.1, other platforms, nonpersonal
-certification, named human approval and publication are unverified. No
-MiniCarson operation, tracker issue, Knowledge Base publication, push or
+The official 77-row negative matrix passed on clean C1
+`cf66a4304bc3c8c6b48e4a8c0b20e9b7609cdd88`, aggregate receipt SHA-256
+`a766f2ec273979969c163e3778387cf9fcd22ea40574e87e5a1cf1f86472124f`.
+The preliminary C01-C11 input audit passed on C1 with receipt SHA-256
+`9ed6c2bfda2e7458bf493ddc7618ba88e6c6bbe2a7a60c61148ca0a7dbffac89`;
+it does not close the strict final correction audit. The C2 matrix recheck,
+strict correction audit, final documentation SHA, complete diff/history
+inspection and external local seal follow this commit. AC-V04, hosted Swift
+6.4.1, other platforms, nonpersonal certification, named human approval and
+publication are unverified. No MiniCarson operation, tracker issue, Knowledge Base publication, push or
 main/rev integration occurred. This run stops at the local T30 handoff.

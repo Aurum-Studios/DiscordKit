@@ -363,7 +363,7 @@
     }
   ],
   "claims": [],
-  "draftStatus": "provisional_structure_ready_pending_official_negative_correction_and_external_seal",
+  "draftStatus": "local_source_evidence_recorded_external_audit_and_seal_required",
   "globalExclusions": [
     "AC-V04",
     "Tests/DiscordMLSTests/MLSLibDAVESelectionTests.swift::selectsEitherApplicableCandidate",
