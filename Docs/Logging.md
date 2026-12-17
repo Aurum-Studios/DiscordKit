@@ -323,6 +323,13 @@ route, header, payload or socket session ID. A missing optional initial or
 continuation scheduling sample means the host has not supplied that shared
 authority; never create a token-scoped client to obtain one.
 
+Optional async scheduling and transport-pool samplers supplied to
+`BotServiceAdapter` run during `progressSnapshot()` and are awaited in sequence.
+Supply prompt, bounded reads that cooperate with cancellation. A sampler that
+does not return can stall the snapshot; the adapter has no per-sampler deadline
+or detached fallback. Keep snapshot collection off heartbeat, response and
+shutdown control paths, and do not interpret a delayed sample as an idle owner.
+
 For a first missed command, capture the prior successful stage counts and the
 first failed stage/reason while the client still reports the same ready socket
 generation. Check private offers, buffered bytes and `privateSubscriptions` (an

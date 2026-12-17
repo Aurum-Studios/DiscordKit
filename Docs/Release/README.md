@@ -19,8 +19,22 @@ copyright attribution, publication documentation, updated library identification
 and explicit Gateway scheduling construction. That earlier candidate was unpublished and
 untagged. Its local checks and scopes are recorded in the report; unrun
 qualification gates remain unverified. Historical results cannot certify the
-current revision. The current authoritative previous stable release, hosted
-CI producer and promotion evidence still require their own checkpoint.
+current revision. The Aurum GitHub connection verified `v1.1.69` as the latest
+published stable release on 2026-12-16. Promotion must recheck that status;
+the hosted same-toolchain Swift 6.4.1 producer and certification remain open.
+
+The Phase 8 [local verification record](../Verification.md#local-200-work)
+separates the completed 40,961-round finite run from the pending seven-day
+Linux adoption run. The exact 71d root6 inventory, local Apple Swift 6.4.2
+API comparison and two strict cold DocC exports have separate passing local
+receipts. The [2.0.0 candidate checklist](release-2.0.0.md) and
+[local API decision](api-decision-2.0.0.json) record those outcomes and keep
+hosted Swift 6.4.1 open. The [draft schema-2 report](release-2.0.0-report.json)
+and [77-row ledger](../Tasks/LOCAL-2/20261214T004410Z/coverage.json) remain
+unsealed: the local all-16 source-proof audit passed (receipt SHA-256
+`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`),
+while the official aggregate negative matrix, correction audit, final
+documentation SHA and external local seal remain open.
 
 The [0.18.0 semantic logging record](semantic-logging-report.json) and its
 [baseline](api-baseline-0.18.0.json) retain their historical scope. See

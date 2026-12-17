@@ -16,10 +16,19 @@ copyright:end -->
   passed the cold 36-module DocC procedure. Phase 8 T28 progress snapshots
   and joined shutdown passed scoped local qualification at clean
   `8e7f1dce7b858ee0a5ea979c334dd0df9e582677`; its refreshed public
-  reference passed a strict 36-module archive. T29–T30, hosted Swift 6.4.1
-  and sustained qualification, authoritative shipped-release verification,
-  consumer adoption and release remain open.
-  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#phase-8-t28--bounded-progress-and-joined-shutdown)
+  reference passed a strict 36-module archive. T29's 40,961-round finite
+  qualification passed locally at `f8a34c10` and was repeated under the
+  complete resource budget on current product `71d7ec20`. The 71d
+  downstream matrix, complete-budget root6 inventory, local Swift 6.4.2 API
+  comparison and two strict cold DocC exports passed. T30's local all-16
+  source-proof audit passed; the preliminary report remains unsealed. The
+  official 77-row negative matrix, correction audit, final documentation
+  SHA and local seal remain open. The Aurum
+  GitHub connection verified `v1.1.69` as the latest published stable release
+  on 2026-12-16, subject to a promotion-time recheck. Hosted Swift 6.4.1,
+  the uninterrupted seven-day Linux run, consumer adoption and release remain
+  open.
+  [Current evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md#t30-exact71d-local-qualification--audit-pending)
 
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,

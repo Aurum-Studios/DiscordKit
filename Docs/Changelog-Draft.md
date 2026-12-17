@@ -16,6 +16,12 @@ copyright:end -->
   hosted and consumer acceptance remain pending.
   [Progress checklist](Logging.md#bot-progress-snapshots)
 
+- Add a finite reliability runner and fail-closed report validation for ten
+  40,961-command churn arms, virtual-week controls, fault outcomes and joined
+  cleanup. The full profile passed locally on the Phase 8 candidate; the
+  uninterrupted seven-day Linux and consumer adoption gates remain separate.
+  [Reliability qualification](../Tools/DiscordKitLoadTests/README.md#local-2-reliability-qualification)
+
 - Bind release preparation and publication to a schema-2 source API decision,
   the exact shipped-source producer and selected certification. Promotion
   refuses a changed stable base, prior shipped tag, policy, candidate source,

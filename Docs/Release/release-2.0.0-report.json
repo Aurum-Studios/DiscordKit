@@ -1,0 +1,466 @@
+{
+  "candidateAudit": {
+    "aggregateMutationReceiptID": "negative-matrix-local",
+    "apiDecision": {
+      "baselineTag": "v1.1.69",
+      "candidateCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "line": {
+        "path": "Docs/Release/release-line.json",
+        "sha256": "72c7dc3c98186adb88e7e202e5549a7482ce05bc7cc789afd88cb56fe7246170"
+      },
+      "receiptID": "api-local",
+      "requiredIncrement": "major",
+      "review": {
+        "path": "Docs/Release/api-decision-2.0.0.json",
+        "sha256": "aed9bd8ea70e5d11782305bbca439b18b0d07e65f59e6c095b6cca5ec97f0bc2"
+      }
+    },
+    "approvedBase": "ba8fbca7a5ce75215bca20a478b6f4aba99275de",
+    "correctionAuditReceiptID": "correction-audit-local",
+    "coverageLedger": {
+      "path": "Docs/Tasks/LOCAL-2/20261214T004410Z/coverage.json",
+      "sha256": "9f0c5c1015b5528d9ca3b67607abf8fc2440ed8cfe0d184ce310c01da961d11b"
+    },
+    "reportPath": "Docs/Release/release-2.0.0-report.json",
+    "runID": "20261214T004410Z",
+    "sealKind": "external",
+    "testInventory": {
+      "path": "Docs/Release/test-inventory.json",
+      "sha256": "3e29dac5e4c9aec4ded5f8319da3a723542cce4d077e3f22b2ea1507af0e45d6"
+    },
+    "testedProductCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+    "testedProductTree": "1b8253de126bf0ec63bff3da42c8a8eb296742ea"
+  },
+  "checks": [
+    {
+      "evidence": [
+        {
+          "receiptID": "check-root-build"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "root-build",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-root-tests"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "root-tests",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-tooling"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "tooling",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-inventory"
+        },
+        {
+          "receiptID": "check-inventory-docs"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "inventory",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-generation"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "generation",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-parity"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "parity",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-declaration-docs"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "declaration-docs",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-docc"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "docc",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-product-isolation"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "product-isolation",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-api-baseline"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "api-baseline",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-examples"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "examples",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-browser"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "browser",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-social-catalog"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "social-catalog",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-local-load"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "local-load",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "fixed-working-set-soak"
+      ],
+      "id": "fixed-working-set-soak",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "macos"
+      ],
+      "id": "macos",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "linux"
+      ],
+      "id": "linux",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "windows"
+      ],
+      "id": "windows",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "apple-simulators"
+      ],
+      "id": "apple-simulators",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "apple-devices"
+      ],
+      "id": "apple-devices",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "android-cross-build"
+      ],
+      "id": "android-cross-build",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "android-runtime"
+      ],
+      "id": "android-runtime",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "live-discord"
+      ],
+      "id": "live-discord",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "hardware"
+      ],
+      "id": "hardware",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "independent-crypto-review"
+      ],
+      "id": "independent-crypto-review",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "codec-interop"
+      ],
+      "id": "codec-interop",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-semantic-documentation"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "semantic-documentation",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "api-other-platforms"
+      ],
+      "id": "api-other-platforms",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [
+        {
+          "receiptID": "check-upstream-collection"
+        }
+      ],
+      "excludedClaims": [],
+      "id": "upstream-collection",
+      "scope": "Local exact71d source-bound result; hosted and live acceptance separate.",
+      "status": "passed"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "zero-resource-growth"
+      ],
+      "id": "zero-resource-growth",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    },
+    {
+      "evidence": [],
+      "excludedClaims": [
+        "performance-regression"
+      ],
+      "id": "performance-regression",
+      "reason": "Required hosted, device, live or sustained qualification was not run locally.",
+      "scope": "Outside the local T30 source handoff.",
+      "status": "unverified"
+    }
+  ],
+  "claims": [],
+  "draftStatus": "provisional_structure_ready_pending_official_negative_correction_and_external_seal",
+  "globalExclusions": [
+    "AC-V04",
+    "Tests/DiscordMLSTests/MLSLibDAVESelectionTests.swift::selectsEitherApplicableCandidate",
+    "Tests/DiscordMLSTests/MLSNativeDAVEInteropTests.swift::initialCandidateAcceptedByMLSpp",
+    "Tools/ci/test_artifact_transfer.py::test_actual_sdk_single_rpc_attempt_classifies_auth_and_service_failure",
+    "Tools/ci/test_artifact_transfer.py::test_actual_sdk_upload_success_preserves_zip_bytes_and_finalize_provenance",
+    "Tools/ci/test_linux_ci.py::test_exited_parent_cannot_leave_separate_groups_holding_output",
+    "Tools/ci/test_linux_ci.py::test_malformed_session_rows_cannot_claim_an_empty_session",
+    "Tools/ci/test_linux_ci.py::test_sigterm_cleans_separate_child_and_grandchild_groups",
+    "Tools/ci/test_linux_ci.py::test_success_cleans_separate_groups_without_inherited_output",
+    "Tools/ci/test_linux_ci.py::test_timeout_cleans_separate_child_and_grandchild_groups",
+    "Tools/ci/test_linux_ci.py::test_unavailable_linux_session_verification_fails_closed",
+    "android-cross-build",
+    "android-runtime",
+    "api-other-platforms",
+    "apple-devices",
+    "apple-simulators",
+    "codec-interop",
+    "fixed-working-set-soak",
+    "hardware",
+    "hosted-swift-6.4.1-api",
+    "independent-crypto-review",
+    "linux",
+    "live-discord",
+    "macos",
+    "performance-regression",
+    "windows",
+    "zero-resource-growth"
+  ],
+  "observedLocalStageEvidence": {
+    "all16SourceProof": {
+      "auditorSHA256": "1a7f6dd025aab6c6e82c472cd2a83ef3fe50d125e13552b6738fb1b6fbe65387",
+      "outerExitSHA256": "dd116e4e1cf1818f6c9452ee6a33dcfd3ff84624a600ecce7dbaa3a86a3b5804",
+      "passedLocalChecks": 16,
+      "receiptSHA256": "ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3",
+      "sourceBoundSidecars": 17,
+      "status": "audited_local_sources_not_candidate_seal"
+    },
+    "coldDocCLocal": {
+      "attempt1ManifestSHA256": "96c7a59e572ece1434f09cef5b799f4083ea4a245dd23b4cacf5ba2012810d99",
+      "attempt2ManifestSHA256": "8a8a68d4ea01ee3bb21591bcc3bba60e2966702c5aa13ed6f4193212502e8bcf",
+      "moduleRoots": 36,
+      "normalizedComparisonSHA256": "11ab3c5f573150fcc65d88e24de4d124f9e7a246763c77b5a7aad380686883e1",
+      "p4d3ReceiptSHA256": "53bd5c1d654d746eac6f6acda00b24224094de955ce735e24d92f71b409c63d4",
+      "p4d3RetainedManifestSHA256": "573f114e8bdf7930a932ad3c080cb8dbeccf7af06e2872bc2560be9e7a314e02",
+      "rawComparisonFailureSHA256": "ca4b7940dd5e1f4fb351eb88af4614c085b2167c5b0640c38dc2909343db688c",
+      "routes": 41,
+      "status": "two_independent_local_cold_exports_sealed"
+    },
+    "documentationLocal": {
+      "asOfUTC": "2026-12-17",
+      "ciStaticManifestSHA256": "7350130ce18ecec8356cf475b9eff931217bda2346c49da96eb6aa0212f02083",
+      "cliTerminalSHA256": "c27fd24690785cbe0ccf5922dabca8770b875c95e1a75e5eaadfc1f9f19d76a5",
+      "graphTerminalSHA256": "ca8b841ad5f0eec3d653d30dfd1e9e5199174958a281fd401df464f97e36ef43",
+      "noncompilerManifestSHA256": "55bc8af9e83570d78886c4666abbcca99412b108fa7a776c1d99f86f57402781",
+      "siteTerminalSHA256": "ec4d6724b13355e18d4e2b0c4621a75b23904bd04583f11e441f96c44af6894e",
+      "status": "source_stage_commands_passed_report_checks_unverified",
+      "toolsTerminalSHA256": "4d0d7139a74a4006517c546b5c4212f5423a62ae94e3505f6dca8d113a0dd48d"
+    },
+    "downstream": {
+      "manifestSHA256": "eb16d2fdbbd55db291c8c3255e48a75e2941b8446069aba0ef67786533d2a967",
+      "sourceCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "status": "passed"
+    },
+    "finite40961": {
+      "manifestSHA256": "efdf22ae090b9faac1d91811a57f751628f0b7191cb313956f963cefba6c8538",
+      "sourceCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "status": "passed"
+    },
+    "rootOfficial": {
+      "excluded": 10,
+      "inventorySHA256": "3e29dac5e4c9aec4ded5f8319da3a723542cce4d077e3f22b2ea1507af0e45d6",
+      "jobs": 15,
+      "manifestSHA256": "bdbaf0c20319e14ce4294d091c3ffb0fea44098a6192577886e3d435bd4e626b",
+      "passed": 4624,
+      "retentionExitSHA256": "881010da1e6b35ff8289ef57ff3af4e15e328dff89ec16f45d1709b76838cdc1",
+      "selected": 4634,
+      "sourceCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "status": "passed_local_only"
+    },
+    "t26LocalSwift642": {
+      "comparisonCanonicalSHA256": "a32ff4798ab289e612ac9da7c80aaa02ef0127058e276e1875bd4a84f0d79209",
+      "manifestSHA256": "80e0084de21a78da8e495c8481edb7c32b77603f75a7a1552870eaaabbd1b4c6",
+      "resultSHA256": "05b9a0379adbce9c29888d716c50e2a595a5dd3a0df24151f61eb57697d6e5ff",
+      "retentionExitSHA256": "adbe34272632d800a044b2ffbc73db6252e454adfdbe776e3f8f891ca469cfe9",
+      "status": "passed_local_swift642_only"
+    }
+  },
+  "protocols": {
+    "DAVE": "1",
+    "Gateway": "10",
+    "MLS": "1.0",
+    "REST": "10",
+    "RPC": "1",
+    "Voice": "8"
+  },
+  "releaseVersion": "2.0.0",
+  "schemaVersion": 2,
+  "verifiedOn": "2026-12-17"
+}

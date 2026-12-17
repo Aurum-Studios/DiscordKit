@@ -10,14 +10,14 @@ copyright:end -->
 This subordinate AC-V03 register preserves the eleven local corrections found
 during final-candidate qualification. Its `T30-C01`–`T30-C11` labels are stable
 within run `20261214T004410Z`; they do not change the 77 pinned finding IDs.
-The final tested product SHA, tree, complete job receipts and correction audit
-sidecar are **pending**. Earlier failed attempts remain failed even when a
-focused later control passed. The machine sidecar must bind each row to the
-actual final tested product and preserve its separate negative provenance.
+The tested product SHA `71d7ec20b6edc1a5a9d3a10866f996feafcb7de2` and
+its tree `1b8253de126bf0ec63bff3da42c8a8eb296742ea` have source-bound
+local gate receipts. The preliminary C01-C11 input audit, final correction
+audit and candidate seal remain pending. Earlier failed attempts remain failed
+even when a focused later control passed. A separate correction audit sidecar
+must bind each row to the tested product and its negative provenance.
 
-Local candidate disposition: pending. Replace this line with the exact
-validator-required complete disposition only after all eleven final-source
-receipts and independent review are available.
+Local candidate disposition: preliminary input audit pending; final correction audit and seal not yet run.
 
 | ID | Correction and owning test | Corrective commit(s) | Current guide and exclusion |
 | --- | --- | --- | --- |

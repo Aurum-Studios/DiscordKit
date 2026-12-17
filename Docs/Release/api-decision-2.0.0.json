@@ -1,0 +1,77 @@
+{
+  "baseline": {
+    "consumerSHA256": "fb8cdd0038b6855097e18181d3ea2fad5ae03792c26beb3e4dd84c225b20ed08",
+    "graphSHA256": "896508d2212a190850a4137f759f9f02b76d6df0241e5a6b22fdbdd81b53c49b",
+    "revision": "8bfc38b5d6956340442cb7e92e66678f25176846",
+    "snapshotSHA256": "dbd43d9f907d2ca5c8b196f357ef281d5b30ca190467050551be3c0dd10a6df9",
+    "stableBase": "1.1.69",
+    "status": "local_anchor_only",
+    "tag": "v1.1.69",
+    "tree": "786e9d2b1fb71d54174ec6f724e07010bfe1c0fa"
+  },
+  "candidate": {
+    "comparisonCanonicalSHA256": "a32ff4798ab289e612ac9da7c80aaa02ef0127058e276e1875bd4a84f0d79209",
+    "comparisonSHA256": "f67140a8bac37ee4e9557aac49c32a320614493b0fdf4a0cb3d783db0b547e86",
+    "snapshotSHA256": "aea663cc3fe7f5fe42b108534acfbd4a4e62e3da08afac44af56291895f23a2b",
+    "sourceCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+    "sourceTree": "1b8253de126bf0ec63bff3da42c8a8eb296742ea",
+    "stableBase": "2.0.0",
+    "status": "passed_local_swift642_only",
+    "symbolgraphArchiveSHA256": "bf60bf38163a7b3aa9353bbe8af65b3d6d28246da92f94a03eccfea624e10f46",
+    "symbolgraphShards": 37
+  },
+  "hostedSwift641": {
+    "exclusion": "hosted-swift-6.4.1-api",
+    "reason": "No current same-toolchain hosted Swift 6.4.1 baseline and candidate comparison or provider read-back; local Apple Swift 6.4.2 does not certify it.",
+    "status": "unverified"
+  },
+  "limits": [
+    "The exact 71d Apple Swift 6.4.2 local comparison requires the 2.0.0 major increment; hosted Swift 6.4.1 still needs a reviewed same-toolchain baseline and decision.",
+    "No hosted same-chain producer, binary ABI or other-platform API proof is established by this local comparison.",
+    "The December 16 provider read-back is a baseline checkpoint, not a promotion-time freshness guarantee; recheck before release.",
+    "The final candidate receipt index and source-proof audit must bind the local T26 manifest and typed API receipt separately."
+  ],
+  "linePath": "Docs/Release/release-line.json",
+  "lineSHA256": "72c7dc3c98186adb88e7e202e5549a7482ce05bc7cc789afd88cb56fe7246170",
+  "localT26Receipt": {
+    "indexStatus": "pending_final_candidate_receipt_index",
+    "manifestPath": "air-workflow/handoffs/LOCAL-2/20261214T004410Z-t30-t26-71d-allroots-local/manifest.json",
+    "manifestSHA256": "80e0084de21a78da8e495c8481edb7c32b77603f75a7a1552870eaaabbd1b4c6",
+    "outerExitSHA256": "bc2c514fc2fed664a2abda4317e7c8d7cf35a35e9acc481eb520941f573c1f31",
+    "resultSHA256": "05b9a0379adbce9c29888d716c50e2a595a5dd3a0df24151f61eb57697d6e5ff",
+    "retentionExitSHA256": "adbe34272632d800a044b2ffbc73db6252e454adfdbe776e3f8f891ca469cfe9",
+    "status": "passed_local_swift642_only"
+  },
+  "providerReadback": {
+    "observedAtUTC": "2026-12-16T10:41:11.742Z",
+    "promotionTimeRecheckRequired": true,
+    "publishedTag": "v1.1.69",
+    "receiptID": "shipped-v1.1.69-provider-readback-2026-12-16",
+    "releaseID": 443829823,
+    "scope": "separate read-only coordinator baseline handoff; validator ignores this extra review field; provider commit tree unavailable",
+    "sha256": "be8503ddcff58da9b7457bc56738c9aefce7487946c95026374a0814c8568d0f",
+    "tagPeeledCommit": "8bfc38b5d6956340442cb7e92e66678f25176846"
+  },
+  "releaseVersion": "2.0.0",
+  "requiredIncrement": "major",
+  "schemaVersion": 1,
+  "scope": "local_swift_6_4_2",
+  "testedProductCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+  "testedProductTree": "1b8253de126bf0ec63bff3da42c8a8eb296742ea",
+  "toolchain": {
+    "compiler": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+    "platform": {
+      "architecture": "arm64",
+      "operatingSystem": {
+        "minimumVersion": {
+          "major": 13,
+          "minor": 0
+        },
+        "name": "macosx"
+      },
+      "vendor": "apple"
+    },
+    "sdk": "MacOSX27.2.sdk",
+    "target": "arm64-apple-macosx14.0"
+  }
+}

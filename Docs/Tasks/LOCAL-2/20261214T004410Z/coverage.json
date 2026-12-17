@@ -1,0 +1,3842 @@
+{
+  "approvedBase": "ba8fbca7a5ce75215bca20a478b6f4aba99275de",
+  "draftStatus": "provisional_observed77_requires_official_clean_commit_receipts",
+  "findings": [
+    {
+      "correctiveCommits": [
+        "3db3b08708514c26cdafea6b130a20c41fabd63e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Gateway.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-review-repair.md"
+        ]
+      },
+      "id": "AC-Q01",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-Q01",
+        "mutationID": "AC-Q01:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-Q01"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-Q01"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Observe Identify/Resume age with ACK-only traffic and no forced retry.",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::ackOnlyIdentifyIsObservable",
+          "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::failedDialRetainsResume"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "63a32e1e889c8120912ac551f2b3a3f68cdb220b"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Client.md",
+        "Docs/Gateway.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "4a2dd31f71a5f05f0f15dd74090e15b657054026"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase2-checkpoint.md"
+        ]
+      },
+      "id": "AC-Q02",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-Q02",
+        "mutationID": "AC-Q02:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-Q02"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-Q02"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Attribute overflow or projection loss to the right queue and stage.",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordBotDSLTests/DiagnosticTests.swift::continuityFailureKeepsItsStage",
+          "Tests/DiscordClientTests/ClientRegressionTests.swift::continuityFailureKeepsItsStage"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "d3d657af55d39320479302943db1f2b5010f8c21"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Gateway.md",
+        "Docs/Client.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-review-repair.md"
+        ]
+      },
+      "id": "AC-Q03",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-Q03",
+        "mutationID": "AC-Q03:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-Q03"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-Q03"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Prove cancellation ends with caller ownership or closed ingress.",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordNIOTransportTests/IngressAdapterTests.swift::cancelBetweenAcceptAndReturn"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "fb02b0e2a88f82a6fdd44e64f4c56f9671c95b17"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/DAVE.md",
+        "Docs/VoiceSessions.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "981e2abc690d6916e04eef76597b071a942abae6"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase5.md"
+        ]
+      },
+      "id": "AC-Q04",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-Q04",
+        "mutationID": "AC-Q04:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-Q04"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-Q04"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Test post-ready backend failure, bounded pending and recovery.",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordVoiceTests/VoiceSessionTests.swift::terminalReauthorizationWithHealthyHeartbeats"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "838029801aa7b8b40b74a876b8ca9ef6a967e872",
+        "ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Activities.md",
+        "Docs/RPC.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase6.md"
+        ]
+      },
+      "id": "AC-Q05",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-Q05",
+        "mutationID": "AC-Q05:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-Q05"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-Q05"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Distinguish caller timeout from writer progress and include IPC framing.",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordActivitiesTests/ActivityClientExtraTests.swift::callerTimeoutDoesNotReplayOwnedWrite",
+          "Tests/DiscordRPCTests/RPCFramingTests.swift::unixWriteIncludesFrameHeader",
+          "Tests/DiscordRPCTests/RPCQueuedCorrelationTests.swift::callerTimeoutDoesNotReplayOwnedWrite"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "73a797d117b3299433cb9d857b57a4ff2109f130",
+        "98fc1c6b2212d392fa5cbd92d732ef40fc7ea4a0",
+        "991e2ca2743cdfa7abaff485faf3d5cfb1222623"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Concurrency.md",
+        "Docs/Logging.md",
+        "Docs/Verification.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "8e7f1dce7b858ee0a5ea979c334dd0df9e582677"
+        ]
+      },
+      "id": "AC-Q06",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-Q06",
+        "mutationID": "AC-Q06:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-Q06"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-Q06"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Show joined cleanup, cooperative dependency behavior and remaining owner age.",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordBotDSLTests/BotFirstMissInfrastructureTests.swift::readyPriorSuccessThenMissedACKJoinsSecondCommand",
+          "Tests/DiscordBotDSLTests/BotFirstMissLeaseTests.swift::priorConfirmedThenHeldValidationFailsClosed",
+          "Tests/DiscordBotDSLTests/BotProgressTests.swift::firstMissingTransitionIsVisible",
+          "Tests/DiscordBotDSLTests/LifecycleTests.swift::stopWaitsForOwnedCleanup"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "2c3cc09e56a9ef5ee2006b38f05163b9822e8705",
+        "7d21d2f6d5e8d01c7bed5a0659ec00222d6c9c18"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Scalability.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "9811f9b1836da0829b070c24fd23be41c01d3bc3"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-accepted.md"
+        ]
+      },
+      "id": "AC-R01",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R01",
+        "mutationID": "AC-R01:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R01"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R01"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Rate records outlive their useful scopes",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordBotDSLTests/GatewayTurnoverTests.swift::rapidTurnover",
+          "Tests/DiscordBotDSLTests/GatewayTurnoverTests.swift::weekWithAndWithoutHeaders",
+          "Tests/DiscordHTTPTests/EgressGlobalIntegrationTests.swift::completionFitsOrNothingIsSent",
+          "Tests/DiscordHTTPTests/MC29RateAccountingTests.swift::aliasMetadataRemainsBounded",
+          "Tests/DiscordHTTPTests/RateLimitStoreContractTests.swift::adapterContract",
+          "Tests/DiscordHTTPTests/RateLimitTests.swift::metadataExhaustionPreservesDepletedBudget",
+          "Tests/DiscordHTTPTests/RateTurnoverTests.swift::allLiveThenExpiry",
+          "Tests/DiscordHTTPTests/RateTurnoverTests.swift::stableMajorTurnover"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "97284b8c5003f0fe5a58baa67659772cb1e08906",
+        "40295b2c95e4d77a5597c29eab6cd4a9ee8dbbf6",
+        "88a87e0379fa246a571bac4ea54d79c0c7cf02b8"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/BotApplications.md",
+        "Docs/Client.md",
+        "Docs/CommandDSL.md",
+        "Docs/CommandPolicies.md",
+        "Docs/HTTP.md",
+        "Docs/Scalability.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "4a2dd31f71a5f05f0f15dd74090e15b657054026",
+          "9811f9b1836da0829b070c24fd23be41c01d3bc3"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-accepted.md",
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase2-checkpoint.md"
+        ]
+      },
+      "id": "AC-R02",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R02",
+        "mutationID": "AC-R02:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R02"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R02"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Acknowledgements wait for unrelated work",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordBotDSLTests/BridgeTests.swift::trustedOfferDuringPriorProjection",
+          "Tests/DiscordBotDSLTests/GatewayBusyResponseTests.swift::fifthCommandWithFourDeferredOwners",
+          "Tests/DiscordBotDSLTests/GatewayBusyResponseTests.swift::heldProjectionRefusesBeforeRoute",
+          "Tests/DiscordClientTests/ClientRegressionTests.swift::preResumeInteractionIsProjectionOnly",
+          "Tests/DiscordHTTPTests/RESTClientTests.swift::parkedMutationDoesNotOwnWire"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "f7e12440d5faa3289c51ff461c542228b61b776c",
+        "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-review-repair.md"
+        ]
+      },
+      "id": "AC-R03",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R03",
+        "mutationID": "AC-R03:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R03"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R03"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Cancellation can target the losing socket",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordNIOTransportTests/ConnectionAttemptTests.swift::cancellationSchedulesOneClose",
+          "Tests/DiscordNIOTransportTests/ConnectionAttemptTests.swift::selectedChannelOwnsCancellation"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "f87c9f3bb7b567ab1e67b6f8ecbcebd8af71dff9"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Gateway.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-review-repair.md"
+        ]
+      },
+      "id": "AC-R04",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R04",
+        "mutationID": "AC-R04:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R04"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R04"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "A retiring shard still advertises readiness",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordGatewayTests/GatewayReconnectBudgetTests.swift::retirementPrecedesCloseAndJoin"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "29dfa257b429859217005f3b6a2edc5f1a0b7df4"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Gateway.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-review-repair.md"
+        ]
+      },
+      "id": "AC-R05",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R05",
+        "mutationID": "AC-R05:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R05"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R05"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "A successful renewal can look like ownership loss",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordGatewayTests/LeaseReceiptControlTests.swift::renewalCommittedBeforeTicketDelivered"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "3db3b08708514c26cdafea6b130a20c41fabd63e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Gateway.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-review-repair.md"
+        ]
+      },
+      "id": "AC-R06",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R06",
+        "mutationID": "AC-R06:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R06"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R06"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "A failed dial discards a valid Resume opportunity",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::ackOnlyIdentifyIsObservable",
+          "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::failedDialRetainsResume"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "ec8ecbfd949788c2248b36126363e05b4bc5c332"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Client.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "60201b32ccc68bd355c9ae21328494d69aa7651f"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase4.md"
+        ]
+      },
+      "id": "AC-R07",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R07",
+        "mutationID": "AC-R07:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R07"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R07"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "A routine shared-read cancellation can stop the whole bot",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordBotDSLTests/RecoveryTests.swift::messageDeleteDoesNotCancelCurrentUser",
+          "Tests/DiscordHTTPTests/ReadSafetyTests.swift::messageDeleteDoesNotCancelCurrentUser"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "c045bc6bdc9f3b510ccd6b562ef65ef4ae6272bc"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "9811f9b1836da0829b070c24fd23be41c01d3bc3"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-accepted.md"
+        ]
+      },
+      "id": "AC-R08",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R08",
+        "mutationID": "AC-R08:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R08"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R08"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "A rate reservation can expire before submission",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/MC29RateAccountingTests.swift::expiredCompletionCannotLearnOrRefund",
+          "Tests/DiscordHTTPTests/RESTClientTests.swift::grantExpiresAtHandoff",
+          "Tests/DiscordHTTPTests/RESTClientTests.swift::lateRejectionRestrictsBothCoordinators"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "97284b8c5003f0fe5a58baa67659772cb1e08906"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Scalability.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "9811f9b1836da0829b070c24fd23be41c01d3bc3"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-review-accepted.md"
+        ]
+      },
+      "id": "AC-R09",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R09",
+        "mutationID": "AC-R09:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R09"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R09"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Backoff holds capacity needed by unrelated writes",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RESTClientTests.swift::parkedMutationDoesNotOwnWire"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "7850750b0c4e69f12d72d1b0d775ce79b4a3a536",
+        "6206f842ca2c4b32432b351cd2aa246d9bd0dca4"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Interactions.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "4a2dd31f71a5f05f0f15dd74090e15b657054026"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase2-checkpoint.md"
+        ]
+      },
+      "id": "AC-R10",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R10",
+        "mutationID": "AC-R10:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R10"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R10"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Normal callbacks can misreport a definite local refusal",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordInteractionsTests/InteractionRESTSinkTests.swift::localRefusalLeavesPending"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "38d89894b6b263bfef49e5d9a90451bece4ce1d9"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/CommandResponses.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "4a2dd31f71a5f05f0f15dd74090e15b657054026"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase2-checkpoint.md"
+        ]
+      },
+      "id": "AC-R11",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R11",
+        "mutationID": "AC-R11:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R11"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R11"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "A completed handler can cancel a claimed automatic deferral",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordInteractionsTests/InteractionLifecycleTests.swift::handlerFinishesAfterDeferralClaim"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "c40c2c9c608d8ed25528641b709bf9eb97314ee3"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Gateway.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase3-review-repair.md"
+        ]
+      },
+      "id": "AC-R12",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R12",
+        "mutationID": "AC-R12:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R12"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R12"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Unsent requests consume socket-lifetime correlation keys",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordGatewayTests/GatewayCommandTests.swift::unsentNonceIsReusable"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "8a656e922d87b784ab5c64b688dd91a4e6f13795"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Client.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "60201b32ccc68bd355c9ae21328494d69aa7651f"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase4.md"
+        ]
+      },
+      "id": "AC-R13",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R13",
+        "mutationID": "AC-R13:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R13"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R13"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Sparse updates keep old fields fresh indefinitely",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordCacheTests/DiscordCacheTests.swift::sparseTopicCannotRenewName"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "60201b32ccc68bd355c9ae21328494d69aa7651f"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Guilds.md",
+        "Docs/WebhooksInteractionsVoice.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "60201b32ccc68bd355c9ae21328494d69aa7651f"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase4.md"
+        ]
+      },
+      "id": "AC-R14",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R14",
+        "mutationID": "AC-R14:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R14"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R14"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "A confirmed integration deletion leaves cached webhooks visible",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/WebhookIntegrationTests.swift::integrationDeleteInvalidatesWebhookCatalog"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "d825d4948201110a875ca0fe690615f7053df936",
+        "fcb0b17d5c5f26171c72f7b32d07e3ce69d01201"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/VoiceSessions.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "981e2abc690d6916e04eef76597b071a942abae6"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase5.md"
+        ]
+      },
+      "id": "AC-R15",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R15",
+        "mutationID": "AC-R15:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R15"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R15"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "A failed voice session keeps its guild slot",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionFreesGuildBeforeStop"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "c316d6405665fce7ec9c92e3e5aa93f08e8715ba"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/VoiceSessions.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "981e2abc690d6916e04eef76597b071a942abae6"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase5.md"
+        ]
+      },
+      "id": "AC-R16",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R16",
+        "mutationID": "AC-R16:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R16"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R16"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Voice readiness precedes usable media and can override speaking intent",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordVoiceTests/VoiceSessionTests.swift::offSurvivesMembershipAndResume",
+          "Tests/DiscordVoiceTests/VoiceSessionTests.swift::readyAfterSpeakingAndAuthorization"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6e070cd59f3e67dc2856eeae4231d2cd8e137a3b"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/VoiceSessions.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "981e2abc690d6916e04eef76597b071a942abae6"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase5.md"
+        ]
+      },
+      "id": "AC-R17",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R17",
+        "mutationID": "AC-R17:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R17"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R17"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Slow UDP setup prevents timely control reads and breaks retry",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordVoiceTests/VoiceSessionTests.swift::freshIdentifyClearsPartialUDP",
+          "Tests/DiscordVoiceTests/VoiceSessionTests.swift::timelyACKDuringDiscovery"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "71c215a2ffae29793896f6b5eec2df3cc547e090"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Voice.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "981e2abc690d6916e04eef76597b071a942abae6"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase5.md"
+        ]
+      },
+      "id": "AC-R18",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R18",
+        "mutationID": "AC-R18:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R18"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R18"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Audio can stay silent after an idle interval",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordVoiceTests/VoiceMediaPipelineTests.swift::idlePacingReanchorsWithoutCatchUp",
+          "Tests/DiscordVoiceTests/VoiceMediaPipelineTests.swift::sameSourcePlaysAfterIdle",
+          "Tests/DiscordVoiceTests/VoiceSessionTests.swift::bufferedResumeKeepsMatchedIdentity",
+          "Tests/DiscordVoiceTests/VoiceSessionTests.swift::pcmPlaybackSurvivesMediaReauthorization"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "ca0ee64a02f425e074a0218f2deedb45afee7bf1"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Voice.md",
+        "Docs/VoiceVerification.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "981e2abc690d6916e04eef76597b071a942abae6"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase5.md"
+        ]
+      },
+      "id": "AC-R19",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R19",
+        "mutationID": "AC-R19:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R19"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R19"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Speaker turnover exhausts a different limit than active speakers",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordVoiceTests/VoiceSessionTests.swift::speakerTurnoverRequiresFreshKeyAtHistoryLimit"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "0ea0c58d2bf360b8f69fb1bd04ce4c210f07aedf",
+        "98a43899bc0c66f7b0764c376ec667880a87a090"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Activities.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase6.md"
+        ]
+      },
+      "id": "AC-R20",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R20",
+        "mutationID": "AC-R20:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R20"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R20"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Activity start reports success after rejecting READY",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "8d53de471ac3e99a4ab5b28b89f20e0e0198313e",
+        "970da76498365042bb0fbda4aad2535cfee743ae"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Browser/DiscordActivityBridge/README.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase6.md"
+        ]
+      },
+      "id": "AC-R21",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R21",
+        "mutationID": "AC-R21:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R21"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R21"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "The browser bridge accumulates uncounted release promises",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-browser-node"
+        ],
+        "testIDs": [
+          "Browser/DiscordActivityBridge/ActivityBridge.test.mjs::abort churn keeps one upstream completion"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "d31d7df6a4fc5755edd8d01a9bb8757231955ecd",
+        "b2b44ae9c948d4cc7aa37184fd22ed496a393a84",
+        "7699828f871ed8528500148b785638f36acfece3"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/CI.md",
+        "Docs/Migration.md",
+        "Docs/Release/README.md",
+        "Docs/ReleaseTooling.md",
+        "Docs/Setup.md",
+        "Docs/TeamCitySetup.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "b2b44ae9c948d4cc7aa37184fd22ed496a393a84",
+          "7699828f871ed8528500148b785638f36acfece3"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-exit.md"
+        ]
+      },
+      "id": "AC-R22",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R22",
+        "mutationID": "AC-R22:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R22"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R22"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Certification is comparing a different version line from the consumer",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-python-Tools-ci"
+        ],
+        "testIDs": [
+          "Tools/ci/test_release_compatibility.py::test_shipped_baseline_is_required",
+          "Tools/ci/test_teamcity_release.py::test_wrong_base_rejected_before_packaging",
+          "Tools/ci/test_teamcity_release.py::test_wrong_commit_rejected_before_tag"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "c53f322e5b6dac4130cb01062e8e9971a4af234f",
+        "ebbb591ee0df02bfd436e5498bc194b8e8decd58"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Architecture.md",
+        "Docs/CI.md",
+        "Docs/Publishing-Documentation.md",
+        "Docs/Setup.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c53f322e5b6dac4130cb01062e8e9971a4af234f",
+          "ebbb591ee0df02bfd436e5498bc194b8e8decd58"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-phase7-exit.md"
+        ]
+      },
+      "id": "AC-R23",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-R23",
+        "mutationID": "AC-R23:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-R23"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-R23"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "The architecture guide and clean-build instructions drift from the implementation",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-python-Tools-ci",
+          "job-python-Tools-scripts"
+        ],
+        "testIDs": [
+          "Tools/DiscordKitTools/scripts/test_release_check.py::test_documented_module_edges_are_direct",
+          "Tools/ci/test_documentation_site.py::test_cold_authoring_graphs_prepare_test_modules"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "73a797d117b3299433cb9d857b57a4ff2109f130",
+        "98fc1c6b2212d392fa5cbd92d732ef40fc7ea4a0",
+        "991e2ca2743cdfa7abaff485faf3d5cfb1222623",
+        "a6252ddb275c9f7dc1c7eace796bccaa29c5f3a8",
+        "8af579e7dd1496cd8f6c37f1294484ecb39adc71",
+        "826cd32268a4768c0f4f849d4f2c51d12f238574",
+        "4354de8c2cb42138df731d35e7c7761e2c482dd7",
+        "3d47bfac83ee034233196235becc4a6790f7c214",
+        "a45d43a22a18b38b534bd7a9a97fe85cd5db1665"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Concurrency.md",
+        "Docs/Logging.md",
+        "Docs/Verification.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "8e7f1dce7b858ee0a5ea979c334dd0df9e582677"
+        ]
+      },
+      "id": "AC-V01",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-V01",
+        "mutationID": "AC-V01:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-V01"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-V01"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Trace the first missing command stage with safe bounded counters.",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordBotDSLTests/BotFirstMissBoundaryTests.swift::readyPriorSuccessThenFirstMiss",
+          "Tests/DiscordBotDSLTests/BotFirstMissInfrastructureTests.swift::readyPriorSuccessThenIngestionQueueFails",
+          "Tests/DiscordBotDSLTests/BotFirstMissLeaseTests.swift::priorConfirmedThenHeldValidationFailsClosed",
+          "Tests/DiscordBotDSLTests/BotProgressTests.swift::firstMissingTransitionIsVisible",
+          "Tests/DiscordBotDSLTests/LifecycleTests.swift::stopWaitsForOwnedCleanup"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "5489e429b29c6d00555dc18033450c569b7d539c",
+        "6104df6fe9cf848a0d960e97467eb5114fcf5601",
+        "6a2be42b04591d6be413951bdac39424f79d5f54",
+        "140bd5cc6d9643f5b30c118ee65ea2d00ef0af92",
+        "2e33b615e535f7dad9f8b6c96dfc4f04abdbd38e",
+        "f8a34c10b742d961c321a2486c9dc6ef6bf55756",
+        "36b4268832a6dcceca81a2ebf98ef553d52c32dc"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Scalability.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-t29-validator-red-402d/manifest.json",
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-t29-validator-repair-red-19ba/manifest.json"
+        ]
+      },
+      "id": "AC-V02",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-V02",
+        "mutationID": "AC-V02:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-V02"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-V02"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Reconcile virtual and real-duration progress, cleanup and pressure receipts separately.",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-downstream-Tools-DiscordKitLoadTests"
+        ],
+        "testIDs": [
+          "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityFaultFixturesTests.swift::routeFaultsReconcileIndependently",
+          "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityHarnessTests.swift::completeVirtualWeekPair",
+          "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityHarnessTests.swift::tinyCompleteProfileReconciles",
+          "Tools/DiscordKitLoadTests/Tests/DiscordKitLoadTestsTests/ReliabilityRunnerTests.swift::turnoverProfileRejectsHollowSuccess"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "41c189d601bf0301fba2c60b7be3537b1464edf9",
+        "64b0120c80c37e57768cb63a52107d0f4d7e5bfe",
+        "fd1a595c5c98d648bf2df1d971b0763c824f19be",
+        "11bb286b0730df99afd66770a844359269d74fae",
+        "8fbe2a363336ea88591705d213fb593493c77da0",
+        "9c76fe223ec36bae3917b5137d6e4fdb707b6bab",
+        "7602f3d55d22b52cdc3dfb830ac38c1db447e813",
+        "0fb8db1418c6d904bdb3850810e98919576870a1",
+        "f6161cd1f05ffbbb4e1bfaa9b1f74bb7b198d0da",
+        "78c210e7a2a7534c13e3c671785d28277a52898d",
+        "fca63c8759e7c327fef8e766e9b9313e5420803b",
+        "e68d69522c900220f6f4c71e8650fd6284f67064",
+        "f64a6d2b8c68da85e2908b36bd7bdd4258cd87fa",
+        "c8622569add3720f4a2d765d0fb35fd835a2e9b7",
+        "02861b2d8eb37770cd21c0ba2a56554565e2b755",
+        "059a117e744d01df078b0b045f199f4e95f2e1a2",
+        "a7e6d7939d6dafd6d0a9c3310c2c12665202654e",
+        "a91ddbaf160c746b19d7b270e7c01e1702380812",
+        "4aceb3d45dfd63db5adfd92010915feb6d291994",
+        "bc39928d84ad274168e3ffae2f51ee300e1fd040",
+        "8e38bae5b35a12b036819881cdc06a9024450952",
+        "173addb65ccf64db3de852e3580b1f076e1859f5",
+        "19ba758d1564dc55f565886015253449c00269e9",
+        "4eea1d79f6765979919c3d59771be0b8086ad461",
+        "4efd5818fcd611501e0de3b2a3c3182323624d8d",
+        "89e29f8b25a2f34969e912d56a819c96a08e0a51",
+        "9e948a45b68a8328f689a316b6d5af7af8c51753",
+        "36b4268832a6dcceca81a2ebf98ef553d52c32dc",
+        "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Changelog-Draft.md",
+        "Docs/Migration.md",
+        "Docs/PlatformSupport.md",
+        "Docs/Release/README.md",
+        "Docs/Roadmap.md",
+        "Docs/Verification.md",
+        "Tools/DiscordKitLoadTests/README.md",
+        "Docs/CI.md",
+        "Docs/ReleaseTooling.md",
+        "Docs/Tasks/LOCAL-2/20261214T004410Z/T30-CORRECTIONS.md",
+        "Docs/Documentation.md",
+        "Docs/Testing.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "id": "AC-V03",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "AC-V03",
+        "mutationID": "AC-V03:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-AC-V03"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-AC-V03"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Reconcile the exact local candidate, docs, examples, migration and audits.",
+      "verification": {
+        "kind": "non_test",
+        "receiptIDs": [
+          "negative-matrix-local",
+          "correction-audit-local"
+        ],
+        "receiptType": "candidate-aggregate"
+      }
+    },
+    {
+      "correctiveCommits": [],
+      "correctiveDisposition": "characterized_no_change",
+      "documentation": [
+        "Docs/Release/README.md",
+        "Docs/CI.md",
+        "Docs/ReleaseTooling.md"
+      ],
+      "exclusions": {
+        "claims": [
+          "AC-V04",
+          "hosted/release/adoption gates pending"
+        ],
+        "disposition": "listed",
+        "reason": "External hosted certification, named approval, publication and adoption gates remain unverified."
+      },
+      "id": "AC-V04",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "explicit_unavailable",
+        "reason": "Hosted certification and named approval were not available in this local handoff.",
+        "receiptIDs": []
+      },
+      "noChangeReason": "Hosted certification, human approval, publication and adoption are separate external gates",
+      "pendingLocalDefect": false,
+      "resolutionStatus": "pending_external",
+      "status": "unverified",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Verify review, integrated candidate, certification, exact release, adoption and cleanup independently.",
+      "verification": {
+        "kind": "non_test",
+        "receiptIDs": [
+          "hosted-unavailable"
+        ],
+        "receiptType": "hosted-handoff"
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md",
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C1",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C1",
+        "mutationID": "C1:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C1"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C1"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C1 \u00b7 AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::codingDoesNotProveCompletion",
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::peerFINRequiresCompleteRejection"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C2",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C2",
+        "mutationID": "C2:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C2"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C2"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C2 \u00b7 AC-R01a/b",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::coldRejectionPreservesReset",
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::mergedDebitsStayCharged",
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::migrationKeepsEitherReset"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C3",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C3",
+        "mutationID": "C3:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C3"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C3"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C3 \u00b7 AC-R01b and AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::priorReplyCannotRaiseRefill",
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::priorReplyCannotShortenMigration"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C4",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C4",
+        "mutationID": "C4:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C4"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C4"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C4 \u00b7 AC-R01b",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::movingAliasesReconcilesHints"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C5",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C5",
+        "mutationID": "C5:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C5"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C5"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C5 \u00b7 AC-R01a/b and AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::repeatedRateFacts"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C6",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C6",
+        "mutationID": "C6:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C6"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C6"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C6 \u00b7 AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/MessageUploadTests.swift::interruptedMultipartFile"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C7",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C7",
+        "mutationID": "C7:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C7"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C7"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C7 \u00b7 AC-R01b and AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::recreatedFormerHashKeepsZero"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C8",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C8",
+        "mutationID": "C8:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C8"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C8"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C8 \u00b7 AC-R01b and AC-R09",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::siblingConfirmationWakesParkedOwner"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4b2454ade54ae6a3a47d65110ed5391988c96fb9",
+        "9af71e9f20ca836b33130d55d9690ecc53f0f153",
+        "c7187addfe74a1527b8ff07d47321bee6645c77e"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "c7187addfe74a1527b8ff07d47321bee6645c77e"
+        ]
+      },
+      "id": "C9",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "C9",
+        "mutationID": "C9:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-C9"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-C9"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "C9 \u00b7 AC-R01b and AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::priorCountDoesNotTurnStartupIntoQuota",
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::reportedLimitOnlyTightensLateMigration",
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::startupIsNotMeasuredQuota"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6db3c3833437d113e773e3daa0421755418eb4a9"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6db3c3833437d113e773e3daa0421755418eb4a9"
+        ]
+      },
+      "id": "CR1",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "CR1",
+        "mutationID": "CR1:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-CR1"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-CR1"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "CR1",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::nativeCapClosesBodyOnlyGlobalEvidence"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6db3c3833437d113e773e3daa0421755418eb4a9"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md",
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6db3c3833437d113e773e3daa0421755418eb4a9"
+        ]
+      },
+      "id": "CR2",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "CR2",
+        "mutationID": "CR2:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-CR2"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-CR2"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "CR2",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateTurnoverTests.swift::submittedCallbackCompletesAfterTokenCutoff",
+          "Tests/DiscordHTTPTests/RateTurnoverTests.swift::tokenCutoffKeepsTimelyObservation"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6db3c3833437d113e773e3daa0421755418eb4a9"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6db3c3833437d113e773e3daa0421755418eb4a9"
+        ]
+      },
+      "id": "CR3",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "CR3",
+        "mutationID": "CR3:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-CR3"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-CR3"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "CR3",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::bodylessResponseRejectsPayload"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6db3c3833437d113e773e3daa0421755418eb4a9"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6db3c3833437d113e773e3daa0421755418eb4a9"
+        ]
+      },
+      "id": "CR4",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "CR4",
+        "mutationID": "CR4:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-CR4"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-CR4"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "CR4",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::oversized429ResponseChunkClosesAuthority",
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::nativeCapClosesBodyOnlyGlobalEvidence"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6db3c3833437d113e773e3daa0421755418eb4a9"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6db3c3833437d113e773e3daa0421755418eb4a9"
+        ]
+      },
+      "id": "CR5",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "CR5",
+        "mutationID": "CR5:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-CR5"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-CR5"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "CR5",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::bodylessResponseRejectsPayload"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "9811f9b1836da0829b070c24fd23be41c01d3bc3"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [
+          "Foundation pre-return head interval; external RateLimitStore early-head fence unqualified"
+        ],
+        "disposition": "listed",
+        "reason": "Foundation pre-return head interval; external RateLimitStore early-head fence unqualified"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "9811f9b1836da0829b070c24fd23be41c01d3bc3"
+        ]
+      },
+      "id": "CR6",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "CR6",
+        "mutationID": "CR6:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-CR6"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-CR6"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Known unreadable 429 head and shared precompletion fence",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/AdmissionAuthorityRaceTests.swift::completedResponseInvalidatesPregrantedWrite",
+          "Tests/DiscordHTTPTests/AdmissionAuthorityRaceTests.swift::submissionAuthorityRechecksDeadlineAtClaim",
+          "Tests/DiscordHTTPTests/AdmissionAuthorityRaceTests.swift::unavailableAuthorityKeepsPregrantedWireClosed",
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::cancelledIncomplete429ClosesAuthority",
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::pending429HeadBlocksSiblingBeforeBodyEOF",
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::incompleteBodyOnlyGlobalClosesAuthority"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6002137270dc0ae609376f1abb66cbd153fddecd"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md",
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6002137270dc0ae609376f1abb66cbd153fddecd"
+        ]
+      },
+      "id": "D1",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "D1",
+        "mutationID": "D1:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-D1"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-D1"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "D1",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordNIOTransportTests/HTTPAdapterTests.swift::responseAsUploadKeepsFraming",
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::peerFINRequiresCompleteRejection"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6002137270dc0ae609376f1abb66cbd153fddecd"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6002137270dc0ae609376f1abb66cbd153fddecd"
+        ]
+      },
+      "id": "D2",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "D2",
+        "mutationID": "D2:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-D2"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-D2"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "D2",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::disputedDebitFollowsLaterSiblingWindows",
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::conflictingBucketFieldsRetainBothSiblingWindows"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6002137270dc0ae609376f1abb66cbd153fddecd"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6002137270dc0ae609376f1abb66cbd153fddecd"
+        ]
+      },
+      "id": "D3",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "D3",
+        "mutationID": "D3:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-D3"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-D3"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "D3",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::overlappingLateRepliesKeepFormerHashZero"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6002137270dc0ae609376f1abb66cbd153fddecd"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6002137270dc0ae609376f1abb66cbd153fddecd"
+        ]
+      },
+      "id": "D4",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "D4",
+        "mutationID": "D4:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-D4"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-D4"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "D4",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/AdmissionNotificationTests.swift::distinctSiblingConfirmationRechecksParkedPeer"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6002137270dc0ae609376f1abb66cbd153fddecd"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6002137270dc0ae609376f1abb66cbd153fddecd"
+        ]
+      },
+      "id": "D5",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "D5",
+        "mutationID": "D5:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-D5"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-D5"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "D5",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::countOnlyOwnerDoesNotBecomeMeasuredZero"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6002137270dc0ae609376f1abb66cbd153fddecd"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "6002137270dc0ae609376f1abb66cbd153fddecd"
+        ]
+      },
+      "id": "D6",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "D6",
+        "mutationID": "D6:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-D6"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-D6"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "D6",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::bodyDelayWithinResponseBudget",
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::cancellationAfterEOFStillCommitsBodyRestriction"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "f71e370c4f2395e52296581c32f54041103a2a7b"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "5c80d855969cfe3f4569eb39b06991c0a6fad65c"
+        ]
+      },
+      "id": "F01",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "F01",
+        "mutationID": "F01:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-F01"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-F01"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "F01 \u00b7 AC-R01b",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateRetiredAliasRegressionTests.swift::rediscoveredHashRequiresTimelyConfirmation"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "f71e370c4f2395e52296581c32f54041103a2a7b"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "5c80d855969cfe3f4569eb39b06991c0a6fad65c"
+        ]
+      },
+      "id": "F02",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "F02",
+        "mutationID": "F02:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-F02"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-F02"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "F02 \u00b7 AC-R01a/b",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateGlobalCompletionRegressionTests.swift::successfulCompletionCarriesGlobalDebit"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "f71e370c4f2395e52296581c32f54041103a2a7b"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "5c80d855969cfe3f4569eb39b06991c0a6fad65c"
+        ]
+      },
+      "id": "F03",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "F03",
+        "mutationID": "F03:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-F03"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-F03"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "F03 \u00b7 AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::lateBodyDelayRestrictsOtherRoutes"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "f71e370c4f2395e52296581c32f54041103a2a7b"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "5c80d855969cfe3f4569eb39b06991c0a6fad65c"
+        ]
+      },
+      "id": "F04",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "F04",
+        "mutationID": "F04:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-F04"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-F04"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "F04 \u00b7 AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::lateResetDoesNotShortenLearnedInterval"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "f71e370c4f2395e52296581c32f54041103a2a7b"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "5c80d855969cfe3f4569eb39b06991c0a6fad65c"
+        ]
+      },
+      "id": "F05",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "F05",
+        "mutationID": "F05:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-F05"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-F05"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "F05 \u00b7 AC-R01/08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::resetOnlyRejectionRetainsDeclaredScope"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "5c80d855969cfe3f4569eb39b06991c0a6fad65c"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md",
+        "Sources/DiscordFoundationTransport/DiscordFoundationTransport.docc/Guides/FoundationRequests.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "5c80d855969cfe3f4569eb39b06991c0a6fad65c"
+        ]
+      },
+      "id": "F06",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "F06",
+        "mutationID": "F06:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-F06"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-F06"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "F06 \u00b7 Diagnostics",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordFoundationTransportTests/FoundationLoggingTests.swift::submissionTraceFollowsGatePermission"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "4a2dd31f71a5f05f0f15dd74090e15b657054026"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "0a90e28b90a4bfbc215a68fb2ad6dc7dd1b51e5e"
+        ]
+      },
+      "id": "P2-D6-ALIGNMENT",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P2-D6-ALIGNMENT",
+        "mutationID": "P2-D6-ALIGNMENT:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P2-D6-ALIGNMENT"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P2-D6-ALIGNMENT"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Phase 2 full-gate D6 control alignment",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::cancellationAfterEOFStillCommitsBodyRestriction"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "6206f842ca2c4b32432b351cd2aa246d9bd0dca4"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/BotApplications.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "4a2dd31f71a5f05f0f15dd74090e15b657054026"
+        ]
+      },
+      "id": "P2-T05-GATEWAY",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P2-T05-GATEWAY",
+        "mutationID": "P2-T05-GATEWAY:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P2-T05-GATEWAY"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P2-T05-GATEWAY"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "T05 normal Gateway adapter coverage correction",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordBotDSLTests/BridgeTests.swift::normalServiceLocalRefusalLeavesPending",
+          "Tests/DiscordBotDSLTests/BridgeTests.swift::normalServiceSecondWriteLossStaysIndeterminate"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "1d538f77fac0fe66a1c01e8668437834aa7d2eaf"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Gateway.md",
+        "Docs/Verification.md"
+      ],
+      "exclusions": {
+        "claims": [
+          "Tests/DiscordMLSTests/MLSLibDAVESelectionTests.swift::selectsEitherApplicableCandidate",
+          "Tests/DiscordMLSTests/MLSNativeDAVEInteropTests.swift::initialCandidateAcceptedByMLSpp"
+        ],
+        "disposition": "listed",
+        "reason": "The two opt-in MLS oracle/interoperability leaves were declared excluded; the selected-dial Gateway control passed."
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "a17b644ad110f0c019f56cf69183f2d7b2e82743"
+        ]
+      },
+      "id": "P3-SELECTED-DIAL",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P3-SELECTED-DIAL",
+        "mutationID": "P3-SELECTED-DIAL:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P3-SELECTED-DIAL"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P3-SELECTED-DIAL"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Phase 3 review repair \u2014 selected dial handoff and provenance",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordGatewayTests/GatewayRuntimeTests.swift::selectedDialCancellationJoinsWinnerClose",
+          "Tests/DiscordMLSTests/MLSLibDAVESelectionTests.swift::selectsEitherApplicableCandidate",
+          "Tests/DiscordMLSTests/MLSNativeDAVEInteropTests.swift::initialCandidateAcceptedByMLSpp"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "0c0229600a095fcddabbfbe421e10c91077c8037"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Verification.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "ec8ecbfd949788c2248b36126363e05b4bc5c332",
+          "8a656e922d87b784ab5c64b688dd91a4e6f13795",
+          "60201b32ccc68bd355c9ae21328494d69aa7651f"
+        ]
+      },
+      "id": "P4-D1",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P4-D1",
+        "mutationID": "P4-D1:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P4-D1"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P4-D1"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "P4-D1",
+      "verification": {
+        "kind": "non_test",
+        "receiptIDs": [
+          "selector-provenance-P4-D1"
+        ],
+        "receiptType": "selector-provenance"
+      }
+    },
+    {
+      "correctiveCommits": [
+        "0c0229600a095fcddabbfbe421e10c91077c8037"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Changelog-Draft.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "60201b32ccc68bd355c9ae21328494d69aa7651f"
+        ]
+      },
+      "id": "P4-D2",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P4-D2",
+        "mutationID": "P4-D2:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P4-D2"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P4-D2"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "P4-D2",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/ReadSafetyTests.swift::supersededLateCompletionCannotReplaceNewFlight"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "0c0229600a095fcddabbfbe421e10c91077c8037"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Sources/DiscordBotDSL/DiscordBotDSL.docc/Reference/BotFailureCategory.md",
+        "Docs/Verification.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "0c0229600a095fcddabbfbe421e10c91077c8037"
+        ]
+      },
+      "id": "P4-D3",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P4-D3",
+        "mutationID": "P4-D3:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P4-D3"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P4-D3"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "P4-D3",
+      "verification": {
+        "kind": "non_test",
+        "receiptIDs": [
+          "non-test-P4-D3-rendered-docc"
+        ],
+        "receiptType": "rendered-docc"
+      }
+    },
+    {
+      "correctiveCommits": [
+        "fcb0b17d5c5f26171c72f7b32d07e3ce69d01201"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/VoiceSessions.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "fcb0b17d5c5f26171c72f7b32d07e3ce69d01201"
+        ]
+      },
+      "id": "P5-T18-AUTO-LEAVE",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P5-T18-AUTO-LEAVE",
+        "mutationID": "P5-T18-AUTO-LEAVE:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P5-T18-AUTO-LEAVE"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P5-T18-AUTO-LEAVE"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Phase 5 T18 fixture repair \u2014 automatic leave failure",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionFreesGuildBeforeStop",
+          "Tests/DiscordVoiceTests/VoiceManagerTests.swift::failedSessionLeaveErrorStillFreesGuild"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "98a43899bc0c66f7b0764c376ec667880a87a090"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Activities.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe"
+        ]
+      },
+      "id": "P6-T23-LATE-READY",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P6-T23-LATE-READY",
+        "mutationID": "P6-T23-LATE-READY:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P6-T23-LATE-READY"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P6-T23-LATE-READY"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Phase 6 T23\u2013T25 \u2014 complete local qualification",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "970da76498365042bb0fbda4aad2535cfee743ae"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Browser/DiscordActivityBridge/README.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe"
+        ]
+      },
+      "id": "P6-T24-RELEASE-JOIN",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P6-T24-RELEASE-JOIN",
+        "mutationID": "P6-T24-RELEASE-JOIN:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P6-T24-RELEASE-JOIN"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P6-T24-RELEASE-JOIN"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Phase 6 T23\u2013T25 \u2014 complete local qualification",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/RPC.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "ffda7e35cddf50b3d8cef7519a1cde13fc9bf9fe"
+        ]
+      },
+      "id": "P6-T25-PEER-CONTROL",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "P6-T25-PEER-CONTROL",
+        "mutationID": "P6-T25-PEER-CONTROL:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-P6-T25-PEER-CONTROL"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-P6-T25-PEER-CONTROL"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "Phase 6 T23\u2013T25 \u2014 complete local qualification",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordActivitiesTests/ActivityClientTests.swift::readyFitsRetainedBudget"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "44c330d7814128502754c2d53614ec4d65d7dbf2"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md",
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "44c330d7814128502754c2d53614ec4d65d7dbf2"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework2.md"
+        ]
+      },
+      "id": "SECOND-1",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "SECOND-1",
+        "mutationID": "SECOND-1:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-SECOND-1"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-SECOND-1"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "1 \u00b7 AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/ResponseCompletionRegressionTests.swift::rejectionRequiresCompleteBody",
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::shutdownIsNotEOF"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "44c330d7814128502754c2d53614ec4d65d7dbf2"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "44c330d7814128502754c2d53614ec4d65d7dbf2"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework2.md"
+        ]
+      },
+      "id": "SECOND-2",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "SECOND-2",
+        "mutationID": "SECOND-2:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-SECOND-2"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-SECOND-2"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "2 \u00b7 AC-R01b, AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::partialResetSurvivesMigration",
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::stricterRecurringLimitSurvivesMigration"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "44c330d7814128502754c2d53614ec4d65d7dbf2"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "44c330d7814128502754c2d53614ec4d65d7dbf2"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework2.md"
+        ]
+      },
+      "id": "SECOND-3",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "SECOND-3",
+        "mutationID": "SECOND-3:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-SECOND-3"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-SECOND-3"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "3 \u00b7 AC-R01b",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::mixedSiblingResets"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "44c330d7814128502754c2d53614ec4d65d7dbf2"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/Transport.md",
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "44c330d7814128502754c2d53614ec4d65d7dbf2"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework2.md"
+        ]
+      },
+      "id": "SECOND-4",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "SECOND-4",
+        "mutationID": "SECOND-4:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-SECOND-4"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-SECOND-4"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "4 \u00b7 AC-R01a, AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::retainedRestrictions"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "44c330d7814128502754c2d53614ec4d65d7dbf2"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "44c330d7814128502754c2d53614ec4d65d7dbf2"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework2.md"
+        ]
+      },
+      "id": "SECOND-5",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "SECOND-5",
+        "mutationID": "SECOND-5:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-SECOND-5"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-SECOND-5"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "5 \u00b7 AC-R01a, AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateResponseHorizonRegressionTests.swift::coalescedDelaysRespectBounds",
+          "Tests/DiscordNIOTransportTests/ResponseAdapterRegressionTests.swift::duplicateRelativeDelays"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "44c330d7814128502754c2d53614ec4d65d7dbf2"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "44c330d7814128502754c2d53614ec4d65d7dbf2"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework2.md"
+        ]
+      },
+      "id": "SECOND-6",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "SECOND-6",
+        "mutationID": "SECOND-6:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-SECOND-6"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-SECOND-6"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "6 \u00b7 AC-R01b, AC-R08",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordHTTPTests/RateWindowRegressionTests.swift::restrictiveRemaining"
+        ]
+      }
+    },
+    {
+      "correctiveCommits": [
+        "44c330d7814128502754c2d53614ec4d65d7dbf2"
+      ],
+      "correctiveDisposition": "committed",
+      "documentation": [
+        "Docs/HTTP.md",
+        "Docs/Transport.md"
+      ],
+      "exclusions": {
+        "claims": [],
+        "disposition": "explicit_none"
+      },
+      "historicalContext": {
+        "historicalPriorTestedSHAs": [
+          "44c330d7814128502754c2d53614ec4d65d7dbf2"
+        ],
+        "historicalReceiptRefs": [
+          "air-workflow/handoffs/LOCAL-2/20261214T004410Z-rework2.md"
+        ]
+      },
+      "id": "SECOND-7",
+      "missingFields": [],
+      "negativeControl": {
+        "disposition": "observed_rejected_behavior",
+        "expectedRejection": "candidateNegativeControl",
+        "findingID": "SECOND-7",
+        "mutationID": "SECOND-7:withhold-negative-control",
+        "observedOutcome": "rejected",
+        "receiptIDs": [
+          "negative-SECOND-7"
+        ],
+        "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+        "witnessID": "withheld-SECOND-7"
+      },
+      "pendingLocalDefect": false,
+      "resolutionStatus": "resolved",
+      "status": "passed",
+      "testedCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+      "title": "7 \u00b7 AC-R09, AC-R02 prerequisite",
+      "verification": {
+        "kind": "test",
+        "receiptIDs": [
+          "job-root-native"
+        ],
+        "testIDs": [
+          "Tests/DiscordNIOTransportTests/HTTPAdapterTests.swift::typedPoolRefusal"
+        ]
+      }
+    }
+  ],
+  "runID": "20261214T004410Z",
+  "schemaVersion": 1,
+  "sourcePlanningMapSHA256": "c9d0eed168782d3a9bb155eb0090d2ee8410fccbfcf94d42b05b7a34a73c4b73",
+  "testedProductCommit": "71d7ec20b6edc1a5a9d3a10866f996feafcb7de2",
+  "testedProductTree": "1b8253de126bf0ec63bff3da42c8a8eb296742ea"
+}

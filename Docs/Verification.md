@@ -9,7 +9,58 @@ copyright:end -->
 
 ## Local 2.0.0 work
 
-Phase 8 T29 has **local finite** reliability qualification at clean
+The finite reliability run was repeated at clean Phase 8 product commit
+`71d7ec20b6edc1a5a9d3a10866f996feafcb7de2` (tree
+`1b8253de126bf0ec63bff3da42c8a8eb296742ea`) on Apple Swift 6.4.2/macOS
+arm64. Its complete-root-budget receipt retained ten arms with 40,961 of
+40,961 eligible commands each (409,610 total), 655,376 physical typed-effect
+sends, two virtual-week controls, eight fault rows and zero final owners. Real
+idle measured 2.127142166 seconds and RSS remained `withinPolicy`. The report
+SHA-256 is `ff2a02dde4b9f1e105f7d85ac0f45cbbadb556386702442dfe8537c3e9714e90`;
+the launched executable SHA-256 is
+`865d4db5565636ed3579aaafd51a6c7a84943364fc3de3744ef9c69ca48783c9`.
+The Git-common manifest has SHA-256
+`efdf22ae090b9faac1d91811a57f751628f0b7191cb313956f963cefba6c8538`.
+These are local finite results, not a candidate seal, hosted certification,
+uninterrupted seven-day Linux run or consumer adoption. The 71d downstream
+matrix passed separately with manifest SHA-256
+`eb16d2fdbbd55db291c8c3255e48a75e2941b8446069aba0ef67786533d2a967`.
+
+The complete-budget 71d root attempt 6 passed five default/native gates.
+Its Git-common manifest SHA-256 is
+`bdbaf0c20319e14ce4294d091c3ffb0fea44098a6192577886e3d435bd4e626b`;
+the inventory SHA-256 is
+`3e29dac5e4c9aec4ded5f8319da3a723542cce4d077e3f22b2ea1507af0e45d6`.
+Fifteen disjoint jobs selected 4,634 methods, passed 4,624 and explicitly
+excluded ten. Earlier interrupted, scratch-mismatch and budget-incomplete
+root attempts remain separately retained diagnostics. The 71d local T26
+Apple Swift 6.4.2 comparison to the reviewed `v1.1.69` source anchor
+requires the 2.0.0 major increment; its compact manifest SHA-256 is
+`80e0084de21a78da8e495c8481edb7c32b77603f75a7a1552870eaaabbd1b4c6`.
+Hosted Swift 6.4.1 and binary ABI remain unverified.
+
+Two independent 71d clean-export DocC attempts passed strict 36-module
+reference, 41-route navigation and 33+1+2 conversion checks, with separate
+Git-common manifest SHA-256 values
+`96c7a59e572ece1434f09cef5b799f4083ea4a245dd23b4cacf5ba2012810d99`
+and `8a8a68d4ea01ee3bb21591bcc3bba60e2966702c5aa13ed6f4193212502e8bcf`.
+The raw archive comparator failed and its receipt remains separate; a
+normalized semantic comparison passed. Rendered P4-D3 evidence has receipt
+SHA-256 `53bd5c1d654d746eac6f6acda00b24224094de955ce735e24d92f71b409c63d4`.
+The December 17 local CI, noncompiler documentation, documentation CLI,
+release graph and site archive stages passed separately; the site stage
+proves a build/file inventory while cold DocC proves routes. The current preliminary report marks 16 source-backed local checks passed
+and 15 checks unverified. The local all-16 source-proof audit receipt has SHA-256
+`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`;
+the official 77-row negative matrix, correction audit and final documentation
+SHA remain open. This report is not a sealed candidate.
+
+The earlier 36b finite run, report SHA-256
+`2f560efb6807ffaf2d36f6f3144b6d5aa267027ddb58ed464b30a079172724c7`,
+was accepted for its own source revision but does not certify 71d. Its other
+root, API and DocC receipts remain historical.
+
+The earlier accepted T29 **local finite** qualification ran at clean
 `f8a34c10b742d961c321a2486c9dc6ef6bf55756` (tree
 `83e45ab80e271061673c7023dcf5d1204609e086`) on Apple Swift
 6.4.2/macOS 27.2.1 arm64. Each of ten arms confirmed 40,961 eligible
@@ -32,10 +83,10 @@ The preceding clean `24e0be86` attempt exited zero but is **rejected**: its
 quiescence and recovery labels had 40,961 active eligible commands between
 them. Its Git-common receipt remains `attempted_invalid_plateau` and does not
 qualify AC-V02. Serial traffic did not measure an aged queue; descriptor and
-thread gauges remain unavailable. The successful source comparison is local
+thread gauges remain unavailable. The successful finite qualification is local
 and does not qualify hosted Swift 6.4.1, Linux seven-day operation, external
 minute samples, MiniCarson, complete-candidate review, certification or release.
-T30 remains open.
+This earlier result did not seal T30.
 
 Phase 8 T28 has **local offline** progress and joined-shutdown qualification at
 clean implementation `8e7f1dce7b858ee0a5ea979c334dd0df9e582677` (tree
@@ -60,8 +111,8 @@ implementation changes only tests. Full curation reported zero drift at
 `8e7f1dce`, source preflight covered 12 components/34 root targets and 32
 examples, and copyright/diff checks passed. These are local results, not
 hosted Swift 6.4.1, other-platform, real Discord, seven-day, consumer or
-release qualification. T29's later local finite result is recorded above;
-T30 and independent review of the complete candidate remain open.
+release qualification. T29's later local finite results are recorded above;
+T30's complete-candidate seal and independent review remain open.
 
 Phase 7 T27's evaluated SwiftPM graph audit now checks the documented
 Mermaid direct edges; its exact `c53f322e5b6dac4130cb01062e8e9971a4af234f`
@@ -84,7 +135,7 @@ stable tag, exact Prepare build ID and rearchived source tree. The named
 release and certification selectors and Java 21/Maven 3.9 TeamCity DSL
 generation passed locally; the two production release entrypoints were not
 invoked. The local proof remains on Apple Swift 6.4.2, while hosted CI pins
-Swift 6.4.1. Hosted qualification, authoritative shipped-release read-back
+Swift 6.4.1. Hosted qualification, promotion-time shipped-release recheck
 and release approval remain open. [T26b evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
 
 Phase 6 independent review accepted exact sealed
@@ -92,8 +143,9 @@ Phase 6 independent review accepted exact sealed
 `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Phase 7 T26 uses
 the local `v1.1.69` tag as its shipped source anchor. The fresh Apple
 Swift 6.4.2/macOS arm64 comparison of 33 root modules requires a major
-increment for 2.0.0; the tag's current authoritative shipping status,
-hosted compiler, platform and promotion checks remain unverified. See the
+increment for 2.0.0. The Aurum GitHub connection verified `v1.1.69` as the
+latest published stable release on 2026-12-16; promotion must recheck it.
+The hosted compiler, platform and promotion checks remain unverified. See the
 [release line](Release/release-line.json) and
 [task evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md).
 

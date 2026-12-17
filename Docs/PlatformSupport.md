@@ -142,11 +142,12 @@ for the language subset.
 
 ## Adapter decisions
 
-Keep portable contracts separate from OS adapters. identified Foundation
-HTTP/Apple WebSocket and shared SwiftNIO transport candidates; now implements
-them with macOS-local evidence below. Other-host selection remains provisional. Only a reproduced unresolved platform gap justifies an owned networking
-fallback. No such gap has been established on Windows or Android because those
-runtime checks have not run.
+Keep portable contracts separate from OS adapters. The transport review
+identified Foundation HTTP, Apple WebSocket and shared SwiftNIO candidates;
+the library implements them with the macOS-local evidence below. Other-host
+selection remains provisional. Only a reproduced unresolved platform gap
+justifies an owned networking fallback. No such gap has been established on
+Windows or Android because those runtime checks have not run.
 
 Native audio/video, browser hosting, local IPC and Social SDK-only methods are
 separate capabilities. Their availability depends on both OS policy and the
@@ -155,10 +156,9 @@ establish any of them. A bot credential must not be embedded in a public mobile 
 browser application to compensate for an unavailable backend.
 
 The exact tested graph, commands, results and incomplete gates are recorded in
-[the transport feasibility report](Feasibility/PlatformTransports.md). has
-recorded every requested platform; broad runtime qualification remains an explicit
-open gate. runs conformance against real owned adapters only on the host
-recorded below.
+[the transport feasibility report](Feasibility/PlatformTransports.md). It lists
+every requested platform; broad runtime qualification remains open. The
+conformance checks below ran against owned adapters only on the recorded host.
 
 ## Owned adapter qualification
 

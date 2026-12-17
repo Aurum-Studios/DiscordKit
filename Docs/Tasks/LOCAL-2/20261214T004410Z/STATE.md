@@ -1516,3 +1516,66 @@ only, and bind the exact new SHA/tree to a separate Git-common handoff. Then
 start T30's local complete-candidate audit. Preserve both T29 attempts and
 the previous T28 receipt; do not advance `rev/LOCAL2` or treat local finite
 qualification as release certification.
+
+## T30 exact36b local candidate checkpoint — records in progress
+
+Product source is clean `36b4268832a6dcceca81a2ebf98ef553d52c32dc`, tree `14ddf95bfaa3ddc16d6d7fbac06cc02d571e2698`. The checklist and API decision are drafted for review. The tracked T30 report, 77-row ledger and final documentation commit are not yet sealed. Publication remains pending.
+
+The local finite qualification is separately retained (Git-common manifest SHA-256 `de9efd2c7367454714307faeebaae603bd64eb478b010df2ab1bf8fc1c6c4031`). Root default/native five-gate and disjoint inventory evidence is retained (manifest SHA-256 `0d1407b43710d2f1fa45a87ce27d63d327349eeb8843d5ebfe5f69be0df8bd16`, inventory SHA-256 `934dd31838de4ff670fba972becafb20a093defce5693e47b2bc2f946b26c725`): 15 jobs, 4,634 selected, 4,624 passed, ten explicit exclusions. Downstream build/test/smoke/fixture evidence is retained separately (manifest SHA-256 `1b53ea1581e8b3798c7c693336fe310e62797ce346f6ef33fbe7785b8aadbea3`). T26 local Apple Swift 6.4.2 major comparison is retained (manifest SHA-256 `ad48a14c3ff547400c99e3e7542c5e897b1d4bce9c9471ce362dce01b7874269`); hosted Swift 6.4.1 is unverified.
+
+A separate private check-source audit replayed twelve local check sidecars against retained archives, CI and noncompiler docs (reviewed script SHA-256 `942c4d3e08730de5b8e8d0c3e9ddfd38b6a46b7ddca147aa6f1fba3f5d79e2f4`, receipt SHA-256 `8c2addef00cec54af0c97e7d2b4fbc5a5db6fb7bdadb6246c1d8d72785a540b6`, coordinator-observed exit sidecar SHA-256 `912af5f1ffdbbcfc58cb3da26757542eb61d58660ccfe4de2c4aae3e2dac351d`). Committed `release_check.py report` does not require this external audit; the final coordinator must enforce its current-date receipt before promoting generic checks, or requalify a repaired validator.
+
+The private 77-row job/guide/commit map SHA-256 `c9d0eed168782d3a9bb155eb0090d2ee8410fccbfcf94d42b05b7a34a73c4b73` is planning only. All one-row aggregate negative controls and four non-test acceptance receipts remain open. `P3-SELECTED-DIAL` must list two MLS opt-in skips. Only `AC-V04` may remain unverified in a valid local ledger, with an explicit hosted-unavailable handoff. Two cold DocC exports passed at exact36b (seal SHA-256 `2ceeed9ea4496c16568108262125be1f2b7284113332f697e9331b76cc3e0778` and `ccd6d44ada997491a1068f1b2b9b8518c1dde5aef0b928f938f91661c6f56ffe`). The four documentation commands passed (receipt SHA-256 `2f55cf46dc13ad81205c5bb1d23350bae4daa8a65b877feb3d2a34cd837fd34f`); binding them to report check IDs and final documentation SHA remains open.
+
+Next: complete and independently check the 77-row ledger/report and correction disposition, run the real aggregate negative matrix, validate the final documentation SHA, independently review the tracked descendant, then create the separate external seal. Hosted same-chain qualification, human approval, provider publication and MiniCarson adoption remain separate.
+
+Earlier resource disposition: the exact36b downstream bundle and root-gate/inventory bundle were read back before scoped retirement of gate root `.build`, native scratch and impl T26 `.build`; cleanup manifest SHA-256 `52c01ad9dfd358315d66fd17ebedf0f278e2261e522fd3d3702c0421fb187fb3` records 8,214,152 KiB removed. The gate Load release cache was retained for possible final replay. Keep `impl/LOCAL2`, the disposable gate checkout and recovery refs until final T30 review/cleanup; no main/rev/provider integration has occurred.
+
+## T30 exact71d local qualification — audit pending
+
+The product source remains clean at
+`71d7ec20b6edc1a5a9d3a10866f996feafcb7de2`, tree
+`1b8253de126bf0ec63bff3da42c8a8eb296742ea`. The 40,961-round
+finite replay and downstream matrix retain separate complete-budget Git-common
+manifests SHA-256
+`efdf22ae090b9faac1d91811a57f751628f0b7191cb313956f963cefba6c8538`
+and `eb16d2fdbbd55db291c8c3255e48a75e2941b8446069aba0ef67786533d2a967`.
+The qualified root attempt 6 and 15-job inventory have manifest SHA-256
+`bdbaf0c20319e14ce4294d091c3ffb0fea44098a6192577886e3d435bd4e626b`
+and exact inventory SHA-256
+`3e29dac5e4c9aec4ded5f8319da3a723542cce4d077e3f22b2ea1507af0e45d6`:
+4,634 selected, 4,624 passed and ten explicit exclusions. Earlier
+interrupted, scratch-mismatch and budget-incomplete root attempts retain
+separate diagnostic receipts and are not substituted for attempt 6.
+
+Local T26 passed on Apple Swift 6.4.2 against the reviewed `v1.1.69`
+source anchor, requiring the 2.0.0 major increment; its compact manifest
+SHA-256 is
+`80e0084de21a78da8e495c8481edb7c32b77603f75a7a1552870eaaabbd1b4c6`.
+Two separate 71d cold DocC exports passed strict 36-module, 41-route and
+33+1+2 conversion checks. Their manifest SHA-256 values are
+`96c7a59e572ece1434f09cef5b799f4083ea4a245dd23b4cacf5ba2012810d99`
+and `8a8a68d4ea01ee3bb21591bcc3bba60e2966702c5aa13ed6f4193212502e8bcf`.
+The raw archive comparator failed and remains retained; a separately
+reviewed normalized semantic comparison passed. Rendered P4-D3 evidence
+has private receipt SHA-256
+`53bd5c1d654d746eac6f6acda00b24224094de955ce735e24d92f71b409c63d4`
+and Git-common companion manifest SHA-256
+`573f114e8bdf7930a932ad3c080cb8dbeccf7af06e2872bc2560be9e7a314e02`.
+
+The Java 21/Maven 3.9.16 local CI receipt, December 17 noncompiler documentation
+receipt, and tool/CLI/graph/site documentation stages are recorded separately
+in [T30 evidence](EVIDENCE.md#t30-exact71d-local-qualification--audit-pending).
+The documentation site stage establishes only a local archive build and file
+inventory; the cold exports establish module roots and navigation routes.
+The [draft 77-row ledger](coverage.json) and
+[draft schema-2 report](../../../Release/release-2.0.0-report.json) remain
+unsealed. The local all-16 source-proof audit passed (receipt SHA-256
+`ec512984cc94dd97f2dc1a89742df327c05497b8e9a65c3cb40d99f60479e6c3`),
+and the preliminary report marks 16 local checks passed and 15 unverified.
+The official 77-row negative matrix, C01-C11 correction audit, final
+documentation SHA, complete diff/history inspection and external local seal
+remain open. AC-V04, hosted Swift 6.4.1, other platforms, nonpersonal
+certification, named human approval and publication are unverified. No
+MiniCarson operation, tracker issue, Knowledge Base publication, push or
+main/rev integration occurred. This run stops at the local T30 handoff.
