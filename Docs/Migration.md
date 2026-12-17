@@ -24,8 +24,8 @@ version increment; the proposed base is 2.0.0. The local T26 manifest has
 SHA-256 `57af5d805254722ff29e4d0ddfafceff134a26e66678366123f1cd2b5724332f`.
 Its 37 candidate symbol graphs have a separate exact archive. The final
 documentation descendant must reconcile this decision and its source identity.
-A separate same-toolchain baseline and decision for hosted Swift 6.4.1 remain
-unverified. The [release line](Release/release-line.json) and
+The same comparison holds with the swift.org Swift 6.4.2 toolchain pinned by
+TeamCity; the hosted decision remains unverified. The [release line](Release/release-line.json) and
 [shipped graph](Release/api-baseline-1.1.69.json) preserve the local anchor.
 This comparison is source-only and does not qualify another platform, binary
 compatibility or publication.

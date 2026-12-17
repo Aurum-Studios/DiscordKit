@@ -8,7 +8,7 @@
     "reviewedComparisonSHA256": "a32ff4798ab289e612ac9da7c80aaa02ef0127058e276e1875bd4a84f0d79209"
   },
   "previous": {
-    "consumerSHA256": "fb8cdd0038b6855097e18181d3ea2fad5ae03792c26beb3e4dd84c225b20ed08",
+    "consumerSHA256": "5ba2687c1c143ca8a08cdd56e1bed9bae52d01c660f0197a3f6910a3abae1528",
     "graphSHA256": "896508d2212a190850a4137f759f9f02b76d6df0241e5a6b22fdbdd81b53c49b",
     "lockSHA256": "dd6c86faf979e3b991553d84ae0b378105629a3a010d71f842ed84dda9bf263c",
     "revision": "8bfc38b5d6956340442cb7e92e66678f25176846",
@@ -19,7 +19,7 @@
   },
   "schemaVersion": 1,
   "toolchain": {
-    "compiler": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+    "compiler": "Apple Swift version 6.4.2 (swift-6.4.2-RELEASE)\nTarget: arm64-apple-macosx27.2.0",
     "platform": {
       "architecture": "arm64",
       "operatingSystem": {

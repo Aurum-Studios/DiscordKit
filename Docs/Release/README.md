@@ -21,7 +21,7 @@ untagged. Its local checks and scopes are recorded in the report; unrun
 qualification gates remain unverified. Historical results cannot certify the
 current revision. The Aurum GitHub connection verified `v1.1.69` as the latest
 published stable release on 2026-12-16. Promotion must recheck that status;
-the hosted same-toolchain Swift 6.4.1 producer and certification remain open.
+the hosted Swift 6.4.2 producer and certification remain open.
 
 The Phase 8 [local verification record](../Verification.md#local-200-work)
 separates the completed 40,961-round finite run from MiniCarson's separate
@@ -34,7 +34,14 @@ semantic comparison while their raw archive bytes differed. The local
 TeamCity DSL, noncompiler, documentation tool, CLI and release graph stages
 also passed with observed outer exits. The standalone documentation site
 passed with a 34,600-file inventory (terminal SHA-256 `4ac1c51ee9764b7a2c77f1517832371629ae7f2e482fa54f644340fde175dcb0`).
-These local results do not establish the hosted Swift 6.4.1 decision or certification.
+These local results do not establish the hosted decision or certification.
+
+The [release line](release-line.json) was later repinned to the swift.org Swift
+6.4.2 toolchain that TeamCity provisions. A local rebuild of `v1.1.69` and 2.0.0
+reproduced the same shipped snapshot, graph and reviewed comparison digests. Only
+the compiler identity and the consumer receipt digest derived from it changed.
+The local API decision and draft report below describe the earlier Xcode
+toolchain line at `d65b8edd` and validate only at that revision.
 
 The linked [2.0.0 checklist](release-2.0.0.md),
 [local API decision](api-decision-2.0.0.json),
