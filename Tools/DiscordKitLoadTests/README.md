@@ -180,8 +180,13 @@ receipt needs a separate uninterrupted Linux host record, external resource
 samples at least once per minute and consumer qualification before adoption.
 The tiny fixtures do not qualify a seven-day run.
 
-Duration checkpoints contain actual monotonic progress, current and peak RSS,
-queue/owner gauges and no interaction payloads. The runner writes bounded
+The duration probe waits for the shard to observe its first heartbeat ACK
+before sampling the starting baseline and starting the command clock. Its
+planned reconnect drains admitted ACKs on the synthetic peer before retiring
+that socket. The full heartbeat totals and normal Gateway limits still apply.
+
+Duration checkpoints contain actual monotonic progress, current and cumulative
+observed peak RSS, queue/owner gauges and no interaction payloads. The runner writes bounded
 content-free milestones to stderr; final JSON goes to stdout and an optional
 atomic report file. A full report recomputes its RSS plateau from observed
 steady, quiet and recovery checkpoints and rejects missing or greater-than-10%

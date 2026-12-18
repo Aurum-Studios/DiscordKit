@@ -621,10 +621,24 @@ struct ReliabilityRunnerTests {
             from: JSONSerialization.data(withJSONObject: object))
     }
 
+    /// A 400 ms interval between millisecond samples must not be shortened
+    /// by floating-point subtraction. An actual 399 ms sample still fails.
+    /// - Throws: Rejection of exactly the required quiet period.
+    @Test func durationQuietIntervalAcceptsExactMilliseconds() throws {
+        try Self.durationFixture(quietStart: 1.201, quietEnd: 1.601).validate()
+        #expect(throws: ReliabilityValidationFailure.self) {
+            try Self.durationFixture(quietStart: 1.201, quietEnd: 1.600).validate()
+        }
+    }
+
     /// Constructs a two-second real-clock report shape without claiming that a
     /// seven-day process or external host monitoring actually ran in this fixture.
-    /// - Returns: One internally consistent eight-command duration report.
-    private static func durationFixture() -> ReliabilityReport {
+    /// - Parameters:
+    ///   - quietStart: Quiet checkpoint time after the command clock starts.
+    ///   - quietEnd: Recovery checkpoint time after the command clock starts.
+    /// - Returns: One eight-command duration report with the selected boundaries.
+    private static func durationFixture(quietStart: Double = 1.2,
+        quietEnd: Double = 1.7) -> ReliabilityReport {
         let schedule = ReliabilityDurationSchedule(commandCadenceMilliseconds: 200,
             heartbeatCadenceMilliseconds: 50, quietMilliseconds: 400,
             finalRenewalMilliseconds: 400)
@@ -662,8 +676,8 @@ struct ReliabilityRunnerTests {
         let checkpoints = [
             durationCheckpoint(.start, completed: 0, wall: 0),
             durationCheckpoint(.steady, completed: 6, wall: 1.0),
-            durationCheckpoint(.quiescence, completed: 6, wall: 1.2),
-            durationCheckpoint(.recovery, completed: 6, wall: 1.7),
+            durationCheckpoint(.quiescence, completed: 6, wall: quietStart),
+            durationCheckpoint(.recovery, completed: 6, wall: quietEnd),
             durationCheckpoint(.final, completed: 8, wall: 2.2)]
         var report = ReliabilityReport(schemaVersion: 1, requestedRounds: nil,
             requestedDurationSeconds: 2, seed: 29, status: .complete,

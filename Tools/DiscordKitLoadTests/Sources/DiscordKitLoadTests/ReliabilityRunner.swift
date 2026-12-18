@@ -163,7 +163,7 @@ struct ReliabilityRunner: Sendable {
             }
             let started = ContinuousClock.now
             checkpoints.append(Self.checkpoint(phase: .start, completed: 0, wall: .zero,
-                owners: 0, queued: 0, metadata: nil))
+                owners: 0, queued: 0, metadata: nil, previousPeakBytes: 0))
             for (index, id) in ReliabilityArmID.allCases.enumerated() {
                 try Task.checkCancellation()
                 activeStage = "arm.\(id.rawValue)"
@@ -179,7 +179,7 @@ struct ReliabilityRunner: Sendable {
                 checkpoints.append(Self.checkpoint(phase: phase, completed: (index + 1) * rounds,
                     wall: started.duration(to: ContinuousClock.now),
                     owners: result.arm.ownersAfterStop, queued: result.queuedAfterStop,
-                    metadata: result.metadataRows))
+                    metadata: result.metadataRows, previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0))
                 Self.summary(stage: activeStage, completed: (index + 1) * rounds,
                     owners: result.arm.ownersAfterStop,
                     observedQueueAgeMilliseconds: result.observedQueueAgeMilliseconds)
@@ -195,7 +195,8 @@ struct ReliabilityRunner: Sendable {
                         completed: completedBefore,
                         wall: started.duration(to: ContinuousClock.now),
                         owners: result.arm.ownersAfterStop,
-                        queued: result.queuedAfterStop, metadata: nil))
+                        queued: result.queuedAfterStop, metadata: nil,
+                        previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0))
                     Self.summary(stage: "quiescence.start", completed: completedBefore,
                         owners: result.arm.ownersAfterStop)
                     try await Task.sleep(for: roundsQuiescence)
@@ -206,7 +207,8 @@ struct ReliabilityRunner: Sendable {
                         completed: completedBefore,
                         wall: started.duration(to: ContinuousClock.now),
                         owners: result.arm.ownersAfterStop,
-                        queued: result.queuedAfterStop, metadata: nil))
+                        queued: result.queuedAfterStop, metadata: nil,
+                        previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0))
                     Self.summary(stage: "quiescence.end", completed: completedBefore,
                         owners: result.arm.ownersAfterStop)
                 }
@@ -221,7 +223,8 @@ struct ReliabilityRunner: Sendable {
             checkpoints.append(Self.checkpoint(phase: .final,
                 completed: ReliabilityArmID.allCases.count * rounds,
                 wall: started.duration(to: ContinuousClock.now),
-                owners: 0, queued: 0, metadata: nil))
+                owners: 0, queued: 0, metadata: nil,
+                previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0))
             plateau = Self.classifyPlateau(checkpoints)
             guard try identityProvider(false) == identity else {
                 throw LoadFailure.unexpectedResponse
@@ -364,14 +367,16 @@ struct ReliabilityRunner: Sendable {
     ///   - queued: Final queue owners from the completed arm.
     ///   - metadata: Final rows sampled from a joined arm authority, or nil when
     ///     no live store exists at the start, idle or final process boundary.
+    ///   - previousPeakBytes: Cumulative observed RSS peak before this sample.
     /// - Returns: One bounded process and authority observation.
     private static func checkpoint(phase: ReliabilityCheckpointPhase, completed: Int,
-        wall: Duration, owners: Int, queued: Int, metadata: Int?) -> ReliabilityCheckpoint {
+        wall: Duration, owners: Int, queued: Int, metadata: Int?,
+        previousPeakBytes: UInt64) -> ReliabilityCheckpoint {
         let process = ProcessSample.capture(), parts = wall.components
         let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
-        // rusage and task_info are sequential; the later live RSS can be larger
-        // than the earlier peak read. Both are actual observations of this process.
-        let observedPeak = max(process.peakRSSBytes, process.residentBytes ?? 0)
+        // rusage and live RSS are sampled separately. Once a measured live
+        // sample raises the peak, a later lower live reading must not erase it.
+        let observedPeak = max(previousPeakBytes, process.peakRSSBytes, process.residentBytes ?? 0)
         return ReliabilityCheckpoint(phase: phase, completedEligibleOperations: completed,
             wallSeconds: max(0, seconds), peakRSSBytes: observedPeak,
             liveRSSBytes: process.residentBytes, descriptors: nil, threads: nil,

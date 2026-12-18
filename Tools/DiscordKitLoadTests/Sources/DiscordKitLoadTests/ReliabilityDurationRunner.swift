@@ -370,6 +370,7 @@ private actor DurationSocket: WebSocketSessionConnection {
     private var closed = false
     private var bufferedFrames = 0
     private var bufferedBytes = 0
+    private var pendingHeartbeatACKs = 0
 
     /// Configures one inert physical peer without starting a task or clock.
     /// - Parameters:
@@ -401,15 +402,17 @@ private actor DurationSocket: WebSocketSessionConnection {
     func send<C: Clock>(_ message: WebSocketMessage, context: TransportContext<C>) async throws
         where C.Duration == Duration {
         try context.check()
-        guard case .text(let json) = message,
+        guard !closed, case .text(let json) = message,
               case .object(let fields) = try JSONValue.parse(json),
               case .number(let opcode) = fields["op"], let value = Int(opcode.rawValue) else {
             throw LoadFailure.unexpectedResponse
         }
         if value == 2 || value == 6 { handshakeOpcode = value }
         if value == 1 {
-            await heartbeats.didSend(at: ContinuousClock.now)
+            let sentAt = ContinuousClock.now
             try emit(Self.ackFrame)
+            pendingHeartbeatACKs += 1
+            await heartbeats.didSend(at: sentAt)
         }
     }
 
@@ -430,7 +433,10 @@ private actor DurationSocket: WebSocketSessionConnection {
         if let message, case .text(let json) = message {
             bufferedFrames -= 1
             bufferedBytes -= json.utf8.count
-            if !closed, json == Self.ackFrame { await heartbeats.didReceiveACK() }
+            if !closed, json == Self.ackFrame {
+                await heartbeats.didReceiveACK()
+                pendingHeartbeatACKs -= 1
+            }
             if !closed, case .object(let fields) = try? JSONValue.parse(json),
                fields["t"] == .string("INTERACTION_CREATE"),
                case .object(let payload) = fields["d"],
@@ -447,6 +453,15 @@ private actor DurationSocket: WebSocketSessionConnection {
         guard !closed else { return }
         closed = true
         input.continuation.finish()
+    }
+
+    /// Retires a scripted reconnect only after its admitted ACKs have left
+    /// this peer. The check and close are one socket-actor operation.
+    /// - Returns: Whether the live generation was deliberately closed.
+    func closeAfterHeartbeats() -> Bool {
+        guard !closed, pendingHeartbeatACKs == 0 else { return false }
+        close()
+        return true
     }
 
     /// Dequeues residual fixed-ring frames only after the runtime reader joined.
@@ -842,25 +857,27 @@ struct ReliabilityDurationRunner: Sendable {
                 }
                 try await Self.waitFor("initial scheduled ACK", timeout:
                     isFull ? .seconds(45) : .seconds(5)) {
-                    await heartbeats.snapshot().acknowledged >= 1
+                    let state = await client.snapshot()
+                    guard state.ready, state.shards.count == 1 else { return false }
+                    let shard = state.shards[0]
+                    // A peer handing off the ACK is not yet proof that the
+                    // Gateway actor consumed it.
+                    return shard.socketGeneration == 1 &&
+                        shard.pendingHeartbeatACKAge == nil && shard.lastHeartbeatACKAge != nil
                 }
-                let readyState = await client.snapshot()
-                guard readyState.ready, readyState.shards.count == 1,
-                      readyState.shards[0].pendingHeartbeatACKAge == nil,
-                      readyState.shards[0].lastHeartbeatACKAge != nil,
-                      readyState.shards[0].socketGeneration == 1 else {
-                    throw LoadFailure.unexpectedResponse
-                }
-                firstGeneration = readyState.shards[0].socketGeneration
-                let commandAnchor = clock.now
-                anchor = commandAnchor
-                try await progress.start(at: commandAnchor)
+                firstGeneration = 1
                 checkpoints.append(try await Self.checkpoint(phase: .start,
-                    anchor: commandAnchor, completed: 0, client: client,
+                    anchor: nil, previousPeakBytes: 0, completed: 0, client: client,
                     adapter: adapter, hub: hub, budget: budget,
                     leases: leases, rates: [initialRate, continuationRate, botRate, discoveryRate],
                     acknowledgement: acknowledgement, handlers: handlers,
                     sockets: [firstSocket, secondSocket]))
+                // The baseline sample precedes the traffic interval. Starting
+                // the clock before those asynchronous reads charged their
+                // scheduling delay to a checkpoint required to be at zero.
+                let commandAnchor = clock.now
+                anchor = commandAnchor
+                try await progress.start(at: commandAnchor)
                 for slot in 0..<totalSlots {
                     try Task.checkCancellation()
                     let target = slot * cadence
@@ -868,7 +885,8 @@ struct ReliabilityDurationRunner: Sendable {
                         try await clock.sleep(until: commandAnchor.advanced(by:
                             DurationMath.offset(quietStart)), tolerance: .zero)
                         checkpoints.append(try await Self.checkpoint(phase: .quiescence,
-                            anchor: commandAnchor, completed: eligibleOrdinal,
+                            anchor: commandAnchor, previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0,
+                            completed: eligibleOrdinal,
                             client: client, adapter: adapter, hub: hub, budget: budget,
                             leases: leases, rates: [initialRate, continuationRate, botRate, discoveryRate],
                             acknowledgement: acknowledgement, handlers: handlers,
@@ -883,7 +901,8 @@ struct ReliabilityDurationRunner: Sendable {
                             throw LoadFailure.unexpectedResponse
                         }
                         checkpoints.append(try await Self.checkpoint(phase: .recovery,
-                            anchor: commandAnchor, completed: eligibleOrdinal,
+                            anchor: commandAnchor, previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0,
+                            completed: eligibleOrdinal,
                             client: client, adapter: adapter, hub: hub, budget: budget,
                             leases: leases, rates: [initialRate, continuationRate, botRate, discoveryRate],
                             acknowledgement: acknowledgement, handlers: handlers,
@@ -923,7 +942,8 @@ struct ReliabilityDurationRunner: Sendable {
                     try await Self.waitForCompletion(progress, ordinal: eligibleOrdinal)
                     if eligibleOrdinal == 1, !isFull {
                         checkpoints.append(try await Self.checkpoint(phase: .steady,
-                            anchor: commandAnchor, completed: eligibleOrdinal,
+                            anchor: commandAnchor, previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0,
+                            completed: eligibleOrdinal,
                             client: client, adapter: adapter, hub: hub, budget: budget,
                             leases: leases, rates: [initialRate, continuationRate, botRate, discoveryRate],
                             acknowledgement: acknowledgement, handlers: handlers,
@@ -931,7 +951,8 @@ struct ReliabilityDurationRunner: Sendable {
                     }
                     if isFull, target >= nextPeriodic, target < quietStart {
                         checkpoints.append(try await Self.checkpoint(phase: .steady,
-                            anchor: commandAnchor, completed: eligibleOrdinal,
+                            anchor: commandAnchor, previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0,
+                            completed: eligibleOrdinal,
                             client: client, adapter: adapter, hub: hub, budget: budget,
                             leases: leases, rates: [initialRate, continuationRate, botRate, discoveryRate],
                             acknowledgement: acknowledgement, handlers: handlers,
@@ -939,7 +960,9 @@ struct ReliabilityDurationRunner: Sendable {
                         nextPeriodic += 5_400_000
                     }
                     if eligibleOrdinal == reconnectAfter {
-                        await firstSocket.close()
+                        try await Self.waitFor("planned reconnect ACK settlement", timeout: .seconds(10)) {
+                            await firstSocket.closeAfterHeartbeats()
+                        }
                         try await Self.waitFor("Resume write", timeout: .seconds(10)) {
                             await secondSocket.didHandshake()
                         }
@@ -973,6 +996,12 @@ struct ReliabilityDurationRunner: Sendable {
                 sessionCompletedWithoutError = true
                 joinedCount = 1
             } catch {
+                if !(error is CancellationError) {
+                    let beats = await heartbeats.snapshot()
+                    let summary = "reliability.duration.failure sent=\(beats.sent) "
+                        + "acknowledged=\(beats.acknowledged) missed=\(beats.missed)\n"
+                    FileHandle.standardError.write(Data(summary.utf8))
+                }
                 await storageHold.release()
                 await handlerHold.release()
                 owner.cancel()
@@ -1025,7 +1054,8 @@ struct ReliabilityDurationRunner: Sendable {
             finalOwners = owners
             if let commandAnchor = anchor {
                 checkpoints.append(try await Self.checkpoint(phase: .final,
-                    anchor: commandAnchor, completed: completed.completed,
+                    anchor: commandAnchor, previousPeakBytes: checkpoints.last?.peakRSSBytes ?? 0,
+                    completed: completed.completed,
                     client: client, adapter: adapter, hub: hub, budget: budget,
                     leases: leases, rates: [initialRate, continuationRate, botRate, discoveryRate],
                     acknowledgement: acknowledgement, handlers: handlers,
@@ -1149,7 +1179,8 @@ struct ReliabilityDurationRunner: Sendable {
     /// Samples fixed process and actor gauges without claiming an atomic cross-actor instant.
     /// - Parameters:
     ///   - phase: Start, steady, quiet, recovery or final milestone.
-    ///   - anchor: READY/first-ACK command-clock origin.
+    ///   - anchor: Command clock origin, absent for the baseline before traffic.
+    ///   - previousPeakBytes: Cumulative observed RSS peak before this sample.
     ///   - completed: Actual terminal eligible command count at this milestone.
     ///   - client: Sole production client and shard owner.
     ///   - adapter: Trusted private interaction and effect owner.
@@ -1163,7 +1194,7 @@ struct ReliabilityDurationRunner: Sendable {
     /// - Returns: One bounded source/host observation for this same runtime.
     /// - Throws: Missing process peak or invalid count arithmetic.
     private static func checkpoint(phase: ReliabilityCheckpointPhase,
-        anchor: ContinuousClock.Instant, completed: Int,
+        anchor: ContinuousClock.Instant?, previousPeakBytes: UInt64, completed: Int,
         client: DiscordClient<ContinuousClock, InProcessShardLeaseStore<ContinuousClock>>,
         adapter: GatewayInteractionAdapter<ContinuousClock>, hub: GatewayEventHub,
         budget: ClientResourceBudget, leases: InProcessShardLeaseStore<ContinuousClock>,
@@ -1204,11 +1235,15 @@ struct ReliabilityDurationRunner: Sendable {
         // observation may legitimately raise the measured high-water sample.
         let observedPeak = max(process.peakRSSBytes, process.residentBytes ?? 0)
         guard observedPeak > 0 else { throw LoadFailure.unexpectedResponse }
+        // Retain the measured high-water mark even if current RSS falls later.
+        let peak = max(previousPeakBytes, observedPeak)
+        let wallSeconds = anchor.map {
+            Double(DurationMath.milliseconds($0.duration(to: ContinuousClock.now))) / 1_000
+        } ?? 0
         let sample = ReliabilityCheckpoint(phase: phase,
             completedEligibleOperations: completed,
-            wallSeconds: Double(DurationMath.milliseconds(anchor.duration(to:
-                ContinuousClock.now))) / 1_000,
-            peakRSSBytes: observedPeak,
+            wallSeconds: wallSeconds,
+            peakRSSBytes: peak,
             liveRSSBytes: process.residentBytes, descriptors: nil, threads: nil,
             activeOwners: owners, queued: queued,
             oldestQueueAgeMilliseconds: oldest.map(Double.init),
@@ -1291,7 +1326,8 @@ struct ReliabilityDurationRunner: Sendable {
         while !(await predicate()) {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline else {
-                _ = label
+                let summary = "reliability.duration.timeout stage=\(label)\n"
+                FileHandle.standardError.write(Data(summary.utf8))
                 throw LoadFailure.unexpectedResponse
             }
             try await Task.sleep(for: .milliseconds(2))

@@ -1036,10 +1036,13 @@ struct ReliabilityReport: Codable, Sendable {
               checkpoints.contains(where: { $0.phase == .steady }) else {
             throw ReliabilityValidationFailure.invalidReport("durationCheckpointPhases")
         }
+        // Check a boundary rather than subtracting separately represented
+        // seconds. One representable step covers binary rounding, not a
+        // missing millisecond from the required quiet interval.
+        let earliestRecovery = quiet.wallSeconds + Double(schedule.quietMilliseconds) / 1_000
         try require(quiet.completedEligibleOperations == preQuiet &&
             recovery.completedEligibleOperations == preQuiet &&
-            recovery.wallSeconds - quiet.wallSeconds >=
-                Double(schedule.quietMilliseconds) / 1_000,
+            recovery.wallSeconds >= earliestRecovery.nextDown,
             "durationQuietCheckpoint")
         for (index, checkpoint) in checkpoints.enumerated() {
             try require(checkpoint.completedEligibleOperations >= 0 &&
