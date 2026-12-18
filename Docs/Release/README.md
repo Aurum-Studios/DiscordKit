@@ -74,10 +74,13 @@ update dated protocol-transition fixtures, and check [migration notes](../Migrat
 The [maintenance record](maintenance.json) expires seven days after review. Scheduled
 collection gathers upstream differences for review; unchanged hashes alone do not prove
 semantic coverage of unrelated documentation.
-The [December 16 UTC review](../Parity/changes/2026-12-16-upstream-review.md)
-links the current 30-source snapshot, thread-permission correction and unchanged
-dated transition fixture. The [December 6 review](../Parity/changes/2026-12-06-upstream-review.md)
-remains historical evidence for its own pinned sources and offline checks.
+The [December 17 review](../Parity/changes/2026-12-17-upstream-review.md)
+links the current 32-source snapshot, the component validation and Activity
+classification updates, and the unchanged dated transition fixture. TeamCity
+Upstream Review Evidence build 7861 supplied that review's heads. The
+[December 16](../Parity/changes/2026-12-16-upstream-review.md) and
+[December 6](../Parity/changes/2026-12-06-upstream-review.md) reviews remain
+historical evidence for their own pinned sources and offline checks.
 
 Release candidates use semantic versions. Additive public API requires a minor increment;
 removed or changed declarations require a major increment, or an explicit pre-1.0 minor

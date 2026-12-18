@@ -53,7 +53,7 @@ open or package declaration. It also leaves existing public signatures unchanged
 
 | ID | Observable outcome | Verification |
 | --- | --- | --- |
-| AC-1 | A new snapshot binds written `56475792` and specifications `1d9e9cc2` by revision, byte size, Git blob and SHA-256. It covers 30 maintained written sources: the previous 28, plus the Embedded App SDK reference and the multiplayer guide. It also covers both specifications. The maintenance record shows December 18 with a December 25 deadline. | `release_check.py maintenance` and the tooling tests pass. Spot-check that hashes match the exact Git objects. |
+| AC-1 | A new snapshot binds written `56475792` and specifications `1d9e9cc2` by revision, byte size, Git blob and SHA-256. It covers 30 maintained written sources: the previous 28, plus the Embedded App SDK reference and the multiplayer guide. It also covers both specifications. The maintenance record shows December 17 with a December 24 deadline. December 17 is the local review date that `release_check.py` measures, though UTC had already reached December 18. | `release_check.py maintenance` and the tooling tests pass. Spot-check that hashes match the exact Git objects. |
 | AC-2 | A dated change record classifies every upstream path in the delta. History gains an entry for the component validation update. | The change record and history JSON validate. |
 | AC-3 | Thread membership descriptors and the channel guide no longer state an unarchived precondition DiscordKit does not enforce. They also describe the conflicting upstream sources. | Diff review. No runtime change. |
 | AC-4 | `requestProxyTicketRefresh` reports `documentedSupported` on all three hosts and `scopesAreDocumented == true`. It keeps an empty `requiredScopes`. Other commands are unchanged. | Updated Activities catalog tests, catalog JSON and guide. |
@@ -69,9 +69,9 @@ open or package declaration. It also leaves existing public signatures unchanged
 
 ### Phase 1 · Upstream review record
 
-Paths: `Docs/Release/sources/2026-12-18-upstream-review.json`,
+Paths: `Docs/Release/sources/2026-12-17-upstream-review.json`,
 `Docs/Release/maintenance.json`, `Docs/Release/README.md`,
-`Docs/Parity/changes/2026-12-18-upstream-review.md` and `Docs/Parity/history.json`.
+`Docs/Parity/changes/2026-12-17-upstream-review.md` and `Docs/Parity/history.json`.
 Compute exact bytes from local Git objects fetched from Discord's public
 repositories. Recheck both heads before committing.
 
