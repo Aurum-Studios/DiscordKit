@@ -472,6 +472,36 @@ class NativeArtifactTests(unittest.TestCase):
             self.assertFalse(any(name == ".build/spend" or name.startswith(".build/spend/")
                                  for name in transport.getnames()))
 
+    def test_root_transport_retains_only_the_objects_the_consumer_matrix_links(self):
+        """A restored macOS root graph can link the migrated client without carrying other objects."""
+        debug = self.repository / ".build/arm64-apple-macosx/debug"
+        linked = debug / "DiscordModels.build/Embed.swift.o"
+        stripped = [debug / "DiscordModels.build/Embed.swiftdeps",
+                    debug / "DiscordModels.build/DerivedSources/resource.o",
+                    debug / "DiscordGateway.build/Gateway.swift.o",
+                    self.repository / ".build/arm64-apple-macosx/release/DiscordModels.build/Embed.swift.o",
+                    self.repository / ".build/x86_64-unknown-linux-gnu/debug/DiscordModels.build/Embed.swift.o"]
+        for path in (linked, *stripped):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"object " + path.name.encode())
+        self.seal()
+        self.restore()
+        self.assertEqual(linked.read_bytes(), b"object Embed.swift.o")
+        for path in stripped:
+            self.assertFalse(path.exists(), path)
+
+    def test_consumer_link_objects_are_limited_to_the_root_graph(self):
+        """Other packages and non-object members never gain the root archive's object exception."""
+        object_file = tarfile.TarInfo("Embed.swift.o")
+        directory = tarfile.TarInfo("DiscordModels.build")
+        directory.type = tarfile.DIRTYPE
+        parts = ("arm64-apple-macosx", "debug", "DiscordModels.build", "Embed.swift.o")
+        self.assertTrue(jobs.consumer_link_member("root", parts, object_file))
+        self.assertTrue(jobs.consumer_link_member("root", parts[:3], directory))
+        self.assertFalse(jobs.consumer_link_member("tooling", parts, object_file))
+        self.assertFalse(jobs.consumer_link_member("root", parts[:3], object_file))
+        self.assertFalse(jobs.consumer_link_member("root", (*parts[:3], "Embed.swiftmodule"), object_file))
+
     def test_identity_change_rejects_before_any_binary_is_restored(self):
         """A different run attempt, path, source or compiler cannot borrow green build products."""
         self.seal()

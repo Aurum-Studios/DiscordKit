@@ -109,7 +109,8 @@ internal fun releaseBuilds(
         dependencies {
             promotedCertification(certification)
             // Fetch artifacts by the completed snapshot build ID even if artifact selection lags.
-            passed(listOf(prepare))
+            // Every publication prepares its own release for the entered version.
+            passed(listOf(prepare), reuse = ReuseBuilds.NO)
         }
     }
     return listOf(prepare, publish)

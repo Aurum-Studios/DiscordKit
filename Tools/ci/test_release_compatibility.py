@@ -19,6 +19,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import native_jobs
 import release_compatibility as release
 
 FIXTURES = Path(__file__).resolve().parents[2] / "Tests/Fixtures/ReleaseCompatibility"
@@ -380,7 +381,8 @@ def matrix(side, package, output, revision):
                     continue
                 main = scratch / "main.swift"
                 main.write_text("print(containsMedia(.audio), containsMedia(.article))\n")
-                objects = [path for module in ("DiscordBits", "DiscordCore", "DiscordModels")
+                # A test job restores these objects from the macOS root archive.
+                objects = [path for module in native_jobs.CONSUMER_LINK_MODULES
                            for path in modules[module]["objects"]]
                 executable = scratch / "consumer"
                 subprocess.run([*flags, source, main, *objects, "-o", executable], check=True)

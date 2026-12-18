@@ -233,7 +233,8 @@ internal fun Pipeline.agentJob(
     job {
         id(jobId)
         name = displayName
-        allowReuse = false
+        // A rerun of the same revision and settings keeps this job's successful result.
+        allowReuse = true
         repositories { repository(DslContext.settingsRoot, checkoutPath = ".") }
         requirements { execution.requireAgent(this) }
         params {

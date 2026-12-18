@@ -84,6 +84,9 @@ seven-file `api-compatibility/` decision. Certification verifies and republishes
 both bundles, requires schema-2 `apiCompatibility` evidence, and withholds a
 receipt for missing, stale, foreign, cancelled or corrupt inputs. Earlier
 schema-1 certification receipts remain historical and cannot promote.
+Transported archives omit object files, except that the macOS root archive keeps
+the `DiscordBits`, `DiscordCore` and `DiscordModels` debug objects. TestCore
+links the candidate's migrated external client against those frozen objects.
 The release line is pinned to the swift.org Swift 6.4.2 toolchain that TeamCity
 provisions. Xcode's Swift 6.4.2 reports a different compiler identity and
 cannot satisfy this gate.
@@ -120,6 +123,10 @@ job reconciles each required classic configuration and each required pipeline
 job against its own TeamCity build ID and the exact VCS hash. It publishes
 `certification.json` only after all expected receipts and the sealed DocC
 archive verify. Failed or cancelled prerequisites prevent certification.
+Rerunning certification on the same commit with unchanged settings reuses each
+successful prerequisite build and pipeline job, and runs only the failed,
+cancelled or missing ones. A new commit or settings change runs the whole chain.
+Certification still checks every receipt against its own build ID.
 The certification keeps its existing display name while the GitHub status
 context is unverified. When GitHub status publishing is configured, this
 configuration reports the merge check. [Merge check setup](TeamCitySetup.md#switch-github-merge-checks)

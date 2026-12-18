@@ -488,6 +488,26 @@ def member_digest(digest, member, stream=None):
         digest.update(hashlib.file_digest(stream, "sha256").digest())
 
 
+# The candidate consumer matrix links a migrated external client against these
+# modules' frozen debug objects after a test job restores the macOS root graph.
+CONSUMER_LINK_MODULES = ("DiscordBits", "DiscordCore", "DiscordModels")
+
+
+def consumer_link_member(component, parts, member):
+    """Admit only the macOS root debug objects, and their module directories, that the consumer matrix links.
+
+    ``parts`` is the member path relative to its build root. Every other object
+    file and per-module build directory stays out of the transported archive.
+    """
+    if (component != "root" or len(parts) not in (3, 4) or not parts[0].endswith("-apple-macosx")
+            or parts[1] != "debug"
+            or parts[2] not in {f"{module}.build" for module in CONSUMER_LINK_MODULES}):
+        return False
+    if len(parts) == 3:
+        return member.isdir()
+    return member.isfile() and PurePosixPath(parts[3]).suffix == ".o"
+
+
 def create_archive(repository, component, archive, metadata, excluded=()):
     """Transport native artifacts with executable permissions while excluding diagnostics and caches."""
     if archive.exists():
@@ -500,7 +520,10 @@ def create_archive(repository, component, archive, metadata, excluded=()):
     omitted = [path.resolve() for path in (*excluded, archive)]
 
     def include(member):
-        """Exclude recursive artifacts, index stores and nested dependency build outputs."""
+        """Exclude recursive artifacts, index stores and nested dependency build outputs.
+
+        Object files stay out except the macOS root objects the consumer matrix links.
+        """
         relative = PurePosixPath(member.name)
         path = repository / Path(*relative.parts)
         absolute = path.absolute()
@@ -512,7 +535,8 @@ def create_archive(repository, component, archive, metadata, excluded=()):
         # Preserve that job evidence separately from reusable compiled products.
         if root == ".build" and parts and parts[0] == "spend":
             return None
-        if (any(part in ("ci", "native-ci", "linux-ci", "index", "Index.noindex", "ModuleCache", "ModuleCache.noindex") for part in parts)
+        if not consumer_link_member(component, parts, member) and (
+                any(part in ("ci", "native-ci", "linux-ci", "index", "Index.noindex", "ModuleCache", "ModuleCache.noindex") for part in parts)
                 or any(part.endswith(".build") for part in parts)
                 or (parts and PurePosixPath(parts[-1]).suffix in (".o", ".obj", ".pch", ".d", ".dia", ".swiftdeps"))):
             return None

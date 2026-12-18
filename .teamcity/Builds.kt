@@ -16,10 +16,14 @@ import jetbrains.buildServer.configs.kotlin.triggers.vcs
 
 private const val doccArtifact = "DiscordKitLibrary.doccarchive.tar.gz"
 
-/** Fail closed when any synchronized prerequisite is missing, cancelled or unsuccessful. */
+/**
+ * Fail closed when any synchronized prerequisite is missing, cancelled or unsuccessful.
+ * A rerun of the same revision and settings reuses each successful prerequisite, so
+ * only failed, cancelled or changed work runs again.
+ */
 internal fun Dependencies.passed(
     upstream: Collection<IdOwner>,
-    reuse: ReuseBuilds = ReuseBuilds.NO,
+    reuse: ReuseBuilds = ReuseBuilds.SUCCESSFUL,
     sameAgent: Boolean = false,
 ) {
     upstream.distinct().forEach { producer ->
