@@ -5,7 +5,7 @@ Copyright (c) 2026 Aurum Studios.
 https://aurum-studios.com
 copyright:end -->
 
-# LOCAL-3 · DiscordKit 2.0.1 upstream review follow-up
+# LOCAL-3 · December 17 upstream review follow-up
 
 ## Identity and approval
 
@@ -21,6 +21,42 @@ copyright:end -->
 The standard checkout stays on `main` at the base, untouched. Certification of
 that commit was running when this plan was written. This run keeps Git,
 TeamCity and release state for 2.0.0 unchanged.
+
+## Typed support amendment · 2026-12-18
+
+The raw-only work below is the completed first checkpoint, ending at
+`7266a8aabe2848ae109e478145f3f83c81e39f3b`. The user asked for full support
+without routine major-version increments, then authorized the new coordinator
+to resume the stopped implementation in the same `impl/LOCAL3` workspace.
+This amendment supersedes the raw-only scope and its no-additions acceptance
+criterion for the new candidate. The original plan and evidence remain bound
+to their original commits.
+
+| ID | Acceptance for the resumed implementation |
+| --- | --- |
+| AC-T1 | Expose the documented wire kinds and nested Collapsible items, Overflow Menu groups, Menu Action Item styles, Thumbnail sizes and Color Picker values. Preserve exact raw data and forward-compatible decoding. |
+| AC-T2 | Compose the new shapes without hand-writing JSON. Automatic message mode recognizes an Overflow Menu in a row; explicit legacy mode still rejects it. Models remain authoritative for placement, lengths, IDs, counts, text and request validation. |
+| AC-T3 | Admit Menu Action Item clicks by exact ID and kind through the existing response lifecycle. Admit selected and optional empty Color Picker values through the existing modal schema, before codecs and user work. |
+| AC-T4 | Keep existing `ComponentType` and `ModalInput` cases and public signatures. Check an exhaustive-switch consumer as well as the scoped public API diff. Document the version requirement separately from the implementation. |
+| AC-T5 | Re-run affected local suites and documentation checks; bind the outcomes to the candidate and distinguish the missing hosted and live gates. |
+
+Use an extensible `ComponentKind` projection for the new wire codes rather
+than widening the shipped `ComponentType` enum. Keep `ModalInput` intact and
+admit Color Pickers through a separate typed field in the same schema. Route
+menu clicks through the same exact-ID preparation as buttons and selects.
+This retains the typed follow-up without breaking consumers' exhaustive
+switches or adding requirements to their handler and codec conformances.
+
+The new APIs are additive, not a patch under the current release policy.
+Keep `LOCAL-3` and its historical 2.0.1 task identity; do not change the policy,
+release line, REST identification, tag, or publish a version in this work.
+Release selection and comparison to the eventual shipped 2.0.0 are separate.
+
+Finish models, builders and routing with focused regression coverage, then
+reconcile the guides and validation receipts. Use one bounded SwiftPM build
+root and one product writer. Do not start or interfere with TeamCity runs.
+
+## Original raw-only checkpoint plan
 
 ## Problem and intended behavior
 

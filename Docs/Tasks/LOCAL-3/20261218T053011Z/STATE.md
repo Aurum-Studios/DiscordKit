@@ -12,7 +12,7 @@ copyright:end -->
 | Task and run | `LOCAL-3`, `20261218T053011Z`. The original local identity is "DiscordKit 2.0.1". |
 | Repository and base | `Aurum-Studios/DiscordKit`, local `main` at `411afc1fd9f2707b73f073df2b61726bb9cfbc54` |
 | Workspace | `LOCAL3`; `plan/LOCAL3`, then `impl/LOCAL3`, at matching relative paths under the DiscordKit worktree root |
-| Active workflow | Implementation complete; awaiting the user's review |
+| Active workflow | Implementation resumed for typed support after the completed raw checkpoint |
 | Plan | [Canonical plan](../../../Plans/LOCAL-3.md) at `6e59f361b780c6dbea1fba8db674c31b332b3150` |
 | Trigger | TeamCity Upstream Review Evidence build 7861 (number 13) on `411afc1f` |
 
@@ -32,8 +32,18 @@ the repository.
 
 ## Handoff
 
-All four phases are committed on local `impl/LOCAL3`, which started at the plan
-commit. The [evidence ledger](EVIDENCE.md) lists each commit and check.
+All four original phases are committed through `7266a8aa` on local
+`impl/LOCAL3`, which started at the plan commit. The [evidence ledger](EVIDENCE.md)
+lists those checks. The [typed amendment](../../../Plans/LOCAL-3.md#typed-support-amendment--2026-12-18)
+governs the resumed implementation.
+
+On December 18 the user confirmed the previous work had stopped and authorized
+Geronimo to finish this run. The worktree was still at `7266a8aa`, with six
+modified model/DSL files and one staged test rename. No Git operation or
+conflicting local writer was observed. Preserve the inherited changes and
+keep the source base at `411afc1f`; GitHub `main` was at `7d0169cd`, outside this
+run. TeamCity certification 7902 was still waiting on dependencies, including
+an active macOS core build. Leave that chain and local `main` untouched.
 
 | Resource | Owner and reason | Cleanup trigger |
 | --- | --- | --- |
@@ -41,6 +51,8 @@ commit. The [evidence ledger](EVIDENCE.md) lists each commit and check.
 | `plan/LOCAL3` branch | This run; the plan commit, which `impl/LOCAL3` contains | Same as `impl/LOCAL3` |
 | Upstream Git objects in session scratch | This run; source evidence for the snapshot | Session end; the snapshot records their hashes |
 
-The plan worktree and the implementation worktree's `.build` directory were
-removed. Push, merge, tags, TeamCity runs and release preparation each need
-separate approval. Release identity work for 2.0.1 waits for 2.0.0 publication.
+The plan worktree is retired. The implementation worktree had a 461 MiB
+SwiftPM directory at resume; reuse its compatible pinned checkouts and keep
+new compiler output local to the task. Push, merge, tags, TeamCity runs and
+release preparation each need separate approval. Release identity work waits
+for 2.0.0 publication and a version decision.
