@@ -715,8 +715,14 @@ def compile_component(repository, component, native_platform, jobs, output, arch
                 log = execute_commands([command], repository, output, report, capture_stdout=True,
                                        deadline=discovery_deadline)[0]
                 inventories[package] = discovered_tests(log.read_text(errors="replace"), expected)
-            if receipts.digest(compatibility_identity(repository, component, native_platform, deadline=deadline, output=output, report=report)) != receipts.digest(original):
-                raise ValueError("source or compiler identity changed during compilation")
+            current = compatibility_identity(repository, component, native_platform,
+                                             deadline=deadline, output=output, report=report)
+            if receipts.digest(current) != receipts.digest(original):
+                mismatch = compatibility_mismatch(original, current)
+                paths = [row["path"] for row in mismatch["differences"]]
+                report["compileIdentityChangedFields"] = paths
+                summary = json.dumps([path[:256] for path in paths[:8]], ensure_ascii=True)
+                raise ValueError(f"source or compiler identity changed during compilation ({component}): {summary}")
             if receipts.execution_identity(repository) != execution:
                 raise ValueError("producer execution identity changed during compilation")
             metadata = {"formatVersion": receipts.VERSION, "status": "passed", "component": component,

@@ -818,6 +818,28 @@ class NativeArtifactTests(unittest.TestCase):
         self.assertEqual(report["consumer"]["execution"], self.execution)
         self.assertEqual(report["consumer"]["selectedProducer"], metadata["producer"]["execution"])
 
+    def test_compile_identity_change_names_fields_and_withholds_archive(self):
+        """Identify a changed pin without logging values or emitting a compilation archive."""
+        moved = {**self.current, "sourceSHA256": "d" * 64,
+                 "dependencyPinsSHA256": {"Package.resolved": "e" * 64}}
+
+        def compiler(command, repository, log, *, stdout_log=None, deadline=None):
+            """Supply discovery output without running a hosted compiler."""
+            emit_events(command)
+            log.write_text("fixture completed\n")
+            if stdout_log is not None:
+                stdout_log.write_text("CoreTests.Suite/test()\n")
+
+        output = self.output / "compile"
+        with patch.object(jobs, "identity", side_effect=[self.current, moved]), \
+                patch.object(jobs, "dump_targets", return_value=["CoreTests", "DiscordFoundationTransportTests"]), \
+                patch.object(jobs.linux_ci, "execute", side_effect=compiler), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, r"identity changed.*dependencyPinsSHA256/Package\.resolved.*sourceSHA256") as raised:
+                jobs.compile_component(self.repository, "root", "linux-x64", 1, output, self.archive)
+        self.assertNotIn("e" * 64, str(raised.exception))
+        self.assertFalse(self.archive.exists())
+        self.assertFalse((output / "compilation.json").exists())
+
     def test_final_compatibility_change_fails_after_successful_restored_tests(self):
         """Post-test checks still reject changed source, environment, SDK and semantic compiler flags."""
         self.seal()
