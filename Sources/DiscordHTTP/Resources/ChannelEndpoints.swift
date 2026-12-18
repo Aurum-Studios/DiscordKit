@@ -248,7 +248,9 @@ public enum ChannelEndpoints {
             auditReason: auditReason, successStatuses: [201])
     }
 
-    /// Joins the current bot to an unarchived thread. Discord checks access and membership limits.
+    /// Joins the current bot to a thread. Discord checks access, membership limits and archive state.
+    /// Discord's thread guide allows this on an archived thread, which stays archived; its endpoint
+    /// reference still requires an unarchived thread. No archive check runs locally.
     /// - Parameter channelID: Thread and channel-major partition.
     /// - Returns: An unsafe PUT descriptor expecting empty 204.
     /// - Throws: Descriptor errors; execution preserves API errors and uncertain outcomes.
@@ -256,7 +258,9 @@ public enum ChannelEndpoints {
         try channelEmpty("PUT", channelID: channelID, suffix: ["thread-members", "@me"], route: "/channels/{channel.id}/thread-members/@me")
     }
 
-    /// Leaves an unarchived thread as the current bot; this does not delete the thread.
+    /// Leaves a thread as the current bot; this does not delete the thread.
+    /// Discord's thread guide allows this on an archived thread, which stays archived; its endpoint
+    /// reference still requires an unarchived thread. No archive check runs locally.
     /// - Parameter channelID: Thread and channel-major partition.
     /// - Returns: An unsafe DELETE descriptor expecting empty 204.
     /// - Throws: Descriptor errors; API/transport/uncertain outcomes during execution.
@@ -264,7 +268,9 @@ public enum ChannelEndpoints {
         try channelEmpty("DELETE", channelID: channelID, suffix: ["thread-members", "@me"], route: "/channels/{channel.id}/thread-members/@me")
     }
 
-    /// Adds a member to an unarchived thread; requires the ability to send messages there.
+    /// Adds a member to a thread; requires the ability to send messages there.
+    /// Discord's thread guide allows this on an archived thread, which stays archived; its endpoint
+    /// reference still requires an unarchived thread. No archive check runs locally.
     /// Already-present membership also succeeds upstream with 204.
     /// - Parameters:
     ///   - channelID: Thread and channel-major partition.
@@ -275,7 +281,9 @@ public enum ChannelEndpoints {
         try channelEmpty("PUT", channelID: channelID, suffix: ["thread-members", userID.description], route: "/channels/{channel.id}/thread-members/{user.id}")
     }
 
-    /// Removes another member from an unarchived thread; requires MANAGE_THREADS or private-thread creatorship.
+    /// Removes another member from a thread; requires MANAGE_THREADS or private-thread creatorship.
+    /// Discord's thread guide allows this on an archived thread, which stays archived; its endpoint
+    /// reference still requires an unarchived thread. No archive check runs locally.
     /// - Parameters:
     ///   - channelID: Thread and channel-major partition.
     ///   - userID: Member to remove without automatic related-resource requests.

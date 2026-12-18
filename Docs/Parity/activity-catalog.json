@@ -886,17 +886,19 @@
       "method": "requestProxyTicketRefresh",
       "wireName": "REQUEST_PROXY_TICKET_REFRESH",
       "status": "partial",
-      "referenceDocumented": false,
+      "referenceDocumented": true,
       "upstreamSources": [
+        "https://docs.discord.com/developers/developer-tools/embedded-app-sdk#requestproxyticketrefresh",
+        "https://docs.discord.com/developers/activities/development-guides/multiplayer-experience#refreshing-proxy-tokens",
         "https://github.com/discord/embedded-app-sdk/blob/14264eccbf9e68d5d58c1aadbc7579e003e0dce6/src/commands/requestProxyTicketRefresh.ts"
       ],
       "platforms": {
-        "web": "unspecified",
-        "iOS": "unspecified",
-        "android": "unspecified"
+        "web": "documented_supported",
+        "iOS": "documented_supported",
+        "android": "documented_supported"
       },
-      "requiredScopes": null,
-      "access": "unspecified_source_export",
+      "requiredScopes": [],
+      "access": "documented_host_and_granted_scopes",
       "codec": {
         "request": "ActivityRequests.requestProxyTicketRefresh",
         "response": "ActivityProxyTicket",

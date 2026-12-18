@@ -55,8 +55,8 @@ if let update = try ChannelOperations.modifyIfChanged(current: channel, request:
 | `startThreadFromMessage` | POST text/announcement source, CREATE_PUBLIC_THREADS; source message ID becomes thread ID |
 | `startThread` | POST without message; CREATE_PUBLIC_THREADS/CREATE_PRIVATE_THREADS; omitted v10 type defaults to private |
 | `startForumThread` | POST forum/media thread plus first message, SEND_MESSAGES; CREATE_PUBLIC_THREADS ignored; bounded multipart |
-| `joinThread`, `leaveThread` | PUT/DELETE current membership; thread must be unarchived; empty 204 |
-| `addThreadMember`, `removeThreadMember` | PUT requires ability to send; DELETE requires MANAGE_THREADS or private-thread creatorship; unarchived, empty 204 |
+| `joinThread`, `leaveThread` | PUT/DELETE current membership; archived-thread use is described below; empty 204 |
+| `addThreadMember`, `removeThreadMember` | PUT requires ability to send; DELETE requires MANAGE_THREADS or private-thread creatorship; archived-thread use is described below; empty 204 |
 | `threadMember` | GET one membership; 404 is an API error, not an empty member; optional guild-member details |
 | `threadMembers` | GET membership; application GUILD_MEMBERS eligibility; v10 pagination only when `withMember` is true |
 | `publicArchivedThreads` | GET history-visible public archives, descending archive timestamp |
@@ -82,6 +82,17 @@ locked thread requires `MANAGE_THREADS` for changes, as do edits to
 states a conservative `MANAGE_THREADS` rule for other thread edits. Discord
 checks current state and permissions; `ChannelModify` validates request shape
 without claiming the caller is authorized.
+
+Since **2026-12-16**, the active and archived section of the
+[thread guide](https://docs.discord.com/developers/topics/threads) says Join
+Thread, Add Thread Member, Leave Thread and Remove Thread Member also work on an
+archived thread. The thread stays archived, and Discord recommends unarchiving
+it first. At the same revision, the
+[channel reference](https://docs.discord.com/developers/resources/channel#join-thread)
+still lists an unarchived thread as a requirement for all four endpoints. The
+four descriptors never check archive state: Discord decides, and its API error is
+returned unchanged. To follow the guide's recommendation, unarchive the thread
+with `modify` before changing its membership.
 
 As clarified in the **2026-11-05** [voice-status reference](https://docs.discord.com/developers/resources/channel#set-voice-channel-status),
 a user already connected to the voice channel can set its status without retaining

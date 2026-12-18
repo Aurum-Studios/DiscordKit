@@ -116,6 +116,7 @@ public enum ActivityHostAvailability: String, Sendable {
 
 extension ActivityCommand {
     /// Reports support from the official reference verified 2026-10-17, distinguishing source-only exports.
+    /// The 2026-12-16 reference added `requestProxyTicketRefresh` on all three hosts.
     /// - Parameter platform: Discord host category to inspect.
     /// - Returns: Documented support/exclusion, or source-only when absent from the reference. Host smoke testing is separate.
     public func availability(on platform: ActivityHostPlatform) -> ActivityHostAvailability {
@@ -125,7 +126,7 @@ extension ActivityCommand {
         case .setOrientationLockState:
             platform == .web ? .unsupported : .documentedSupported
         case .getQuest, .getQuestEnrollmentStatus, .getUser, .inviteUserEmbedded, .questStartTimer,
-             .requestProxyTicketRefresh, .shareInteraction: .sourceOnly
+             .shareInteraction: .sourceOnly
         default: .documentedSupported
         }
     }
@@ -214,11 +215,12 @@ public struct ActivityRequest<Response: Sendable>: Sendable, CustomStringConvert
 
 extension ActivityCommand {
     /// Whether the public reference specifies this command's scope requirements, including an explicitly empty set.
+    /// `requestProxyTicketRefresh` has documented no required scopes since 2026-12-16.
     /// Source-only exports retain unknown requirements rather than claiming that no scopes are needed.
     public var scopesAreDocumented: Bool {
         switch self {
         case .getQuest, .getQuestEnrollmentStatus, .getUser, .inviteUserEmbedded, .questStartTimer,
-             .requestProxyTicketRefresh, .shareInteraction: false
+             .shareInteraction: false
         default: true
         }
     }

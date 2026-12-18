@@ -94,10 +94,11 @@ exported catalog. Unknown data does not silently become a known event or grant p
 
 ## Catalog and availability
 
-The current reference documents **21 command methods**, four lifecycle methods
+The current reference documents **22 command methods**, four lifecycle methods
 and **13 event names including ERROR**. The pinned official SDK additionally
-exports **seven command methods** and two events, plus the deprecated participant
-method alias. SUBSCRIBE/UNSUBSCRIBE are wire commands owned by the session.
+exports **six command methods** and two events, plus the deprecated participant
+method alias. The **2026-12-16** reference added `requestProxyTicketRefresh`,
+which DiscordKit previously classified as source-only. SUBSCRIBE/UNSUBSCRIBE are wire commands owned by the session.
 The [machine-readable catalog](Parity/activity-catalog.json) names each codec,
 documentation path and access/host status. Catalog presence, codec coverage, nested
 projection completeness and real host
@@ -134,13 +135,35 @@ Preview** in the reference; implementing its published codec does not guarantee
 delivery. Source-only ACTIVITY_JOIN and QUEST_ENROLLMENT_STATUS_UPDATE retain
 unknown host/scope/access status.
 
-The seven source-exported methods absent from the reference are `getUser`,
-`inviteUserEmbedded`, `shareInteraction`, `getQuest`, `getQuestEnrollmentStatus`,
-`questStartTimer` and `requestProxyTicketRefresh`. Their official published source
+The six source-exported methods absent from the reference are `getUser`,
+`inviteUserEmbedded`, `shareInteraction`, `getQuest`, `getQuestEnrollmentStatus`
+and `questStartTimer`. Their official published source
 schemas permit exact codec implementation; their platform, scope, approval and
 production availability remain unspecified. They are not counted as approved
 ordinary application capabilities. No undocumented wire behavior is inferred from
 method names.
+
+## Proxy tickets and proxy authentication
+
+`requestProxyTicketRefresh` is documented on Web, iOS and Android with no
+required scopes. The host returns a ticket only after the Activity has called
+`authenticate`. Send the ticket as the `discord_proxy_ticket` query parameter on
+one request through Discord's proxy. The proxy exchanges it for a new proxy
+authentication cookie and strips the parameter before forwarding the request.
+`ActivityProxyTicket` redacts the ticket from diagnostics; treat it as a credential.
+
+Discord's [multiplayer guide](https://docs.discord.com/developers/activities/development-guides/multiplayer-experience#validating-proxy-request-headers)
+describes proxy authentication as a Developer Portal **beta**. A signed request
+carries `X-Signature-Ed25519` (base64), `X-Signature-Timestamp` and a
+base64-encoded JSON `X-Discord-Proxy-Payload`. The payload contains the
+application, user, optional channel and guild, developer-session flag, and
+issue and expiry times 12 hours apart. The signature covers the decoded payload
+alone. The proxy also forwards requests that carry no proxy authentication.
+DiscordKit does **not** implement backend verification of these headers.
+`SignedRequestVerifier` covers interaction webhooks only and uses hexadecimal
+signatures over timestamp plus body, which is a different contract. An Activity
+backend must verify proxy headers itself before trusting a user ID, or use the
+stable Activity Instance API.
 
 ## Compatibility and unknown data
 

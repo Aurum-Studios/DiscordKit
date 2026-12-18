@@ -1215,7 +1215,7 @@ public struct ActivityImageUpload: ActivityPayload {
     }
 }
 
-/// Source-only proxy-ticket refresh response. Ticket contents are redacted in diagnostics and reflection.
+/// Proxy-ticket refresh response, documented since 2026-12-16. Ticket contents are redacted in diagnostics and reflection.
 /// Construction is synchronous, validates modeled types, retains complete raw fields and starts no I/O.
 public struct ActivityProxyTicket: ActivityPayload {
     public let rawFields: [String: JSONValue]
