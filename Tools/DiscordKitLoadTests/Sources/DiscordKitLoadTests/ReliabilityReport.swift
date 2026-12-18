@@ -398,7 +398,9 @@ struct ReliabilityIdentity: Codable, Equatable, Sendable {
             sourceTree: try git(["rev-parse", "HEAD^{tree}"], root: repository),
             lockSHA256: try sha256(lockfile),
             executableSHA256: try sha256(executable.resolvingSymlinksInPath()),
-            compiler: selected.path + "\n" + (try command(selected.path, ["--version"])),
+            // The driver selects its mode by argv[0]; retain the launcher's
+            // name for invocation and the resolved binary for the receipt.
+            compiler: selected.path + "\n" + (try command(compiler.path, ["--version"])),
             operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString)
     }
 

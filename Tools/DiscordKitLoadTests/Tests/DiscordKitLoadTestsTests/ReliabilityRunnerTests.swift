@@ -448,6 +448,22 @@ struct ReliabilityRunnerTests {
                 executable: executable, lockfile: lock,
                 compilerExecutable: directory.appendingPathComponent("missing-swift"))
         }
+        let driver = directory.appendingPathComponent("swift-driver-fixture")
+        let driverLink = directory.appendingPathComponent("swift-driver-entry-fixture")
+        try Data("""
+        #!/bin/sh
+        case "$0" in
+          */swift-driver-entry-fixture) printf 'Swift symlink entry fixture\n' ;;
+          *) exit 1 ;;
+        esac
+        """.utf8).write(to: driver)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755],
+            ofItemAtPath: driver.path)
+        try FileManager.default.createSymbolicLink(at: driverLink, withDestinationURL: driver)
+        let linkedCompiler = try ReliabilityIdentity.capture(repository: source,
+            executable: executable, lockfile: lock, compilerExecutable: driverLink)
+        #expect(linkedCompiler.compiler == driver.resolvingSymlinksInPath().path
+            + "\nSwift symlink entry fixture")
         let verboseCompiler = directory.appendingPathComponent("verbose-swift")
         try Data(("#!/bin/sh\nprintf '" + String(repeating: "x", count: 5_000) + "'\n").utf8)
             .write(to: verboseCompiler)
