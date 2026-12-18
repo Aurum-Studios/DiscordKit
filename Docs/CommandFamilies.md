@@ -97,6 +97,13 @@ explicitly validated. Built-in codecs cover text, radio values, checkboxes and
 omission and the documented unselected radio state; resolved resources stay on the
 interaction snapshot without hydration.
 
+Typed families do not cover the components Discord documented on 2026-12-17. A
+`ModalSchema` rejects a submission that contains a Color Picker as an unknown
+component kind, and component handlers reject Menu Action Item clicks (component
+type 26). Route those through a `CommandRouter` component or modal route, which
+matches custom IDs without checking the component kind, and read the values from
+the interaction's raw fields. See [Upstream components in 2.0.x](Migration.md#upstream-components-in-20x).
+
 `ComponentInitialResponse` permits a message, modal or `UpdateMessageResponse`.
 `ModalInitialResponse` permits a message or source-message update and cannot open
 another modal. Updating a modal's source requires the triggering interaction to

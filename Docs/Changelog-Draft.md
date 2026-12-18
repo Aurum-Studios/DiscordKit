@@ -9,6 +9,14 @@ copyright:end -->
 
 ## Unreleased
 
+- Accept the components Discord documented on 2026-12-17 without new public
+  API. Collapsibles, Overflow Menus, Menu Action Items and modal Color Pickers
+  are validated from raw `MessageComponent` JSON, and Thumbnails accept sizes 0
+  through 4. Typed component cases wait for the next major version. Archived
+  thread membership and Activity proxy-ticket guidance now match the
+  documentation. These changes have local test coverage only.
+  [Upstream components](Migration.md#upstream-components-in-20x)
+
 - Expose bounded bot, client, shard and HTTP progress snapshots with the first
   missing interaction stage, independent initial/continuation rate authority
   samples, effect certainty and joined shutdown ownership. The host still owns

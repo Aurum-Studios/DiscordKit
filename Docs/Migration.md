@@ -7,6 +7,43 @@ https://aurum-studios.com
 
 # Compatibility and migration
 
+## 2.0.1 work in progress
+
+2.0.1 needs no source migration. It adds no public declarations, so it stays a
+patch release under the [release policy](Release/README.md#required-checks). It follows the
+[December 17 upstream review](Parity/changes/2026-12-17-upstream-review.md).
+
+### Upstream components in 2.0.x
+
+Discord documented Collapsible (24), Overflow Menu (25), Menu Action Item (26),
+Color Picker (28) and Thumbnail sizes on 2026-12-17. A new `ComponentType` case
+would break exhaustive switches, so 2.0.x keeps these kinds unknown:
+
+- `type.knownValue` is nil and the typed fields are absent. `rawFields` keeps the
+  complete object, as it does for any unknown component.
+- Compose them as exact JSON with `MessageComponent(jsonValue:)`. Message and
+  modal validation now accepts their documented shapes and rejects explicit null
+  for their optional fields.
+- Collapsibles and Overflow Menus require IS_COMPONENTS_V2. In a message
+  builder, an Action Row that holds an Overflow Menu needs `.v2` mode.
+- A Thumbnail's `size` reuses `MessageComponent.size`, which also carries a
+  File's response-only byte size. Messages accept Thumbnail sizes 0 through 4.
+- `ModalSchema` rejects a submission that contains a Color Picker, and typed
+  component handlers reject Menu Action Item clicks. Use `CommandRouter` routes
+  and read the raw fields. Link-style Menu Action Items send no interaction.
+
+Typed cases, a Color Picker codec and typed Menu Action Item handlers are
+deferred to the next major version.
+
+### Thread membership and Activities guidance
+
+Membership endpoints document that Discord's thread guide now allows joining,
+leaving, adding and removing members on archived threads, while its endpoint
+reference still asks for an unarchived thread. DiscordKit performs no archive
+check either way. `requestProxyTicketRefresh` is now documented for every
+Activity platform with no extra scopes; the call and its response are
+unchanged.
+
 ## 2.0.0 work in progress
 
 The local source comparison uses the checked-out `v1.1.69` tag at

@@ -67,7 +67,8 @@ and colors. Collapsible children share the message's Text Display budget,
 40-node count and ID uniqueness. Incoming messages and interactions keep the
 new types as unknown `ComponentType` values with exact raw fields. A Color
 Picker value and `component_type` 26 interactions are therefore available
-through raw fields. [Component embeds](https://docs.discord.com/developers/link-previews/component-embeds)
+through raw fields. `ModalSchema` and typed component handlers reject both, while
+`CommandRouter` routes them by custom ID. [Component embeds](https://docs.discord.com/developers/link-previews/component-embeds)
 reference the general Thumbnail structure and inherit `size`. They still reject
 the new component types.
 

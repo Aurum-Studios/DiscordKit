@@ -114,6 +114,15 @@ Nested containers and invalid children fail the existing Models validator. Other
 supported layouts and advanced fields remain available through exact raw
 `MessageComponent` adoption, including its omission/null/value semantics.
 
+Collapsibles, Overflow Menus and Menu Action Items, documented on 2026-12-17, use
+that raw path in 2.0.x. `ComponentType` has no case for them, because a new case
+is a breaking change, so compose their exact JSON with
+`MessageComponent(jsonValue:)` and adopt it. Message validation checks their
+documented placement, counts, lengths and style rules from the raw fields. An
+Action Row that holds an Overflow Menu needs `.v2`, because `.automatic` treats a
+top-level row as legacy. Thumbnail `size` (0 through 4) is accepted on raw
+Thumbnails. See [Upstream components in 2.0.x](Migration.md#upstream-components-in-20x).
+
 The default component mode is `.automatic`: a top-level declaration other than
 an action row selects V2, and deferred edits honor observed V2 `previousFlags`.
 Explicit `.legacy` and `.v2` modes let the caller choose the grammar; an explicit

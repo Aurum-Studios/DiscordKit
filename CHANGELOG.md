@@ -9,6 +9,22 @@ https://aurum-studios.com
 
 ## Unreleased
 
+### Discord API documentation update — 2026-12-17
+
+- Accept Collapsibles, Overflow Menus and Menu Action Items in Components V2
+  messages, and Color Pickers inside modal Labels. They are composed as raw
+  `MessageComponent` JSON because `ComponentType` does not add cases in a patch
+  release. Validation checks documented placement, counts, lengths, styles and
+  ID uniqueness, and shares the 40-component and Text Display limits.
+- Accept Thumbnail `size` values 0 through 4.
+- Document that Discord's thread guide allows membership changes on archived
+  threads while its endpoint reference still requires unarchived ones; no local
+  archive check is added.
+- Mark `requestProxyTicketRefresh` as documented on every Activity platform with
+  no extra scopes, and describe Activity proxy authentication.
+- Record the 32-source review snapshot, change record, migration notes and
+  regression coverage. See [Migration](Docs/Migration.md#201-work-in-progress).
+
 ### Gateway interactions
 
 - Add an opt-in private busy reply for trusted slash and context-menu commands
