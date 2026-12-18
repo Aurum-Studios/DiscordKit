@@ -66,6 +66,14 @@ def named_values(root, path, key, value):
     return values
 
 
+BUILD_OPTIONS = "./settings/options/option"
+
+
+def build_options(build):
+    """Read build-level options without flattening options from snapshot edges."""
+    return named_values(build, BUILD_OPTIONS, "name", "value")
+
+
 def configuration(root, path):
     """Find one exact generated build type without guessing project IDs."""
     matches = list(root.rglob("*_" + path + ".xml"))
@@ -122,7 +130,7 @@ def validate_generated(builds, prefix):
         """Qualify one reviewed TeamCity build ID in the generated project."""
         return prefix + "_" + name
     expected_configs = {id_of(name) for name in set(JOBS.values())}
-    cert_options = named_values(cert, ".//options/option", "name", "value")
+    cert_options = build_options(cert)
     cert_triggers = cert.findall(".//build-triggers/build-trigger")
     require(cert_options.get("allowPersonalBuildTriggering") == "false" and
             len(cert_triggers) == 1 and cert_triggers[0].get("type") == "vcsTrigger",
@@ -168,8 +176,8 @@ def validate_generated(builds, prefix):
             "teamcity_native.py check macos-arm64 public-api" in
                 script(test_core, "teamcity_native.py check"),
             "missing TestCore API decision")
-    previous_rules = named_values(previous, ".//options/option", "name", "value")
-    core_rules = named_values(test_core, ".//options/option", "name", "value")
+    previous_rules = build_options(previous)
+    core_rules = build_options(test_core)
     require("previous-release/** => previous-release" in
                 previous_rules.get("artifactRules", "") and
             "api-compatibility/** => api-compatibility" in
@@ -180,7 +188,7 @@ def validate_generated(builds, prefix):
                                       ("PublishGitHubRelease", publish, "github_release.py publish")):
         require(not build.findall(".//build-triggers/build-trigger"),
                 "release build has automatic trigger: " + name)
-        options = named_values(build, ".//options/option", "name", "value")
+        options = build_options(build)
         params = named_values(build, ".//parameters/param", "name", "value")
         same_chain_artifact(build, cert_id, "certification.json")
         require(options.get("branchFilter") == "+:<default>" and
@@ -214,7 +222,7 @@ def validate_generated(builds, prefix):
                 publish.findall(".//parameters/param") if item.get("name") == "release.version"), ""),
             "release version or Prepare selection did not propagate")
 
-    options = named_values(publish, ".//options/option", "name", "value")
+    options = build_options(publish)
     require(options.get("buildConfigurationType") == "DEPLOYMENT" and
             options.get("maximumNumberOfBuilds") == "1", "publication is not serialized")
     approvals = [item for item in publish.findall(".//build-extensions/extension")
@@ -239,6 +247,42 @@ def validate_generated(builds, prefix):
             "wrong publication agent")
     return {"prerequisites": len(expected), "artifactSources": len(expected_configs),
             "approver": APPROVER, "prepareID": prepare_id}
+
+
+class GeneratedBuildOptionTests(unittest.TestCase):
+    """Distinguish build options from options owned by separate snapshot edges."""
+
+    def test_same_option_on_separate_dependencies_is_not_a_duplicate(self):
+        """Repeated reuse options on different edges do not change build options."""
+        build = ET.fromstring("""
+            <build-type>
+              <settings>
+                <options><option name="allowPersonalBuildTriggering" value="false"/></options>
+                <dependencies>
+                  <depend-on sourceBuildTypeId="Linux">
+                    <options><option name="take-started-build-with-same-revisions" value="true"/></options>
+                  </depend-on>
+                  <depend-on sourceBuildTypeId="Mac">
+                    <options><option name="take-started-build-with-same-revisions" value="true"/></options>
+                  </depend-on>
+                </dependencies>
+              </settings>
+            </build-type>
+        """)
+        self.assertEqual(build_options(build), {"allowPersonalBuildTriggering": "false"})
+
+    def test_duplicate_option_in_build_scope_is_rejected(self):
+        """Conflicting names in the build's own settings must still fail closed."""
+        build = ET.fromstring("""
+            <build-type>
+              <settings><options>
+                <option name="allowPersonalBuildTriggering" value="false"/>
+                <option name="allowPersonalBuildTriggering" value="true"/>
+              </options></settings>
+            </build-type>
+        """)
+        with self.assertRaisesRegex(ValueError, "duplicate generated setting"):
+            build_options(build)
 
 
 class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
@@ -370,7 +414,7 @@ class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
             ("missing certification trigger", lambda b: remove(b["Certification"],
                 ".//build-triggers/build-trigger[@type='vcsTrigger']")),
             ("personal certification", lambda b: set_named(b["Certification"],
-                ".//options/option", "allowPersonalBuildTriggering", "value", "true")),
+                BUILD_OPTIONS, "allowPersonalBuildTriggering", "value", "true")),
             ("missing API artifact", lambda b: remove_artifact(
                 b["Certification"], "MacTestRoot01", "api-compatibility/**")),
             ("API artifact loses same chain", lambda b: artifact_dependency(
@@ -400,7 +444,7 @@ class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
             ("wrong producer handoff", lambda b: set_named(b["MacTestRoot01"],
                 ".//parameters/param", "env.DISCORDKIT_PREVIOUS_BUILD_ID", "value", "%dep.foreign%")),
             ("missing TestCore API publication", lambda b: set_named(b["MacTestRoot01"],
-                ".//options/option", "artifactRules", "value", "receipts/MacTestRoot01.json => receipts")),
+                BUILD_OPTIONS, "artifactRules", "value", "receipts/MacTestRoot01.json => receipts")),
             ("wrong version override", lambda b: set_named(b["PublishGitHubRelease"],
                 ".//parameters/param", "override.dep." + self.prefix + "_PrepareRelease.release.version",
                 "value", "1.0.0")),
@@ -422,13 +466,13 @@ class GeneratedTeamCityReleaseWiringTests(unittest.TestCase):
                 b["PublishGitHubRelease"].find(".//build-extensions/extension[@id='PublicationApproval']"),
                 ".//param", "manualStartIsApproval", "value", "true")),
             ("wrong branch", lambda b: set_named(b["PublishGitHubRelease"],
-                ".//options/option", "branchFilter", "value", "+:*")),
+                BUILD_OPTIONS, "branchFilter", "value", "+:*")),
             ("parallel publisher", lambda b: set_named(b["PublishGitHubRelease"],
-                ".//options/option", "maximumNumberOfBuilds", "value", "2")),
+                BUILD_OPTIONS, "maximumNumberOfBuilds", "value", "2")),
             ("personal publisher", lambda b: set_named(b["PublishGitHubRelease"],
-                ".//options/option", "allowPersonalBuildTriggering", "value", "true")),
+                BUILD_OPTIONS, "allowPersonalBuildTriggering", "value", "true")),
             ("personal Prepare", lambda b: set_named(b["PrepareRelease"],
-                ".//options/option", "allowPersonalBuildTriggering", "value", "true")),
+                BUILD_OPTIONS, "allowPersonalBuildTriggering", "value", "true")),
             ("automatic publisher", lambda b: add_trigger(b["PublishGitHubRelease"])),
             ("wrong GitHub App", lambda b: set_named(
                 b["PublishGitHubRelease"].find(".//build-extensions/extension[@id='DiscordKitGitHubAppToken']"),
