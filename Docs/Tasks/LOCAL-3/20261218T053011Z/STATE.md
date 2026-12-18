@@ -12,8 +12,9 @@ copyright:end -->
 | Task and run | `LOCAL-3`, `20261218T053011Z`. The original local identity is "DiscordKit 2.0.1". |
 | Repository and base | `Aurum-Studios/DiscordKit`, local `main` at `411afc1fd9f2707b73f073df2b61726bb9cfbc54` |
 | Workspace | `LOCAL3`; `plan/LOCAL3`, then `impl/LOCAL3`, at matching relative paths under the DiscordKit worktree root |
-| Active workflow | Implementation resumed for typed support after the completed raw checkpoint |
-| Plan | [Canonical plan](../../../Plans/LOCAL-3.md) at `6e59f361b780c6dbea1fba8db674c31b332b3150` |
+| Active workflow | Local implementation sealed; independent review and current-base validation pending |
+| Plan | [Canonical plan](../../../Plans/LOCAL-3.md) at `6e59f361b780c6dbea1fba8db674c31b332b3150`; typed amendment at `2377dd20bcf2cb3383e692feee19cfd201fd843e` |
+| Tested product | `0bf5b6851615c980b293cd39c805838f17d3b70f`, tree `e90a9266b7b0ca795e494891fc4796c486678bad` |
 | Trigger | TeamCity Upstream Review Evidence build 7861 (number 13) on `411afc1f` |
 
 ## Tracker synchronization
@@ -45,14 +46,34 @@ keep the source base at `411afc1f`; GitHub `main` was at `7d0169cd`, outside thi
 run. TeamCity certification 7902 was still waiting on dependencies, including
 an active macOS core build. Leave that chain and local `main` untouched.
 
+## Review handoff
+
+The typed product is sealed at `0bf5b685`. This evidence-only descendant
+does not change the tested product. The root Swift suite, affected Swift
+Testing reruns, Python tooling suite, and affected DocC catalogs passed
+locally. The full Python CI suite is not green; the detailed
+[evidence](EVIDENCE.md#typed-support-checkpoint--2026-12-18) separates failures
+reproduced at the base from one timing failure that passed on retry.
+
+The standard checkout is still clean at `411afc1f`. GitHub `main` moved to
+`a802feedd4f9f54e459213c6f703bc871136dfa8` during this run without a write from
+the coordinator. This implementation was not rebased or combined with it.
+Review the exact `impl/LOCAL3` handoff tip against `411afc1f`. Before any
+integration, reconcile the newer base and revalidate the combined candidate.
+The two-module API comparison requires a minor version under the current
+policy. No release identity, tag, issue or TeamCity run was created.
+
 | Resource | Owner and reason | Cleanup trigger |
 | --- | --- | --- |
 | `impl/LOCAL3` branch and worktree | This run; it holds the unpushed implementation for review | Merge, or the user's decision to drop it |
 | `plan/LOCAL3` branch | This run; the plan commit, which `impl/LOCAL3` contains | Same as `impl/LOCAL3` |
-| Upstream Git objects in session scratch | This run; source evidence for the snapshot | Session end; the snapshot records their hashes |
+| Prior session's upstream source objects, if retained | Prior session; the committed snapshot records their hashes | Prior owner verifies evidence survived before removal |
+| Worktree-local `.build` | LOCAL-3 coordinator; bounded compatible compiled products for review reruns | Remove after review or confirmed no reuse |
+| Hermes scratch `discordkit-local3-*` | LOCAL-3 coordinator; temporary comparison source, graphs, DocC archives and Maven | Scratch expiration, or explicit cleanup after receipt preservation |
+| Git-common handoff | LOCAL-3 coordinator; verified source-input and validation receipts | Preserve through integration and final cleanup |
 
-The plan worktree is retired. The implementation worktree had a 461 MiB
-SwiftPM directory at resume; reuse its compatible pinned checkouts and keep
-new compiler output local to the task. Push, merge, tags, TeamCity runs and
-release preparation each need separate approval. Release identity work waits
-for 2.0.0 publication and a version decision.
+The plan worktree is retired. Build and validation commands have joined.
+The implementation checkout and its 2.6 GiB SwiftPM directory are retained for
+review. The scratch roots are not part of either Git checkout. Push, merge,
+tags, TeamCity runs and release preparation each need separate approval.
+Release identity work waits for 2.0.0 publication and a version decision.

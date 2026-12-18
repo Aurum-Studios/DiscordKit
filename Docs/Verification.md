@@ -7,6 +7,16 @@ copyright:end -->
 
 # Verification record
 
+## December 17 component follow-up
+
+The [LOCAL-3 evidence](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#typed-support-checkpoint--2026-12-18)
+binds typed component support to product `0bf5b685`. Local Apple Swift 6.4.2
+root testing passed, with 3,150 tests reported by Swift Testing. The affected
+DocC catalogs converted, and the two-module comparison to `411afc1f` found
+only additive public API changes. Local Python CI is not green; two issues
+reproduce at that base. Independent review, current-base validation and hosted
+qualification remain separate from those local results.
+
 ## Local 2.0.0 work
 
 The current clean Phase 8 product is
