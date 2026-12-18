@@ -10,6 +10,12 @@ DiscordModels contains resource snapshots, unknown-preserving discriminators, Ga
 
 Follow <doc:ReadingResources> for decoding and <doc:ConstructingPayloads> for messages, components and other writes. Browse <doc:APIReference> for each type's declaration and members.
 
+Use ``ComponentKind`` to recognize Collapsibles, Overflow Menus, Menu Action
+Items and Color Pickers without changing exhaustive ``ComponentType`` switches.
+``MessageComponent`` retains the complete raw data alongside typed projections,
+and validates outgoing messages separately. An ``InteractionModal`` can build
+a labeled Color Picker; submitted RGB values preserve absent and null states.
+
 ## Topics
 
 ### Working with resources

@@ -756,6 +756,103 @@ public struct ComponentCommand<Handler: Sendable>: CommandFamilyContribution {
     }
 }
 
+/// An admitted interaction from a default or danger Menu Action Item, which has no selected values.
+/// A link item does not invoke a command.
+public struct MenuActionInput: Sendable {
+    /// Exact interaction route ID supplied by the item.
+    public let customID: String
+    /// Optional Discord-assigned component identifier from the interaction.
+    public let id: Field<UInt32>
+
+    /// Projects a click after exact ID/type/source-message validation.
+    /// - Parameter data: Admitted Menu Action Item interaction data.
+    /// - Throws: Invalid-value if a selection array is present.
+    fileprivate init(_ data: InteractionComponentData) throws {
+        guard case .absent = data.values else { throw DiscordError.validation(.invalidValue) }
+        customID = data.customID; id = data.id
+    }
+}
+
+/// Exact-ID Menu Action Item contribution. It owns no registration, task or responder at construction.
+/// It shares the component command's admission and the invocation's acknowledgement owner.
+public struct MenuActionCommand: CommandFamilyContribution {
+    /// Inert exact-ID route and deterministic response metadata.
+    public let family: CommandFamily
+    /// Declaration consumed by structural command compilation.
+    public let declaration: RawDefinitionContribution
+
+    /// Captures a handler that returns one immediate message, update or modal after admission.
+    /// - Parameters:
+    ///   - id: Stable declaration identity, validated during command compilation.
+    ///   - customID: Exact 1...100-scalar ID of the Menu Action Item.
+    ///   - fileID: Caller identifier retained for diagnostics without accessing files.
+    ///   - line: Caller source line; zero means unavailable.
+    ///   - column: Caller source column; zero means unavailable.
+    ///   - execute: Caller-task behavior with no acknowledgement authority.
+    /// - Throws: Invalid-value for an invalid route ID. The handler is not run here.
+    public init<Response: ComponentInitialResponse>(id: String, customID: String, fileID: String = #fileID,
+        line: UInt = #line, column: UInt = #column,
+        execute: @escaping @Sendable (CommandContext, MenuActionInput) async throws -> Response) throws {
+        let source = DefinitionSourceLocation(fileID: fileID, line: line, column: column)
+        family = try componentFamily(customID: customID, kind: .menuActionItem, source: source,
+            policy: .string("immediate"), decode: { try MenuActionInput($0) }) { context, input in
+                try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
+                let response = try await execute(CommandContext(context), input)
+                try await sendFamilyResponse(response.interactionResponse, context: context,
+                    allowed: [.channelMessageWithSource, .updateMessage, .modal])
+            }
+        declaration = family.declaration(id: id, source: source)
+    }
+
+    /// Captures a handler that runs only after a confirmed explicit defer, then edits the original response.
+    /// - Parameters:
+    ///   - id: Stable declaration identity, validated during command compilation.
+    ///   - customID: Exact 1...100-scalar ID of the Menu Action Item.
+    ///   - responseMode: Fixed deferred message visibility or source update policy.
+    ///   - fileID: Caller identifier retained without file lookup.
+    ///   - line: Caller source line; zero means unavailable.
+    ///   - column: Caller source column; zero means unavailable.
+    ///   - execute: Caller-task behavior returning one validated original edit after acknowledgement.
+    /// - Throws: Invalid-value for an invalid route ID. Deferral and execution occur only during invocation.
+    public init(id: String, customID: String, deferred responseMode: DeferredInteractionResponseMode,
+        fileID: String = #fileID, line: UInt = #line, column: UInt = #column,
+        execute: @escaping @Sendable (DeferredCommandContext, MenuActionInput) async throws -> DeferredMessageResponse) throws {
+        let source = DefinitionSourceLocation(fileID: fileID, line: line, column: column)
+        family = try componentFamily(customID: customID, kind: .menuActionItem, source: source,
+            policy: deferredFamilyMetadata(responseMode), decode: { try MenuActionInput($0) }) { context, input in
+                try await acknowledgeFamilyDefer(responseMode, context: context)
+                try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
+                let response = try await execute(DeferredCommandContext(context), input)
+                try Task.checkCancellation()
+                _ = try await context.responder.editOriginal(response.edit)
+            }
+        declaration = family.declaration(id: id, source: source)
+    }
+
+    /// Captures a handler that explicitly owns the interaction response after admission.
+    /// - Parameters:
+    ///   - id: Stable declaration identity, validated during command compilation.
+    ///   - customID: Exact 1...100-scalar ID of the Menu Action Item.
+    ///   - fileID: Caller identifier retained without file lookup.
+    ///   - line: Caller source line; zero means unavailable.
+    ///   - column: Caller source column; zero means unavailable.
+    ///   - execute: Caller-task behavior receiving the existing unique responder.
+    /// - Throws: Invalid-value for an invalid route ID. Construction never responds.
+    public init(id: String, customID: String, fileID: String = #fileID, line: UInt = #line, column: UInt = #column,
+        manual execute: @escaping @Sendable (InteractionContext, MenuActionInput) async throws -> Void) throws {
+        let source = DefinitionSourceLocation(fileID: fileID, line: line, column: column)
+        family = try componentFamily(customID: customID, kind: .menuActionItem, source: source,
+            policy: .string("manual"), decode: { try MenuActionInput($0) }) { context, input in
+                try Task.checkCancellation()
+                try await context.checkExecutionAdmission()
+                try await execute(context, input)
+            }
+        declaration = family.declaration(id: id, source: source)
+    }
+}
+
 /// A finite exact-ID modal contribution. Construction captures schema/policy but performs no handler work.
 public struct ModalCommand<Handler: Sendable>: CommandFamilyContribution {
     public let family: CommandFamily
@@ -874,6 +971,23 @@ public struct ModalCommand<Handler: Sendable>: CommandFamilyContribution {
 private func componentFamily(customID: String, componentType: ComponentType, source: DefinitionSourceLocation,
     policy: JSONValue, execute: @escaping @Sendable (InteractionContext, ComponentInput) async throws -> Void) throws -> CommandFamily {
     guard [2, 3, 5, 6, 7, 8].contains(componentType.rawValue) else { throw DiscordError.validation(.invalidValue) }
+    return try componentFamily(customID: customID, kind: ComponentKind(componentType), source: source, policy: policy,
+        decode: { try ComponentInput($0, componentType: componentType) }, execute: execute)
+}
+
+/// Lowers an exact-ID component command through the common route and admission contract.
+/// - Parameters:
+///   - customID: Exact 1...100-scalar route ID in the shared component namespace.
+///   - kind: Required wire discriminator; unrelated kinds never reach the decoder.
+///   - source: Bounded caller coordinate used in diagnostics.
+///   - policy: Deterministic response metadata.
+///   - decode: Synchronous input admission after validation of identity, kind and source message.
+///   - execute: Caller-task behavior after preparation and execution admission.
+/// - Returns: An inert, route-only command family.
+/// - Throws: Invalid-value for invalid route identity; invocation errors remain on the route.
+private func componentFamily<Input: Sendable>(customID: String, kind: ComponentKind, source: DefinitionSourceLocation,
+    policy: JSONValue, decode: @escaping @Sendable (InteractionComponentData) throws -> Input,
+    execute: @escaping @Sendable (InteractionContext, Input) async throws -> Void) throws -> CommandFamily {
     let route = CommandRoute(key: try .component(customID: customID), prepare: { context in
         try Task.checkCancellation()
         guard context.interaction.type.knownValue == .messageComponent,
@@ -881,7 +995,8 @@ private func componentFamily(customID: String, componentType: ComponentType, sou
               case .value = context.interaction.message else {
             throw CommandCompilationDiagnostic(code: .invalidInvocation, commandName: "component", source: source)
         }
-        let input = try ComponentInput(data, componentType: componentType)
+        guard data.kind == kind else { throw DiscordError.validation(.invalidValue) }
+        let input = try decode(data)
         try Task.checkCancellation()
         return {
             try await context.checkExecutionAdmission()
@@ -889,7 +1004,7 @@ private func componentFamily(customID: String, componentType: ComponentType, sou
         }
     })
     return CommandFamily(routes: [route], metadata: .object(["custom_id": .string(customID),
-        "component_type": .number(try JSONNumber(rawValue: String(componentType.rawValue))), "response": policy]))
+        "component_type": .number(try JSONNumber(rawValue: String(kind.rawValue))), "response": policy]))
 }
 
 /// Lowers one exact modal ID/schema into a route-only family without opening a modal or registering commands.

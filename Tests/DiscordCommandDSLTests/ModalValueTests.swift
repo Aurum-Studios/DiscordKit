@@ -95,6 +95,71 @@ import Testing
         #expect(selected.radio == "picked")
     }
 
+    /// Required and optional Color Pickers share one schema with existing fields and preserve RGB and empty values.
+    /// - Throws: Unexpected valid authoring or submission errors fail the test.
+    @Test func typedColorPickerAuthoringAndAdmission() throws {
+        let required = try ModalColorField<UInt32>(customID: "primary")
+        let optional = try ModalColorField<UInt32?>(customID: "accent")
+        let wrongType = try ModalColorField<UInt32?>(customID: "primary")
+        let title = try ModalField<String>(customID: "title")
+        let schema = try ModalSchema<(UInt32, UInt32?, String)>(fields: [required.erased, optional.erased, title.erased]) {
+            values in
+            #expect(throws: ArgumentValueError.wrongKind) { try values.value(for: wrongType) }
+            return try (values.value(for: required), values.value(for: optional), values.value(for: title))
+        }
+        let requiredRoot = try required.label("Primary", defaultColor: 0)
+        let optionalRoot = try optional.label("Accent", description: "Optional")
+        guard case .value(let requiredPicker) = requiredRoot.component, case .value(let optionalPicker) = optionalRoot.component
+        else { Issue.record("Expected typed modal labels"); return }
+        #expect(requiredPicker.required == .value(true) && requiredPicker.defaultColor == .value(0))
+        #expect(optionalPicker.required == .value(false) && optionalPicker.defaultColor == .absent)
+        let roots = #"{"type":18,"component":{"type":28,"custom_id":"primary","value":16777215}},{"type":18,"component":{"type":4,"custom_id":"title","value":"Theme"}}"#
+        for value in ["0", "null", nil] as [String?] {
+            let accent = value.map { #",{"type":18,"component":{"type":28,"custom_id":"accent","value":\#($0)}}"# } ?? ""
+            let decoded = try schema.decode(Self.data("[\(roots)\(accent)]"))
+            #expect(decoded.0 == 0xFFFFFF && decoded.1 == (value == "0" ? 0 : nil) && decoded.2 == "Theme")
+        }
+        #expect(throws: DiscordError.validation(.invalidValue)) { try ModalColorField<UInt32?>(customID: "") }
+    }
+
+    /// Invalid Color Picker shape or value fails before any application aggregate or codec can run.
+    /// - Parameter child: Invalid picker value, identity, nested component or plural selection fields.
+    /// - Throws: Unexpected JSON fixture or descriptor-construction failures fail the test.
+    @Test(arguments: [
+        #"{"type":28,"custom_id":"color","value":16777216}"#,
+        #"{"type":28,"custom_id":"color","value":-1}"#,
+        #"{"type":28,"custom_id":"color","value":1.0}"#,
+        #"{"type":28,"custom_id":"color","value":1e0}"#,
+        #"{"type":28,"custom_id":"color","value":"1"}"#,
+        #"{"type":28,"custom_id":"color"}"#,
+        #"{"type":28,"custom_id":"color","value":1,"values":[]}"#,
+        #"{"type":28,"custom_id":"color","value":1,"components":[]}"#,
+        #"{"type":28,"custom_id":"color","value":1,"id":null}"#,
+        #"{"type":28,"custom_id":"color","value":1,"id":1}"#,
+        #"{"type":28,"custom_id":"other","value":1}"#,
+        #"{"type":4,"custom_id":"color","value":"x"}"#,
+    ]) func malformedColorPickerBeforeConstruction(child: String) throws {
+        let field = try ModalColorField<UInt32>(customID: "color")
+        let schema = try ModalSchema<UInt32>(fields: [field.erased]) { _ in
+            Issue.record("Malformed picker reached aggregate construction")
+            return 0
+        }
+        let data = try Self.data(#"[{"type":18,"id":1,"component":\#(child)}]"#)
+        #expect(throws: DiscordError.validation(.invalidValue)) { try schema.decode(data) }
+    }
+
+    /// Required Color Picker null and omission fail before an earlier user-supplied codec.
+    /// - Throws: Unexpected fixture or descriptor-construction failures fail the test.
+    @Test func requiredColorPickerPresencePrecedesCodecs() throws {
+        let required = try ModalColorField<UInt32>(customID: "color")
+        let failing = try ModalField<FailingModalCodec>(customID: "text")
+        let schema = try ModalSchema<UInt32>(fields: [failing.erased, required.erased]) { try $0.value(for: required) }
+        let text = #"{"type":18,"component":{"type":4,"custom_id":"text","value":"x"}}"#
+        let empty = try Self.data(#"[\#(text),{"type":18,"component":{"type":28,"custom_id":"color","value":null}}]"#)
+        #expect(throws: ArgumentValueError.nullValue) { try schema.decode(empty) }
+        #expect(throws: ArgumentValueError.missing) { try schema.decode(Self.data("[\(text)]")) }
+    }
+
     /// Invalid tree shapes, repeated IDs, undeclared fields and incomplete values fail before aggregate construction.
     /// - Parameter roots: Controlled parser-valid but schema-invalid modal component roots.
     /// - Throws: Unexpected fixture errors fail; exact no-construction behavior is asserted.

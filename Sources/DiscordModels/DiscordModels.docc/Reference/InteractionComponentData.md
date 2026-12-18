@@ -13,6 +13,7 @@
 - ``DiscordModels/InteractionComponentData/componentType``
 - ``DiscordModels/InteractionComponentData/customID``
 - ``DiscordModels/InteractionComponentData/id``
+- ``DiscordModels/InteractionComponentData/kind``
 - ``DiscordModels/InteractionComponentData/rawFields``
 - ``DiscordModels/InteractionComponentData/resolved``
 - ``DiscordModels/InteractionComponentData/values``

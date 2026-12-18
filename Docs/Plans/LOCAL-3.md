@@ -41,7 +41,9 @@ to their original commits.
 | AC-T5 | Re-run affected local suites and documentation checks; bind the outcomes to the candidate and distinguish the missing hosted and live gates. |
 
 Use an extensible `ComponentKind` projection for the new wire codes rather
-than widening the shipped `ComponentType` enum. Keep `ModalInput` intact and
+than widening the original `ComponentType` enum. Use the same value-type
+approach for Thumbnail sizes and Menu Action Item styles: even new enum cases
+are classified as breaking by the checked API policy. Keep `ModalInput` intact and
 admit Color Pickers through a separate typed field in the same schema. Route
 menu clicks through the same exact-ID preparation as buttons and selects.
 This retains the typed follow-up without breaking consumers' exhaustive
@@ -56,9 +58,9 @@ Finish models, builders and routing with focused regression coverage, then
 reconcile the guides and validation receipts. Use one bounded SwiftPM build
 root and one product writer. Do not start or interfere with TeamCity runs.
 
-## Original raw-only checkpoint plan
-
 ## Problem and intended behavior
+
+This and the sections below record the original raw-only checkpoint plan.
 
 Build 7861 compared the original October pins with Discord's written
 documentation at

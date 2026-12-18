@@ -160,6 +160,77 @@ import Testing
         #expect(try Self.fields(overridden)["allowed_mentions"] == policy.jsonValue())
     }
 
+    /// A row containing a typed or raw Overflow Menu infers V2 and preserves menu groups and exact action styles.
+    /// - Throws: Unexpected valid builder or projection errors fail the test.
+    @Test func overflowMenuInfersV2() throws {
+        let menu = Component.overflowMenu([
+            ComponentMenuGroup("Actions", actions: [.action("Remove", customID: "remove", danger: true)]),
+            ComponentMenuGroup(actions: [.link("Help", url: "https://example.test/help", disabled: true)]),
+        ])
+        let result = try MessageResponse {
+            Components { Component.actionRow { Component.button("Continue", customID: "next"); menu } }
+        }
+        #expect(try Self.fields(result)["flags"] == .number(try JSONNumber(rawValue: "32768")))
+        let row = try #require(Self.components(result).first)
+        guard case .value(let children) = row.components, children.count == 2,
+              case .value(let groups) = children[1].groups, groups.count == 2,
+              let action = groups[0].components.first, let link = groups[1].components.first
+        else { Issue.record("Expected row, two groups and both actions"); return }
+        #expect(groups.map(\.label) == [.value("Actions"), .absent])
+        #expect(action.menuActionStyle == .value(.danger) && action.customID == .value("remove"))
+        #expect(link.menuActionStyle == .value(.link) && link.customID == .absent && link.disabled == .value(true))
+        #expect(link.url == .value("https://example.test/help"))
+        let adopted = try MessageResponse { Components { row } }
+        #expect(try Self.fields(adopted)["flags"] == Self.fields(result)["flags"])
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try MessageResponse { Components(mode: .legacy) { Component.actionRow { menu } } }
+        }
+    }
+
+    /// Collapsible descendants keep their typed mentions and Thumbnail size when lowered to the model.
+    /// - Throws: Unexpected valid builder or projection errors fail the test.
+    @Test func collapsibleLowersChildrenAndMentions() throws {
+        let user = UserID(rawValue: 42)
+        let result = try MessageResponse {
+            Components {
+                Component.collapsible([ComponentCollapsibleItem("Details", description: "Read", expanded: true) {
+                    Component.section(accessory: .thumbnail(url: "https://example.test/img", size: .small)) {
+                        Component.textDisplay("Hello \(user: user)")
+                    }
+                }])
+            }
+        }
+        let root = try #require(Self.components(result).first)
+        guard case .value(let items) = root.collapsibleItems, let item = items.first,
+              let section = item.components.first, case .value(let thumbnail) = section.accessory
+        else { Issue.record("Expected typed Collapsible content"); return }
+        #expect(item.label == "Details" && item.expanded == .value(true))
+        #expect(thumbnail.thumbnailSize == .value(.small))
+        #expect(try Self.fields(result)["allowed_mentions"] == MessageAllowedMentions(parse: [], users: [user], repliedUser: false).jsonValue())
+    }
+
+    /// Builder limits reject overlong menus and Collapsibles, including combined nested and root counts.
+    /// - Throws: Unexpected failure for the exact valid limit fails the test.
+    @Test func newBuilderBoundsAreNotSilentTruncation() throws {
+        let actions = (0..<8).map { ComponentMenuAction.action("Action", customID: "action-\($0)") }
+        let menu = Component.overflowMenu(actions: actions)
+        let row = Component.actionRow { menu }
+        let text = Component.textDisplay("entry")
+        let remaining = 40 - 2 - actions.count
+        _ = try MessageResponse { Components { row; Array(repeating: text, count: remaining) } }
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try MessageResponse { Components { row; Array(repeating: text, count: remaining + 1) } }
+        }
+        let overlong = Component.overflowMenu(actions: actions + [.action("Extra", customID: "extra")])
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try MessageResponse { Components { Component.actionRow { overlong } } }
+        }
+        let item = ComponentCollapsibleItem("Entry") { text }
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try MessageResponse { Components { Component.collapsible(Array(repeating: item, count: 11)) } }
+        }
+    }
+
     /// Illegal layouts, duplicate identities, explicit mode conflicts and V2 field conflicts fail during construction.
     /// No response object exists that a command router could transmit after one of these failures.
     /// - Throws: Unexpected fixture projection errors fail the test.

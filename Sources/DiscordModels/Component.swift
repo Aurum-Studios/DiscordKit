@@ -205,11 +205,150 @@ public struct MediaGalleryItem: Sendable, Equatable, CustomStringConvertible, Cu
     public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
 }
 
-/// Current component discriminators, verified against Discord's reference on 2026-10-16.
-/// Unknown integral types survive through RawValue and their complete raw object.
-/// Collapsible (24), Overflow Menu (25), Menu Action Item (26) and Color Picker (28), documented on
-/// 2026-12-17, stay unknown here because new cases are breaking under the release policy. Validation
-/// accepts their documented shapes from exact raw fields; see `MessageComponent.validateMessage`.
+/// One labeled Collapsible item. Users expand and collapse items locally; no interaction is sent.
+public struct CollapsibleItem: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// Plain-text item label; requests require 1...100 Unicode scalars.
+    public let label: String
+    /// Optional plain-text line below the label; requests require 1...100 Unicode scalars when present.
+    public let itemDescription: Field<String>
+    /// Whether the item starts expanded; absence means collapsed.
+    public let expanded: Field<Bool>
+    /// Components shown when the item is expanded, in wire order.
+    public let components: [MessageComponent]
+    /// Complete original object with unknown fields and exact numeric spellings.
+    public let rawFields: [String: JSONValue]
+
+    /// Projects a bounded API v10 object without I/O, suspension, or payload diagnostics.
+    /// - Parameters:
+    ///   - data: Complete UTF-8 object with `label` and `components`.
+    ///   - limits: Shared parser and nested projection bounds, defaulting to 1 MiB/64 depth/100,000 nodes.
+    /// - Throws: JSON bounds/syntax errors or sanitized invalid-response errors.
+    public init(data: Data, limits: JSONLimits = .default) throws {
+        try self.init(value: JSONValue.parse(data, limits: limits), limits: limits)
+    }
+
+    /// Projects one exact subtree already bounded by its containing document.
+    /// - Parameters:
+    ///   - value: Original object subtree; unknown keys are retained.
+    ///   - limits: Bounds used by the containing model.
+    /// - Throws: Safe errors for a missing label or components list, explicit null, or malformed children.
+    init(value: JSONValue, limits: JSONLimits) throws {
+        let object = try PayloadObject(value, limits: limits)
+        label = try object.required("label", String.self)
+        itemDescription = try object.field("description", String.self)
+        expanded = try object.field("expanded", Bool.self)
+        guard case .value(let children) = try object.array("components", transform: {
+            try MessageComponent(verifiedValue: $0, limits: limits)
+        }) else { throw DiscordError.transport(.invalidResponse) }
+        components = children
+        rawFields = object.resource.fields
+    }
+
+    /// Redacts all payload content in ordinary diagnostics.
+    public var description: String { "CollapsibleItem(redacted)" }
+    /// Redacts debug output, including future raw fields.
+    public var debugDescription: String { description }
+    /// Prevents reflective diagnostics from traversing sensitive payload values.
+    public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
+}
+
+/// One Overflow Menu group: an optional header above its Menu Action Items.
+public struct OverflowMenuGroup: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// Optional header text; requests require 1...80 Unicode scalars when present.
+    public let label: Field<String>
+    /// Menu Action Items in display order.
+    public let components: [MessageComponent]
+    /// Complete original object with unknown fields and exact numeric spellings.
+    public let rawFields: [String: JSONValue]
+
+    /// Projects a bounded API v10 object without I/O, suspension, or payload diagnostics.
+    /// - Parameters:
+    ///   - data: Complete UTF-8 object with a `components` list.
+    ///   - limits: Shared parser and nested projection bounds, defaulting to 1 MiB/64 depth/100,000 nodes.
+    /// - Throws: JSON bounds/syntax errors or sanitized invalid-response errors.
+    public init(data: Data, limits: JSONLimits = .default) throws {
+        try self.init(value: JSONValue.parse(data, limits: limits), limits: limits)
+    }
+
+    /// Projects one exact subtree already bounded by its containing document.
+    /// - Parameters:
+    ///   - value: Original object subtree; unknown keys are retained.
+    ///   - limits: Bounds used by the containing model.
+    /// - Throws: Safe errors for a missing components list, explicit null, or malformed items.
+    init(value: JSONValue, limits: JSONLimits) throws {
+        let object = try PayloadObject(value, limits: limits)
+        label = try object.field("label", String.self)
+        guard case .value(let items) = try object.array("components", transform: {
+            try MessageComponent(verifiedValue: $0, limits: limits)
+        }) else { throw DiscordError.transport(.invalidResponse) }
+        components = items
+        rawFields = object.resource.fields
+    }
+
+    /// Redacts all payload content in ordinary diagnostics.
+    public var description: String { "OverflowMenuGroup(redacted)" }
+    /// Redacts debug output, including future raw fields.
+    public var debugDescription: String { description }
+    /// Prevents reflective diagnostics from traversing sensitive payload values.
+    public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
+}
+
+/// Documented Thumbnail display sizes. Thumbnails are square; responsive sizes shrink when the
+/// message has less room. New documented sizes can be added without widening an exhaustive enum.
+public struct ThumbnailSize: RawRepresentable, Hashable, Sendable {
+    /// Exact documented wire size; `MessageComponent.size` also carries unrecognized values.
+    public let rawValue: Int
+
+    /// Recognizes one of the supported display sizes without performing any layout work.
+    /// - Parameter rawValue: Exact integer from Discord; returns nil outside 0...4.
+    public init?(rawValue: Int) {
+        guard (0...4).contains(rawValue) else { return nil }
+        self.init(rawValue)
+    }
+
+    /// Stores the value of a documented constant without rerunning recognition.
+    /// - Parameter documented: Maintained wire value in 0...4.
+    private init(_ documented: Int) { rawValue = documented }
+
+    /// Large, shrinking on narrower layouts; Discord's default (0).
+    public static let largeResponsive = Self(0)
+    /// Always large (1).
+    public static let large = Self(1)
+    /// Medium, shrinking on narrower layouts (2).
+    public static let mediumResponsive = Self(2)
+    /// Always medium (3).
+    public static let medium = Self(3)
+    /// Always small (4).
+    public static let small = Self(4)
+}
+
+/// Documented Menu Action Item styles; they decide which of `custom_id` and `url` is required.
+/// New styles can be recognized without widening an exhaustive enum.
+public struct MenuActionItemStyle: RawRepresentable, Hashable, Sendable {
+    /// Exact documented style integer, independent of the item's current enabled state.
+    public let rawValue: Int
+
+    /// Recognizes a documented style without applying placement or identity validation.
+    /// - Parameter rawValue: Exact integer from Discord; returns nil outside 1...3.
+    public init?(rawValue: Int) {
+        guard (1...3).contains(rawValue) else { return nil }
+        self.init(rawValue)
+    }
+
+    /// Stores a documented constant without rerunning recognition.
+    /// - Parameter documented: Maintained wire value in 1...3.
+    private init(_ documented: Int) { rawValue = documented }
+
+    /// A standard action that sends an interaction; requires `custom_id` (1, the default).
+    public static let `default` = Self(1)
+    /// An action with irreversible consequences that sends an interaction; requires `custom_id` (2).
+    public static let danger = Self(2)
+    /// Navigates to `url` and sends no interaction; forbids `custom_id` (3).
+    public static let link = Self(3)
+}
+
+/// Original known component discriminators. Existing exhaustive switches remain valid.
+/// Use `ComponentKind` for the December 17 additions and future integral types.
 public enum ComponentType: Int, Sendable {
     /// The documented actionRow component (wire type 1).
     case actionRow = 1
@@ -253,6 +392,30 @@ public enum ComponentType: Int, Sendable {
     case checkbox = 23
 }
 
+/// Extensible API v10 component discriminator. Future integer codes remain representable
+/// without adding cases to `ComponentType` or changing existing exhaustive switches.
+public struct ComponentKind: RawRepresentable, Hashable, Sendable {
+    /// Exact Discord wire integer, including unknown values.
+    public let rawValue: Int
+
+    /// Retains a wire integer without applying message or modal placement rules.
+    /// - Parameter rawValue: Exact known or future discriminator.
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    /// Lifts an original discriminator without changing its wire integer.
+    /// - Parameter type: Known value of the existing `ComponentType` enum.
+    public init(_ type: ComponentType) { self.init(rawValue: type.rawValue) }
+
+    /// V2 layout of items that users expand or collapse locally (24).
+    public static let collapsible = Self(rawValue: 24)
+    /// V2 control that opens grouped actions (25).
+    public static let overflowMenu = Self(rawValue: 25)
+    /// Action inside an Overflow Menu group (26).
+    public static let menuActionItem = Self(rawValue: 26)
+    /// Modal Label child that selects an RGB color (28).
+    public static let colorPicker = Self(rawValue: 28)
+}
+
 /// A typed interaction value; radio groups may additionally supply an explicit null field.
 public enum ComponentInputValue: Sendable, Equatable {
     /// Text input or radio selection string, preserved without normalization.
@@ -267,8 +430,10 @@ public enum ComponentInputValue: Sendable, Equatable {
 /// This final, immutable class permits recursive single accessories/label children;
 /// equality compares complete exact raw objects rather than reference identity.
 public final class MessageComponent: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    /// Required known or future integral discriminator.
+    /// Exact discriminator using the original `ComponentType` known cases.
     public let type: RawValue<ComponentType>
+    /// Extensible discriminator, including Collapsible, Overflow Menu, Menu Action Item and Color Picker.
+    public var kind: ComponentKind { ComponentKind(rawValue: type.rawValue) }
     /// Optional unsigned 32-bit component ID; zero asks Discord to generate one.
     public let id: Field<UInt32>
     /// Optional developer-defined interaction identifier.
@@ -279,15 +444,21 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
     public let accessory: Field<MessageComponent>
     /// Optional label child; modal interactions can return this partial projection.
     public let component: Field<MessageComponent>
-    /// Optional button/text-input style, retaining future integers.
+    /// Optional button, text-input or Menu Action Item style, retaining future integers.
     public let style: Field<Int>
-    /// Optional button or modal label text.
+    /// Documented Menu Action Item style when explicitly present and recognized; omission uses Discord's default.
+    public var menuActionStyle: Field<MenuActionItemStyle> {
+        guard kind == .menuActionItem, case .value(let raw) = style, let style = MenuActionItemStyle(rawValue: raw)
+        else { return .absent }
+        return .value(style)
+    }
+    /// Optional button, Menu Action Item or modal label text.
     public let label: Field<String>
-    /// Optional typed button emoji.
+    /// Optional typed button or Menu Action Item emoji.
     public let emoji: Field<PartialEmoji>
     /// Optional premium-button SKU snowflake string.
     public let skuID: Field<String>
-    /// Optional link-button URL; projection performs no navigation.
+    /// Optional link button or Menu Action Item URL; projection performs no navigation.
     public let url: Field<String>
     /// Optional message component disabled state.
     public let disabled: Field<Bool>
@@ -310,6 +481,7 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
     /// Optional text-input maximum length.
     public let maxLength: Field<Int>
     /// Optional text/radio/checkbox interaction or text-input preset value; null is retained.
+    /// Absent for Color Pickers, whose integer `value` uses `colorValue`.
     public let value: Field<ComponentInputValue>
     /// Optional selected/uploaded values; snowflake IDs remain decimal strings.
     public let values: Field<[String]>
@@ -323,8 +495,17 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
     public let componentDescription: Field<String>
     /// Optional thumbnail/file/container spoiler state.
     public let spoiler: Field<Bool>
-    /// Optional media gallery items.
+    /// Optional media gallery items; absent for Collapsibles, whose `items` use `collapsibleItems`.
     public let items: Field<[MediaGalleryItem]>
+    /// Optional Collapsible items, projected from a Collapsible's `items`.
+    public let collapsibleItems: Field<[CollapsibleItem]>
+    /// Optional Overflow Menu groups.
+    public let groups: Field<[OverflowMenuGroup]>
+    /// Optional Color Picker preselected RGB color in 0...16777215, projected from its `default`.
+    public let defaultColor: Field<UInt32>
+    /// Optional submitted Color Picker RGB color, projected from its `value`. Null means no color
+    /// was selected in an optional picker.
+    public let colorValue: Field<UInt32>
     /// Optional attached-file media.
     public let file: Field<UnfurledMediaItem>
     /// Optional response-only file name.
@@ -333,6 +514,12 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
     /// (the default), 1 Large, 2 Medium Responsive, 3 Medium or 4 Small. Responsive sizes shrink on
     /// narrower layouts. Messages validate Thumbnail sizes 0...4.
     public let size: Field<UInt64>
+    /// Documented Thumbnail size when explicitly present and recognized; omission uses Discord's default.
+    public var thumbnailSize: Field<ThumbnailSize> {
+        guard type.knownValue == .thumbnail, case .value(let raw) = size,
+              let number = Int(exactly: raw), let size = ThumbnailSize(rawValue: number) else { return .absent }
+        return .value(size)
+    }
     /// Optional separator divider state.
     public let divider: Field<Bool>
     /// Optional separator spacing discriminator.
@@ -341,7 +528,7 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
     public let accentColor: Field<Int>
     /// Optional file-upload filters.
     public let fileTypes: Field<[String]>
-    /// Optional checkbox default state.
+    /// Optional checkbox default state; absent for Color Pickers, whose `default` uses `defaultColor`.
     public let isDefault: Field<Bool>
     /// Complete exact original object, including unmodeled future variants and fields.
     public let rawFields: [String: JSONValue]
@@ -351,7 +538,8 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
     ///   - data: Complete untrusted UTF-8 JSON object with an integral type discriminator.
     ///   - limits: Byte/depth/node bounds, shared by nested projections; defaults to the library policy.
     /// - Throws: Safe JSON errors or invalid-response errors for malformed modeled fields.
-    /// Unknown discriminators retain the object without applying today's unrelated field schemas.
+    /// The extended kinds project recognizable fields without rejecting previously opaque payloads.
+    /// A malformed extended field remains in `rawFields` and is rejected by applicable request or input validation.
     public convenience init(data: Data, limits: JSONLimits = .default) throws {
         try self.init(verifiedValue: JSONValue.parse(data, limits: limits), limits: limits)
     }
@@ -378,24 +566,30 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
         type = wireType
         let knownType = wireType.knownValue
         rawFields = object.resource.fields
-        let known = knownType != nil
-        let projected = try PayloadObject(known ? verifiedValue : .object([:]), limits: limits)
-        id = try projected.field("id", UInt32.self)
-        customID = try projected.field("custom_id", String.self)
+        let kind = ComponentKind(rawValue: wireType.rawValue)
+        let menuItem = kind == .menuActionItem, picker = kind == .colorPicker
+        let extended = menuItem || picker || kind == .collapsible || kind == .overflowMenu
+        let projected = knownType == nil ? try PayloadObject(.object([:]), limits: limits) : object
+        id = extended ? (try? object.field("id", UInt32.self)) ?? .absent : try projected.field("id", UInt32.self)
+        customID = menuItem || picker ? (try? object.field("custom_id", String.self)) ?? .absent : try projected.field("custom_id", String.self)
         components = try projected.array("components") { try MessageComponent(verifiedValue: $0, limits: limits) }
         accessory = try projected.nested("accessory") { try MessageComponent(verifiedValue: $0, limits: limits) }
         component = try projected.nested("component") { try MessageComponent(verifiedValue: $0, limits: limits) }
-        style = try projected.field("style", Int.self)
-        label = try projected.field("label", String.self)
-        emoji = try projected.nested("emoji") { try PartialEmoji(value: $0, limits: limits) }
+        style = menuItem ? (try? object.field("style", Int.self)) ?? .absent : try projected.field("style", Int.self)
+        label = menuItem ? (try? object.field("label", String.self)) ?? .absent : try projected.field("label", String.self)
+        if menuItem {
+            emoji = (try? object.nested("emoji") { try PartialEmoji(value: $0, limits: limits) }) ?? .absent
+        } else {
+            emoji = try projected.nested("emoji") { try PartialEmoji(value: $0, limits: limits) }
+        }
         skuID = try projected.field("sku_id", String.self)
-        url = try projected.field("url", String.self)
-        disabled = try projected.field("disabled", Bool.self)
+        url = menuItem ? (try? object.field("url", String.self)) ?? .absent : try projected.field("url", String.self)
+        disabled = menuItem ? (try? object.field("disabled", Bool.self)) ?? .absent : try projected.field("disabled", Bool.self)
         options = try projected.array("options") { try ComponentOption(value: $0, limits: limits) }
         placeholder = try projected.field("placeholder", String.self)
         minValues = try projected.field("min_values", Int.self)
         maxValues = try projected.field("max_values", Int.self)
-        required = try projected.field("required", Bool.self)
+        required = picker ? (try? object.field("required", Bool.self)) ?? .absent : try projected.field("required", Bool.self)
         defaultValues = try projected.array("default_values") { try ComponentDefaultValue(value: $0, limits: limits) }
         channelTypes = try projected.array("channel_types") { value in
             let element = try PayloadObject(.object(["value": value]), limits: limits)
@@ -425,9 +619,16 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
         }
         content = try projected.field("content", String.self)
         media = try projected.nested("media") { try UnfurledMediaItem(value: $0, limits: limits) }
-        componentDescription = try projected.field("description", String.self, nullable: knownType == .thumbnail)
+        componentDescription = menuItem ? (try? object.field("description", String.self)) ?? .absent
+            : try projected.field("description", String.self, nullable: knownType == .thumbnail)
         spoiler = try projected.field("spoiler", Bool.self)
         items = try projected.array("items") { try MediaGalleryItem(value: $0, limits: limits) }
+        collapsibleItems = kind == .collapsible
+            ? (try? object.array("items") { try CollapsibleItem(value: $0, limits: limits) }) ?? .absent : .absent
+        groups = kind == .overflowMenu
+            ? (try? object.array("groups") { try OverflowMenuGroup(value: $0, limits: limits) }) ?? .absent : .absent
+        defaultColor = picker ? Self.rgbField("default", in: object) : .absent
+        colorValue = picker ? Self.rgbField("value", in: object, nullable: true) : .absent
         file = try projected.nested("file") { try UnfurledMediaItem(value: $0, limits: limits) }
         name = try projected.field("name", String.self)
         size = try projected.field("size", UInt64.self)
@@ -441,6 +642,21 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
                 guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }), UInt64(id) != nil
                 else { throw DiscordError.transport(.invalidResponse) }
             }
+        }
+    }
+
+    /// Projects an RGB member without accepting out-of-range or malformed wire values as a color.
+    /// - Parameters:
+    ///   - key: Picker member name.
+    ///   - object: Original bounded picker object; malformed members remain in its raw fields.
+    ///   - nullable: Whether to project explicit null, used only for submitted values.
+    /// - Returns: A valid 24-bit RGB value, a permitted null, or absence.
+    private static func rgbField(_ key: String, in object: PayloadObject, nullable: Bool = false) -> Field<UInt32> {
+        guard let field = try? object.field(key, UInt32.self, nullable: nullable) else { return .absent }
+        switch field {
+        case .value(let color) where color <= 0xFFFFFF: return .value(color)
+        case .null: return .null
+        default: return .absent
         }
     }
 
@@ -490,8 +706,7 @@ extension MessageComponent {
     /// scalars per invocation. The budget covers the supplied content strings at
     /// the root and inside sections, containers and collapsible items.
     ///
-    /// V2 messages also accept the components documented on 2026-12-17, composed as exact
-    /// `MessageComponent` JSON because `ComponentType` does not model them:
+    /// V2 messages also accept the components documented on 2026-12-17:
     /// - Collapsible (24), at the root or in a Container, with one to ten items. Each item has a
     ///   1...100 scalar `label`, optional 1...100 scalar `description`, optional `expanded`
     ///   and at least one Action Row, Section, Text Display, Media Gallery, File or Separator.
@@ -525,8 +740,8 @@ extension MessageComponent {
             count += 1
             guard !componentsV2 || count <= 40 else { throw DiscordError.validation(.invalidValue) }
             let node: ComponentValidationNode
-            if let rawOnly = RawOnlyComponentType(component) {
-                node = try component.validateRawOnly(rawOnly, parent: parent, componentsV2: componentsV2)
+            if [.collapsible, .overflowMenu, .menuActionItem].contains(component.kind) {
+                node = try component.validateMenuOrCollapsible(parent: parent, componentsV2: componentsV2)
             } else {
                 try component.validateDefinition(parent: parent, componentsV2: componentsV2, textDisplayBudget: &textDisplayBudget)
                 var children: [MessageComponent] = []
@@ -611,7 +826,7 @@ extension MessageComponent {
                 allowed = [.button, .stringSelect, .userSelect, .roleSelect, .mentionableSelect, .channelSelect]
             case ComponentType.section.rawValue: allowed = [.textDisplay, .button, .thumbnail]
             case ComponentType.container.rawValue: allowed = [.actionRow, .textDisplay, .section, .mediaGallery, .separator, .file]
-            case RawOnlyComponentType.collapsible.rawValue:
+            case ComponentKind.collapsible.rawValue:
                 allowed = [.actionRow, .section, .textDisplay, .mediaGallery, .file, .separator]
             default: allowed = []
             }
@@ -641,7 +856,7 @@ extension MessageComponent {
         case .actionRow:
             let children = try require(components)
             guard (1...5).contains(children.count),
-                  children.allSatisfy({ $0.type.knownValue == .button || (componentsV2 && $0.isOverflowMenu) })
+                  children.allSatisfy({ $0.type.knownValue == .button || (componentsV2 && $0.kind == .overflowMenu) })
                     || (children.count == 1 && [3, 5, 6, 7, 8].contains(children[0].type.rawValue))
             else { throw DiscordError.validation(.invalidValue) }
         case .button:
@@ -668,7 +883,7 @@ extension MessageComponent {
             let children = try require(components)
             let accessory = try require(accessory)
             guard (1...3).contains(children.count), children.allSatisfy({ $0.type.knownValue == .textDisplay }),
-                  accessory.type.knownValue == .button || accessory.type.knownValue == .thumbnail || accessory.isOverflowMenu
+                  accessory.type.knownValue == .button || accessory.type.knownValue == .thumbnail || accessory.kind == .overflowMenu
             else { throw DiscordError.validation(.invalidValue) }
         case .textDisplay:
             try textDisplayBudget.consume(require(content))
@@ -745,26 +960,6 @@ extension MessageComponent {
     }
 }
 
-/// Message component discriminators documented on 2026-12-17 that `ComponentType` does not model.
-/// A public case would break exhaustive switches, so 2.0.x validates these from exact raw fields.
-/// Color Picker (28) is modal-only and is validated by `InteractionModal` instead.
-enum RawOnlyComponentType: Int {
-    /// A V2 layout of one to ten labeled items that users expand and collapse locally.
-    case collapsible = 24
-    /// A V2 button-like menu of grouped Menu Action Items.
-    case overflowMenu = 25
-    /// One selectable action inside an Overflow Menu group.
-    case menuActionItem = 26
-
-    /// Classifies a component whose discriminator is unknown to `ComponentType`.
-    /// - Parameter component: Any projected component; known types never match.
-    /// - Returns: The raw-only kind, or nil for known and other unknown discriminators.
-    init?(_ component: MessageComponent) {
-        guard component.type.knownValue == nil else { return nil }
-        self.init(rawValue: component.type.rawValue)
-    }
-}
-
 /// One validated component's contribution to message-wide traversal state.
 struct ComponentValidationNode {
     /// Explicit component ID; zero and nil are excluded from uniqueness checks.
@@ -775,8 +970,9 @@ struct ComponentValidationNode {
     let children: [MessageComponent]
 }
 
-/// Strict reader for an object whose fields `MessageComponent` does not project. Every failure is
-/// the redacted request-validation error, so raw values never reach diagnostics.
+/// Strict request-side reader for exact component, item and group objects. It rejects explicit
+/// null and undocumented keys that response projection accepts. Every failure is the redacted
+/// request-validation error, so raw values never reach diagnostics.
 struct RawComponentObject {
     /// Exact object members, including members rejected by `allowing(_:)`.
     let fields: [String: JSONValue]
@@ -852,23 +1048,22 @@ struct RawComponentObject {
     /// - Returns: The unsigned 32-bit ID, or nil when omitted.
     /// - Throws: Invalid-value for null, other types and values outside `UInt32`.
     func componentID() throws -> UInt32? {
-        try integer("id", in: 0...Int(UInt32.max)).map(UInt32.init)
+        guard let value = fields["id"] else { return nil }
+        guard case .number(let number) = value, let id = UInt32(number.rawValue)
+        else { throw DiscordError.validation(.invalidValue) }
+        return id
     }
 }
 
 extension MessageComponent {
-    /// Whether this is an Overflow Menu, which `ComponentType` cannot name in 2.0.x.
-    var isOverflowMenu: Bool { RawOnlyComponentType(self) == .overflowMenu }
-
-    /// Validates one raw-only node and returns its traversal contribution.
+    /// Validates a Collapsible, Overflow Menu or Menu Action Item and returns its traversal contribution.
     /// - Parameters:
-    ///   - kind: The component's raw-only discriminator.
     ///   - parent: Parent wire type, or nil at the root. Menu Action Items use the Overflow Menu's 25.
     ///   - componentsV2: Whether the message sets IS_COMPONENTS_V2; legacy messages reject all three.
     /// - Returns: IDs to check globally and children to validate with this node as parent.
     /// - Throws: Invalid-value for placement, undocumented keys, explicit null, wrong types, lengths,
-    ///   counts, styles and style-dependent fields, and malformed child components.
-    func validateRawOnly(_ kind: RawOnlyComponentType, parent: Int?, componentsV2: Bool) throws -> ComponentValidationNode {
+    ///   counts, styles and style-dependent fields.
+    func validateMenuOrCollapsible(parent: Int?, componentsV2: Bool) throws -> ComponentValidationNode {
         guard componentsV2 else { throw DiscordError.validation(.invalidValue) }
         let object = try RawComponentObject(.object(rawFields))
         switch kind {
@@ -876,55 +1071,44 @@ extension MessageComponent {
             guard parent == nil || parent == ComponentType.container.rawValue
             else { throw DiscordError.validation(.invalidValue) }
             try object.allowing(["type", "id", "items"])
-            var children: [MessageComponent] = []
             for value in try object.array("items", counts: 1...10) {
                 let item = try RawComponentObject(value)
                 try item.allowing(["label", "description", "expanded", "components"])
                 _ = try item.string("label", lengths: 1...100, required: true)
                 _ = try item.string("description", lengths: 1...100)
                 _ = try item.bool("expanded")
-                children += try item.array("components", counts: 1...Int.max).map(Self.projectedChild)
+                _ = try item.array("components", counts: 1...Int.max)
             }
+            let children = try require(collapsibleItems).flatMap(\.components)
             return ComponentValidationNode(id: try object.componentID(), customID: nil, children: children)
         case .overflowMenu:
             guard parent == ComponentType.actionRow.rawValue || parent == ComponentType.section.rawValue
             else { throw DiscordError.validation(.invalidValue) }
             try object.allowing(["type", "id", "groups"])
-            var children: [MessageComponent] = []
+            var itemCount = 0
             for value in try object.array("groups", counts: 1...8) {
                 let group = try RawComponentObject(value)
                 try group.allowing(["label", "components"])
                 _ = try group.string("label", lengths: 1...80)
-                children += try group.array("components", counts: 1...8).map(Self.projectedChild)
-                guard children.count <= 8 else { throw DiscordError.validation(.invalidValue) }
+                itemCount += try group.array("components", counts: 1...8).count
+                guard itemCount <= 8 else { throw DiscordError.validation(.invalidValue) }
             }
+            let children = try require(groups).flatMap(\.components)
             return ComponentValidationNode(id: try object.componentID(), customID: nil, children: children)
         case .menuActionItem:
-            guard parent == RawOnlyComponentType.overflowMenu.rawValue else { throw DiscordError.validation(.invalidValue) }
+            guard parent == ComponentKind.overflowMenu.rawValue else { throw DiscordError.validation(.invalidValue) }
             try object.allowing(["type", "id", "custom_id", "label", "style", "description", "url", "emoji", "disabled"])
             _ = try object.string("label", lengths: 1...80, required: true)
             _ = try object.string("description", lengths: 1...100)
             _ = try object.bool("disabled")
-            if let emoji = object.fields["emoji"] {
-                let projected: PartialEmoji
-                do { projected = try PartialEmoji(value: emoji, limits: .default) }
-                catch { throw DiscordError.validation(.invalidValue) }
-                try validateEmoji(projected)
-            }
-            let isLink = try object.integer("style", in: 1...3) == 3
+            if object.fields["emoji"] != nil { try validateEmoji(require(emoji)) }
+            let isLink = try object.integer("style", in: 1...3) == MenuActionItemStyle.link.rawValue
             let url = try object.string("url", lengths: 1...512, required: isLink)
             let customID = try object.string("custom_id", lengths: 1...100, required: !isLink)
             guard isLink ? customID == nil : url == nil else { throw DiscordError.validation(.invalidValue) }
             return ComponentValidationNode(id: try object.componentID(), customID: customID, children: [])
+        default:
+            throw DiscordError.validation(.invalidValue)
         }
-    }
-
-    /// Projects a raw-only component's nested child for the shared traversal.
-    /// - Parameter value: Child object from a tree that already passed its entry point's JSON bounds.
-    /// - Returns: The typed projection; known children are validated later like any other node.
-    /// - Throws: Invalid-value for malformed modeled fields, keeping validation errors uniform.
-    private static func projectedChild(_ value: JSONValue) throws -> MessageComponent {
-        do { return try MessageComponent(verifiedValue: value, limits: .default) }
-        catch { throw DiscordError.validation(.invalidValue) }
     }
 }

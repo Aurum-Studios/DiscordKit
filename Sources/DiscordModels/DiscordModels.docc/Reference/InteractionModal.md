@@ -8,6 +8,10 @@
 
 - ``DiscordModels/InteractionModal/init(customID:title:components:)``
 
+### Type methods
+
+- ``DiscordModels/InteractionModal/colorPickerLabel(_:customID:description:required:defaultColor:)``
+
 ### Instance methods
 
 - ``DiscordModels/InteractionModal/jsonValue()``

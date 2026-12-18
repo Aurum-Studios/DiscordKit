@@ -97,12 +97,35 @@ explicitly validated. Built-in codecs cover text, radio values, checkboxes and
 omission and the documented unselected radio state; resolved resources stay on the
 interaction snapshot without hydration.
 
-Typed families do not cover the components Discord documented on 2026-12-17. A
-`ModalSchema` rejects a submission that contains a Color Picker as an unknown
-component kind, and component handlers reject Menu Action Item clicks (component
-type 26). Route those through a `CommandRouter` component or modal route, which
-matches custom IDs without checking the component kind, and read the values from
-the interaction's raw fields. See [Upstream components in 2.0.x](Migration.md#upstream-components-in-20x).
+Use `MenuActionCommand` for default and danger Menu Action Item clicks. Its ID
+shares the exact component namespace and the invocation must carry kind 26 and
+a source message. The typed input has no selection values. A link action never
+invokes the route. Use `execute:` for an immediate response, `deferred:` with an
+explicit response mode for an acknowledgement followed by one edit, or `manual:`
+to receive the existing responder.
+
+```swift
+let details = try MenuActionCommand(id: "details-route", customID: "details", execute: { _, _ in
+    try MessageResponse { Text("Here are the details.") }
+})
+```
+
+Mix `ModalColorField<UInt32>` or `ModalColorField<UInt32?>` with ordinary fields
+in the same `ModalSchema`. The schema checks for a 24-bit RGB integer and
+rejects explicit null for a required picker before any codecs run. An optional
+picker maps both an omitted field and an explicit empty selection to nil. Use
+the field's `label` method to keep its outgoing picker ID and required state
+aligned with its submission descriptor.
+
+```swift
+let color = try ModalColorField<UInt32?>(customID: "accent")
+let label = try color.label("Accent color", defaultColor: 0x0055AA)
+let modal = try InteractionModal(customID: "theme", title: "Theme", components: [label])
+let schema = try ModalSchema<UInt32?>(fields: [color.erased]) { try $0.value(for: color) }
+```
+
+Older buttons, selects and modal leaf codecs continue to use `ComponentHandler`
+and `ModalInput`. See [upstream component compatibility](Migration.md#upstream-components).
 
 `ComponentInitialResponse` permits a message, modal or `UpdateMessageResponse`.
 `ModalInitialResponse` permits a message or source-message update and cannot open

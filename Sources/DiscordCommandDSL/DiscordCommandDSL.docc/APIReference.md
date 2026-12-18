@@ -74,6 +74,8 @@ Browse the public types and operations provided by DiscordCommandDSL.
 - ``DiscordCommandDSL/ManualMessageCommandHandler``
 - ``DiscordCommandDSL/ManualModalHandler``
 - ``DiscordCommandDSL/ManualUserCommandHandler``
+- ``DiscordCommandDSL/MenuActionCommand``
+- ``DiscordCommandDSL/MenuActionInput``
 - ``DiscordCommandDSL/MessageCommand``
 - ``DiscordCommandDSL/MessageCommandHandler``
 - ``DiscordCommandDSL/MessageCommandTarget``
@@ -112,7 +114,10 @@ Browse the public types and operations provided by DiscordCommandDSL.
 - ``DiscordCommandDSL/Component``
 - ``DiscordCommandDSL/ComponentBuilder``
 - ``DiscordCommandDSL/ComponentButtonStyle``
+- ``DiscordCommandDSL/ComponentCollapsibleItem``
 - ``DiscordCommandDSL/ComponentList``
+- ``DiscordCommandDSL/ComponentMenuAction``
+- ``DiscordCommandDSL/ComponentMenuGroup``
 - ``DiscordCommandDSL/ComponentSelectKind``
 - ``DiscordCommandDSL/MessageComponentMode``
 
@@ -173,6 +178,7 @@ Browse the public types and operations provided by DiscordCommandDSL.
 ### Modal Values
 
 - ``DiscordCommandDSL/AnyModalField``
+- ``DiscordCommandDSL/ModalColorField``
 - ``DiscordCommandDSL/ModalDecodedValues``
 - ``DiscordCommandDSL/ModalField``
 - ``DiscordCommandDSL/ModalInput``

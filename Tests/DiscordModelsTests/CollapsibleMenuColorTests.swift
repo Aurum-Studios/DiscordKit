@@ -1,4 +1,4 @@
-// File: Tests/DiscordModelsTests/DocumentedRawComponentTests.swift
+// File: Tests/DiscordModelsTests/CollapsibleMenuColorTests.swift
 // Created by Carson Rau.
 // Copyright (c) 2026 Aurum Studios.
 // https://aurum-studios.com
@@ -8,10 +8,10 @@ import Foundation
 import Testing
 @testable import DiscordModels
 
-/// Covers the components Discord documented on 2026-12-17, which `ComponentType` does not model in 2.0.x:
-/// Collapsible (24), Overflow Menu (25), Menu Action Item (26), Color Picker (28) and Thumbnail sizes.
+/// Covers typed projection and strict validation for Collapsible (24), Overflow Menu (25),
+/// Menu Action Item (26), Color Picker (28) and Thumbnail sizes.
 /// Every fixture is local JSON; no request leaves the process.
-@Suite struct DocumentedRawComponentTests {
+@Suite struct CollapsibleMenuColorTests {
     /// Item children cover every documented kind, and a Collapsible is valid at the root and in a Container.
     /// - Throws: Unexpected fixture, validation or serialization failures fail the test.
     @Test func collapsibleAtRootAndInContainer() throws {
@@ -27,7 +27,7 @@ import Testing
           {"label":"FAQ","components":[{"type":10,"content":"Three"}]}]}
         """
         let root = try parse(collapsible)
-        #expect(root.type.knownValue == nil)
+        #expect(root.kind == .collapsible && root.type.knownValue == nil)
         try MessageComponent.validateMessage([root], componentsV2: true)
         try MessageComponent.validateMessage([parse("{\"type\":17,\"components\":[\(collapsible)]}")], componentsV2: true)
         let message = try MessageCreate(components: .value([root]), flags: .value(.isComponentsV2))
@@ -212,7 +212,10 @@ import Testing
         for size in ["-1", "null", "1.5", "\"1\""] {
             #expect(throws: DiscordError.transport(.invalidResponse)) { try section(thumbnailSize: size) }
         }
-        #expect(try parse(#"{"type":11,"media":{"url":"u"},"size":3}"#).size == .value(3))
+        let thumbnail = try parse(#"{"type":11,"media":{"url":"u"},"size":3}"#)
+        #expect(thumbnail.size == .value(3) && thumbnail.thumbnailSize == .value(.medium))
+        #expect(try parse(#"{"type":11,"media":{"url":"u"}}"#).thumbnailSize == .absent)
+        #expect(try parse(#"{"type":11,"media":{"url":"u"},"size":5}"#).thumbnailSize == .absent)
         #expect(throws: DiscordError.validation(.invalidValue)) {
             try MessageComponent.validateMessage([parse(#"{"type":13,"file":{"url":"attachment://f"},"size":2}"#)], componentsV2: true)
         }
@@ -258,27 +261,75 @@ import Testing
         #expect(throws: DiscordError.validation(.invalidValue)) { try MessageComponent.validateMessage([row([#"{"type":28,"custom_id":"c"}"#])], componentsV2: true) }
     }
 
-    /// Received messages, component clicks and modal submissions retain the new kinds as exact unknown components.
+    /// Typed fields project from received messages, clicks and submissions without changing raw or legacy fields.
     /// - Throws: Unexpected projection failures fail the test.
     @Test func incomingProjectionsRetainRawFields() throws {
-        let tree = try parse(#"{"type":24,"id":1,"items":[{"label":"L","components":[{"type":1,"id":2,"components":[{"type":25,"id":3,"groups":[{"components":[{"type":26,"id":4,"custom_id":"a","label":"A"}]}]}]}]}]}"#)
-        #expect(tree.type.rawValue == 24 && tree.type.knownValue == nil)
-        #expect(tree.id == .absent && tree.components == .absent)
+        let tree = try parse(#"{"type":24,"id":1,"items":[{"label":"L","description":"D","expanded":true,"future":1e2,"components":[{"type":1,"id":2,"components":[{"type":25,"id":3,"groups":[{"label":"G","components":[{"type":26,"id":4,"custom_id":"a","label":"A","style":2}]}]}]}]}]}"#)
+        #expect(tree.kind == .collapsible && tree.type.knownValue == nil)
+        #expect(tree.id == .value(1) && tree.components == .absent && tree.items == .absent)
+        guard case .value(let items) = tree.collapsibleItems, let item = items.first,
+              let row = item.components.first, case .value(let controls) = row.components, let menu = controls.first,
+              case .value(let groups) = menu.groups, let group = groups.first, let action = group.components.first
+        else { Issue.record("Expected typed item, menu group and action projections"); return }
+        #expect(item.label == "L" && item.itemDescription == .value("D") && item.expanded == .value(true))
+        #expect(item.rawFields["future"] == .number(try JSONNumber(rawValue: "1e2")))
+        #expect(menu.kind == .overflowMenu && group.label == .value("G"))
+        #expect(action.kind == .menuActionItem && action.customID == .value("a") && action.menuActionStyle == .value(.danger))
+        #expect(try CollapsibleItem(data: JSONValue.object(item.rawFields).serialized()) == item)
+        #expect(try OverflowMenuGroup(data: JSONValue.object(group.rawFields).serialized()) == group)
         #expect(try JSONValue.parse(tree.jsonValue().serialized()) == tree.jsonValue())
-        let row = try parse(#"{"type":1,"components":[{"type":2,"style":1,"custom_id":"b"},{"type":25,"id":3,"groups":[]}]}"#)
-        guard case .value(let children) = row.components else { Issue.record("Row children were not projected"); return }
+        let partialRow = try parse(#"{"type":1,"components":[{"type":2,"style":1,"custom_id":"b"},{"type":25,"id":3,"groups":[]}]}"#)
+        guard case .value(let children) = partialRow.components else { Issue.record("Row children were not projected"); return }
         #expect(children[1].type.rawValue == 25 && children[1].rawFields["groups"] == .array([]))
         let click = try InteractionComponentData(data: Data(#"{"custom_id":"edit","component_type":26,"id":3}"#.utf8))
-        #expect(click.componentType.rawValue == 26 && click.componentType.knownValue == nil)
+        #expect(click.kind == .menuActionItem && click.componentType.knownValue == nil)
         #expect(click.customID == "edit" && click.id == .value(3) && click.values == .absent)
         let submission = try InteractionModalData(data: Data(#"{"custom_id":"m","components":[{"type":18,"id":1,"component":{"type":28,"id":2,"custom_id":"color","value":16711680}},{"type":18,"id":3,"component":{"type":28,"id":4,"custom_id":"accent","value":null}}]}"#.utf8))
         let pickers = submission.components.compactMap { component -> MessageComponent? in
             guard case .value(let child) = component.component else { return nil }
             return child
         }
-        #expect(pickers.map(\.type.rawValue) == [28, 28])
+        #expect(pickers.map(\.kind) == [.colorPicker, .colorPicker])
+        #expect(pickers.map(\.colorValue) == [.value(16711680), .null])
         #expect(pickers.map { $0.rawFields["value"] } == [.some(.number(try JSONNumber(rawValue: "16711680"))), .some(.null)])
-        #expect(pickers.allSatisfy { $0.value == .absent && $0.customID == .absent })
+        #expect(pickers.map(\.customID) == [.value("color"), .value("accent")])
+        #expect(pickers.allSatisfy { $0.value == .absent && $0.isDefault == .absent })
+    }
+
+    /// Earlier opaque or future fields still round-trip; malformed data is not admitted for sending.
+    /// - Throws: An unexpected projection or round-trip failure fails the test.
+    @Test func malformedExtendedFieldsRetainExactRawData() throws {
+        let source = #"{"type":25,"id":null,"groups":[{"components":[{"type":26,"custom_id":"i","label":"L","emoji":null}]}]}"#
+        let model = try parse(source)
+        #expect(model.kind == .overflowMenu && model.id == .absent)
+        #expect(try model.jsonValue() == JSONValue.parse(Data(source.utf8)))
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try MessageComponent.validateMessage([row([source])], componentsV2: true)
+        }
+        let future = try parse(#"{"type":91,"items":false,"default":"later","groups":{},"value":-1}"#)
+        #expect(future.kind == ComponentKind(rawValue: 91) && future.type.knownValue == nil)
+        #expect(future.items == .absent && future.groups == .absent && future.colorValue == .absent)
+        #expect(future.rawFields["default"] == .string("later"))
+    }
+
+    /// Typed Color Picker authoring emits the exact Label shape and retains request-side validation.
+    /// - Throws: Unexpected authoring or projection failures fail the test.
+    @Test func typedColorPickerLabel() throws {
+        let formatted = try InteractionModal.colorPickerLabel("Accent", customID: "accent", description: "Choose one",
+                                                               required: false, defaultColor: 0xFFFFFF)
+        guard case .value(let child) = formatted.component else { Issue.record("Expected Color Picker child"); return }
+        #expect(formatted.type.knownValue == .label && formatted.componentDescription == .value("Choose one"))
+        #expect(child.kind == .colorPicker && child.required == .value(false) && child.defaultColor == .value(0xFFFFFF))
+        #expect(child.colorValue == .absent && child.isDefault == .absent)
+        let payload = try InteractionModal(customID: "form", title: "Theme", components: [formatted])
+        #expect(payload.jsonValue() == .object(["custom_id": .string("form"), "title": .string("Theme"),
+            "components": .array([try formatted.jsonValue()])]))
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try InteractionModal.colorPickerLabel("Accent", customID: "accent", defaultColor: 0x1000000)
+        }
+        #expect(throws: DiscordError.validation(.invalidValue)) {
+            try InteractionModal.colorPickerLabel("", customID: "accent")
+        }
     }
 
     /// Parses one local fixture through the public bounded component entry point.

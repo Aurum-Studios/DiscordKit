@@ -136,6 +136,66 @@ import Testing
         #expect(await unmatched.responder.snapshot() == .pending)
     }
 
+    /// Menu actions support the existing immediate, deferred and manual acknowledgement lifecycles.
+    /// - Parameter mode: 0 immediate, 1 deferred update, or 2 manual.
+    /// - Throws: Unexpected fixture, admission or response errors fail the test.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: [0, 1, 2]) func menuActionResponseModes(mode: Int) async throws {
+        let recorder = InteractionFamilyRecorder()
+        let command: MenuActionCommand
+        switch mode {
+        case 0:
+            command = try MenuActionCommand(id: "menu", customID: "open", execute: { _, input in
+                #expect(input.customID == "open" && input.id == .value(42))
+                await recorder.append("immediate")
+                return try MessageResponse(InteractionMessageCreate(content: .value("done")))
+            })
+        case 1:
+            command = try MenuActionCommand(id: "menu", customID: "open", deferred: .update) { _, input in
+                #expect(input.id == .value(42))
+                await recorder.append("deferred")
+                return try DeferredMessageResponse(InteractionMessageEdit(content: .value("done"), deferredResponse: false))
+            }
+        default:
+            command = try MenuActionCommand(id: "menu", customID: "open", manual: { context, input in
+                #expect(input.id == .value(42))
+                await recorder.append("manual")
+                try await context.responder.reply(InteractionMessageCreate(content: .value("done")))
+            })
+        }
+        let router = try CommandCompilation.compile(command).makeRouter()
+        #expect(await recorder.events.isEmpty)
+        let context = try Self.context(kind: 3, data: ["custom_id": .string("open"), "component_type": .number(JSONNumber(rawValue: "26")),
+            "id": .number(JSONNumber(rawValue: "42"))], recorder: recorder, sourceMessage: true)
+        #expect(try await router.route(context))
+        let expected = mode == 0 ? ["immediate", "initial:4"] : (mode == 1 ? ["initial:6", "deferred", "edit"] : ["manual", "initial:4"])
+        #expect(await recorder.events == expected)
+        #expect(await router.activeHandlerCount == 0)
+    }
+
+    /// Wrong kinds, selection arrays, missing source messages and unmatched IDs do not reach menu behavior or callbacks.
+    /// - Throws: Unexpected fixture or route errors fail the test.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test func menuActionRejectsBeforeHandlerWork() async throws {
+        let recorder = InteractionFamilyRecorder()
+        let command = try MenuActionCommand(id: "menu", customID: "open", manual: { _, _ in await recorder.append("forbidden") })
+        let router = try CommandCompilation.compile(command).makeRouter()
+        for defect in ["kind", "values", "source", "prefix"] {
+            var data: [String: JSONValue] = ["custom_id": .string(defect == "prefix" ? "open-extra" : "open"),
+                "component_type": .number(try JSONNumber(rawValue: defect == "kind" ? "2" : "26"))]
+            if defect == "values" { data["values"] = .array([]) }
+            let context = try Self.context(kind: 3, data: data, recorder: recorder, sourceMessage: defect != "source")
+            if defect == "prefix" {
+                #expect(try await router.route(context) == false)
+            } else {
+                await #expect(throws: (any Error).self) { try await router.route(context) }
+            }
+            #expect(await context.responder.snapshot() == .pending)
+            #expect(await router.activeHandlerCount == 0)
+        }
+        #expect(await recorder.events.isEmpty)
+    }
+
     /// Current selects preserve empty/value order and partial resolution; malformed kinds/counts/values fail locally.
     /// - Throws: Unexpected controlled projection errors fail the test.
     @Test func componentInputValidation() throws {

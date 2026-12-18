@@ -102,11 +102,13 @@ remain responsible for application flags, install context, prior acknowledgement
 entitlement decisions and server eligibility. Preview-only callback type 13 remains
 an unknown response code rather than an invented supported outgoing operation.
 Modal definitions validate supported nested components and bounded custom IDs,
-labels, choices, defaults and file inputs. A Label also accepts a raw Color Picker
-(type 28) with a unique custom ID, optional `required` and an RGB `default`.
-Incoming submitted components retain exact values and unknown component variants,
-including a Color Picker's integer or null `value`, without applying outgoing
-requirements.
+labels, choices, defaults and file inputs. Build a labeled Color Picker with
+`InteractionModal.colorPickerLabel`, using a unique custom ID, optional
+preselected 24-bit RGB and explicit required policy. Incoming pickers expose
+`MessageComponent.colorValue`, preserving an explicit empty selection as null
+and retaining the exact raw object without applying outgoing requirements.
+Use a [typed Color Picker field](CommandFamilies.md#components-and-modal-submissions)
+when decoding a command's submission.
 
 Interaction snapshots retain command/options, component/modal input, resolved
 resources, installation owners, context, permissions and attachment limits, with

@@ -82,6 +82,10 @@ Upstream Review Evidence build 7861 supplied that review's heads. The
 [December 6](../Parity/changes/2026-12-06-upstream-review.md) reviews remain
 historical evidence for their own pinned sources and offline checks.
 
+The [LOCAL-3 typed follow-up](../Plans/LOCAL-3.md#typed-support-amendment--2026-12-18)
+does not change this release line. Compare its additive APIs to the exact
+shipped 2.0.0 before choosing and qualifying the next release.
+
 Release candidates use semantic versions. Additive public API requires a minor increment;
 removed or changed declarations require a major increment, or an explicit pre-1.0 minor
 increment under the checked policy. Patch versions cannot add or break API. Discord's

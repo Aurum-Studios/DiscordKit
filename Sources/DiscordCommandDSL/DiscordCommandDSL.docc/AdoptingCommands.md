@@ -49,6 +49,22 @@ Text Displays in an immediate response or a deferred edit share a budget of
 component declarations, including nested and raw displays, and reject an
 oversized response during construction.
 
+### Author interactive layouts
+
+Use ``Component/overflowMenu(actions:)`` with ``ComponentMenuAction`` values
+for a group of actions or links. A row containing an Overflow Menu selects V2
+automatically. ``Component/collapsible(_:)`` accepts labeled
+``ComponentCollapsibleItem`` values, whose children share the message's limits.
+Register ``MenuActionCommand`` with the exact custom ID of an action item. Its
+input is admitted before invoking an immediate, deferred, or manual handler.
+Link items send no interaction.
+
+For a modal Color Picker, use ``ModalColorField`` alongside ``ModalField`` in
+the same ``ModalSchema``. A field with value type `UInt32` requires a 24-bit
+RGB selection; use `UInt32?` to accept an omitted field or empty selection.
+Build its outgoing Label through the descriptor so the ID and required flag
+match the schema. Invalid submissions cannot run handlers or acknowledge.
+
 ### Apply explicit policies and shared admission
 
 ``CommandPolicies`` runs after typed preparation. Inject current authorization;

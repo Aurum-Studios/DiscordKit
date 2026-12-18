@@ -6,7 +6,8 @@
 
 ### Instance methods
 
-- ``DiscordCommandDSL/ModalDecodedValues/value(for:)``
+- ``DiscordCommandDSL/ModalDecodedValues/value(for:)-7zs7e``
+- ``DiscordCommandDSL/ModalDecodedValues/value(for:)-3igog``
 
 ## See Also
 

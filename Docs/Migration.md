@@ -7,33 +7,35 @@ https://aurum-studios.com
 
 # Compatibility and migration
 
-## 2.0.1 work in progress
+## December 17 upstream follow-up
 
-2.0.1 needs no source migration. It adds no public declarations, so it stays a
-patch release under the [release policy](Release/README.md#required-checks). It follows the
-[December 17 upstream review](Parity/changes/2026-12-17-upstream-review.md).
+The [LOCAL-3 follow-up](Plans/LOCAL-3.md) adds typed access and authoring after
+the [December 17 upstream review](Parity/changes/2026-12-17-upstream-review.md).
+It keeps the original `ComponentType` and `ModalInput` cases and does not
+require callers to migrate existing exhaustive switches or codecs. The new API
+is additive, which requires at least a minor increment under the current
+[release policy](Release/README.md#required-checks). The version remains open
+until the shipped 2.0.0 baseline can be compared.
 
-### Upstream components in 2.0.x
+### Upstream components
 
 Discord documented Collapsible (24), Overflow Menu (25), Menu Action Item (26),
-Color Picker (28) and Thumbnail sizes on 2026-12-17. A new `ComponentType` case
-would break exhaustive switches, so 2.0.x keeps these kinds unknown:
+Color Picker (28) and Thumbnail sizes on 2026-12-17. Read the new kinds via
+`MessageComponent.kind` or `InteractionComponentData.kind`:
 
-- `type.knownValue` is nil and the typed fields are absent. `rawFields` keeps the
-  complete object, as it does for any unknown component.
-- Compose them as exact JSON with `MessageComponent(jsonValue:)`. Message and
-  modal validation now accepts their documented shapes and rejects explicit null
-  for their optional fields.
-- Collapsibles and Overflow Menus require IS_COMPONENTS_V2. In a message
-  builder, an Action Row that holds an Overflow Menu needs `.v2` mode.
-- A Thumbnail's `size` reuses `MessageComponent.size`, which also carries a
-  File's response-only byte size. Messages accept Thumbnail sizes 0 through 4.
-- `ModalSchema` rejects a submission that contains a Color Picker, and typed
-  component handlers reject Menu Action Item clicks. Use `CommandRouter` routes
-  and read the raw fields. Link-style Menu Action Items send no interaction.
-
-Typed cases, a Color Picker codec and typed Menu Action Item handlers are
-deferred to the next major version.
+- The original `type.knownValue` is still nil for these kinds. The new typed
+  fields project recognized values and `rawFields` keeps the complete object,
+  including malformed or unrecognized fields that are not projected.
+- Use the [typed builders](MessageBuilders.md#preserve-component-grammar) or
+  continue adopting exact JSON with `MessageComponent(jsonValue:)`. The same
+  Models validator controls request placement, nullability and limits.
+- Collapsibles and Overflow Menus require `IS_COMPONENTS_V2`. Automatic message
+  mode recognizes an Action Row with an Overflow Menu; explicit legacy mode
+  still rejects it.
+- `thumbnailSize` names the documented sizes without changing the existing
+  numeric `size`, which also carries a File's response-only byte count.
+- Use [Menu Action Command and Modal Color Field](CommandFamilies.md#components-and-modal-submissions)
+  to handle menu clicks and RGB submissions. Link items send no interaction.
 
 ### Thread membership and Activities guidance
 

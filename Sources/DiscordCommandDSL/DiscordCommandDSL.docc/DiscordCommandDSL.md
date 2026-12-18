@@ -42,7 +42,7 @@ macro authoring lives in its separate package. Use builder initializers for
 interpolation and explicit mention policy; existing payload validation remains
 authoritative.
 Command families include ``SlashCommandTree``, ``UserCommand``, ``MessageCommand``,
-``AutocompleteCommand``, ``ComponentCommand`` and ``ModalCommand``. Complete arguments,
+``AutocompleteCommand``, ``ComponentCommand``, ``MenuActionCommand`` and ``ModalCommand``. Complete arguments,
 partial autocomplete and typed modal values retain separate admission contracts.
 ``CommandFamily`` catalogs account for exact routes, including route-only handlers;
 ``ExistingCommandFamily`` supports explicit low-level adoption. Family-specific response
@@ -107,9 +107,12 @@ qualify live Discord, platforms or capacity.
 - ``AutocompleteResponse``
 - ``ComponentCommand``
 - ``ComponentInput``
+- ``MenuActionCommand``
+- ``MenuActionInput``
 - ``ModalCommand``
 - ``ModalSchema``
 - ``ModalField``
+- ``ModalColorField``
 - ``ModalResponse``
 - ``UpdateMessageResponse``
 

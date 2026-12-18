@@ -59,7 +59,7 @@ Color Picker is a modal-only Label child. It returns an RGB integer, or null
 when it is optional and left empty. Thumbnail `size` 0–4 selects Large
 Responsive, Large, Medium Responsive, Medium or Small.
 
-`MessageComponent.validateMessage` and `InteractionModal` now accept these
+At the raw-validation checkpoint `c23f5b41`, `MessageComponent.validateMessage` and `InteractionModal` accepted these
 documented shapes and reject the rest. Rejected cases include wrong parents,
 nesting, counts, lengths, style and field combinations, unknown keys, explicit
 null where the written reference documents a string, and out-of-range sizes
@@ -72,10 +72,11 @@ through raw fields. `ModalSchema` and typed component handlers reject both, whil
 reference the general Thumbnail structure and inherit `size`. They still reject
 the new component types.
 
-Typed `ComponentType` cases count as breaking under the
-[release policy](../../Release/README.md#required-checks). Typed models and
-command DSL handlers for these components are deferred to a major release; see
-the [roadmap](../../Roadmap.md).
+The [typed follow-up](../../Plans/LOCAL-3.md#typed-support-amendment--2026-12-18)
+preserves the original `ComponentType` cases while adding an extensible kind,
+typed authoring and input admission. See the current
+[migration guidance](../../Migration.md#upstream-components); this review
+record continues to bind the same upstream source snapshot.
 
 The specification models nullable request strings and Thumbnail `size`. It
 also allows 40 components per Collapsible item and has no Color Picker response

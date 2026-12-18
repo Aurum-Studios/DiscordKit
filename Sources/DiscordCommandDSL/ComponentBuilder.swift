@@ -7,7 +7,8 @@ import DiscordCore
 import DiscordDSL
 import DiscordModels
 
-/// Explicit message component grammar. Automatic mode selects V2 for non-row top-level nodes or observed existing V2 state.
+/// Explicit message component grammar. Automatic mode selects V2 for non-row top-level nodes, Action Rows that hold
+/// an Overflow Menu, or observed existing V2 state.
 /// Explicit legacy mode rejects an already-V2 deferred message because the flag cannot be removed.
 /// The existing Models validator remains authoritative for placement, identities and flag compatibility.
 public enum MessageComponentMode: Sendable, Equatable {
@@ -21,6 +22,107 @@ public enum ComponentButtonStyle: Int, Sendable { case primary = 1, secondary, s
 
 /// Auto-populated select families supported in message action rows.
 public enum ComponentSelectKind: Int, Sendable { case user = 5, role, mentionable, channel }
+
+/// One Menu Action Item declaration for an Overflow Menu group. Construction performs no validation;
+/// message validation checks labels, lengths, identities and URLs.
+public struct ComponentMenuAction: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// Exact Menu Action Item fields, including the type discriminator.
+    let fields: [String: JSONValue]
+
+    /// Declares an item that sends an interaction with its custom ID.
+    /// - Parameters:
+    ///   - label: Visible label of 1...80 Unicode scalars.
+    ///   - customID: Globally unique interaction identity of 1...100 scalars.
+    ///   - description: Optional text below the label, 1...100 scalars; nil omits it.
+    ///   - danger: Whether to use the danger style for irreversible actions; defaults to false.
+    ///   - emoji: Optional emoji with an ID or name; nil omits it.
+    ///   - disabled: Explicit disabled state; defaults to false.
+    /// - Returns: An inert item; a `MenuActionCommand` with the same ID can handle its clicks.
+    public static func action(_ label: String, customID: String, description: String? = nil, danger: Bool = false,
+                              emoji: PartialEmoji? = nil, disabled: Bool = false) -> ComponentMenuAction {
+        var fields: [String: JSONValue] = ["type": componentNumber(ComponentKind.menuActionItem.rawValue), "label": .string(label),
+            "custom_id": .string(customID), "disabled": .bool(disabled)]
+        if danger { fields["style"] = componentNumber(MenuActionItemStyle.danger.rawValue) }
+        if let description { fields["description"] = .string(description) }
+        if let emoji { fields["emoji"] = .object(emoji.rawFields) }
+        return ComponentMenuAction(fields: fields)
+    }
+
+    /// Declares a link item. Discord opens the URL and sends no interaction.
+    /// - Parameters:
+    ///   - label: Visible label of 1...80 Unicode scalars.
+    ///   - url: Nonempty URL of at most 512 scalars; no request is made.
+    ///   - description: Optional text below the label, 1...100 scalars; nil omits it.
+    ///   - emoji: Optional emoji with an ID or name; nil omits it.
+    ///   - disabled: Explicit disabled state; defaults to false.
+    /// - Returns: An inert link item without a custom ID.
+    public static func link(_ label: String, url: String, description: String? = nil,
+                            emoji: PartialEmoji? = nil, disabled: Bool = false) -> ComponentMenuAction {
+        var fields: [String: JSONValue] = ["type": componentNumber(ComponentKind.menuActionItem.rawValue), "style": componentNumber(MenuActionItemStyle.link.rawValue),
+            "label": .string(label), "url": .string(url), "disabled": .bool(disabled)]
+        if let description { fields["description"] = .string(description) }
+        if let emoji { fields["emoji"] = .object(emoji.rawFields) }
+        return ComponentMenuAction(fields: fields)
+    }
+
+    /// Conceals labels, URLs, and custom IDs in ordinary diagnostics.
+    public var description: String { "ComponentMenuAction(redacted)" }
+    /// Uses the same redaction in debug formatting.
+    public var debugDescription: String { description }
+    /// Prevents reflected traversal of retained payloads.
+    public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
+}
+
+/// One Overflow Menu group: an optional header and its Menu Action Items.
+public struct ComponentMenuGroup: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// Optional header text.
+    let label: String?
+    /// Items in display order; at most nine are retained so an overlong group still fails validation.
+    let actions: [ComponentMenuAction]
+
+    /// Declares a group without validating it.
+    /// - Parameters:
+    ///   - label: Optional header of 1...80 Unicode scalars; nil omits it.
+    ///   - actions: One through eight items; a menu allows eight items across all groups.
+    public init(_ label: String? = nil, actions: [ComponentMenuAction]) {
+        self.label = label; self.actions = Array(actions.prefix(9))
+    }
+
+    /// Conceals the group header and retained action declarations.
+    public var description: String { "ComponentMenuGroup(redacted)" }
+    /// Uses the same redaction in debug formatting.
+    public var debugDescription: String { description }
+    /// Prevents reflected traversal of retained action declarations.
+    public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
+}
+
+/// One Collapsible item declaration. Its components share the message's limits.
+public struct ComponentCollapsibleItem: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// Exact item fields other than `components`.
+    let fields: [String: JSONValue]
+    /// Child declarations shown when the item is expanded.
+    let content: ComponentList
+
+    /// Declares an item without validating it.
+    /// - Parameters:
+    ///   - label: Plain-text label of 1...100 Unicode scalars.
+    ///   - description: Optional plain text below the label, 1...100 scalars; nil omits it.
+    ///   - expanded: Whether the item starts expanded; defaults to false.
+    ///   - content: One or more Action Rows, Sections, Text Displays, Media Galleries, Files or Separators.
+    public init(_ label: String, description: String? = nil, expanded: Bool = false,
+                @ComponentBuilder _ content: () -> ComponentList) {
+        var fields: [String: JSONValue] = ["label": .string(label), "expanded": .bool(expanded)]
+        if let description { fields["description"] = .string(description) }
+        self.fields = fields; self.content = content()
+    }
+
+    /// Conceals labels, descriptions and nested child declarations.
+    public var description: String { "ComponentCollapsibleItem(redacted)" }
+    /// Uses the same redaction in debug formatting.
+    public var debugDescription: String { description }
+    /// Prevents reflected traversal of retained component content.
+    public var customMirror: Mirror { Mirror(self, children: ["redacted": true]) }
+}
 
 /// A bounded, inert component declaration, lowered through the existing `MessageComponent` projection.
 /// Factories allocate no tasks or I/O. They deliberately postpone contextual validation until response construction.
@@ -43,13 +145,24 @@ public struct Component: Sendable, CustomStringConvertible, CustomDebugStringCon
     ///   - children: Optional ordered nested declarations; omission differs from an explicit empty list.
     ///   - accessory: Optional section accessory, retained without executing work.
     ///   - text: Safe interpolated text, rendered only during response validation.
+    ///   - leafCount: Components embedded directly in `fields`, such as Menu Action Items; defaults to zero.
     private init(fields: [String: JSONValue], children: ComponentList? = nil,
-                 accessory: Component? = nil, text: MessageContent? = nil) {
-        let nestedCount = (children?.count ?? 0) + (accessory?.count ?? 0)
-        let nestedDepth = max(children?.depth ?? 0, accessory?.depth ?? 0)
+                 accessory: Component? = nil, text: MessageContent? = nil, leafCount: Int = 0) {
+        let nestedCount = (children?.count ?? 0) + (accessory?.count ?? 0) + leafCount
+        let nestedDepth = max(children?.depth ?? 0, accessory?.depth ?? 0, leafCount > 0 ? 1 : 0)
         count = min(41, 1 + nestedCount); depth = min(9, 1 + nestedDepth)
         invalid = children?.invalid == true || accessory?.invalid == true || count > 40 || depth > 8
         declaration = .definition(fields, children, accessory, text)
+    }
+
+    /// Retains a Collapsible whose items each own a child list.
+    /// - Parameter items: Item declarations; at most eleven are retained so an overlong list still fails validation.
+    private init(collapsible items: [ComponentCollapsibleItem]) {
+        let retained = Array(items.prefix(11))
+        count = min(41, 1 + retained.reduce(0) { $0 + $1.content.count })
+        depth = min(9, 1 + (retained.map(\.content.depth).max() ?? 0))
+        invalid = retained.contains { $0.content.invalid } || count > 40 || depth > 8
+        declaration = .collapsible(["type": componentNumber(ComponentKind.collapsible.rawValue)], retained)
     }
 
     /// Declares an action row containing one select or one through five buttons; Models checks that grammar.
@@ -170,6 +283,51 @@ public struct Component: Sendable, CustomStringConvertible, CustomDebugStringCon
             "spacing": componentNumber(spacing)])
     }
 
+    /// Declares a V2 Thumbnail for a Section accessory.
+    /// - Parameters:
+    ///   - url: Image URL or `attachment://` reference; no request is made.
+    ///   - description: Optional alternate text of at most 1,024 scalars; nil omits it.
+    ///   - spoiler: Whether the image is blurred until clicked; defaults to false.
+    ///   - size: Optional display size; nil omits it and Discord uses large responsive.
+    /// - Returns: An inert Thumbnail, valid only as a Section accessory.
+    public static func thumbnail(url: String, description: String? = nil, spoiler: Bool = false,
+                                 size: ThumbnailSize? = nil) -> Component {
+        var fields: [String: JSONValue] = ["type": componentNumber(11), "media": .object(["url": .string(url)]),
+            "spoiler": .bool(spoiler)]
+        if let description { fields["description"] = .string(description) }
+        if let size { fields["size"] = componentNumber(size.rawValue) }
+        return Component(fields: fields)
+    }
+
+    /// Declares a V2 Collapsible, valid at the root or inside a Container.
+    /// - Parameter items: One through ten items. The Collapsible and every child count toward forty
+    ///   components; the items themselves do not.
+    /// - Returns: An inert Collapsible; Text Displays inside it share the message's text limit.
+    public static func collapsible(_ items: [ComponentCollapsibleItem]) -> Component {
+        Component(collapsible: items)
+    }
+
+    /// Declares a V2 Overflow Menu for an Action Row, with up to five Buttons and menus, or a Section accessory.
+    /// - Parameter groups: One through eight groups with at most eight Menu Action Items in total.
+    /// - Returns: An inert menu; the menu and each item count toward forty components.
+    public static func overflowMenu(_ groups: [ComponentMenuGroup]) -> Component {
+        let retained = Array(groups.prefix(9))
+        let groupValues: [JSONValue] = retained.map { group in
+            var fields: [String: JSONValue] = ["components": .array(group.actions.map { .object($0.fields) })]
+            if let label = group.label { fields["label"] = .string(label) }
+            return .object(fields)
+        }
+        return Component(fields: ["type": componentNumber(ComponentKind.overflowMenu.rawValue), "groups": .array(groupValues)],
+                         leafCount: retained.reduce(0) { $0 + $1.actions.count })
+    }
+
+    /// Declares a V2 Overflow Menu with one unlabeled group.
+    /// - Parameter actions: One through eight Menu Action Items.
+    /// - Returns: An inert menu equivalent to `overflowMenu([ComponentMenuGroup(actions: actions)])`.
+    public static func overflowMenu(actions: [ComponentMenuAction]) -> Component {
+        overflowMenu([ComponentMenuGroup(actions: actions)])
+    }
+
     /// Lowers a bounded declaration into an existing model while collecting safe text mention policies.
     /// - Parameter mentions: Inout explicit policies from text displays, in deterministic traversal order.
     /// - Returns: An exact existing component projection; containing-message validation still owns placement.
@@ -190,6 +348,18 @@ public struct Component: Sendable, CustomStringConvertible, CustomDebugStringCon
                 mentions.append(rendered.allowedMentions)
             }
             value = .object(fields)
+        case .collapsible(var fields, let items):
+            var itemValues: [JSONValue] = []
+            for item in items {
+                guard !item.content.invalid else { throw DiscordError.validation(.invalidValue) }
+                var itemFields = item.fields
+                var children: [JSONValue] = []
+                for child in item.content.values { children.append(try child.lower(mentions: &mentions).jsonValue()) }
+                itemFields["components"] = .array(children)
+                itemValues.append(.object(itemFields))
+            }
+            fields["items"] = .array(itemValues)
+            value = .object(fields)
         }
         return try MessageComponent(jsonValue: value, limits: componentJSONLimits)
     }
@@ -206,6 +376,7 @@ public struct Component: Sendable, CustomStringConvertible, CustomDebugStringCon
 private indirect enum ComponentDeclaration: Sendable {
     case raw(MessageComponent)
     case definition([String: JSONValue], ComponentList?, Component?, MessageContent?)
+    case collapsible([String: JSONValue], [ComponentCollapsibleItem])
 }
 
 /// Shared component serialization budget: 64 KiB, 24 JSON containers and 4,096 JSON values.

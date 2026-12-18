@@ -184,6 +184,8 @@ public struct InteractionCommandData: MessageResponseValue, MessageTreeProjectab
 public struct InteractionComponentData: MessageResponseValue, MessageTreeProjectable, Equatable {
     public let customID: String
     public let componentType: RawValue<ComponentType>
+    /// Extensible wire discriminator; Menu Action Item clicks use `.menuActionItem`.
+    public var kind: ComponentKind { ComponentKind(rawValue: componentType.rawValue) }
     public let id: Field<UInt32>
     public let values: Field<[String]>
     public let resolved: Field<InteractionResolvedData>
