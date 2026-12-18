@@ -50,6 +50,10 @@ API_COMPONENTS = {
 # command for the large graphs. Load builds both debug and optimized products.
 LINUX_COMPILE_COMMAND_SECONDS = 2400
 LINUX_COMPILE_BUDGETS = {"root": 2460, "release": 7200, "load": 2 * LINUX_COMPILE_COMMAND_SECONDS + 60}
+# A hosted macOS cold root build can also admit only one worker. Reserve
+# another 20 minutes for the separate public-symbol pass within the same budget.
+MACOS_ROOT_COMPILE_COMMAND_SECONDS = 2400
+MACOS_ROOT_COMPILE_BUDGET_SECONDS = 3600
 
 
 def api_components(repository):
@@ -123,9 +127,13 @@ def build(repository, target, component, jobs, output, evidence):
                 "--repository", repository, "--output", evidence / "apple-compile.json"], 2400)
         return
     compile_budget = LINUX_COMPILE_BUDGETS.get(component) if target == "linux-x64" else None
+    command_timeout = LINUX_COMPILE_COMMAND_SECONDS if compile_budget else None
+    if target == "macos-arm64" and component == "root":
+        command_timeout = MACOS_ROOT_COMPILE_COMMAND_SECONDS
+        compile_budget = MACOS_ROOT_COMPILE_BUDGET_SECONDS
     native_jobs.compile_component(repository, component, target, jobs, evidence, output / f"{component}.tar.gz",
                                   archive_exclusions=(repository / TEAMCITY_STATE,),
-                                  command_timeout=LINUX_COMPILE_COMMAND_SECONDS if compile_budget else None,
+                                  command_timeout=command_timeout,
                                   compile_budget_seconds=compile_budget)
 
 

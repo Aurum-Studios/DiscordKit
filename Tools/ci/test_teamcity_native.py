@@ -56,6 +56,20 @@ class TeamCityNativeTests(unittest.TestCase):
                 self.assertEqual(compile_component.call_args.kwargs["command_timeout"], timeout)
                 self.assertEqual(compile_component.call_args.kwargs["compile_budget_seconds"], budget)
 
+    def test_macos_core_cold_compile_budget_is_bounded_and_scoped(self):
+        """Give the hosted macOS core build time while leaving neighboring lanes alone."""
+        cases = (("macos-arm64", "root", 2400, 3600),
+                 ("macos-arm64", "tooling", None, None),
+                 ("linux-x64", "root", 2400, 2460))
+        for target, component, timeout, budget in cases:
+            with (
+                self.subTest(target=target, component=component),
+                patch.object(teamcity_native.native_jobs, "compile_component") as compile_component,
+            ):
+                teamcity_native.build(Path("repo"), target, component, 1, Path("output"), Path("evidence"))
+                self.assertEqual(compile_component.call_args.kwargs["command_timeout"], timeout)
+                self.assertEqual(compile_component.call_args.kwargs["compile_budget_seconds"], budget)
+
     def test_cleanup_preserves_teamcity_state_and_other_graphs(self):
         """A later root suite may restore the same archive without losing staged inputs or reports."""
         with tempfile.TemporaryDirectory() as directory:

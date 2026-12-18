@@ -100,6 +100,10 @@ The default SwiftPM worker budget is two per job. The native helper also checks
 observed host resources before starting bounded commands. Linux root, release,
 and load-test compile commands have a 40-minute timeout. The load-test package
 has an 81-minute compile budget for its debug and optimized builds plus setup.
+The hosted macOS core build also allows 40 minutes for its cold SwiftPM command,
+with a 60-minute compilation budget including public symbol graph emission.
+This accommodates one-worker agents without changing compiler admission, test
+deadlines, test selection, or artifact verification.
 
 TeamCity uploads each archive part as a separate file. Use artifact directory
 names such as `root-tar-gz-parts` so TeamCity treats the destination as a
