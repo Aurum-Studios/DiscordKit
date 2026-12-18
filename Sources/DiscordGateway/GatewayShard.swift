@@ -252,6 +252,8 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
     private var retiredGeneration: UInt64?
     /// Distinguishes a Stop-first or cancellation-first close from a later Stop after failure.
     private var retirementOrigin: GatewayRetirementOrigin?
+    /// Keeps the first control failure from being replaced by a sibling woken by socket close.
+    private var firstControlFailure: GatewayFailure?
     private var connection: (any WebSocketConnection)?
     /// Physical close begins at retirement and is joined before a replacement can start.
     private var closingConnection: Task<Void, Never>?
@@ -747,6 +749,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
             pendingHeartbeatSince = nil
             lastHeartbeatACKAt = nil
             retirementOrigin = nil
+            firstControlFailure = nil
             DiscordLog.makeLogger("gateway.session").debug("Gateway connection attempt started", metadata: ["dk.event": "gateway.connection.started"])
             requests.reset(); sentAt.removeAll(); presenceSentAt.removeAll()
             let active = generation
@@ -785,7 +788,7 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
                     if GatewayCloseDisposition.classify(code) == .fatal { throw GatewayFailure.fatalClose(code!) }
                     if GatewayCloseDisposition.classify(code) == .identify { clearSession() }
                     if error is ShardOwnershipFailure || error is JSONValueError { throw error }
-                    if let failure = error as? GatewayFailure {
+                    if let failure = firstControlFailure ?? (error as? GatewayFailure) {
                         switch failure {
                         case .invalidConfiguration, .invalidPayload, .unsupportedEncoding, .eventCapacityExceeded,
                              .startupRefreshRequired, .coordinatorUnavailable, .fatalClose, .staleGeneration: throw failure
@@ -1123,13 +1126,15 @@ public actor GatewayShard<C: Clock, Leases: ShardLeaseStore> where C.Duration ==
         }
     }
 
-    /// Makes an independent cancelled control child terminal only if it emitted the first signal.
-    /// Sibling cancellation after another recoverable failure cannot cancel that recovery.
+    /// Preserves the first typed control failure before closing the socket can wake its siblings.
+    /// An independent cancellation stops the run only if it emitted the first signal.
     /// - Parameters:
     ///   - active: Generation owned by the failing control child.
-    ///   - error: Original failure; only a first CancellationError stops the whole run.
+    ///   - error: Original failure. Arbitrary dependency errors are not retained.
     private func retireFailedChild(generation active: UInt64, error: any Error) {
-        let cancelling = retiredGeneration != active && (Task.isCancelled || error is CancellationError)
+        let first = generation == active && retiredGeneration != active
+        let cancelling = first && (Task.isCancelled || error is CancellationError)
+        if first && !cancelling { firstControlFailure = error as? GatewayFailure }
         retire(generation: active, at: clock.now, terminal: cancelling, cancelled: cancelling)
     }
 

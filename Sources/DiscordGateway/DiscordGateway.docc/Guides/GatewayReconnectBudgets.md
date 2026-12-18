@@ -66,6 +66,8 @@ READY, RESUMED or an ACK does not itself reset retries or replace a connection.
 Cancellation, fatal or terminal failures, ownership and coordinator failures,
 malformed input and overflow keep their existing precedence. A healthy session
 does not authorize recovery from them.
+A terminal Identify admission failure still stops recovery if socket cleanup
+wakes another control task before the admission error reaches the run owner.
 
 Repeated qualifying sessions can allow more replacements over a long run; an
 unhealthy interval still has the configured finite budget. The same shard run owns
