@@ -207,6 +207,9 @@ public struct MediaGalleryItem: Sendable, Equatable, CustomStringConvertible, Cu
 
 /// Current component discriminators, verified against Discord's reference on 2026-10-16.
 /// Unknown integral types survive through RawValue and their complete raw object.
+/// Collapsible (24), Overflow Menu (25), Menu Action Item (26) and Color Picker (28), documented on
+/// 2026-12-17, stay unknown here because new cases are breaking under the release policy. Validation
+/// accepts their documented shapes from exact raw fields; see `MessageComponent.validateMessage`.
 public enum ComponentType: Int, Sendable {
     /// The documented actionRow component (wire type 1).
     case actionRow = 1
@@ -326,7 +329,9 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
     public let file: Field<UnfurledMediaItem>
     /// Optional response-only file name.
     public let name: Field<String>
-    /// Optional response-only file size in bytes.
+    /// Optional response-only File size in bytes, or a Thumbnail's display size: 0 Large Responsive
+    /// (the default), 1 Large, 2 Medium Responsive, 3 Medium or 4 Small. Responsive sizes shrink on
+    /// narrower layouts. Messages validate Thumbnail sizes 0...4.
     public let size: Field<UInt64>
     /// Optional separator divider state.
     public let divider: Field<Bool>
@@ -483,7 +488,24 @@ extension MessageComponent {
     ///
     /// All Text Displays in a V2 message share an inclusive budget of 4,000 Unicode
     /// scalars per invocation. The budget covers the supplied content strings at
-    /// the root and inside sections and containers.
+    /// the root and inside sections, containers and collapsible items.
+    ///
+    /// V2 messages also accept the components documented on 2026-12-17, composed as exact
+    /// `MessageComponent` JSON because `ComponentType` does not model them:
+    /// - Collapsible (24), at the root or in a Container, with one to ten items. Each item has a
+    ///   1...100 scalar `label`, optional 1...100 scalar `description`, optional `expanded`
+    ///   and at least one Action Row, Section, Text Display, Media Gallery, File or Separator.
+    ///   Its children count toward the 40-component limit; its items do not.
+    /// - Overflow Menu (25), in an Action Row with at most five Buttons and Overflow Menus
+    ///   combined, or as a Section accessory. It has one to eight `groups`, each with an optional
+    ///   1...80 scalar `label` and one to eight Menu Action Items, eight in total.
+    /// - Menu Action Item (26), only inside an Overflow Menu group, with a 1...80 scalar `label`,
+    ///   `style` 1 default, 2 danger or 3 link, optional 1...100 scalar `description`, `emoji`
+    ///   and `disabled`. Default and danger items require `custom_id` and forbid `url`; link
+    ///   items require a nonempty `url` of at most 512 scalars and forbid `custom_id`.
+    /// - Thumbnail `size` 0...4.
+    ///
+    /// Explicit null is rejected for these optional fields. Color Pickers (28) are modal-only.
     /// - Parameters:
     ///   - components: Ordered top-level components; an empty array intentionally clears components on edit.
     ///   - componentsV2: Whether the containing message sets IS_COMPONENTS_V2. Legacy messages
@@ -494,7 +516,7 @@ extension MessageComponent {
     ///   to the containing request validator. No payload content appears in errors.
     public static func validateMessage(_ components: [MessageComponent], componentsV2: Bool) throws {
         guard componentsV2 || components.count <= 5 else { throw DiscordError.validation(.invalidValue) }
-        var pending = components.map { ($0, Optional<ComponentType>.none) }
+        var pending = components.map { ($0, Optional<Int>.none) }
         var count = 0
         var ids = Set<UInt32>()
         var customIDs = Set<String>()
@@ -502,18 +524,26 @@ extension MessageComponent {
         while let (component, parent) = pending.popLast() {
             count += 1
             guard !componentsV2 || count <= 40 else { throw DiscordError.validation(.invalidValue) }
-            try component.validateDefinition(parent: parent, componentsV2: componentsV2, textDisplayBudget: &textDisplayBudget)
-            if case .value(let id) = component.id, id != 0 {
+            let node: ComponentValidationNode
+            if let rawOnly = RawOnlyComponentType(component) {
+                node = try component.validateRawOnly(rawOnly, parent: parent, componentsV2: componentsV2)
+            } else {
+                try component.validateDefinition(parent: parent, componentsV2: componentsV2, textDisplayBudget: &textDisplayBudget)
+                var children: [MessageComponent] = []
+                if case .value(let nested) = component.components { children.append(contentsOf: nested) }
+                if case .value(let accessory) = component.accessory { children.append(accessory) }
+                let id: UInt32? = if case .value(let id) = component.id { id } else { nil }
+                let customID: String? = if case .value(let customID) = component.customID { customID } else { nil }
+                node = ComponentValidationNode(id: id, customID: customID, children: children)
+            }
+            if let id = node.id, id != 0 {
                 guard ids.insert(id).inserted else { throw DiscordError.validation(.invalidValue) }
             }
-            if case .value(let customID) = component.customID {
+            if let customID = node.customID {
                 guard (1...100).contains(customID.unicodeScalars.count), customIDs.insert(customID).inserted
                 else { throw DiscordError.validation(.invalidValue) }
             }
-            if case .value(let children) = component.components {
-                pending.append(contentsOf: children.map { ($0, component.type.knownValue) })
-            }
-            if case .value(let accessory) = component.accessory { pending.append((accessory, .section)) }
+            pending.append(contentsOf: node.children.map { ($0, component.type.rawValue) })
         }
     }
 
@@ -563,12 +593,13 @@ extension MessageComponent {
 
     /// Validates one node's current message schema and permitted parent relationship.
     /// - Parameters:
-    ///   - parent: Parent type, or nil for a top-level component. Section accessories share the section parent.
+    ///   - parent: Parent wire type, or nil for a top-level component. Section accessories share the
+    ///     section parent; Collapsible children use 24.
     ///   - componentsV2: Whether V2 content/layout component types are enabled by the containing message.
     ///   - textDisplayBudget: Shared remaining allowance for Text Display content in this message.
     /// - Throws: Sanitized invalid-value errors for all incompatible shapes. Recursion is handled
     ///   iteratively by validateMessage, keeping total-node and uniqueness accounting global.
-    private func validateDefinition(parent: ComponentType?, componentsV2: Bool,
+    private func validateDefinition(parent: Int?, componentsV2: Bool,
                                     textDisplayBudget: inout TextDisplayBudget) throws {
         guard let type = type.knownValue else { throw DiscordError.validation(.invalidValue) }
         let allowedTop: Set<ComponentType> = componentsV2
@@ -576,9 +607,12 @@ extension MessageComponent {
         if let parent {
             let allowed: Set<ComponentType>
             switch parent {
-            case .actionRow: allowed = [.button, .stringSelect, .userSelect, .roleSelect, .mentionableSelect, .channelSelect]
-            case .section: allowed = [.textDisplay, .button, .thumbnail]
-            case .container: allowed = [.actionRow, .textDisplay, .section, .mediaGallery, .separator, .file]
+            case ComponentType.actionRow.rawValue:
+                allowed = [.button, .stringSelect, .userSelect, .roleSelect, .mentionableSelect, .channelSelect]
+            case ComponentType.section.rawValue: allowed = [.textDisplay, .button, .thumbnail]
+            case ComponentType.container.rawValue: allowed = [.actionRow, .textDisplay, .section, .mediaGallery, .separator, .file]
+            case RawOnlyComponentType.collapsible.rawValue:
+                allowed = [.actionRow, .section, .textDisplay, .mediaGallery, .file, .separator]
             default: allowed = []
             }
             guard allowed.contains(type) else { throw DiscordError.validation(.invalidValue) }
@@ -594,7 +628,7 @@ extension MessageComponent {
         case .channelSelect: keys = ["custom_id", "placeholder", "default_values", "min_values", "max_values", "required", "disabled", "channel_types"]
         case .section: keys = ["components", "accessory"]
         case .textDisplay: keys = ["content"]
-        case .thumbnail: keys = ["media", "description", "spoiler"]
+        case .thumbnail: keys = ["media", "description", "spoiler", "size"]
         case .mediaGallery: keys = ["items"]
         case .file: keys = ["file", "spoiler"]
         case .separator: keys = ["divider", "spacing"]
@@ -607,7 +641,7 @@ extension MessageComponent {
         case .actionRow:
             let children = try require(components)
             guard (1...5).contains(children.count),
-                  children.allSatisfy({ $0.type.knownValue == .button })
+                  children.allSatisfy({ $0.type.knownValue == .button || (componentsV2 && $0.isOverflowMenu) })
                     || (children.count == 1 && [3, 5, 6, 7, 8].contains(children[0].type.rawValue))
             else { throw DiscordError.validation(.invalidValue) }
         case .button:
@@ -634,13 +668,14 @@ extension MessageComponent {
             let children = try require(components)
             let accessory = try require(accessory)
             guard (1...3).contains(children.count), children.allSatisfy({ $0.type.knownValue == .textDisplay }),
-                  accessory.type.knownValue == .button || accessory.type.knownValue == .thumbnail
+                  accessory.type.knownValue == .button || accessory.type.knownValue == .thumbnail || accessory.isOverflowMenu
             else { throw DiscordError.validation(.invalidValue) }
         case .textDisplay:
             try textDisplayBudget.consume(require(content))
         case .thumbnail:
             try validateMedia(require(media))
             try length(componentDescription, maximum: 1024)
+            if case .value(let size) = size, size > 4 { throw DiscordError.validation(.invalidValue) }
         case .mediaGallery:
             let items = try require(items)
             guard (1...10).contains(items.count) else { throw DiscordError.validation(.invalidValue) }
@@ -707,5 +742,189 @@ extension MessageComponent {
                   defaults.allSatisfy({ allowed.contains($0.type) && Set($0.rawFields.keys) == ["id", "type"] })
             else { throw DiscordError.validation(.invalidValue) }
         }
+    }
+}
+
+/// Message component discriminators documented on 2026-12-17 that `ComponentType` does not model.
+/// A public case would break exhaustive switches, so 2.0.x validates these from exact raw fields.
+/// Color Picker (28) is modal-only and is validated by `InteractionModal` instead.
+enum RawOnlyComponentType: Int {
+    /// A V2 layout of one to ten labeled items that users expand and collapse locally.
+    case collapsible = 24
+    /// A V2 button-like menu of grouped Menu Action Items.
+    case overflowMenu = 25
+    /// One selectable action inside an Overflow Menu group.
+    case menuActionItem = 26
+
+    /// Classifies a component whose discriminator is unknown to `ComponentType`.
+    /// - Parameter component: Any projected component; known types never match.
+    /// - Returns: The raw-only kind, or nil for known and other unknown discriminators.
+    init?(_ component: MessageComponent) {
+        guard component.type.knownValue == nil else { return nil }
+        self.init(rawValue: component.type.rawValue)
+    }
+}
+
+/// One validated component's contribution to message-wide traversal state.
+struct ComponentValidationNode {
+    /// Explicit component ID; zero and nil are excluded from uniqueness checks.
+    let id: UInt32?
+    /// Interaction identifier that must be unique across the message.
+    let customID: String?
+    /// Nested components to validate next, each counting toward the 40-component limit.
+    let children: [MessageComponent]
+}
+
+/// Strict reader for an object whose fields `MessageComponent` does not project. Every failure is
+/// the redacted request-validation error, so raw values never reach diagnostics.
+struct RawComponentObject {
+    /// Exact object members, including members rejected by `allowing(_:)`.
+    let fields: [String: JSONValue]
+
+    /// Requires a JSON object.
+    /// - Parameter value: Raw component, item or group value.
+    /// - Throws: Invalid-value for every non-object value.
+    init(_ value: JSONValue) throws {
+        guard case .object(let fields) = value else { throw DiscordError.validation(.invalidValue) }
+        self.fields = fields
+    }
+
+    /// Rejects undocumented and response-only members.
+    /// - Parameter keys: Every key the request shape documents.
+    /// - Throws: Invalid-value when any other key is present.
+    func allowing(_ keys: Set<String>) throws {
+        guard Set(fields.keys).isSubset(of: keys) else { throw DiscordError.validation(.invalidValue) }
+    }
+
+    /// Reads a string whose length is counted in Unicode scalars.
+    /// - Parameters:
+    ///   - key: Member name.
+    ///   - lengths: Inclusive scalar-count range.
+    ///   - required: Whether omission is invalid.
+    /// - Returns: The string, or nil when an optional member is omitted.
+    /// - Throws: Invalid-value for omission of a required member, null, other types or lengths.
+    func string(_ key: String, lengths: ClosedRange<Int>, required: Bool = false) throws -> String? {
+        guard let value = fields[key] else {
+            guard !required else { throw DiscordError.validation(.invalidValue) }
+            return nil
+        }
+        guard case .string(let text) = value, lengths.contains(text.unicodeScalars.prefix(lengths.upperBound + 1).count)
+        else { throw DiscordError.validation(.invalidValue) }
+        return text
+    }
+
+    /// Reads an optional Boolean.
+    /// - Parameter key: Member name.
+    /// - Returns: The value, or nil when omitted.
+    /// - Throws: Invalid-value for null and other types.
+    func bool(_ key: String) throws -> Bool? {
+        guard let value = fields[key] else { return nil }
+        guard case .bool(let flag) = value else { throw DiscordError.validation(.invalidValue) }
+        return flag
+    }
+
+    /// Reads an optional integer from its exact JSON lexeme.
+    /// - Parameters:
+    ///   - key: Member name.
+    ///   - range: Inclusive accepted values.
+    /// - Returns: The value, or nil when omitted.
+    /// - Throws: Invalid-value for null, other types, fractions, exponents and out-of-range values.
+    func integer(_ key: String, in range: ClosedRange<Int>) throws -> Int? {
+        guard let value = fields[key] else { return nil }
+        guard case .number(let number) = value, let integer = Int(number.rawValue), range.contains(integer)
+        else { throw DiscordError.validation(.invalidValue) }
+        return integer
+    }
+
+    /// Reads an array whose element count is bounded.
+    /// - Parameters:
+    ///   - key: Member name; the array is required.
+    ///   - counts: Inclusive element-count range.
+    /// - Returns: Elements in wire order.
+    /// - Throws: Invalid-value for omission, null, other types or counts.
+    func array(_ key: String, counts: ClosedRange<Int>) throws -> [JSONValue] {
+        guard case .array(let values) = fields[key], counts.contains(values.count)
+        else { throw DiscordError.validation(.invalidValue) }
+        return values
+    }
+
+    /// Reads the shared optional component ID.
+    /// - Returns: The unsigned 32-bit ID, or nil when omitted.
+    /// - Throws: Invalid-value for null, other types and values outside `UInt32`.
+    func componentID() throws -> UInt32? {
+        try integer("id", in: 0...Int(UInt32.max)).map(UInt32.init)
+    }
+}
+
+extension MessageComponent {
+    /// Whether this is an Overflow Menu, which `ComponentType` cannot name in 2.0.x.
+    var isOverflowMenu: Bool { RawOnlyComponentType(self) == .overflowMenu }
+
+    /// Validates one raw-only node and returns its traversal contribution.
+    /// - Parameters:
+    ///   - kind: The component's raw-only discriminator.
+    ///   - parent: Parent wire type, or nil at the root. Menu Action Items use the Overflow Menu's 25.
+    ///   - componentsV2: Whether the message sets IS_COMPONENTS_V2; legacy messages reject all three.
+    /// - Returns: IDs to check globally and children to validate with this node as parent.
+    /// - Throws: Invalid-value for placement, undocumented keys, explicit null, wrong types, lengths,
+    ///   counts, styles and style-dependent fields, and malformed child components.
+    func validateRawOnly(_ kind: RawOnlyComponentType, parent: Int?, componentsV2: Bool) throws -> ComponentValidationNode {
+        guard componentsV2 else { throw DiscordError.validation(.invalidValue) }
+        let object = try RawComponentObject(.object(rawFields))
+        switch kind {
+        case .collapsible:
+            guard parent == nil || parent == ComponentType.container.rawValue
+            else { throw DiscordError.validation(.invalidValue) }
+            try object.allowing(["type", "id", "items"])
+            var children: [MessageComponent] = []
+            for value in try object.array("items", counts: 1...10) {
+                let item = try RawComponentObject(value)
+                try item.allowing(["label", "description", "expanded", "components"])
+                _ = try item.string("label", lengths: 1...100, required: true)
+                _ = try item.string("description", lengths: 1...100)
+                _ = try item.bool("expanded")
+                children += try item.array("components", counts: 1...Int.max).map(Self.projectedChild)
+            }
+            return ComponentValidationNode(id: try object.componentID(), customID: nil, children: children)
+        case .overflowMenu:
+            guard parent == ComponentType.actionRow.rawValue || parent == ComponentType.section.rawValue
+            else { throw DiscordError.validation(.invalidValue) }
+            try object.allowing(["type", "id", "groups"])
+            var children: [MessageComponent] = []
+            for value in try object.array("groups", counts: 1...8) {
+                let group = try RawComponentObject(value)
+                try group.allowing(["label", "components"])
+                _ = try group.string("label", lengths: 1...80)
+                children += try group.array("components", counts: 1...8).map(Self.projectedChild)
+                guard children.count <= 8 else { throw DiscordError.validation(.invalidValue) }
+            }
+            return ComponentValidationNode(id: try object.componentID(), customID: nil, children: children)
+        case .menuActionItem:
+            guard parent == RawOnlyComponentType.overflowMenu.rawValue else { throw DiscordError.validation(.invalidValue) }
+            try object.allowing(["type", "id", "custom_id", "label", "style", "description", "url", "emoji", "disabled"])
+            _ = try object.string("label", lengths: 1...80, required: true)
+            _ = try object.string("description", lengths: 1...100)
+            _ = try object.bool("disabled")
+            if let emoji = object.fields["emoji"] {
+                let projected: PartialEmoji
+                do { projected = try PartialEmoji(value: emoji, limits: .default) }
+                catch { throw DiscordError.validation(.invalidValue) }
+                try validateEmoji(projected)
+            }
+            let isLink = try object.integer("style", in: 1...3) == 3
+            let url = try object.string("url", lengths: 1...512, required: isLink)
+            let customID = try object.string("custom_id", lengths: 1...100, required: !isLink)
+            guard isLink ? customID == nil : url == nil else { throw DiscordError.validation(.invalidValue) }
+            return ComponentValidationNode(id: try object.componentID(), customID: customID, children: [])
+        }
+    }
+
+    /// Projects a raw-only component's nested child for the shared traversal.
+    /// - Parameter value: Child object from a tree that already passed its entry point's JSON bounds.
+    /// - Returns: The typed projection; known children are validated later like any other node.
+    /// - Throws: Invalid-value for malformed modeled fields, keeping validation errors uniform.
+    private static func projectedChild(_ value: JSONValue) throws -> MessageComponent {
+        do { return try MessageComponent(verifiedValue: value, limits: .default) }
+        catch { throw DiscordError.validation(.invalidValue) }
     }
 }

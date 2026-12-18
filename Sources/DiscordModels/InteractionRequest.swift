@@ -145,6 +145,10 @@ public struct InteractionModal: GuildRequestPayload {
     ///   - components: One through five label/text-display components or deprecated single-text-input action rows.
     ///     Each Text Display requires nonempty content within the modal's shared 4,000-scalar limit.
     ///     Label children support text inputs, all selects, file uploads, radio groups, checkbox groups and checkboxes.
+    ///     They also support the Color Picker documented on 2026-12-17, composed as exact `MessageComponent`
+    ///     JSON with type 28 because `ComponentType` does not model it: a 1...100 scalar `custom_id`,
+    ///     optional `required` (Discord defaults it to true) and optional RGB `default` in 0...16777215.
+    ///     Explicit null is rejected for these fields.
     /// - Throws: `DiscordError.validation(.invalidValue)` for over-budget Text Display content,
     ///   unsupported fields or types, invalid limits or nesting, duplicate nonzero IDs or custom IDs,
     ///   invalid defaults, or incompatible selection or required constraints.
@@ -258,6 +262,11 @@ private func interactionModalComponent(_ component: MessageComponent, parent: In
                                        customIDs: inout Set<String>, ids: inout Set<UInt32>,
                                        textDisplayBudget: inout TextDisplayBudget) throws {
     let kind = component.type.rawValue
+    if kind == interactionModalColorPicker, component.type.knownValue == nil {
+        guard parent == 18 else { throw DiscordError.validation(.invalidValue) }
+        try interactionModalColorPickerFields(component, customIDs: &customIDs, ids: &ids)
+        return
+    }
     var allowed: Set<String> = ["type", "id"]
     if case .value(let id) = component.id, id != 0, !ids.insert(id).inserted { throw DiscordError.validation(.invalidValue) }
     if parent == nil {
@@ -363,6 +372,27 @@ private func interactionModalComponent(_ component: MessageComponent, parent: In
         }
     }
     guard Set(component.rawFields.keys).isSubset(of: allowed) else { throw DiscordError.validation(.invalidValue) }
+}
+
+/// Color Picker discriminator, documented on 2026-12-17; `ComponentType` cannot name it in 2.0.x.
+private let interactionModalColorPicker = 28
+
+/// Validates a Color Picker label child from its exact raw fields, which its unknown type leaves unprojected.
+/// - Parameters:
+///   - component: Type-28 component directly inside a Label.
+///   - customIDs: Global developer-identifier set; the picker's required `custom_id` is inserted.
+///   - ids: Global nonzero numeric-ID set; the picker's optional `id` is inserted.
+/// - Throws: Invalid-value for undocumented keys, explicit null, a missing, overlong or duplicate `custom_id`,
+///   a non-Boolean `required`, a `default` outside 0...16777215 or a duplicate nonzero `id`.
+private func interactionModalColorPickerFields(_ component: MessageComponent,
+                                               customIDs: inout Set<String>, ids: inout Set<UInt32>) throws {
+    let picker = try RawComponentObject(.object(component.rawFields))
+    try picker.allowing(["type", "id", "custom_id", "required", "default"])
+    guard let customID = try picker.string("custom_id", lengths: 1...100, required: true),
+          customIDs.insert(customID).inserted else { throw DiscordError.validation(.invalidValue) }
+    _ = try picker.bool("required")
+    _ = try picker.integer("default", in: 0...0xFFFFFF)
+    if let id = try picker.componentID(), id != 0, !ids.insert(id).inserted { throw DiscordError.validation(.invalidValue) }
 }
 
 /// Checks one optional modal display string without conflating an absent field with an invalid null.
