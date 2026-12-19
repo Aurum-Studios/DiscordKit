@@ -165,6 +165,14 @@ still compile the typed references and compatibility adapters. This validates
 the existing migration; new Swift API is independently classified by the
 symbol-graph comparison.
 
+The bare-method fixtures check the compiler exit status and exact ambiguity
+errors before hashing the diagnostics. Swift prints absolute declaration
+locations in its overload notes. The receipt makes only those package-local
+note locations relative to the compiled checkout, retaining the file, line,
+column, source excerpts and diagnostic text. Local and hosted builds can
+match without depending on a temporary export path. A changed diagnostic or
+any other shipped receipt mismatch still blocks the release line.
+
 Use the directory printed by SwiftPM if it differs. Compile for the same target,
 architecture and deployment scope as the baseline. Preserve older versioned
 baselines for compatibility review; record a new baseline only after reviewing

@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, call, patch
 
@@ -1008,11 +1009,20 @@ class SupervisorEvidenceTests(unittest.TestCase):
             self.assertEqual(json.loads((repository / "expired.receipt.json").read_text())["timeoutCategory"], "aggregate")
 
     def test_focused_heartbeat_uses_stable_cadence_and_reports_last_test(self):
+        """Late selector wakeups and slow snapshots do not shift the scheduled cadence."""
         observed = []
+        now = 0.0
+        cleanup_started = None
+
+        def monotonic():
+            """Use scripted supervision time but give real process cleanup a real clock."""
+            return now if cleanup_started is None else now + (time.monotonic() - cleanup_started)
 
         def snapshot(process, repository, command, started, deadline, last_output, last_test, reason):
-            observed.append((time.monotonic() - started, reason, last_test))
-            time.sleep(.02)
+            """Consume simulated probe time after observing the last real test marker."""
+            nonlocal now
+            observed.append((monotonic() - started, reason, last_test))
+            now += .02
             return {"reason": reason, "lastObservedTest": last_test}
 
         with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
@@ -1021,31 +1031,58 @@ class SupervisorEvidenceTests(unittest.TestCase):
             arguments = (sys.executable, "-c", child)
             spawn = subprocess.Popen
             process = spawn(arguments, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            selector_factory = linux_ci.selectors.DefaultSelector
+            stop = linux_ci.stop_process_group
             try:
-                # Interpreter startup is outside this cadence/parser fixture. Its marker
-                # must be available before the first 50ms observation, including on Rosetta.
-                with linux_ci.selectors.DefaultSelector() as ready:
+                # Exclude interpreter startup from the schedule while retaining real pipe input.
+                with selector_factory() as ready:
                     ready.register(process.stdout, linux_ci.selectors.EVENT_READ)
                     self.assertTrue(ready.select(3), "heartbeat fixture did not produce its marker")
 
-                def admit(command, **keywords):
-                    return process if command == arguments else spawn(command, **keywords)
+                with selector_factory() as supervision:
+                    real_select = supervision.select
 
-                with patch.object(linux_ci.subprocess, "Popen", side_effect=admit), \
-                        patch.object(linux_ci, "HEARTBEAT_SECONDS", .05), \
-                        patch.object(linux_ci, "_snapshot", side_effect=snapshot), \
-                        self.assertRaises(subprocess.TimeoutExpired):
-                    linux_ci.execute(linux_ci.Command("focused", arguments, .18, "focusedTest"),
-                                     repository, repository / "focused.log")
+                    def advance(timeout):
+                        """Read available bytes, or advance through a wait with one late wakeup."""
+                        nonlocal now
+                        events = real_select(0)
+                        if not events:
+                            now += timeout + (.005 if now == 0 else 0)
+                        return events
+
+                    def selector():
+                        """Use simulated waits for supervision only, not the cleanup probes."""
+                        return supervision if cleanup_started is None else selector_factory()
+
+                    def admit(command, **keywords):
+                        """Reuse the child whose first marker is ready; spawn cleanup probes normally."""
+                        return process if command == arguments else spawn(command, **keywords)
+
+                    def cleanup(child_process):
+                        """Restore real elapsed time before reaping the actual child process."""
+                        nonlocal cleanup_started
+                        cleanup_started = time.monotonic()
+                        return stop(child_process)
+
+                    with patch.object(linux_ci.subprocess, "Popen", side_effect=admit), \
+                            patch.object(linux_ci.selectors, "DefaultSelector", side_effect=selector), \
+                            patch.object(supervision, "select", side_effect=advance), \
+                            patch.object(linux_ci, "time", SimpleNamespace(monotonic=monotonic, sleep=time.sleep)), \
+                            patch.object(linux_ci, "stop_process_group", side_effect=cleanup), \
+                            patch.object(linux_ci, "HEARTBEAT_SECONDS", .05), \
+                            patch.object(linux_ci, "_snapshot", side_effect=snapshot), \
+                            self.assertRaises(subprocess.TimeoutExpired):
+                        linux_ci.execute(linux_ci.Command("focused", arguments, .18, "focusedTest"),
+                                         repository, repository / "focused.log")
             finally:
                 if process.poll() is None:
                     process.kill()
                 process.wait(timeout=1)
                 process.stdout.close()
             heartbeats = [row for row in observed if row[1] == "heartbeat"]
-            self.assertGreaterEqual(len(heartbeats), 2)
-            self.assertLess(heartbeats[1][0] - heartbeats[0][0], .065)
-            self.assertEqual(heartbeats[0][2], "FixtureTests.testStall")
+            self.assertEqual([row[2] for row in heartbeats], ["FixtureTests.testStall"] * 3)
+            for observed_at, scheduled_at in zip([row[0] for row in heartbeats], (.055, .1, .15), strict=True):
+                self.assertAlmostEqual(observed_at, scheduled_at)
 
 
 class LinuxPreflightTests(unittest.TestCase):

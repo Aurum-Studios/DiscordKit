@@ -180,3 +180,25 @@ skipped and no failures; the 73 release-tool tests passed with Maven 3.9.11 and
 Java 21.0.11. The JavaScript bridge passed 42 tests, and the maintenance and
 32-listing DocC example checks passed. The exact final review and certification
 receipts are recorded after sealing the candidate.
+
+## Hosted receipt reproducibility repair
+
+[Offline certification 8066](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_Certification/8066)
+failed on `7c17356049454ddda4630f2f9c9d312d2d8de78d`. The [macOS shipped-source job](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_MacBuildPrevious/8058)
+compiled and observed the expected two overload ambiguities, but the local and
+hosted receipts had different diagnostic hashes. A new build of `v2.0.0+8` on
+the pinned swift.org compiler reproduced both old pairs of hashes by changing
+only the checkout path in the note locations. The fixture now fingerprints
+relative locations after the existing error checks. The normalized receipt
+matches both paths; the shipped snapshot, graph and reviewed comparison
+digests did not change. The release line updates only the shipped consumer
+digest. No library source or public API changed in this repair.
+
+The same required repository-check suite also reproduced a wall-clock cadence
+failure on the pre-fix source. Its heartbeat test now advances a controlled
+clock while reading a Swift-format marker from a real child process and then
+reaping it. It models a late selector wakeup and a costly diagnostic snapshot,
+then checks the exact anchored cadence. The new test passed on the unchanged
+supervisor and rejected a scratch mutation that scheduled the next heartbeat
+relative to the end of each diagnostic snapshot. The production supervisor
+is unchanged.

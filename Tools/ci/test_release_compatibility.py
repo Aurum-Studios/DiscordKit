@@ -58,6 +58,22 @@ class ConsumerTests(unittest.TestCase):
                 self.assertEqual(matches_ambiguous(migrated, method,
                     subprocess.CompletedProcess([], status, "", diagnostic)), expected)
 
+    def test_overload_fingerprint_is_relative_to_the_compiled_package(self):
+        """Checkout moves preserve the hash; changed notes, unrelated paths and text do not."""
+        first, second = Path("/tmp/export.with spaces/DiscordKit"), Path("/opt/agent/export/DiscordKit")
+        note = "Sources/DiscordHTTP/RateLimitStore.swift:250:17: note: found this candidate in module 'DiscordHTTP'\n"
+        error = "BareReserve.swift:13:27: error: ambiguous use of 'reserve'\n"
+        portable = digest((error + note).encode())
+        for root in (first, second):
+            with self.subTest(root=root):
+                stderr = f"{error}{root}/{note}"
+                self.assertEqual(overload_diagnostic_digest(stderr, root), portable)
+                self.assertNotEqual(overload_diagnostic_digest(stderr.replace(":250:17:", ":251:17:"), root), portable)
+                self.assertNotEqual(overload_diagnostic_digest(stderr.replace("DiscordHTTP'", "OtherModule'"), root), portable)
+                self.assertNotEqual(overload_diagnostic_digest(stderr.replace("'reserve'", "'acquire'"), root), portable)
+                for untouched in (f"{root}-other/{note}", f"note: path seen in text: {root}/{note}"):
+                    self.assertEqual(overload_diagnostic_digest(untouched, root), digest(untouched.encode()))
+
     def test_independent_receipts(self):
         """Exercise the real driver with temporary compiler inputs and no toolchain or network."""
         with tempfile.TemporaryDirectory() as temporary:
@@ -73,10 +89,14 @@ class ConsumerTests(unittest.TestCase):
             success = subprocess.CompletedProcess([], 0, "", "")
             missing = subprocess.CompletedProcess([], 1, "",
                 "error: switch must be exhaustive\nnote: add missing case: '.audio'")
+            reserve = ("error: ambiguous use of 'reserve'\n"
+                       "Sources/DiscordHTTP/RateLimitStore.swift:250:17: note: found this candidate\n")
+            acquire = ("error: ambiguous use of 'acquire'\n"
+                       "Sources/DiscordHTTP/RateLimitCoordinator.swift:97:17: note: found this candidate\n")
             ambiguous_reserve = subprocess.CompletedProcess([], 1, "",
-                "error: ambiguous use of 'reserve'")
+                reserve.replace("\nSources", f"\n{package}/Sources"))
             ambiguous_acquire = subprocess.CompletedProcess([], 1, "",
-                "error: ambiguous use of 'acquire'")
+                acquire.replace("\nSources", f"\n{package}/Sources"))
             calls = [success] * 8 + [missing, success, success, ambiguous_reserve,
                                     ambiguous_acquire, success, success, success, success]
             with patch("subprocess.check_output", side_effect=["swift", "swift", "true false"]), \
@@ -89,6 +109,8 @@ class ConsumerTests(unittest.TestCase):
             self.assertEqual((old["EmbedSwitch"], new["EmbedSwitch"], new["media"]), (0, 1, "true false"))
             self.assertEqual((old["BareReserve"], new["BareReserve"], new["TypedReserve"]),
                              (0, 1, 0))
+            self.assertEqual(new["BareReserveDiagnosticSHA256"], digest(reserve.encode()))
+            self.assertEqual(new["BareAcquireDiagnosticSHA256"], digest(acquire.encode()))
             self.assertEqual(old["sources"], new["sources"])
             post_output = package / "post-migration"
             post_calls = [missing, success, success, ambiguous_reserve, ambiguous_acquire,
@@ -369,6 +391,18 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def overload_diagnostic_digest(stderr: str, package: Path) -> str:
+    """Hash a validated overload diagnostic with package note locations made relative.
+
+    Swift records the absolute declaration path in ambiguity notes. Remove only
+    the compiled package root from those location headers; retain the relative
+    file, line, column, source excerpts and every diagnostic message.
+    """
+    prefix = re.escape(f"{package}/")
+    portable = re.sub(rf"^{prefix}(?=[^\r\n]+:[0-9]+:[0-9]+: note: )", "", stderr, flags=re.MULTILINE)
+    return digest(portable.encode())
+
+
 def matrix(side, package, output, revision, stable_base):
     """Exercise one native build's reviewed stable-base contract and emit its receipt only on success."""
     migrated = release.uses_migrated_consumer_api(stable_base)
@@ -423,7 +457,7 @@ def matrix(side, package, output, revision, stable_base):
             elif name in ("BareReserve", "BareAcquire"):
                 if not matches_ambiguous(migrated, name.removeprefix("Bare").lower(), result):
                     raise ValueError(f"Unexpected {side} {name} typecheck ({result.returncode}) {result.stderr}")
-                receipt[f"{name}DiagnosticSHA256"] = digest(result.stderr.encode())
+                receipt[f"{name}DiagnosticSHA256"] = overload_diagnostic_digest(result.stderr, package)
             else:
                 if not matches_legacy(migrated, result):
                     raise ValueError(f"Unexpected {side} typecheck ({result.returncode}) {result.stderr}")
