@@ -10,11 +10,14 @@ https://aurum-studios.com
 DiscordKit 2.0.0 shipped as [`v2.0.0+8`](https://github.com/Aurum-Studios/DiscordKit/releases/tag/v2.0.0%2B8)
 at `fc3e9f58aa05ce74f8250e54e420390b8cc73bc7` after [TeamCity certification 8002](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_Certification/8002).
 The [next candidate](../Plans/LOCAL-3.md#release-preparation-decision--2026-12-18)
-targets **2.1.0**. Its [upstream review](../Parity/changes/2026-12-18-upstream-review.md)
-is current; exact candidate certification remains pending. The checked-in
-[release line](release-line.json), [1.1.69 graph](api-baseline-1.1.69.json), and
-[consumer receipt](consumer-1.1.69.json) describe the 2.0.0 source comparison,
-not a 2.1.0 decision.
+targets **2.1.0** and incorporates the [December 18 upstream review](../Parity/changes/2026-12-18-upstream-review.md).
+The [release line](release-line.json) pins the shipped `v2.0.0+8` baseline and
+the reviewed 2.1.0 comparison on TeamCity's swift.org Swift 6.4.2 toolchain.
+Across 33 library modules it shows 97 added public symbols, 137 added
+relationships, and no removals or changes. This supports a minor release;
+exact candidate certification and publication remain separate. The
+[1.1.69 graph](api-baseline-1.1.69.json) and
+[consumer receipt](consumer-1.1.69.json) remain historical inputs for 2.0.0.
 
 The prior **0.19.0** candidate remains historical, with
 [publication validation](publication-validation.json), a
@@ -39,8 +42,8 @@ also passed with observed outer exits. The standalone documentation site
 passed with a 34,600-file inventory (terminal SHA-256 `4ac1c51ee9764b7a2c77f1517832371629ae7f2e482fa54f644340fde175dcb0`).
 These local results do not establish the hosted decision or certification.
 
-The [release line](release-line.json) was later repinned to the swift.org Swift
-6.4.2 toolchain that TeamCity provisions. A local rebuild of `v1.1.69` and 2.0.0
+The shipped 2.0.0 line was later repinned to the swift.org Swift 6.4.2
+toolchain that TeamCity provisions. A local rebuild of `v1.1.69` and 2.0.0
 reproduced the same shipped snapshot, graph and reviewed comparison digests. Only
 the compiler identity and the consumer receipt digest derived from it changed.
 The local API decision and draft report below describe the earlier Xcode
@@ -86,9 +89,8 @@ fixture are unchanged. The [December 17](../Parity/changes/2026-12-17-upstream-r
 for their own pinned sources and offline checks.
 
 The [LOCAL-3 typed follow-up](../Plans/LOCAL-3.md#typed-support-amendment--2026-12-18)
-retains the existing enum cases and adds typed APIs. Compare the sealed 2.1.0
-candidate to the exact shipped 2.0.0 and bind the reviewed digests before
-replacing the historical release line.
+retains the existing enum cases and adds typed APIs. Certification must
+reproduce the reviewed digests on the exact candidate against shipped 2.0.0.
 
 Release candidates use semantic versions. Additive public API requires a minor increment;
 removed or changed declarations require a major increment, or an explicit pre-1.0 minor

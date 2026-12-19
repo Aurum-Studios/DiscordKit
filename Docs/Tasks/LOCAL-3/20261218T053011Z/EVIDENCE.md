@@ -154,3 +154,29 @@ file delta clarifies two component contracts already implemented by LOCAL-3;
 both OpenAPI files are unchanged. This refreshes the upstream maintenance
 record, not the scoped product evidence above or the pending 2.1.0 Offline
 certification.
+
+## Pre-merge 2.1.0 validation
+
+Consolidation commit `d8026b92ec54b952dceb4e1e1067e900a02f2f31` combines
+shipped `v2.0.0+8` and the original implementation lineage with the latest
+verified maintenance overlay. The [independent review](../../../Reviews/LOCAL-3.md)
+found one more decoded-string boundary error. Before the correction, seven
+new cases failed on the real compiler: Collapsible labels, descriptions and
+nested Text Display content; Overflow Menu headers; and Menu Action Item
+labels, descriptions and link URLs. After the correction, all 649 selected
+Swift Testing tests passed in 75 suites, including the seven boundary cases.
+The strict DiscordModels DocC conversion and output index check passed.
+
+Separate shipped and candidate builds used the authenticated swift.org Swift
+6.4.2 distribution and macOS 27.2 SDK. Both external consumer matrices passed.
+The 33-module source comparison found 97 added symbols, 137 added relationships,
+and no changed or removed declarations. The corrected build reproduced the
+candidate API snapshot byte for byte. The [release line](../../../Release/release-line.json)
+now binds the verified shipped and comparison digests. This is local macOS
+source and behavior evidence, not Linux, live Discord, or hosted certification.
+
+On the consolidated source the Python CI suite reported 780 tests with eight
+skipped and no failures; the 73 release-tool tests passed with Maven 3.9.11 and
+Java 21.0.11. The JavaScript bridge passed 42 tests, and the maintenance and
+32-listing DocC example checks passed. The exact final review and certification
+receipts are recorded after sealing the candidate.

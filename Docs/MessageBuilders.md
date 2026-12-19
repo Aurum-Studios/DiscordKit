@@ -141,8 +141,12 @@ let response = try MessageResponse {
 The Overflow Menu is layout; opening it does not send an interaction.
 Register an exact-ID [menu handler](CommandFamilies.md#components-and-modal-submissions)
 for the `details` item. The link item opens its URL on Discord and sends no
-interaction. Raw `MessageComponent`
-adoption remains available. See [upstream component compatibility](Migration.md#upstream-components).
+interaction. Raw `MessageComponent` adoption remains available. When parsing
+component JSON with a custom byte limit, the input is bounded before the
+decoded labels, descriptions, Text Display content, link URLs, and custom IDs
+are projected. Escaping those decoded strings does not consume the input
+budget again; request placement and scalar limits still apply.
+See [upstream component compatibility](Migration.md#upstream-components).
 
 The default component mode is `.automatic`: a top-level declaration other than
 an Action Row, or an Action Row containing an Overflow Menu, selects V2.

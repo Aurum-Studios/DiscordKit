@@ -1,21 +1,21 @@
 {
   "candidate": {
-    "stableBase": "2.0.0"
+    "stableBase": "2.1.0"
   },
   "migration": {
-    "notes": "Major 2.0.0 accepts four source-call-preserving initializer graph removals, four convenience fingerprints, the REST identification default change, new enum cases and protocol requirements, and typed replacements for ambiguous stored reserve/acquire references. The reviewed decision must be refreshed on the final candidate.",
-    "requiredIncrement": "major",
-    "reviewedComparisonSHA256": "a32ff4798ab289e612ac9da7c80aaa02ef0127058e276e1875bd4a84f0d79209"
+    "notes": "Add typed Discord component and modal support without removing or changing shipped declarations. Existing ComponentType and ModalInput enum cases and consumer conformances are preserved; see the LOCAL-3 plan and migration guide.",
+    "requiredIncrement": "minor",
+    "reviewedComparisonSHA256": "16ebf1c091ddcb51467f2d86018979a38780a2ac898789accd9e0911f70768c0"
   },
   "previous": {
-    "consumerSHA256": "5ba2687c1c143ca8a08cdd56e1bed9bae52d01c660f0197a3f6910a3abae1528",
-    "graphSHA256": "896508d2212a190850a4137f759f9f02b76d6df0241e5a6b22fdbdd81b53c49b",
+    "consumerSHA256": "db599fcf49a76b12303be5a6dd1eb15abf9dbbeac8631c7251ea5041dcb94d94",
+    "graphSHA256": "54c949d9ff0528273777b0f1e492b9ee2761de1cb84a4c4898fc018c56921969",
     "lockSHA256": "dd6c86faf979e3b991553d84ae0b378105629a3a010d71f842ed84dda9bf263c",
-    "revision": "8bfc38b5d6956340442cb7e92e66678f25176846",
-    "snapshotSHA256": "dbd43d9f907d2ca5c8b196f357ef281d5b30ca190467050551be3c0dd10a6df9",
-    "stableBase": "1.1.69",
-    "tag": "v1.1.69",
-    "tree": "786e9d2b1fb71d54174ec6f724e07010bfe1c0fa"
+    "revision": "fc3e9f58aa05ce74f8250e54e420390b8cc73bc7",
+    "snapshotSHA256": "5cd6254c9c214cbfa666ecdbea4119eccf20c3537169c395792229fa52517e92",
+    "stableBase": "2.0.0",
+    "tag": "v2.0.0+8",
+    "tree": "d24f06188f264ff8000ef01539cfd46414e42c23"
   },
   "schemaVersion": 1,
   "toolchain": {

@@ -93,6 +93,70 @@ import Testing
         }
     }
 
+    /// A valid Collapsible still validates when escaping its item text would exceed the input budget.
+    /// - Parameter field: The item label, description, or nested Text Display content to project.
+    /// - Throws: Unexpected projection, validation, or missing-child failures at the inclusive limit.
+    @Test(arguments: ["label", "description", "content"])
+    func collapsibleTextKeepsOriginalByteLimit(field: String) throws {
+        let text = String(repeating: "/", count: 100)
+        let item = switch field {
+        case "label": #"{"label":"\#(text)","components":[{"type":14}]}"#
+        case "description": #"{"label":"L","description":"\#(text)","components":[{"type":14}]}"#
+        default: #"{"label":"L","components":[{"type":10,"content":"\#(text)"}]}"#
+        }
+        let bytes = Data(#"{"type":24,"items":[\#(item)]}"#.utf8)
+        let component = try MessageComponent(data: bytes, limits: JSONLimits(maximumBytes: bytes.count))
+        try MessageComponent.validateMessage([component], componentsV2: true)
+        let first: CollapsibleItem? = if case .value(let items) = component.collapsibleItems { items.first } else { nil }
+        let projected = try #require(first)
+        switch field {
+        case "label": #expect(projected.label == text)
+        case "description": #expect(projected.itemDescription == .value(text))
+        default: #expect(projected.components.first?.content == .value(text))
+        }
+        #expect(throws: JSONValueError.maximumBytesExceeded) {
+            try MessageComponent(data: bytes, limits: JSONLimits(maximumBytes: bytes.count - 1))
+        }
+    }
+
+    /// The optional Overflow Menu header retains decoded text at the inclusive input byte limit.
+    /// - Throws: Unexpected projection failure at that limit.
+    @Test func overflowGroupHeaderKeepsOriginalByteLimit() throws {
+        let header = String(repeating: "/", count: 80)
+        let bytes = Data(#"{"label":"\#(header)","components":[{"type":26,"label":"A","custom_id":"a"}]}"#.utf8)
+        let group = try OverflowMenuGroup(data: bytes, limits: JSONLimits(maximumBytes: bytes.count))
+        #expect(group.label == .value(header))
+    }
+
+    /// Menu Action Items expose bounded decoded strings instead of silently omitting them.
+    /// - Parameter field: Wire name of the projected item label, description, or link URL.
+    /// - Throws: Unexpected parse or projection failure at the inclusive input limit.
+    @Test(arguments: ["label", "description", "url"])
+    func menuItemTextKeepsOriginalByteLimit(field: String) throws {
+        let text: String
+        let json: String
+        switch field {
+        case "label":
+            text = String(repeating: "/", count: 80)
+            json = #"{"type":26,"label":"\#(text)","custom_id":"a"}"#
+        case "description":
+            text = String(repeating: "/", count: 100)
+            json = #"{"type":26,"label":"A","description":"\#(text)","custom_id":"a"}"#
+        default:
+            text = "https://example.test/" + String(repeating: "/", count: 200)
+            json = #"{"type":26,"label":"A","style":3,"url":"\#(text)"}"#
+        }
+        let bytes = Data(json.utf8)
+        let item = try MessageComponent(data: bytes, limits: JSONLimits(maximumBytes: bytes.count))
+        #expect(item.rawFields[field] == .string(text))
+        let projected = switch field {
+        case "label": item.label
+        case "description": item.componentDescription
+        default: item.url
+        }
+        #expect(projected == .value(text))
+    }
+
     /// Item counts and label/description lengths are inclusive; nesting, nulls and unknown keys fail.
     /// - Throws: Unexpected fixture failures fail the test.
     @Test func collapsibleBoundaries() throws {

@@ -95,8 +95,8 @@ GitHub's tag, release, and asset state before choosing a new version or manually
 recovering the interrupted release.
 
 The release line uses the swift.org Swift 6.4.2 toolchain that TeamCity
-provisions and a checked local `v1.1.69` tag. The certification chain must
-reproduce that line before promotion.
+provisions and the checked local `v2.0.0+8` tag. The certification chain must
+reproduce the 2.1.0 line before promotion.
 The latest published stable release must also be checked at the actual
 release checkpoint. Local fake-provider promotion tests demonstrate refusal
 and asset matching only; they neither certify the hosted chain nor publish.
@@ -123,13 +123,17 @@ runtime products select no compiler plugin, SwiftSyntax or benchmark tooling.
 ## Source API baselines
 
 Emit fresh compiler graphs and compare them to the locally reviewed shipped
-root baseline. The [release line](Release/release-line.json) pins the local
-`v1.1.69` tag, peeled revision, graph and snapshot digests, Swift compiler,
-SDK, target and reviewed 2.0.0 comparison digest. A later source API change
+root baseline. The [release line](Release/release-line.json) pins the literal
+`v2.0.0+8` tag, peeled revision, graph and snapshot digests, Swift compiler,
+SDK, target and reviewed 2.1.0 comparison digest. A later source API change
 requires a new graph and migration decision. At a release checkpoint,
 independently verify the authoritative
 previous stable release and update the reviewed baseline if it changed. The
 local tag alone does not establish that shipping fact.
+
+For the historical `v1.1.69` → 2.0.0 comparison, run the following on the
+shipped 2.0.0 source with its pinned toolchain. For the 2.1.0 candidate use
+the previous-release producer's `previous.json` and version `2.1.0` instead.
 
 ```sh
 python3 Tools/ci/emit_symbol_graphs.py --jobs 5
@@ -143,7 +147,7 @@ python3 Tools/DiscordKitTools/scripts/api_baseline.py check \
 
 The [0.18.0-to-0.19.0 comparison](Release/publication-api-comparison.json)
 records the historical pre-1.0 minor increment. It cannot substitute for
-the shipped 1.1.69 comparison. The macOS prior-release build produces
+the current shipped comparison. The macOS prior-release build produces
 `previous-release/{producer.json,previous.json,shipped.json,graphs.tar.gz}`
 from an isolated tag export after platform qualification. TestCore verifies
 its same-chain build ID, revision, toolchain, graph and fixture digests, then
