@@ -51,7 +51,8 @@ public struct WebhookModify: GuildRequestPayload {
 public enum WebhookComponentOwnership: Sendable {
     /// Application-owned webhook; Discord always respects components, including interactive controls.
     case applicationOwned
-    /// Ordinary incoming webhook; requires with_components=true and only noninteractive controls.
+    /// Ordinary incoming webhook; supplied components require `with_components=true` and cannot
+    /// contain interactive custom-ID controls at any depth.
     case incoming
 }
 
@@ -205,7 +206,7 @@ private func webhookName(_ value: String) throws -> JSONValue {
 /// - Parameters:
 ///   - components: Optional complete validated message component array; explicit null/empty also requires incoming opt-in.
 ///   - ownership: Explicit application-ownership evidence, never inferred from possession of the token.
-///   - withComponents: Query opt-in required for nonempty incoming components.
+///   - withComponents: Query opt-in required for any supplied incoming components field.
 /// - Throws: Safe invalid-value errors for ignored or interactive incoming components; recursion is bounded by model limits.
 private func webhookComponents(_ components: Field<[MessageComponent]>, ownership: WebhookComponentOwnership,
                                withComponents: Bool) throws {
@@ -215,11 +216,9 @@ private func webhookComponents(_ components: Field<[MessageComponent]>, ownershi
     guard case .value(let values) = components else { return }
     var pending = values
     while let component = pending.popLast() {
-        let fields = try component.jsonValue()
-        // Interactive controls carry custom_id; link and premium buttons remain noninteractive.
-        guard case .object(let object) = fields, object["custom_id"] == nil
-        else { throw DiscordError.validation(.invalidValue) }
-        if case .value(let children) = component.components { pending.append(contentsOf: children) }
-        if case .value(let accessory) = component.accessory { pending.append(accessory) }
+        // The validated wire field is authoritative. A failed typed projection does not
+        // authorize a control; link and premium controls omit this field.
+        guard component.rawFields["custom_id"] == nil else { throw DiscordError.validation(.invalidValue) }
+        pending.append(contentsOf: try component.messageChildren())
     }
 }

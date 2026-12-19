@@ -7,21 +7,24 @@ https://aurum-studios.com
 
 # Release validation
 
-The current root API candidate is **2.0.0 work in progress**. Its
-[local release line](release-line.json), [shipped 1.1.69 graph](api-baseline-1.1.69.json)
-and [shipped consumer receipt](consumer-1.1.69.json) bind a local same-toolchain
-source comparison. The prior **0.19.0** candidate remains historical, with
+DiscordKit 2.0.0 shipped as [`v2.0.0+8`](https://github.com/Aurum-Studios/DiscordKit/releases/tag/v2.0.0%2B8)
+at `fc3e9f58aa05ce74f8250e54e420390b8cc73bc7` after [TeamCity certification 8002](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_Certification/8002).
+The [next candidate](../Plans/LOCAL-3.md#release-preparation-decision--2026-12-18)
+targets **2.1.0**. Its [upstream review](../Parity/changes/2026-12-18-upstream-review.md)
+is current; exact candidate certification remains pending. The checked-in
+[release line](release-line.json), [1.1.69 graph](api-baseline-1.1.69.json), and
+[consumer receipt](consumer-1.1.69.json) describe the 2.0.0 source comparison,
+not a 2.1.0 decision.
+
+The prior **0.19.0** candidate remains historical, with
 [publication validation](publication-validation.json), a
 [machine report](publication-report.json), the
 [root API baseline](api-baseline-0.19.0.json) and its
 [compatibility comparison](publication-api-comparison.json). It includes creator and
 copyright attribution, publication documentation, updated library identification
 and explicit Gateway scheduling construction. That earlier candidate was unpublished and
-untagged. Its local checks and scopes are recorded in the report; unrun
-qualification gates remain unverified. Historical results cannot certify the
-current revision. The Aurum GitHub connection verified `v1.1.69` as the latest
-published stable release on 2026-12-16. Promotion must recheck that status;
-the hosted Swift 6.4.2 producer and certification remain open.
+untagged. The report records its local checks and qualification limits.
+Historical results cannot certify a newer candidate.
 
 The Phase 8 [local verification record](../Verification.md#local-200-work)
 separates the completed 40,961-round finite run from MiniCarson's separate
@@ -52,9 +55,8 @@ audit passed locally (receipt SHA-256 `443f312baf914f54f3653194e5af863fbb562d3bb
 final documentation SHA and external seal are bound by separate
 postcommit receipts. The first independent review
 required changes and the second stopped early. The user waived further
-independent review for 2.0.0; this waiver is not an acceptance verdict. The
-release remains unpublished and requires separate hosted certification and
-named human TeamCity approval.
+independent review for 2.0.0; this historical waiver is not an acceptance
+verdict and does not apply to 2.1.0.
 
 The [0.18.0 semantic logging record](semantic-logging-report.json) and its
 [baseline](api-baseline-0.18.0.json) retain their historical scope. See
@@ -74,10 +76,19 @@ update dated protocol-transition fixtures, and check [migration notes](../Migrat
 The [maintenance record](maintenance.json) expires seven days after review. Scheduled
 collection gathers upstream differences for review; unchanged hashes alone do not prove
 semantic coverage of unrelated documentation.
-The [December 16 UTC review](../Parity/changes/2026-12-16-upstream-review.md)
-links the current 30-source snapshot, thread-permission correction and unchanged
-dated transition fixture. The [December 6 review](../Parity/changes/2026-12-06-upstream-review.md)
-remains historical evidence for its own pinned sources and offline checks.
+The [December 18 review](../Parity/changes/2026-12-18-upstream-review.md) links
+the current 32-source snapshot from TeamCity build 8050 (#15). One written
+reference changed: the Thumbnail placement and Overflow Menu layout wording
+already matches the 2.1.0 behavior. Both OpenAPI files and the dated transition
+fixture are unchanged. The [December 17](../Parity/changes/2026-12-17-upstream-review.md),
+[December 16](../Parity/changes/2026-12-16-upstream-review.md) and
+[December 6](../Parity/changes/2026-12-06-upstream-review.md) reviews retain evidence
+for their own pinned sources and offline checks.
+
+The [LOCAL-3 typed follow-up](../Plans/LOCAL-3.md#typed-support-amendment--2026-12-18)
+retains the existing enum cases and adds typed APIs. Compare the sealed 2.1.0
+candidate to the exact shipped 2.0.0 and bind the reviewed digests before
+replacing the historical release line.
 
 Release candidates use semantic versions. Additive public API requires a minor increment;
 removed or changed declarations require a major increment, or an explicit pre-1.0 minor

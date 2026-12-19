@@ -18,14 +18,18 @@
 
 - ``DiscordCommandDSL/Component/actionRow(_:)``
 - ``DiscordCommandDSL/Component/button(_:customID:style:disabled:)``
+- ``DiscordCommandDSL/Component/collapsible(_:)``
 - ``DiscordCommandDSL/Component/container(accentColor:spoiler:_:)``
 - ``DiscordCommandDSL/Component/linkButton(_:url:disabled:)``
+- ``DiscordCommandDSL/Component/overflowMenu(_:)``
+- ``DiscordCommandDSL/Component/overflowMenu(actions:)``
 - ``DiscordCommandDSL/Component/premiumButton(skuID:disabled:)``
 - ``DiscordCommandDSL/Component/section(accessory:_:)``
 - ``DiscordCommandDSL/Component/select(_:customID:placeholder:minimum:maximum:disabled:)``
 - ``DiscordCommandDSL/Component/separator(divider:spacing:)``
 - ``DiscordCommandDSL/Component/stringSelect(customID:options:placeholder:minimum:maximum:disabled:)``
 - ``DiscordCommandDSL/Component/textDisplay(_:)``
+- ``DiscordCommandDSL/Component/thumbnail(url:description:spoiler:size:)``
 
 ## See Also
 

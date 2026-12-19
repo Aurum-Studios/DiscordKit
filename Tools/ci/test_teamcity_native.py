@@ -7,6 +7,7 @@
 
 """Exercise TeamCity compilation and SwiftPM restore boundaries."""
 
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,11 +19,17 @@ import teamcity_native
 
 class TeamCityNativeTests(unittest.TestCase):
     def test_shipped_baseline_is_required(self):
-        """The root lane must compare 2.0.0 to the shipped stable consumer contract."""
-        version, baselines = teamcity_native.api_components(
-            Path(__file__).resolve().parents[2])["root"]
-        self.assertEqual(version, "2.0.0")
-        self.assertIn("api-baseline-1.1.69.json", baselines)
+        """The root lane follows the reviewed stable base and retains the historical API checks."""
+        with tempfile.TemporaryDirectory() as directory:
+            repository = Path(directory)
+            line = repository / "Docs/Release/release-line.json"
+            line.parent.mkdir(parents=True)
+            for base in ("2.0.0", "2.1.0"):
+                with self.subTest(base=base):
+                    line.write_text(json.dumps({"candidate": {"stableBase": base}}))
+                    version, baselines = teamcity_native.api_components(repository)["root"]
+                    self.assertEqual(version, base)
+                    self.assertIn("api-baseline-1.1.69.json", baselines)
 
     def test_shipped_producer_uses_one_elapsed_budget(self):
         """A late compiler stage cannot overrun the 150-minute producer job."""

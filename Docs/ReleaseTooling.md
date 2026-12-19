@@ -15,10 +15,11 @@ The manual publication helper described below
 creates release assets, a Git tag and a GitHub release when dispatched.
 Consumer builds do not run the tools, fetch documentation or regenerate source.
 
-The current root API candidate is **2.0.0**. Macro and extension packages have
-independent baselines. A passed local check establishes its recorded scope; it
-does not establish publication, a hosted CI run, platform/runtime qualification,
-live Discord interoperability or independent cryptographic approval.
+The [release records](Release/README.md) distinguish the shipped 2.0.0 line
+from preparation for 2.1.0. Macro and extension packages have independent
+baselines. A passed local check establishes its recorded scope; it does not
+establish publication, a hosted CI run, platform/runtime qualification, live
+Discord interoperability or independent cryptographic approval.
 
 ## Manual GitHub releases
 
@@ -150,6 +151,15 @@ publishes `api-compatibility/` with the release line, both snapshots,
 comparison, fixtures, identity and decision JSON. A missing or mismatched
 file blocks that job. The committed line was generated
 locally with the same pinned toolchain and must be reproduced by TeamCity.
+
+Consumer fixture expectations follow the reviewed stable base of each
+compiled package, not its position in the comparison. For example, when the
+2.0.0 release is the shipped input for a 2.1.0 candidate, both builds run
+the migrated embed classifier and must report the known diagnostics for the
+pre-2.0 exhaustive embed switch and bare method references. Both builds
+still compile the typed references and compatibility adapters. This validates
+the existing migration; new Swift API is independently classified by the
+symbol-graph comparison.
 
 Use the directory printed by SwiftPM if it differs. Compile for the same target,
 architecture and deployment scope as the baseline. Preserve older versioned

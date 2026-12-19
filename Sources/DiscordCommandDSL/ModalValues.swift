@@ -7,6 +7,7 @@ import DiscordCore
 import DiscordModels
 
 /// Admitted modal leaf values. Container/display components never enter this typed value space.
+/// Color Pickers use `ModalColorField` without adding cases to this enum.
 public enum ModalInput: Sendable, Equatable {
     case text(String)
     case selection([String])
@@ -131,46 +132,150 @@ public struct ModalField<Value: ModalValue>: Sendable {
 
     /// Erases the descriptor's result type while retaining its exact ID/kind and synchronous codec.
     public var erased: AnyModalField {
-        AnyModalField(customID: customID, componentType: componentType,
-            optional: Value.acceptsMissingModalInput, valueType: ObjectIdentifier(Value.self), decode: { try Value.decodeModalInput($0) })
+        AnyModalField(customID: customID, kind: ComponentKind(componentType),
+            optional: Value.acceptsMissingModalInput, valueType: ObjectIdentifier(Value.self)) { input in
+                switch input {
+                case .standard(let value): return try Value.decodeModalInput(value)
+                case .none: return try Value.decodeModalInput(nil)
+                case .color: throw ArgumentValueError.wrongKind
+                }
+            }
     }
+}
+
+/// A Color Picker descriptor for the same `ModalSchema` as ordinary fields. Choose `UInt32`
+/// for required RGB input or `UInt32?` to accept an omitted field or an explicit empty selection.
+public struct ModalColorField<Value: Sendable>: Sendable {
+    /// Exact input identity shared by authoring and submission decoding.
+    public let customID: String
+    private let optional: Bool
+    private let decode: @Sendable (AdmittedModalValue?) throws -> Value
+
+    /// Captures the exact identity and finite built-in codec without authoring or decoding a modal.
+    /// - Parameters:
+    ///   - customID: Exact 1...100-scalar field identity.
+    ///   - optional: Whether omission and explicit null are accepted.
+    ///   - decode: Synchronous conversion of already admitted values.
+    /// - Throws: Invalid-value for an invalid field identity.
+    fileprivate init(customID: String, optional: Bool, decode: @escaping @Sendable (AdmittedModalValue?) throws -> Value) throws {
+        guard (1...100).contains(customID.unicodeScalars.count) else { throw DiscordError.validation(.invalidValue) }
+        self.customID = customID; self.optional = optional; self.decode = decode
+    }
+
+    /// Erases the field's value type for schema construction without losing its exact kind or optionality.
+    public var erased: AnyModalField {
+        AnyModalField(customID: customID, kind: .colorPicker, optional: optional, valueType: ObjectIdentifier(Value.self)) {
+            try decode($0)
+        }
+    }
+
+    /// Builds a modal Label whose picker matches this descriptor's ID and required policy.
+    /// - Parameters:
+    ///   - label: Visible label of 1...45 Unicode scalars.
+    ///   - description: Optional text below the label, at most 100 Unicode scalars.
+    ///   - defaultColor: Optional preselected RGB integer in 0...0xFFFFFF; nil omits it.
+    /// - Returns: A Label for `InteractionModal`.
+    /// - Throws: Invalid-value for invalid label, description or color.
+    public func label(_ label: String, description: String? = nil, defaultColor: UInt32? = nil) throws -> MessageComponent {
+        try InteractionModal.colorPickerLabel(label, customID: customID, description: description,
+                                               required: !optional, defaultColor: defaultColor)
+    }
+}
+
+public extension ModalColorField where Value == UInt32 {
+    /// Declares a picker that requires a 24-bit RGB selection.
+    /// - Parameter customID: Exact 1...100-scalar field identity.
+    /// - Throws: Invalid-value for an invalid field identity.
+    init(customID: String) throws {
+        try self.init(customID: customID, optional: false) { input in
+            switch input {
+            case .color(.some(let rgb)): return rgb
+            case .color(.none): throw ArgumentValueError.nullValue
+            case .none: throw ArgumentValueError.missing
+            case .standard: throw ArgumentValueError.wrongKind
+            }
+        }
+    }
+}
+
+public extension ModalColorField where Value == UInt32? {
+    /// Declares a picker that accepts a selected RGB value, explicit empty selection or omitted field.
+    /// - Parameter customID: Exact 1...100-scalar field identity.
+    /// - Throws: Invalid-value for an invalid field identity.
+    init(customID: String) throws {
+        try self.init(customID: customID, optional: true) { input in
+            switch input {
+            case .color(let rgb): return rgb
+            case .none: return nil
+            case .standard: throw ArgumentValueError.wrongKind
+            }
+        }
+    }
+}
+
+/// Internal schema payload. Extended input does not widen the existing public codec enum.
+fileprivate enum AdmittedModalValue: Sendable {
+    /// A value understood by the original synchronous codecs.
+    case standard(ModalInput)
+    /// Valid 24-bit RGB or an explicit empty selection.
+    case color(UInt32?)
 }
 
 /// Finite erased descriptor consumed only by `ModalSchema`; no handler behavior is stored here.
 public struct AnyModalField: Sendable {
-    let customID: String
-    let componentType: ComponentType
+    /// Literal schema key, retaining the original custom ID for metadata.
+    fileprivate let id: LiteralCustomID
+    let kind: ComponentKind
     let optional: Bool
     let valueType: ObjectIdentifier
-    let decode: @Sendable (ModalInput?) throws -> any Sendable
+    fileprivate let decode: @Sendable (AdmittedModalValue?) throws -> any Sendable
 
     /// Stores the already validated descriptor and local conversion closure without executing it.
     /// - Parameters:
     ///   - customID: Exact validated field identity.
-    ///   - componentType: Known supported modal leaf kind.
+    ///   - kind: Supported modal leaf discriminator.
     ///   - optional: Whether missing fields are accepted.
     ///   - valueType: Exact generic codec identity, preventing implicit optional promotion during lookup.
     ///   - decode: Synchronous bounded codec; errors propagate without retaining raw values.
-    fileprivate init(customID: String, componentType: ComponentType, optional: Bool, valueType: ObjectIdentifier,
-        decode: @escaping @Sendable (ModalInput?) throws -> any Sendable) {
-        self.customID = customID; self.componentType = componentType
+    fileprivate init(customID: String, kind: ComponentKind, optional: Bool, valueType: ObjectIdentifier,
+        decode: @escaping @Sendable (AdmittedModalValue?) throws -> any Sendable) {
+        id = LiteralCustomID(customID); self.kind = kind
         self.optional = optional; self.valueType = valueType; self.decode = decode
     }
 }
 
 /// Invocation-local decoded values, available only inside the schema's synchronous aggregate constructor.
 public struct ModalDecodedValues: Sendable {
-    fileprivate let values: [String: any Sendable]
-    fileprivate let kinds: [String: ComponentType]
-    fileprivate let types: [String: ObjectIdentifier]
+    fileprivate let values: [LiteralCustomID: any Sendable]
+    fileprivate let kinds: [LiteralCustomID: ComponentKind]
+    fileprivate let types: [LiteralCustomID: ObjectIdentifier]
 
     /// Reads one declared field with its original value type and exact component kind.
     /// - Parameter field: Same descriptor identity/kind used when declaring this schema.
     /// - Returns: Its decoded value, including nil optional values and empty selections.
     /// - Throws: WrongKind if the descriptor was not part of this schema or its generic type differs.
     public func value<Value: ModalValue>(for field: ModalField<Value>) throws -> Value {
-        guard kinds[field.customID] == field.componentType, types[field.customID] == ObjectIdentifier(Value.self),
-              let value = values[field.customID] as? Value
+        try value(id: field.customID, kind: ComponentKind(field.componentType), as: Value.self)
+    }
+
+    /// Reads a declared Color Picker with its exact required or optional value type.
+    /// - Parameter field: Same picker descriptor used in the schema.
+    /// - Returns: Decoded RGB, or nil for an absent or empty optional picker.
+    /// - Throws: WrongKind for a mismatched descriptor or result type.
+    public func value<Value: Sendable>(for field: ModalColorField<Value>) throws -> Value {
+        try value(id: field.customID, kind: .colorPicker, as: Value.self)
+    }
+
+    /// Resolves an exact schema identity without implicitly promoting a decoded value to optional.
+    /// - Parameters:
+    ///   - id: Declared input identity.
+    ///   - kind: Exact wire kind expected by the descriptor.
+    ///   - type: Exact declared Swift result type.
+    /// - Returns: The invocation-local decoded result.
+    /// - Throws: WrongKind for a mismatched ID, kind or type.
+    private func value<Value: Sendable>(id text: String, kind: ComponentKind, as type: Value.Type) throws -> Value {
+        let id = LiteralCustomID(text)
+        guard kinds[id] == kind, types[id] == ObjectIdentifier(type), let value = values[id] as? Value
         else { throw ArgumentValueError.wrongKind }
         return value
     }
@@ -186,7 +291,8 @@ public protocol ModalValues: Sendable {
 }
 
 /// Bounded modal field schema and invocation-local aggregate constructor, independent of outgoing modal UI.
-/// Every submitted field must be declared. Legacy rows and current label children share exact decoding.
+/// Every submitted field must be declared by its literal UTF-8 custom ID. Legacy rows and
+/// current label children use the same identity for admission and value lookup.
 public struct ModalSchema<Values: Sendable>: Sendable {
     private let fields: [AnyModalField]
     private let construct: @Sendable (ModalDecodedValues) throws -> Values
@@ -198,11 +304,11 @@ public struct ModalSchema<Values: Sendable>: Sendable {
     ///   - construct: Synchronous fresh-value constructor, invoked once after all submitted fields pass admission.
     /// - Throws: Invalid-value for duplicate IDs or more than five fields.
     public init(fields: [AnyModalField], construct: @escaping @Sendable (ModalDecodedValues) throws -> Values) throws {
-        guard fields.count <= 5, Set(fields.map(\.customID)).count == fields.count
+        guard fields.count <= 5, Set(fields.map(\.id)).count == fields.count
         else { throw DiscordError.validation(.invalidValue) }
         self.fields = fields; self.construct = construct
         metadata = .array(try fields.map {
-            .object(["custom_id": .string($0.customID), "type": .number(try JSONNumber(rawValue: String($0.componentType.rawValue))),
+            .object(["custom_id": .string($0.id.text), "type": .number(try JSONNumber(rawValue: String($0.kind.rawValue))),
                 "optional": .bool($0.optional)])
         })
     }
@@ -214,19 +320,20 @@ public struct ModalSchema<Values: Sendable>: Sendable {
     ///   fields; codec/constructor errors propagate. No hydration, acknowledgement, retry or I/O occurs.
     public func decode(_ data: InteractionModalData) throws -> Values {
         let inputs = try modalInputs(data.components)
-        let descriptors = Dictionary(uniqueKeysWithValues: fields.map { ($0.customID, $0) })
+        let descriptors = Dictionary(uniqueKeysWithValues: fields.map { ($0.id, $0) })
         for (id, submitted) in inputs {
-            guard let field = descriptors[id], field.componentType == submitted.kind
+            guard let field = descriptors[id], field.kind == submitted.kind
             else { throw DiscordError.validation(.invalidValue) }
+            if case .color(nil) = submitted.value, !field.optional { throw ArgumentValueError.nullValue }
         }
-        for field in fields where !field.optional && inputs[field.customID] == nil {
+        for field in fields where !field.optional && inputs[field.id] == nil {
             throw ArgumentValueError.missing
         }
-        var decoded: [String: any Sendable] = [:]
-        for field in fields { decoded[field.customID] = try field.decode(inputs[field.customID]?.value) }
+        var decoded: [LiteralCustomID: any Sendable] = [:]
+        for field in fields { decoded[field.id] = try field.decode(inputs[field.id]?.value) }
         return try construct(ModalDecodedValues(values: decoded,
-            kinds: Dictionary(uniqueKeysWithValues: fields.map { ($0.customID, $0.componentType) }),
-            types: Dictionary(uniqueKeysWithValues: fields.map { ($0.customID, $0.valueType) })))
+            kinds: Dictionary(uniqueKeysWithValues: fields.map { ($0.id, $0.kind) }),
+            types: Dictionary(uniqueKeysWithValues: fields.map { ($0.id, $0.valueType) })))
     }
 }
 
@@ -234,9 +341,9 @@ public struct ModalSchema<Values: Sendable>: Sendable {
 /// - Parameter roots: One through five display, label, or legacy row roots from a parser-bounded tree.
 /// - Returns: Unique exact field IDs with their known kind and admitted value.
 /// - Throws: Invalid-value for unsupported/ambiguous nesting, duplicate IDs, absent values or excessive inputs.
-private func modalInputs(_ roots: [MessageComponent]) throws -> [String: (kind: ComponentType, value: ModalInput)] {
+private func modalInputs(_ roots: [MessageComponent]) throws -> [LiteralCustomID: (kind: ComponentKind, value: AdmittedModalValue)] {
     guard (1...5).contains(roots.count) else { throw DiscordError.validation(.invalidValue) }
-    var result: [String: (kind: ComponentType, value: ModalInput)] = [:]
+    var result: [LiteralCustomID: (kind: ComponentKind, value: AdmittedModalValue)] = [:]
     var numericIDs: Set<UInt32> = []
     for root in roots {
         try modalNumericID(root, seen: &numericIDs)
@@ -263,10 +370,24 @@ private func modalInputs(_ roots: [MessageComponent]) throws -> [String: (kind: 
         default: throw DiscordError.validation(.invalidValue)
         }
         try modalNumericID(child, seen: &numericIDs)
-        guard case .value(let id) = child.customID, (1...100).contains(id.unicodeScalars.count),
-              result[id] == nil, let kind = child.type.knownValue,
+        guard case .value(let customID) = child.customID, (1...100).contains(customID.unicodeScalars.count),
               case .absent = child.components, case .absent = child.component, case .absent = child.accessory
         else { throw DiscordError.validation(.invalidValue) }
+        let id = LiteralCustomID(customID)
+        guard result[id] == nil else { throw DiscordError.validation(.invalidValue) }
+        if child.kind == .colorPicker {
+            guard child.rawFields["values"] == nil, child.rawFields["components"] == nil,
+                  child.rawFields["component"] == nil, child.rawFields["accessory"] == nil,
+                  child.rawFields["id"] == nil || child.id != .absent
+            else { throw DiscordError.validation(.invalidValue) }
+            switch child.colorValue {
+            case .null: result[id] = (.colorPicker, .color(nil))
+            case .value(let rgb): result[id] = (.colorPicker, .color(rgb))
+            case .absent: throw DiscordError.validation(.invalidValue)
+            }
+            continue
+        }
+        guard let kind = child.type.knownValue else { throw DiscordError.validation(.invalidValue) }
         let input: ModalInput
         switch kind {
         case .textInput:
@@ -295,7 +416,7 @@ private func modalInputs(_ roots: [MessageComponent]) throws -> [String: (kind: 
             input = .selection(values)
         default: throw DiscordError.validation(.invalidValue)
         }
-        result[id] = (kind, input)
+        result[id] = (ComponentKind(kind), .standard(input))
     }
     return result
 }

@@ -184,6 +184,8 @@ public struct InteractionCommandData: MessageResponseValue, MessageTreeProjectab
 public struct InteractionComponentData: MessageResponseValue, MessageTreeProjectable, Equatable {
     public let customID: String
     public let componentType: RawValue<ComponentType>
+    /// Extensible wire discriminator; Menu Action Item clicks use `.menuActionItem`.
+    public var kind: ComponentKind { ComponentKind(rawValue: componentType.rawValue) }
     public let id: Field<UInt32>
     public let values: Field<[String]>
     public let resolved: Field<InteractionResolvedData>
@@ -205,7 +207,8 @@ public struct InteractionComponentData: MessageResponseValue, MessageTreeProject
     /// - Throws: Invalid-response for missing identity/type, malformed fields or missing select values.
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
-        customID = try object.required("custom_id", String.self)
+        guard case .value(let routeID) = try object.customIDField() else { throw DiscordError.transport(.invalidResponse) }
+        customID = routeID
         componentType = try object.required("component_type", RawValue<ComponentType>.self)
         id = try object.field("id", UInt32.self)
         values = try object.field("values", [String].self)
@@ -240,7 +243,8 @@ public struct InteractionModalData: MessageResponseValue, MessageTreeProjectable
     /// - Throws: Invalid-response for missing required fields, forbidden nulls or malformed known components.
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
-        customID = try object.required("custom_id", String.self)
+        guard case .value(let routeID) = try object.customIDField() else { throw DiscordError.transport(.invalidResponse) }
+        customID = routeID
         components = try object.messageModels("components", MessageComponent.self)
         resolved = try object.messageField("resolved", InteractionResolvedData.self)
         rawFields = object.resource.fields

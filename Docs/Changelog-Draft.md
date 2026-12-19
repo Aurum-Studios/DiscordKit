@@ -9,6 +9,12 @@ copyright:end -->
 
 ## Unreleased
 
+- Add typed Collapsibles, Overflow Menus, Menu Action Items, modal Color
+  Pickers and Thumbnail sizes. Existing exhaustive switches remain valid;
+  the new APIs are additive and the release version is not assigned. Archived
+  thread membership and Activity proxy-ticket guidance follow the upstream
+  review. [Upstream components](Migration.md#upstream-components)
+
 - Expose bounded bot, client, shard and HTTP progress snapshots with the first
   missing interaction stage, independent initial/continuation rate authority
   samples, effect certainty and joined shutdown ownership. The host still owns

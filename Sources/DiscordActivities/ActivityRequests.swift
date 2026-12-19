@@ -212,7 +212,9 @@ public enum ActivityRequests {
         try .init(command: .initiateImageUpload) { try ActivityImageUpload(value: $0) }
     }
 
-    /// Refreshes a source-only proxy ticket; host availability and required scopes are unspecified.
+    /// Requests a new proxy ticket; documented since 2026-12-16 on Web, iOS and Android with no required scopes.
+    /// The host requires an earlier successful `authenticate`. Send the ticket as the `discord_proxy_ticket` query
+    /// parameter on one request through Discord's proxy to renew the proxy authentication cookie.
     /// - Returns: A bounded descriptor decoding `ActivityProxyTicket`; construction performs no I/O or background work.
     /// - Throws: Whole-arguments JSON bounds errors. Host permission, platform and user-consent errors occur at execution.
     /// This command has no pagination, automatic retry or implicit token exchange.
@@ -262,7 +264,8 @@ public enum ActivityRequests {
         return try .init(command: .authenticate, arguments: args) { try ActivityAuthentication(value: $0) }
     }
 
-    /// Builds CAPTURE_LOG explicitly; it never intercepts global logging or forwards future logs automatically.
+    /// Builds CAPTURE_LOG, which sends one message to the Discord client's logs.
+    /// Unlike the JavaScript SDK's console override, it never intercepts global logging or forwards future logs.
     /// - Parameters:
     ///   - level: One of the five SDK console levels.
     ///   - message: Exact message text, subject to whole-request bounds.

@@ -2198,6 +2198,43 @@
       ],
       "details": "changes/2026-12-06-oauth-client-authentication.md",
       "remainingGates": "coverage.md"
+    },
+    {
+      "id": "2026-12-17-upstream-review",
+      "recordedOn": "2026-12-17",
+      "upstreamVersions": {
+        "rest": "10"
+      },
+      "upstreamAnnouncementDate": "2026-12-17",
+      "upstreamEffectiveDate": "unknown",
+      "verifiedOn": "2026-12-17",
+      "localSupportDate": "2026-12-17",
+      "localRelease": "unknown",
+      "localCommit": "unknown",
+      "changeType": "upstream_maintenance_review",
+      "previousBehavior": "Message and modal validation rejected component types 24, 25, 26 and 28 and Thumbnail size, although incoming payloads retained them as unknown raw components. Archived-thread membership comments claimed an unarchived requirement, and requestProxyTicketRefresh was classified as a source-only export.",
+      "currentBehavior": "validateMessage accepts documented V2 Collapsibles, Overflow Menus with Menu Action Items and Thumbnail sizes; InteractionModal accepts Color Pickers inside Labels. New types remain unknown ComponentType values with exact raw fields. Thread comments record the conflicting upstream sources, and requestProxyTicketRefresh is documented on Web, iOS and Android with no scopes.",
+      "affectedSymbols": [
+        "MessageComponent.validateMessage",
+        "MessageComponent.size",
+        "InteractionModal",
+        "ChannelEndpoints.joinThread",
+        "ChannelEndpoints.leaveThread",
+        "ChannelEndpoints.addThreadMember",
+        "ChannelEndpoints.removeThreadMember",
+        "ActivityCommand.availability(on:)",
+        "ActivityCommand.scopesAreDocumented"
+      ],
+      "affectedPayloads": "Outgoing REST v10 message, webhook and interaction component trees and modal callbacks; incoming message and interaction component projections; Embedded App SDK REQUEST_PROXY_TICKET_REFRESH metadata.",
+      "breakingChanges": [],
+      "migration": "No migration. Compose the new components as exact MessageComponent JSON; typed public API is deferred to a major release.",
+      "sources": [
+        "https://github.com/discord/discord-api-docs/compare/b8ab462b1d445a80e7a6235f0ad1a783dc276d25...564757924c5d6972dace5cbffe7f7dd57cf24534",
+        "https://github.com/discord/discord-api-spec/compare/215cac9bcc01daa6e48f99cd1b1773c0275c74af...1d9e9cc2ed937baa4d584a1d0fdc885979ea78cf",
+        "https://docs.discord.com/developers/change-log"
+      ],
+      "details": "changes/2026-12-17-upstream-review.md",
+      "remainingGates": "coverage.md"
     }
   ]
 }

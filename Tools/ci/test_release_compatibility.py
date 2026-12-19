@@ -29,33 +29,33 @@ class ConsumerTests(unittest.TestCase):
     """Keep missing modules and unrelated compiler errors distinct from the intended source break."""
 
     def test_legacy_consumer_matrix(self):
-        """Accept only success on the tag and exactly the missing audio case on the candidate."""
+        """Pre-2.0 compiles the old switch; 2.0 and later require exactly the missing audio case."""
         missing = "test.swift:2:1: error: switch must be exhaustive\nnote: add missing case: '.audio'"
-        for side, status, diagnostic, expected in [
-            ("shipped", 0, "", True), ("shipped", 1, missing, False),
-            ("candidate", 1, missing, True), ("candidate", 0, "", False),
-            ("candidate", 1, "error: no such module 'DiscordModels'", False),
-            ("candidate", 1, missing.replace("audio", "newCase"), False),
-            ("candidate", 1, missing + "\nerror: unrelated", False),
-            ("candidate", 1, missing + "\nnote: add missing case: '.other'", False),
-            ("candidate", -9, missing, False),
+        for migrated, status, diagnostic, expected in [
+            (False, 0, "", True), (False, 1, missing, False),
+            (True, 1, missing, True), (True, 0, "", False),
+            (True, 1, "error: no such module 'DiscordModels'", False),
+            (True, 1, missing.replace("audio", "newCase"), False),
+            (True, 1, missing + "\nerror: unrelated", False),
+            (True, 1, missing + "\nnote: add missing case: '.other'", False),
+            (True, -9, missing, False),
         ]:
-            with self.subTest(side=side, diagnostic=diagnostic, status=status):
+            with self.subTest(migrated=migrated, diagnostic=diagnostic, status=status):
                 result = subprocess.CompletedProcess([], status, "", diagnostic)
-                self.assertEqual(expected, matches_legacy(side, result))
+                self.assertEqual(expected, matches_legacy(migrated, result))
 
     def test_bare_method_reference_diagnostics(self):
         """Only the expected new overload ambiguity counts as migration evidence."""
-        for side, method, status, diagnostic, expected in [
-            ("shipped", "reserve", 0, "", True),
-            ("candidate", "reserve", 1, "error: ambiguous use of 'reserve'", True),
-            ("candidate", "acquire", 1, "error: ambiguous use of 'acquire'", True),
-            ("candidate", "reserve", 1, "error: no such module 'DiscordHTTP'", False),
-            ("candidate", "reserve", 1, "error: ambiguous use of 'reserve'\nerror: unrelated", False),
-            ("candidate", "reserve", 0, "", False),
+        for migrated, method, status, diagnostic, expected in [
+            (False, "reserve", 0, "", True),
+            (True, "reserve", 1, "error: ambiguous use of 'reserve'", True),
+            (True, "acquire", 1, "error: ambiguous use of 'acquire'", True),
+            (True, "reserve", 1, "error: no such module 'DiscordHTTP'", False),
+            (True, "reserve", 1, "error: ambiguous use of 'reserve'\nerror: unrelated", False),
+            (True, "reserve", 0, "", False),
         ]:
-            with self.subTest(side=side, method=method, diagnostic=diagnostic):
-                self.assertEqual(matches_ambiguous(side, method,
+            with self.subTest(migrated=migrated, method=method, diagnostic=diagnostic):
+                self.assertEqual(matches_ambiguous(migrated, method,
                     subprocess.CompletedProcess([], status, "", diagnostic)), expected)
 
     def test_independent_receipts(self):
@@ -82,14 +82,22 @@ class ConsumerTests(unittest.TestCase):
             with patch("subprocess.check_output", side_effect=["swift", "swift", "true false"]), \
                     patch("subprocess.run", side_effect=calls) as run, \
                     patch("builtins.print"):
-                matrix("shipped", package, output, "a" * 40)
-                matrix("candidate", package, output, "b" * 40)
+                matrix("shipped", package, output, "a" * 40, "1.1.69")
+                matrix("candidate", package, output, "b" * 40, "2.0.0")
             self.assertEqual(run.call_args.args[0].count("-F"), 1)
             old, new = [json.loads((output / f"{side}.json").read_text()) for side in ("shipped", "candidate")]
             self.assertEqual((old["EmbedSwitch"], new["EmbedSwitch"], new["media"]), (0, 1, "true false"))
             self.assertEqual((old["BareReserve"], new["BareReserve"], new["TypedReserve"]),
                              (0, 1, 0))
             self.assertEqual(old["sources"], new["sources"])
+            post_output = package / "post-migration"
+            post_calls = [missing, success, success, ambiguous_reserve, ambiguous_acquire,
+                          success, success, success, success]
+            with patch("subprocess.check_output", side_effect=["swift", "true false"]), \
+                    patch("subprocess.run", side_effect=post_calls), patch("builtins.print"):
+                matrix("shipped", package, post_output, "b" * 40, "2.0.0")
+            post = json.loads((post_output / "shipped.json").read_text())
+            self.assertEqual(post, dict(new, side="shipped"))
 
     def test_shipped_initializer_fixture_failure_blocks_either_receipt(self):
         """A failed external legacy constructor cannot produce a shipped or candidate receipt."""
@@ -111,7 +119,7 @@ class ConsumerTests(unittest.TestCase):
                 with self.subTest(side=side), patch("subprocess.check_output", return_value="Swift 6.4.2"), \
                         patch("subprocess.run", side_effect=[first, failed]) as compiler, \
                         patch("builtins.print"), self.assertRaisesRegex(ValueError, "legacy init unavailable"):
-                    matrix(side, package, output, "a" * 40)
+                    matrix(side, package, output, "a" * 40, "1.1.69" if side == "shipped" else "2.0.0")
                 self.assertEqual(compiler.call_args_list[1].args[0][-1], "GatewayInitializer.swift")
                 self.assertFalse((output / f"{side}.json").exists())
 
@@ -195,32 +203,47 @@ class ConsumerTests(unittest.TestCase):
         additive_fixtures = copy.deepcopy(fixtures)
         for name in ("EmbedSwitch", "BareReserve", "BareAcquire"):
             additive_fixtures["candidate"][name] = 0
+        additive_fixtures["candidate"]["media"] = None
         self.assertEqual(release.build_decision(
             additive_line, baseline, additive, additive_comparison,
             additive_fixtures, identity)["requiredIncrement"], "minor")
         future_base = copy.deepcopy(candidate)
         future_candidate = copy.deepcopy(future_base)
-        future_candidate["version"] = "2.0.1"
+        future_candidate["version"] = "2.1.0"
+        future_candidate["modules"]["M"]["symbols"]["s:Added"] = {
+            "kind": "swift.struct", "path": ["Added"], "signatureSHA256": "c" * 64}
         future_comparison = {"status": "passed", **release.api_baseline.compare_stable_release(
-            future_base, future_candidate, "2.0.1")}
+            future_base, future_candidate, "2.1.0")}
         future_line = copy.deepcopy(line)
-        future_line["previous"].update({"tag": "v2.0.0+37", "stableBase": "2.0.0",
+        future_line["previous"].update({"tag": "v2.0.0+8", "stableBase": "2.0.0",
                                         "snapshotSHA256": release.digest(future_base)})
-        future_line["candidate"]["stableBase"] = "2.0.1"
-        future_line["migration"]["requiredIncrement"] = "none"
+        future_line["candidate"]["stableBase"] = "2.1.0"
+        future_line["migration"]["requiredIncrement"] = "minor"
         future_line["migration"]["reviewedComparisonSHA256"] = release.digest(future_comparison)
         future_fixtures = copy.deepcopy(fixtures)
         for receipt in future_fixtures.values():
             for name in ("EmbedSwitch", "BareReserve", "BareAcquire"):
-                receipt[name] = 0
-            receipt["media"] = None
+                receipt[name] = 1
+            receipt["media"] = "true false"
         future_line["previous"]["consumerSHA256"] = release.digest(
             future_fixtures["shipped"])
         future_decision = release.build_decision(
             future_line, future_base, future_candidate, future_comparison,
             future_fixtures, identity)
-        self.assertEqual(future_decision["previousTag"], "v2.0.0+37")
-        self.assertEqual(future_decision["requiredIncrement"], "none")
+        self.assertEqual(future_decision["previousTag"], "v2.0.0+8")
+        self.assertEqual(future_decision["requiredIncrement"], "minor")
+        bad_fixtures = copy.deepcopy(future_fixtures)
+        bad_fixtures["shipped"]["EmbedSwitch"] = 0
+        bad_line = copy.deepcopy(future_line)
+        bad_line["previous"]["consumerSHA256"] = release.digest(bad_fixtures["shipped"])
+        with self.assertRaisesRegex(ValueError, "shipped exhaustive-switch"):
+            release.build_decision(bad_line, future_base, future_candidate, future_comparison,
+                                   bad_fixtures, identity)
+        bad_fixtures = copy.deepcopy(future_fixtures)
+        del bad_fixtures["candidate"]["media"]
+        with self.assertRaisesRegex(ValueError, "candidate exhaustive-switch"):
+            release.build_decision(future_line, future_base, future_candidate, future_comparison,
+                                   bad_fixtures, identity)
         self.assertEqual(release.verify_decision(
             future_decision, future_line, future_base, future_candidate,
             future_comparison, future_fixtures, identity), future_decision)
@@ -323,23 +346,22 @@ class ConsumerTests(unittest.TestCase):
                     line, receipt, baseline, shipped, archive, "d" * 40, "e" * 40, "35", "37")
 
 
-def matches_legacy(side, result):
+def matches_legacy(migrated, result):
     """Classify the external typecheck, allowing Swift's repeated annotated diagnostic."""
     errors = re.findall(r"\berror: (.+)", result.stderr)
-    if side == "shipped":
+    if not migrated:
         return result.returncode == 0 and not errors
     cases = re.findall(r"note: add missing case: (.+)", result.stderr)
-    return (side == "candidate" and result.returncode == 1
+    return (result.returncode == 1
             and set(errors) == {"switch must be exhaustive"} and cases == ["'.audio'"])
 
 
-def matches_ambiguous(side, method, result):
+def matches_ambiguous(migrated, method, result):
     """Accept only the expected new overload diagnostic for an old bare reference."""
     errors = re.findall(r"\berror: (.+)", result.stderr)
-    if side == "shipped":
+    if not migrated:
         return result.returncode == 0 and not errors
-    return (side == "candidate" and result.returncode == 1
-            and set(errors) == {f"ambiguous use of '{method}'"})
+    return result.returncode == 1 and set(errors) == {f"ambiguous use of '{method}'"}
 
 
 def digest(data):
@@ -347,8 +369,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def matrix(side, package, output, revision):
-    """Compile external clients against one frozen native build, writing a fresh receipt only on success."""
+def matrix(side, package, output, revision, stable_base):
+    """Exercise one native build's reviewed stable-base contract and emit its receipt only on success."""
+    migrated = release.uses_migrated_consumer_api(stable_base)
     debug = (package / ".build/debug").resolve(strict=True)
     commands = json.loads((debug / "description.json").read_text())["swiftCommands"]
     modules = {item["moduleName"]: item for item in commands.values()}
@@ -377,7 +400,7 @@ def matrix(side, package, output, revision):
             source = FIXTURES / f"{name}.swift"
             receipt["sources"][name] = digest(source.read_bytes())
             if name == "EmbedSwitchMigrated":
-                if side == "shipped":
+                if not migrated:
                     continue
                 main = scratch / "main.swift"
                 main.write_text("print(containsMedia(.audio), containsMedia(.article))\n")
@@ -398,11 +421,11 @@ def matrix(side, package, output, revision):
                 if result.returncode:
                     raise ValueError(result.stderr or "Adapter typecheck failed")
             elif name in ("BareReserve", "BareAcquire"):
-                if not matches_ambiguous(side, name.removeprefix("Bare").lower(), result):
+                if not matches_ambiguous(migrated, name.removeprefix("Bare").lower(), result):
                     raise ValueError(f"Unexpected {side} {name} typecheck ({result.returncode}) {result.stderr}")
                 receipt[f"{name}DiagnosticSHA256"] = digest(result.stderr.encode())
             else:
-                if not matches_legacy(side, result):
+                if not matches_legacy(migrated, result):
                     raise ValueError(f"Unexpected {side} typecheck ({result.returncode}) {result.stderr}")
                 receipt["diagnosticSHA256"] = digest(result.stderr.encode())
                 if result.stderr:
@@ -417,10 +440,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--matrix", action="store_true", required=True)
     parser.add_argument("--side", choices=["shipped", "candidate"], required=True)
+    parser.add_argument("--stable-base", required=True, help="Reviewed stable version of the compiled package")
     parser.add_argument("--package", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True, help="Full source commit of the built package")
     options = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", options.revision):
         parser.error("--revision must be an exact commit")
-    matrix(options.side, options.package.resolve(), options.output, options.revision)
+    matrix(options.side, options.package.resolve(), options.output, options.revision, options.stable_base)

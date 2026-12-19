@@ -1,190 +1,202 @@
 {
   "schemaVersion": 1,
-  "reviewedOn": "2026-12-16",
-  "nextReviewDue": "2026-12-23",
+  "reviewedOn": "2026-12-18",
+  "nextReviewDue": "2026-12-25",
   "unclassifiedEntries": [],
   "historyPath": "Docs/Parity/history.json",
-  "reviewScope": "Reviewed the complete written delta from December 6, exact current bytes/blobs for 28 written sources and two stable/preview specifications, the newly maintained thread-permission source, and the unchanged channel-obfuscation transition fixture. Corrected local permission guidance without inferring authorization or live qualification.",
+  "reviewScope": "Reviewed the complete source delta from December 17 reported by TeamCity Upstream Review Evidence build 8050 (#15). The only written change clarifies Thumbnail placement and Overflow Menu layout; the existing 2.1.0 candidate follows both. Verified exact bytes and blobs for 30 written sources, two unchanged OpenAPI specifications, and the unchanged channel-obfuscation transition fixture. No live or candidate certification is claimed.",
   "officialSources": [
     {
       "url": "https://docs.discord.com/developers/change-log",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/components/reference",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/discord-social-sdk/core-concepts/platform-compatibility",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/discord-social-sdk/core-concepts/release-cadence-and-support",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-web",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-with-discord",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/discord-social-sdk/development-guides/managing-game-invites",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/discord-social-sdk/development-guides/managing-lobbies",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/events/gateway-events",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/events/gateway",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/events/webhook-events",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/gateway/getting-started-with-privileged-intent-review",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/gateway/you-might-not-need-a-privileged-intent",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/interactions/application-commands",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/interactions/receiving-and-responding",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/reference",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/resources/audit-log",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/resources/channel",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/resources/guild",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/resources/lobby",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/resources/message",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/resources/user",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/social-layer/game-stats-widgets/overview",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/topics/oauth2",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/topics/opcodes-and-status-codes",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/topics/permissions",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/topics/threads",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
       "url": "https://docs.discord.com/developers/topics/voice-connections",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
-      "url": "https://github.com/discord/discord-api-spec/blob/215cac9bcc01daa6e48f99cd1b1773c0275c74af/specs/openapi_preview.json",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "url": "https://docs.discord.com/developers/developer-tools/embedded-app-sdk",
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     },
     {
-      "url": "https://github.com/discord/discord-api-spec/blob/215cac9bcc01daa6e48f99cd1b1773c0275c74af/specs/openapi.json",
-      "verifiedOn": "2026-12-16",
-      "snapshotPath": "Docs/Release/sources/2026-12-16-upstream-review.json",
-      "sha256": "31b0378435f431242e1346663d5bf829a4dac94b29766432d5bde346015e20a2"
+      "url": "https://docs.discord.com/developers/activities/development-guides/multiplayer-experience",
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
+    },
+    {
+      "url": "https://github.com/discord/discord-api-spec/blob/1d9e9cc2ed937baa4d584a1d0fdc885979ea78cf/specs/openapi_preview.json",
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
+    },
+    {
+      "url": "https://github.com/discord/discord-api-spec/blob/1d9e9cc2ed937baa4d584a1d0fdc885979ea78cf/specs/openapi.json",
+      "verifiedOn": "2026-12-18",
+      "snapshotPath": "Docs/Release/sources/2026-12-18-upstream-review.json",
+      "sha256": "c00454976aa89bcf0b2c6bc2dc79b4a22d0568b219caa0ca508a5f19f3460a07"
     }
   ],
   "transitions": [
@@ -215,5 +227,5 @@
       ]
     }
   ],
-  "reviewComparisonLimits": "The record binds maintained source rows to the reviewed snapshot. The three compatibility cases use deterministic offline fixtures. Hosted TeamCity, other-platform and live Discord qualification require separate evidence."
+  "reviewComparisonLimits": "The hosted collector log establishes the two exact upstream heads. The snapshot binds the semantic comparison to official Git objects. Hosted Offline certification, other-platform and live Discord qualification require separate evidence."
 }

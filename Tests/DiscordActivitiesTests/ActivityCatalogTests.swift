@@ -722,6 +722,7 @@ extension ActivityCatalogTests {
         for platform in ActivityHostPlatform.allCases {
             #expect(ActivityCommand.getChannel.availability(on: platform) == .documentedSupported)
             #expect(ActivityCommand.getQuest.availability(on: platform) == .sourceOnly)
+            #expect(ActivityCommand.requestProxyTicketRefresh.availability(on: platform) == .documentedSupported)
             #expect(ActivityEventName.ready.availability(on: platform) == .documentedSupported)
             #expect(ActivityEventName.relationshipUpdate.availability(on: platform) == .sourceOnly)
             #expect(ActivityCommand.setConfig.availability(on: platform) == (platform == .web ? .documentedSupported : .unsupported))
@@ -734,6 +735,9 @@ extension ActivityCatalogTests {
         #expect(ActivityCommand.getRelationships.requiresSocialSDKTerms)
         #expect(ActivityCommand.authorize.scopesAreDocumented)
         #expect(!ActivityCommand.getUser.scopesAreDocumented)
+        #expect(ActivityCommand.requestProxyTicketRefresh.scopesAreDocumented)
+        #expect(ActivityCommand.requestProxyTicketRefresh.requiredScopes.isEmpty)
+        #expect(!ActivityCommand.shareInteraction.scopesAreDocumented)
         #expect(ActivityEventName.currentUserUpdate.requiredScopes == ["identify"])
         #expect(ActivityEventName.currentGuildMemberUpdate.requiredScopes == ["identify", "guilds.members.read"])
         #expect(ActivityEventName.speakingStart.requiredScopes == ["rpc.voice.read"])

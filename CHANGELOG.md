@@ -9,6 +9,26 @@ https://aurum-studios.com
 
 ## Unreleased
 
+### Discord API documentation update — 2026-12-17
+
+- Add typed Collapsibles, Overflow Menus and Menu Action Items for Components V2
+  messages, Color Pickers for modal Labels, and Thumbnail sizes. Existing
+  `ComponentType` and `ModalInput` cases are unchanged; `ComponentKind` exposes
+  the new wire types. Exact raw JSON remains available.
+- Infer V2 when an Action Row contains an Overflow Menu. Menu actions and Color
+  Pickers have typed handlers and fields, with the existing acknowledgement and
+  validation rules. Nested components share message-wide count, text and ID limits.
+- Match component and modal custom IDs by their literal decoded UTF-8, even at
+  the input byte limit. Ordinary incoming webhooks reject interactive controls
+  in nested layouts while still allowing valid link and premium controls.
+- Document that Discord's thread guide allows membership changes on archived
+  threads while its endpoint reference still requires unarchived ones; no local
+  archive check is added.
+- Mark `requestProxyTicketRefresh` as documented on every Activity platform with
+  no extra scopes, and describe Activity proxy authentication.
+- Record the 32-source review snapshot, change record, migration notes and
+  regression coverage. See [Migration](Docs/Migration.md#december-17-upstream-follow-up).
+
 ### Gateway interactions
 
 - Add an opt-in private busy reply for trusted slash and context-menu commands

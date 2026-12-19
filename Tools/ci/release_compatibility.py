@@ -153,6 +153,16 @@ def sha(value, pattern, name):
     return value
 
 
+def uses_migrated_consumer_api(stable_base: str) -> bool:
+    """Select the fixture contract shipped in 2.0.0, independently of which side is being tested.
+
+    The pre-2.0 switch and bare method references succeeded before the migration.
+    Since 2.0.0 they must produce the known diagnostics and the migrated media
+    fixture must run, even when the tested source is now the previous release.
+    """
+    return api_baseline.semantic_version(stable_base) >= (2, 0, 0)
+
+
 def build_decision(line: dict, baseline: dict, candidate: dict, comparison: dict,
                    fixtures: dict, identity: dict) -> dict:
     """Recompute a stable release decision from verified graph and fixture inputs.
@@ -224,7 +234,8 @@ def build_decision(line: dict, baseline: dict, candidate: dict, comparison: dict
             and shipped.get("sources") == current.get("sources")
             and digest(current.get("sources")) == identity["fixtureSourcesSHA256"],
             "Consumer fixture sources differ")
-    for side, receipt in (("shipped", shipped), ("candidate", current)):
+    for side, receipt, stable_base in (("shipped", shipped, previous["stableBase"]),
+                                       ("candidate", current, candidate["version"])):
         require(isinstance(receipt, dict) and receipt.get("side") == side
                 and receipt.get("sourceRevision") == (previous["revision"] if side == "shipped"
                                                        else identity["candidateCommit"])
@@ -233,23 +244,16 @@ def build_decision(line: dict, baseline: dict, candidate: dict, comparison: dict
                 and receipt.get("sdk") == toolchain["sdk"]
                 and receipt.get("lockSHA256") == (previous["lockSHA256"] if side == "shipped"
                                                    else identity["candidateLockSHA256"])
-                and all(receipt.get(name) == 0 for name in (
-                    "GatewayInitializer", "PolicyInitializers", "InjectedConformers")),
+                and all(receipt.get(name) == 0 for name in ("GatewayInitializer", "PolicyInitializers",
+                    "InjectedConformers", "TypedReserve", "TypedAcquire")),
                 f"{side} consumer receipt differs")
-    if previous["stableBase"] == "1.1.69" and candidate["version"] == "2.0.0":
-        require(shipped.get("EmbedSwitch") == 0 and current.get("EmbedSwitch") == 1
-                and current.get("media") == "true false",
-                "Exhaustive-switch migration evidence differs")
+        migrated = uses_migrated_consumer_api(stable_base)
+        expected = 1 if migrated else 0
+        require(receipt.get("EmbedSwitch") == expected
+                and receipt.get("media") == ("true false" if migrated else None),
+                f"{side} exhaustive-switch migration evidence differs")
         for name in ("BareReserve", "BareAcquire"):
-            require(shipped.get(name) == 0 and current.get(name) == 1,
-                    f"{name} source migration evidence differs")
-    else:
-        require(shipped.get("EmbedSwitch") == 0 and current.get("EmbedSwitch") == 0
-                and all(shipped.get(name) == current.get(name) == 0
-                        for name in ("BareReserve", "BareAcquire")),
-                "Unchanged consumer fixtures differ")
-    for name in ("TypedReserve", "TypedAcquire"):
-        require(current.get(name) == 0, f"{name} typed migration evidence differs")
+            require(receipt.get(name) == expected, f"{side} {name} source migration evidence differs")
     required = computed["requiredIncrement"]
     return {
         "schemaVersion": 1, "status": "passed",

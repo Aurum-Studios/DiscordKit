@@ -185,6 +185,46 @@ import Testing
         #expect(try WebhookMessageEdit(content: .null, components: .null).jsonValue(withComponents: true) == .object(["content": .null, "components": .null]))
     }
 
+    /// Execute and edit apply the same ownership rules to nested V2 controls without blocking link or premium layouts.
+    /// - Parameters:
+    ///   - interactive: Whether the nested control has a custom ID instead of a link or purchase action.
+    ///   - placement: An independent Collapsible, an Overflow Menu in a row, or a Section menu inside a Collapsible.
+    /// - Throws: Unexpected fixture, request construction or eligible body validation errors.
+    @Test(arguments: [false, true], [0, 1, 2])
+    func nestedV2ComponentOwnership(interactive: Bool, placement: Int) throws {
+        let button = interactive ? #"{"type":2,"style":1,"label":"Action","custom_id":"action"}"#
+            : #"{"type":2,"style":6,"sku_id":"123"}"#
+        let item = interactive ? #"{"type":26,"style":2,"label":"Action","custom_id":"action"}"#
+            : #"{"type":26,"style":3,"label":"Docs","url":"https://example.test/docs"}"#
+        let menu = #"{"type":25,"groups":[{"components":[{"type":26,"style":3,"label":"Home","url":"https://example.test"}]},{"components":[\#(item)]}]}"#
+        let layout: String
+        switch placement {
+        case 0:
+            layout = #"{"type":24,"items":[{"label":"Panel","components":[{"type":1,"components":[{"type":2,"style":5,"label":"Docs","url":"https://example.test"},\#(button)]}]}]}"#
+        case 1:
+            layout = #"{"type":1,"components":[\#(menu)]}"#
+        default:
+            let section = #"{"type":9,"components":[{"type":10,"content":"Choose"}],"accessory":\#(menu)}"#
+            let collapsible = #"{"type":24,"items":[{"label":"Panel","components":[\#(section)]}]}"#
+            layout = #"{"type":17,"components":[\#(collapsible)]}"#
+        }
+        let root = try MessageComponent(data: Data(layout.utf8))
+        let create = try WebhookExecute(message: MessageCreate(components: .value([root]), flags: .value(.isComponentsV2)))
+        let edit = try WebhookMessageEdit(components: .value([root]), previousFlags: 1 << 15)
+        let expected: JSONValue = .array([try root.jsonValue()])
+        #expect(throws: DiscordError.validation(.invalidValue)) { try create.jsonValue() }
+        #expect(throws: DiscordError.validation(.invalidValue)) { try edit.jsonValue() }
+        #expect(try create.jsonValue(ownership: .applicationOwned).objectValue?["components"] == expected)
+        #expect(try edit.jsonValue(ownership: .applicationOwned).objectValue?["components"] == expected)
+        if interactive {
+            #expect(throws: DiscordError.validation(.invalidValue)) { try create.jsonValue(withComponents: true) }
+            #expect(throws: DiscordError.validation(.invalidValue)) { try edit.jsonValue(withComponents: true) }
+        } else {
+            #expect(try create.jsonValue(withComponents: true).objectValue?["components"] == expected)
+            #expect(try edit.jsonValue(withComponents: true).objectValue?["components"] == expected)
+        }
+    }
+
     /// Independent complete incoming fixture includes nullable required keys and exact unknown numeric data.
     static let fixture = #"{"id":"18446744073709551615","type":1,"guild_id":null,"channel_id":null,"name":"private-name","avatar":null,"token":"private-token","application_id":null,"url":"https://discord.com/api/webhooks/1/private-token","future":184467440737095516160001}"#
 }

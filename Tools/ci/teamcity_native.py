@@ -184,7 +184,7 @@ def previous_release(repository, target, jobs, output, evidence):
                    str(export / ".build/out/symbolgraph"), "--version", previous["stableBase"],
                    "--output", str(artifacts / "previous.json")], repository, deadline, 300)
         run_previous_step(evidence, "consumers", [sys.executable, "Tools/ci/test_release_compatibility.py",
-                   "--matrix", "--side", "shipped", "--package", str(export),
+                   "--matrix", "--side", "shipped", "--stable-base", previous["stableBase"], "--package", str(export),
                    "--output", str(artifacts), "--revision", revision], repository, deadline, 300)
         graph_dir = export / ".build/out/symbolgraph"
         graph_archive = artifacts / "graphs.tar.gz"
@@ -290,7 +290,7 @@ def public_api(repository, target, inputs, output, evidence):
             candidate_fixtures = evidence / "candidate-consumers"
             execute(repository, evidence, "candidate-consumers",
                     [sys.executable, "Tools/ci/test_release_compatibility.py", "--matrix",
-                     "--side", "candidate", "--package", repository, "--output",
+                     "--side", "candidate", "--stable-base", version, "--package", repository, "--output",
                      candidate_fixtures, "--revision", commit], 300)
             fixtures = {"shipped": shipped, "candidate": release_compatibility.read_json(
                 candidate_fixtures / "candidate.json")}

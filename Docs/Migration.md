@@ -7,6 +7,45 @@ https://aurum-studios.com
 
 # Compatibility and migration
 
+## December 17 upstream follow-up
+
+The [LOCAL-3 follow-up](Plans/LOCAL-3.md) adds typed access and authoring after
+the [December 17 upstream review](Parity/changes/2026-12-17-upstream-review.md).
+It keeps the original `ComponentType` and `ModalInput` cases and does not
+require callers to migrate existing exhaustive switches or codecs. The new API
+is additive, which requires at least a minor increment under the current
+[release policy](Release/README.md#required-checks). The version remains open
+until the shipped 2.0.0 baseline can be compared.
+
+### Upstream components
+
+Discord documented Collapsible (24), Overflow Menu (25), Menu Action Item (26),
+Color Picker (28) and Thumbnail sizes on 2026-12-17. Read the new kinds via
+`MessageComponent.kind` or `InteractionComponentData.kind`:
+
+- The original `type.knownValue` is still nil for these kinds. The new typed
+  fields project recognized values and `rawFields` keeps the complete object,
+  including malformed or unrecognized fields that are not projected.
+- Use the [typed builders](MessageBuilders.md#preserve-component-grammar) or
+  continue adopting exact JSON with `MessageComponent(jsonValue:)`. The same
+  Models validator controls request placement, nullability and limits.
+- Collapsibles and Overflow Menus require `IS_COMPONENTS_V2`. Automatic message
+  mode recognizes an Action Row with an Overflow Menu; explicit legacy mode
+  still rejects it.
+- `thumbnailSize` names the documented sizes without changing the existing
+  numeric `size`, which also carries a File's response-only byte count.
+- Use [Menu Action Command and Modal Color Field](CommandFamilies.md#components-and-modal-submissions)
+  to handle menu clicks and RGB submissions. Link items send no interaction.
+
+### Thread membership and Activities guidance
+
+Membership endpoints document that Discord's thread guide now allows joining,
+leaving, adding and removing members on archived threads, while its endpoint
+reference still asks for an unarchived thread. DiscordKit performs no archive
+check either way. `requestProxyTicketRefresh` is now documented for every
+Activity platform with no extra scopes; the call and its response are
+unchanged.
+
 ## 2.0.0 work in progress
 
 The local source comparison uses the checked-out `v1.1.69` tag at

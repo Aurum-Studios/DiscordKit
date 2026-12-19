@@ -14,6 +14,8 @@
 - ``DiscordModels/MessageComponent/accentColor``
 - ``DiscordModels/MessageComponent/accessory``
 - ``DiscordModels/MessageComponent/channelTypes``
+- ``DiscordModels/MessageComponent/collapsibleItems``
+- ``DiscordModels/MessageComponent/colorValue``
 - ``DiscordModels/MessageComponent/component``
 - ``DiscordModels/MessageComponent/componentDescription``
 - ``DiscordModels/MessageComponent/components``
@@ -21,6 +23,7 @@
 - ``DiscordModels/MessageComponent/customID``
 - ``DiscordModels/MessageComponent/customMirror``
 - ``DiscordModels/MessageComponent/debugDescription``
+- ``DiscordModels/MessageComponent/defaultColor``
 - ``DiscordModels/MessageComponent/defaultValues``
 - ``DiscordModels/MessageComponent/description``
 - ``DiscordModels/MessageComponent/disabled``
@@ -28,13 +31,16 @@
 - ``DiscordModels/MessageComponent/emoji``
 - ``DiscordModels/MessageComponent/file``
 - ``DiscordModels/MessageComponent/fileTypes``
+- ``DiscordModels/MessageComponent/groups``
 - ``DiscordModels/MessageComponent/id``
 - ``DiscordModels/MessageComponent/isDefault``
 - ``DiscordModels/MessageComponent/items``
+- ``DiscordModels/MessageComponent/kind``
 - ``DiscordModels/MessageComponent/label``
 - ``DiscordModels/MessageComponent/maxLength``
 - ``DiscordModels/MessageComponent/maxValues``
 - ``DiscordModels/MessageComponent/media``
+- ``DiscordModels/MessageComponent/menuActionStyle``
 - ``DiscordModels/MessageComponent/minLength``
 - ``DiscordModels/MessageComponent/minValues``
 - ``DiscordModels/MessageComponent/name``
@@ -48,6 +54,7 @@
 - ``DiscordModels/MessageComponent/spacing``
 - ``DiscordModels/MessageComponent/spoiler``
 - ``DiscordModels/MessageComponent/style``
+- ``DiscordModels/MessageComponent/thumbnailSize``
 - ``DiscordModels/MessageComponent/type``
 - ``DiscordModels/MessageComponent/url``
 - ``DiscordModels/MessageComponent/value``

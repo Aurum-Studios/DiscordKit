@@ -119,6 +119,38 @@ import Testing
         #expect(await router.activeHandlerCount == 0)
     }
 
+    /// A canonically equivalent spelling is unhandled unless registered separately in the same custom-ID namespace.
+    /// - Parameter modal: Tests submitted-modal rather than message component routing.
+    /// - Throws: Unexpected exact route admission or fixture errors.
+    @Test(arguments: [false, true]) func customIDRoutesUseLiteralIdentity(modal: Bool) async throws {
+        let firstID = "caf\u{00E9}", secondID = "cafe\u{0301}"
+        let first = try (modal ? CommandRouteKey.modal(customID: firstID) : .component(customID: firstID))
+        let second = try (modal ? CommandRouteKey.modal(customID: secondID) : .component(customID: secondID))
+        #expect(first != second)
+        guard case .object(let metadata) = second.metadata, case .string(let retained) = metadata["name"] else {
+            Issue.record("Expected route metadata to retain the identifier")
+            return
+        }
+        #expect(retained.utf8.elementsEqual(secondID.utf8))
+        let payloads = try [firstID, secondID].map { id in
+            try CommandsTestFixtures.context(type: modal ? 5 : 3, data: .object(["custom_id": .string(id),
+                modal ? "components" : "component_type": modal ? .array([]) : .number(JSONNumber(rawValue: "2"))]))
+        }
+        let recorder = RouterRecorder()
+        let firstRoute = CommandRoute(key: first) { _ in await recorder.record(1) }
+        let secondRoute = CommandRoute(key: second) { _ in await recorder.record(2) }
+        let single = try CommandRouter(routes: [firstRoute])
+        #expect(try await !single.route(payloads[1]))
+        #expect(await recorder.values.isEmpty)
+        #expect(await payloads[1].responder.snapshot() == .pending)
+        let both = try CommandRouter(routes: [firstRoute, secondRoute])
+        #expect(try await both.route(payloads[0]))
+        #expect(try await both.route(payloads[1]))
+        #expect(await recorder.values == [1, 2])
+        #expect(await both.activeHandlerCount == 0)
+        #expect(throws: DiscordError.validation(.invalidValue)) { try CommandRouter(routes: [firstRoute, secondRoute, secondRoute]) }
+    }
+
     /// Unknown kinds, unregistered identities and malformed ambiguous argument paths remain unhandled without callbacks.
     /// No submitted values become route keys and no fallback invokes a root handler for a nested command.
     /// - Parameter variant: Independent malformed or unsupported route shape.

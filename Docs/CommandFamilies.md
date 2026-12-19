@@ -81,14 +81,16 @@ invocation still applies the complete argument schema.
 
 ## Components and modal submissions
 
-Component and modal routes match exact custom IDs, never prefixes, regular
-expressions or dynamic captures. They have independent namespaces, so the same ID
+Component and modal routes match literal UTF-8 custom IDs without Unicode
+normalization, prefix matching, regular expressions or dynamic captures.
+They have independent namespaces, so the same ID
 can identify a component and its submitted modal. Component handlers declare their
 expected component kind and receive admitted immutable values and resolved data.
 Buttons and select families have different envelope requirements.
 
-Modal handlers declare `ModalValues` with a finite `ModalSchema` of exact
-`ModalField<Value>` descriptors. The schema admits the complete tree before invoking
+Modal handlers declare `ModalValues` with a finite `ModalSchema` of
+`ModalField<Value>` descriptors. Field admission and lookup use the same literal
+ID rule. The schema admits the complete tree before invoking
 codecs or constructing the invocation-local aggregate. It rejects duplicate IDs,
 undeclared field IDs, unknown component kinds, wrong shapes, overlarge text/selections
 and malformed or nested containers. Legacy action-row text inputs and current label-wrapped fields remain
@@ -96,6 +98,36 @@ explicitly validated. Built-in codecs cover text, radio values, checkboxes and
 `ModalSelections` for selects, uploads and checkbox groups. Optional codecs preserve
 omission and the documented unselected radio state; resolved resources stay on the
 interaction snapshot without hydration.
+
+Use `MenuActionCommand` for default and danger Menu Action Item clicks. Its ID
+shares the exact component namespace and the invocation must carry kind 26 and
+a source message. The typed input has no selection values. A link action never
+invokes the route. Use `execute:` for an immediate response, `deferred:` with an
+explicit response mode for an acknowledgement followed by one edit, or `manual:`
+to receive the existing responder.
+
+```swift
+let details = try MenuActionCommand(id: "details-route", customID: "details", execute: { _, _ in
+    try MessageResponse { Text("Here are the details.") }
+})
+```
+
+Mix `ModalColorField<UInt32>` or `ModalColorField<UInt32?>` with ordinary fields
+in the same `ModalSchema`. The schema checks for a 24-bit RGB integer and
+rejects explicit null for a required picker before any codecs run. An optional
+picker maps both an omitted field and an explicit empty selection to nil. Use
+the field's `label` method to keep its outgoing picker ID and required state
+aligned with its submission descriptor.
+
+```swift
+let color = try ModalColorField<UInt32?>(customID: "accent")
+let label = try color.label("Accent color", defaultColor: 0x0055AA)
+let modal = try InteractionModal(customID: "theme", title: "Theme", components: [label])
+let schema = try ModalSchema<UInt32?>(fields: [color.erased]) { try $0.value(for: color) }
+```
+
+Older buttons, selects and modal leaf codecs continue to use `ComponentHandler`
+and `ModalInput`. See [upstream component compatibility](Migration.md#upstream-components).
 
 `ComponentInitialResponse` permits a message, modal or `UpdateMessageResponse`.
 `ModalInitialResponse` permits a message or source-message update and cannot open

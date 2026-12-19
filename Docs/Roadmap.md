@@ -38,6 +38,10 @@ copyright:end -->
   seven-day Linux run, consumer qualification and rollout are separate
   adoption gates. [Current run evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
 
+- The [December 17 follow-up](Plans/LOCAL-3.md) adds typed Collapsibles,
+  Overflow Menus, Menu Action Items, Color Pickers and Thumbnail sizes without
+  widening existing exhaustive enums. The additive implementation is local;
+  review, release selection and comparison to the shipped 2.0.0 remain separate.
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,
   YouTrack and GitHub delivery against the actual projects and agents.

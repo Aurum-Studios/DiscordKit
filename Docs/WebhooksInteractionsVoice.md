@@ -49,9 +49,11 @@ written reference and official preview; arbitrary external URLs gain no authorit
 Validated native payloads cover content, embeds, mentions, attachments, polls,
 components, flags, username/avatar overrides, thread creation/tags and applied query
 options. Forum/media execution needs an existing thread or a new thread name;
-conflicting targets fail locally. Component ownership is explicit: incoming
-webhooks cannot send interactive components, and require with_components to use
-noninteractive components. Application-owned webhooks retain documented access.
+conflicting targets fail locally. A supplied components field on an ordinary
+incoming webhook requires `with_components=true` for execution and edits. Controls
+with custom IDs are rejected anywhere in the tree, including Collapsible items
+and Overflow Menu groups. Link and premium controls without custom IDs remain
+eligible. Application-owned webhooks retain documented access.
 Native webhook execution with Components V2 rejects file uploads, following the
 written Execute Webhook restriction. Initial webhook-message migration to V2
 conservatively requires explicit null content, embeds, attachments and poll resets;
@@ -102,8 +104,13 @@ remain responsible for application flags, install context, prior acknowledgement
 entitlement decisions and server eligibility. Preview-only callback type 13 remains
 an unknown response code rather than an invented supported outgoing operation.
 Modal definitions validate supported nested components and bounded custom IDs,
-labels, choices, defaults and file inputs. Incoming submitted components retain
-exact values and unknown component variants without applying outgoing requirements.
+labels, choices, defaults and file inputs. Build a labeled Color Picker with
+`InteractionModal.colorPickerLabel`, using a unique custom ID, optional
+preselected 24-bit RGB and explicit required policy. Incoming pickers expose
+`MessageComponent.colorValue`, preserving an explicit empty selection as null
+and retaining the exact raw object without applying outgoing requirements.
+Use a [typed Color Picker field](CommandFamilies.md#components-and-modal-submissions)
+when decoding a command's submission.
 
 Interaction snapshots retain command/options, component/modal input, resolved
 resources, installation owners, context, permissions and attachment limits, with

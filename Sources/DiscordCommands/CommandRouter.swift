@@ -21,11 +21,28 @@ package struct CommandRouterReservation: Sendable {
 }
 
 /// An exact, validated route identity. Command types and subcommand paths never collide,
-/// and autocomplete, component and modal namespaces are independent.
+/// and autocomplete, component and modal namespaces are independent. Component and modal
+/// custom IDs match by literal UTF-8; command and autocomplete names retain `String` equality.
 public struct CommandRouteKey: Sendable, Hashable {
+    /// Gives only the custom-ID namespaces literal equality and hashing.
+    private enum Name: Sendable, Hashable {
+        /// Command or autocomplete name, with ordinary Swift string equivalence.
+        case command(String)
+        /// Component or modal identifier, without Unicode normalization.
+        case customID(LiteralCustomID)
+
+        /// Returns the original text for metadata and retained-size accounting.
+        var text: String {
+            switch self {
+            case .command(let name): name
+            case .customID(let id): id.text
+            }
+        }
+    }
+
     private let kind: Int
     private let commandType: Int
-    private let name: String
+    private let name: Name
     private let path: [String]
     private let focusedOption: String?
 
@@ -36,7 +53,7 @@ public struct CommandRouteKey: Sendable, Hashable {
     ///   - name: Validated command name or exact bounded custom ID.
     ///   - path: Zero, one or two validated subcommand path elements.
     ///   - focusedOption: Required validated leaf name only for autocomplete.
-    private init(kind: Int, commandType: Int, name: String, path: [String] = [], focusedOption: String? = nil) {
+    private init(kind: Int, commandType: Int, name: Name, path: [String] = [], focusedOption: String? = nil) {
         self.kind = kind; self.commandType = commandType; self.name = name
         self.path = path; self.focusedOption = focusedOption
     }
@@ -53,7 +70,7 @@ public struct CommandRouteKey: Sendable, Hashable {
             description: type == .chatInput || type == .primaryEntryPoint ? "route" : nil)
         guard path.count <= 2, type == .chatInput || path.isEmpty else { throw DiscordError.validation(.invalidValue) }
         for name in path { _ = try ApplicationCommandOptionCreate(type: .subcommand, name: name, description: "route") }
-        return Self(kind: 2, commandType: type.rawValue, name: name, path: path)
+        return Self(kind: 2, commandType: type.rawValue, name: .command(name), path: path)
     }
 
     /// Defines one focused autocomplete leaf, separate from the corresponding command handler.
@@ -66,7 +83,7 @@ public struct CommandRouteKey: Sendable, Hashable {
     public static func autocomplete(name: String, path: [String] = [], focusedOption: String) throws -> Self {
         _ = try command(name: name, path: path)
         _ = try ApplicationCommandOptionCreate(type: .string, name: focusedOption, description: "route")
-        return Self(kind: 4, commandType: ApplicationCommandType.chatInput.rawValue, name: name,
+        return Self(kind: 4, commandType: ApplicationCommandType.chatInput.rawValue, name: .command(name),
             path: path, focusedOption: focusedOption)
     }
 
@@ -76,7 +93,7 @@ public struct CommandRouteKey: Sendable, Hashable {
     /// - Throws: Invalid-value for empty or oversized identifiers; actual component values are not retained in this key.
     public static func component(customID: String) throws -> Self {
         guard (1...100).contains(customID.unicodeScalars.count) else { throw DiscordError.validation(.invalidValue) }
-        return Self(kind: 3, commandType: 0, name: customID)
+        return Self(kind: 3, commandType: 0, name: .customID(LiteralCustomID(customID)))
     }
 
     /// Defines an exact submitted-modal custom-ID route without routing display-only component embeds.
@@ -85,7 +102,7 @@ public struct CommandRouteKey: Sendable, Hashable {
     /// - Throws: Invalid-value for empty or oversized custom IDs.
     public static func modal(customID: String) throws -> Self {
         guard (1...100).contains(customID.unicodeScalars.count) else { throw DiscordError.validation(.invalidValue) }
-        return Self(kind: 5, commandType: 0, name: customID)
+        return Self(kind: 5, commandType: 0, name: .customID(LiteralCustomID(customID)))
     }
 
     /// Exact inert route identity for deterministic catalogs and retained-text admission.
@@ -93,7 +110,7 @@ public struct CommandRouteKey: Sendable, Hashable {
     /// focused option. It includes author metadata only and never submitted interaction values.
     public var metadata: JSONValue {
         var fields: [String: JSONValue] = ["kind": .string(String(kind)),
-            "command_type": .string(String(commandType)), "name": .string(name),
+            "command_type": .string(String(commandType)), "name": .string(name.text),
             "path": .array(path.map(JSONValue.string))]
         if let focusedOption { fields["focused_option"] = .string(focusedOption) }
         return .object(fields)
@@ -101,7 +118,7 @@ public struct CommandRouteKey: Sendable, Hashable {
 
     /// Accounts retained variable-sized route text before router adoption.
     /// - Returns: UTF-8 name, path and focused-leaf bytes; fixed structure overhead is bounded by maximumRoutes.
-    fileprivate func retainedTextBytes() -> Int { name.utf8.count + path.reduce(0) { $0 + $1.utf8.count } + (focusedOption?.utf8.count ?? 0) }
+    fileprivate func retainedTextBytes() -> Int { name.text.utf8.count + path.reduce(0) { $0 + $1.utf8.count } + (focusedOption?.utf8.count ?? 0) }
 
     /// Selects one exact route from a normalized authenticated context without executing application work.
     /// - Parameter interaction: Already authenticated HTTP or trusted Gateway interaction; unknown types are unhandled.

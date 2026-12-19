@@ -112,6 +112,26 @@ import Testing
         #expect(unknownComponent.values == .absent)
     }
 
+    /// Required interaction IDs project directly from compact input and still reject nonstrings or omission.
+    /// - Parameter modal: Selects modal submission rather than a Menu Action Item click.
+    /// - Throws: Unexpected parse or projection errors at the inclusive input limit.
+    @Test(arguments: [false, true]) func interactionCustomIDKeepsOriginalByteLimit(modal: Bool) throws {
+        let id = String(repeating: "/", count: 100)
+        let member = modal ? #""components":[]"# : #""component_type":26"#
+        let bytes = Data(#"{"custom_id":"\#(id)",\#(member)}"#.utf8)
+        let parseID: (Data, JSONLimits) throws -> String = { raw, limits in
+            if modal { return try InteractionModalData(data: raw, limits: limits).customID }
+            return try InteractionComponentData(data: raw, limits: limits).customID
+        }
+        #expect(try parseID(bytes, JSONLimits(maximumBytes: bytes.count)) == id)
+        #expect(throws: JSONValueError.maximumBytesExceeded) {
+            try parseID(bytes, JSONLimits(maximumBytes: bytes.count - 1))
+        }
+        for malformed in [#"{\#(member)}"#, #"{"custom_id":null,\#(member)}"#, #"{"custom_id":false,\#(member)}"#] {
+            #expect(throws: DiscordError.transport(.invalidResponse)) { try parseID(Data(malformed.utf8), .default) }
+        }
+    }
+
     /// Every optional root field retains omission and rejects forbidden null/wrong scalar/container values.
     /// - Parameter name: Modeled optional root key.
     /// - Throws: Unexpected fixture/serialization failures fail the test; sanitized invalid-response is asserted.

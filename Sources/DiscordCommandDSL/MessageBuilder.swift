@@ -120,7 +120,11 @@ public struct MessageBody: MessageBuilderValue, CustomStringConvertible, CustomD
             content = .value(rendered.content)
         }
         guard !existingComponentsV2 || explicitMode != .legacy else { throw DiscordError.validation(.invalidValue) }
-        let declaredV2 = explicitMode == .v2 || (explicitMode == nil && components.contains { $0.type.knownValue != .actionRow })
+        let declaredV2 = explicitMode == .v2 || (explicitMode == nil && components.contains { component in
+            guard component.type.knownValue == .actionRow else { return true }
+            guard case .value(let children) = component.components else { return false }
+            return children.contains { $0.kind == .overflowMenu }
+        })
         let v2 = existingComponentsV2 || declaredV2
         if hasComponents {
             _ = try JSONValue.array(try components.map { try $0.jsonValue() }).serialized(limits: componentJSONLimits)

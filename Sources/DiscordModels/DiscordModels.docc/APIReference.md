@@ -463,13 +463,16 @@ Browse the public types and operations provided by DiscordModels.
 
 - ``DiscordModels/AttachmentID``
 - ``DiscordModels/AttachmentTag``
+- ``DiscordModels/CollapsibleItem``
 - ``DiscordModels/ComponentDefaultValue``
 - ``DiscordModels/ComponentEmbed``
 - ``DiscordModels/ComponentInputValue``
+- ``DiscordModels/ComponentKind``
 - ``DiscordModels/ComponentOption``
 - ``DiscordModels/ComponentType``
 - ``DiscordModels/LinkPreviewMetadata``
 - ``DiscordModels/MediaGalleryItem``
+- ``DiscordModels/MenuActionItemStyle``
 - ``DiscordModels/Message``
 - ``DiscordModels/MessageActivity``
 - ``DiscordModels/MessageActivityType``
@@ -525,6 +528,7 @@ Browse the public types and operations provided by DiscordModels.
 - ``DiscordModels/MessageStickerFormatType``
 - ``DiscordModels/MessageStickerItem``
 - ``DiscordModels/MessageType``
+- ``DiscordModels/OverflowMenuGroup``
 - ``DiscordModels/PartialEmoji``
 - ``DiscordModels/Poll``
 - ``DiscordModels/PollAnswer``
@@ -537,6 +541,7 @@ Browse the public types and operations provided by DiscordModels.
 - ``DiscordModels/RoleSubscriptionListingTag``
 - ``DiscordModels/StickerID``
 - ``DiscordModels/StickerTag``
+- ``DiscordModels/ThumbnailSize``
 - ``DiscordModels/UnfurledMediaContentScanFlags``
 - ``DiscordModels/UnfurledMediaContentScanMetadata``
 - ``DiscordModels/UnfurledMediaItem``

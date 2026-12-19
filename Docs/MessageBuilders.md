@@ -100,22 +100,53 @@ Repeated rendering is deterministic and consumes no state.
 
 ## Preserve component grammar
 
-`Component.actionRow` admits one through five buttons or exactly one select;
-mixed buttons/selects, nested rows and duplicate custom IDs fail complete message
-validation. Button factories cover standard interactive, URL and premium SKU
+`Component.actionRow` admits one through five buttons or exactly one select.
+In V2, Overflow Menus share the five slots with buttons. Mixed controls and
+selects, nested rows and duplicate custom IDs fail complete message validation.
+Button factories cover standard interactive, URL and premium SKU
 buttons. `stringSelect` adopts existing typed `ComponentOption` values; `select`
 covers user, role, mentionable and channel selects without resolving entities.
 
 Components V2 uses `textDisplay`, `section(accessory:)`, `container` and `separator`
 for supported text/layout authoring. A `textDisplay` uses the same safe content
 renderer and contributes its typed mentions to the message-level policy. Sections
-require one through three text displays and a valid button/thumbnail accessory.
+require one through three Text Displays and a button, Thumbnail or Overflow Menu accessory.
 Nested containers and invalid children fail the existing Models validator. Other
 supported layouts and advanced fields remain available through exact raw
 `MessageComponent` adoption, including its omission/null/value semantics.
 
+`Component.collapsible` takes one through ten `ComponentCollapsibleItem` values.
+Only a V2 message root or Container can hold a Collapsible. Its expanded content
+shares the message's text and component budgets. `Component.overflowMenu` takes
+one through eight groups with at most eight actions total. Menu items count
+toward the 40-component budget; menu groups and Collapsible items do not.
+Use `Component.thumbnail(url:size:)` for the documented Thumbnail sizes. In a
+message a Thumbnail appears only as a Section accessory.
+
+```swift
+let menu = Component.overflowMenu(actions: [
+    .action("Details", customID: "details"),
+    .link("Help", url: "https://example.test/help"),
+])
+let response = try MessageResponse {
+    Components {
+        Component.actionRow { menu }
+        Component.collapsible([ComponentCollapsibleItem("Summary") {
+            Component.textDisplay("Details are available on request.")
+        }])
+    }
+}
+```
+
+The Overflow Menu is layout; opening it does not send an interaction.
+Register an exact-ID [menu handler](CommandFamilies.md#components-and-modal-submissions)
+for the `details` item. The link item opens its URL on Discord and sends no
+interaction. Raw `MessageComponent`
+adoption remains available. See [upstream component compatibility](Migration.md#upstream-components).
+
 The default component mode is `.automatic`: a top-level declaration other than
-an action row selects V2, and deferred edits honor observed V2 `previousFlags`.
+an Action Row, or an Action Row containing an Overflow Menu, selects V2.
+Deferred edits honor observed V2 `previousFlags`.
 Explicit `.legacy` and `.v2` modes let the caller choose the grammar; an explicit
 legacy edit of an existing V2 message fails because V2 cannot be removed.
 V2 requires `IS_COMPONENTS_V2`, admits at most 40 total components and
@@ -126,7 +157,7 @@ an illegal layout or establish support for a new component family.
 ## Validate before transmission
 
 All Text Displays in one message share 4,000 Unicode scalars. The budget spans
-root components, Sections, Containers and every `Components` declaration.
+root components, Sections, Containers, Collapsibles and every `Components` declaration.
 Response construction counts the rendered text after escaping and includes
 raw displays. For example, 1,999 asterisks supplied as dynamic text render
 as 3,998 scalars after escaping, leaving two scalars for the remaining Text
