@@ -34,8 +34,8 @@ require(!watchPullRequests || statusToken.isNotEmpty()) { "Set github.statusToke
 
 val artifactAccount = DslContext.getParameter("artifactStorage.r2AccountId", "").trim()
 // Rotate the key ID and its TeamCity secure-storage reference together. The secret stays in TeamCity.
-val artifactAccessKeyId = "2ff123a141c48623b7c4474fbc634ca0"
-val artifactSecret = "credentialsJSON:0f53c29c-185b-4953-a403-d9d1f04050dd"
+val artifactAccessKeyId = "e3cc37816d3ea4923aea8b2fbfac1c8b"
+val artifactSecret = "credentialsJSON:89947fe3-15de-4ad5-af6f-a512334d02de"
 val artifactStorageEnabled = artifactAccount.isNotEmpty()
 val artifactStorageId = "DiscordKitPrivateArtifacts"
 val r2Identifier = Regex("[a-f0-9]{32}")
