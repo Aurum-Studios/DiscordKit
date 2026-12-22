@@ -28,6 +28,44 @@ Many enums use the open `RawValue` wrapper from DiscordCore. Switch on a known v
 
 `rawFields` is useful for forwarding or investigating newly documented fields, but it can contain personal information, tokens and user-controlled text. The models' ordinary descriptions are redacted; directly printing `rawFields` bypasses that protection. Bound any explicit evidence you retain and authorize access to it separately.
 
+### Read a Conjure project on a message
+
+``Message/applicationDetails`` and ``GatewayMessageUpdate/applicationDetails``
+describe a partial application. The existing ``Message/application`` property
+still exposes its related-resource view. A null application `type` does not
+mean the entire application is missing. For example, a sparse update can
+include a project without naming an application category:
+
+```swift
+import DiscordModels
+import Foundation
+
+let data = Data(#"""
+{
+    "id": "7", "channel_id": "9",
+    "application": {"type": null, "conjure_project_id": "9007199254740993"}
+}
+"""#.utf8)
+let update = try GatewayMessageUpdate(data: data)
+if case .value(let application) = update.applicationDetails,
+   case .value(let project) = application.conjureProjectID {
+    assert(project.rawValue == 9_007_199_254_740_993)
+    assert(application.type == .null)
+    assert(application.id == .absent)
+} else {
+    assertionFailure("Expected an application with a Conjure project")
+}
+```
+
+An omitted `application` leaves both properties `.absent`. An attachment's
+``MessageAttachment/applicationDetails`` may also be `.null`. On a guild
+integration, read ``GuildIntegrationApplication/conjureProjectID`` directly.
+The project ID does not grant access or start a request.
+
+Discord removed `vibegrations_project_id` from its application schemas.
+The partial views retain the key only as raw data. On a full application,
+``Application/vibegrationsProjectID`` remains available for older responses.
+
 ### Read an audio link preview
 
 Discord can generate a preview for a direct audio link. Read

@@ -365,7 +365,7 @@ public struct MessageRelatedResource: MessageResponseValue, MessageTreeProjectab
     public let id: Field<String>
     /// Optional nonnull `name` wire field; original values and unknown sibling fields remain in rawFields.
     public let name: Field<String>
-    /// Optional nonnull `type` wire field; original values and unknown sibling fields remain in rawFields.
+    /// Optional `type` code. Only an embedded application's type can be explicitly null.
     public let type: Field<Int>
     /// Complete original object, including future fields and exact numeric spellings.
     public let rawFields: [String: JSONValue]
@@ -390,6 +390,75 @@ public struct MessageRelatedResource: MessageResponseValue, MessageTreeProjectab
         name = try object.field("name", String.self)
         type = try object.field("type", Int.self)
         rawFields = object.resource.fields
+    }
+
+    /// Projects an application's nullable type and exact text without changing other related resources.
+    /// - Parameter object: The application object, already bounded by the enclosing parser.
+    /// - Throws: A sanitized response error for incompatible present fields.
+    fileprivate init(application object: PayloadObject) throws {
+        id = try object.textField("id")
+        name = try object.textField("name")
+        type = try object.field("type", Int.self, nullable: true)
+        rawFields = object.resource.fields
+    }
+}
+
+/// Partial application carried by a message or attachment, not a full ``Application``.
+/// REST v10 and Gateway share the same bounded object. The Conjure project ID grants no access.
+/// Unmodeled fields, including the retired `vibegrations_project_id`, remain in ``rawFields``.
+public struct MessageApplication: MessageResponseValue, MessageTreeProjectable, Equatable {
+    /// The existing related-resource view, projected once for both public properties on the parent.
+    fileprivate let resource: MessageRelatedResource
+
+    /// Application identity as supplied on the partial object, distinct from a message's `application_id`.
+    public var id: Field<String> { resource.id }
+    /// Optional display name, preserved without looking up the application.
+    public var name: Field<String> { resource.name }
+    /// An omitted, explicitly null or integral application type. Unrecognized integer codes survive.
+    public var type: Field<RawValue<ApplicationType>> {
+        switch resource.type {
+        case .absent: .absent
+        case .null: .null
+        case .value(let code): .value(RawValue(rawValue: code))
+        }
+    }
+    /// Optional nonnull `conjure_project_id` snowflake, independent of the application type.
+    public let conjureProjectID: Field<ApplicationProjectID>
+    /// The complete original application, including unknown fields and exact number spellings.
+    public var rawFields: [String: JSONValue] { resource.rawFields }
+
+    /// Decodes a standalone embedded application without fetching a full application or project.
+    /// - Parameters:
+    ///   - data: A UTF-8 object. Partial fields may be absent; only `type` permits null among modeled fields.
+    ///   - limits: Bounds on the entire input, including unknown subtrees.
+    /// - Throws: JSON syntax or limit errors, or a sanitized invalid-response error for malformed fields.
+    public init(data: Data, limits: JSONLimits = .default) throws {
+        try self.init(value: JSONValue.parse(data, limits: limits), limits: limits)
+    }
+
+    /// Projects the embedded application once without re-encoding its containing document.
+    /// - Parameters:
+    ///   - value: An object from a previously bounded parse.
+    ///   - limits: The same limits that governed the parent, reused for scalar projection.
+    /// - Throws: A sanitized response error for malformed fields, including a null or overflowing project ID.
+    init(value: JSONValue, limits: JSONLimits) throws {
+        let object = try PayloadObject(value, limits: limits)
+        resource = try MessageRelatedResource(application: object)
+        conjureProjectID = try object.field("conjure_project_id", ApplicationProjectID.self)
+    }
+}
+
+extension PayloadObject {
+    /// Derives the original and typed views from one `application` key with identical presence.
+    /// - Parameter nullable: Whether the outer application can be null, independently of `application.type`.
+    /// - Returns: Both views, sharing the original fields and retaining omission and permitted null.
+    /// - Throws: A sanitized response error for a forbidden null, nonobject or invalid application.
+    func messageApplication(nullable: Bool = false) throws -> (Field<MessageRelatedResource>, Field<MessageApplication>) {
+        switch try messageField("application", MessageApplication.self, nullable: nullable) {
+        case .absent: (.absent, .absent)
+        case .null: (.null, .null)
+        case .value(let application): (.value(application.resource), .value(application))
+        }
     }
 }
 
@@ -434,6 +503,8 @@ public struct MessageAttachment: MessageResponseValue, MessageTreeProjectable, E
     public let clipCreatedAt: Field<DiscordTimestamp>
     /// Optional nullable `application` wire field; original values and unknown sibling fields remain in rawFields.
     public let application: Field<MessageRelatedResource>
+    /// Typed view of the same optional, nullable application, including its Conjure project ID.
+    public let applicationDetails: Field<MessageApplication>
     /// Complete original object, including future fields and exact numeric spellings.
     public let rawFields: [String: JSONValue]
 
@@ -471,7 +542,7 @@ public struct MessageAttachment: MessageResponseValue, MessageTreeProjectable, E
         flags = try object.field("flags", UInt64.self)
         clipParticipants = try object.messageArray("clip_participants", MessageAuthor.self)
         clipCreatedAt = try object.field("clip_created_at", DiscordTimestamp.self)
-        application = try object.messageField("application", MessageRelatedResource.self, nullable: true)
+        (application, applicationDetails) = try object.messageApplication(nullable: true)
         rawFields = object.resource.fields
     }
 }

@@ -50,6 +50,11 @@ It never attaches API authorization, follows redirects, retries, or uses authent
 REST budgets. It returns at most its configured byte cap. Custom transports must
 honor the same single-send/no-redirect contract.
 
+For avatar decorations the [Discord CDN table](https://docs.discord.com/developers/reference#image-formatting)
+lists PNG, JPEG, WebP and AVIF. Supply the desired asset URL; `AssetClient`
+neither chooses an extension nor decodes or converts the returned image.
+This does not change upload rules or the formats allowed on other CDN paths.
+
 ## Shared authority and ordering
 
 Create a `RateLimitIdentity` for an authorization scope and **share it and the same

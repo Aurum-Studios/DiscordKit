@@ -37,3 +37,50 @@ with it. The regenerated [release line](../Release/release-line.json) binds
 2.1.0 against `v2.0.0+8` on the authenticated swift.org compiler. The final
 review receipt and hosted results are recorded separately at their exact SHA;
 this record does not accept the rejected candidate or certify the successor.
+
+## Accepted predecessors and December 22 scope
+
+The independent follow-up accepted `7c17356049454ddda4630f2f9c9d312d2d8de78d`
+for pre-merge testing after the seven text regressions passed. A separate
+review accepted the five-file CI correction in
+`264fcfe66605ee29655244e2a1ac438606235645` against that predecessor. Neither
+receipt establishes a successful certification. The [second chain](https://ci.aurum-studios.com/build/8091)
+was canceled. The [December 22 follow-up](../Parity/changes/2026-12-22-upstream-review.md)
+requires its own exact-candidate review, including the partial application
+fields, compatibility decision, release documentation and preservation of
+`main`'s artifact storage settings.
+
+## December 22 working source review
+
+The independent read-only review found **no blocking implementation defect**
+in the 36-file working overlay on `7f1f6bf9d904dfb0399eb502e82242cc60bbb152`
+(local manifest SHA-256 `1901df8365fab0428b9aabf5f8f174244b4c3bf480a614daba6bcf6183101db0`).
+It checked the two OpenAPI variants, all written changes, model and caller
+coverage, existing public property types, the bounded text helper and the
+maintenance records. That verdict supports further testing only. It does not
+cover subsequent edits, a final commit, hosted results or publication.
+
+The reviewer confirmed that strict project-ID parsing matches the full
+application model. The message application's own `id` remains a partial
+string, and older invite projections are outside this upstream change.
+The follow-up [tests](../../Tests/DiscordModelsTests/EmbeddedApplicationTests.swift)
+and [documentation](../ApplicationsUsers.md#embedded-application-projects)
+cover the leading-zero policy, nullable type versus a null outer object,
+and invalid IDs on attachments and Gateway updates. The `Application`
+comments no longer describe stable response fields as preview-only.
+See the [follow-up results](../Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#independent-review-follow-up).
+At this checkpoint both the release comparison and exact-commit review were open.
+
+The independent reviewer also accepted the eight-file follow-up for further
+testing (ordered file manifest SHA-256
+`8b7b4af627487cd5fe54a2e50880ae6fe9df2d24eb8544e9f3e1e478251c4582`
+over the working snapshot above). The reviewer verified the new regression
+cases, test receipts, documentation and absence of production behavior
+changes. Two subsequent wording corrections distinguish the application's
+string ID from typed project IDs and the earlier full suite from the focused
+rerun. Neither working review replaces review of the final release commit.
+
+Both working snapshots preceded Discord's [later schema correction](../Parity/changes/2026-12-22-upstream-review.md#later-correction--322081).
+They do not accept the revised Conjure-only partial projections, their tests
+or the refreshed release comparison. The follow-up requires independent
+review against the final commit.

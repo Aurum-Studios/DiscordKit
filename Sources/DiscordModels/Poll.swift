@@ -58,6 +58,28 @@ struct PayloadObject {
         try resource.field(name, as: type, nullable: nullable)
     }
 
+    /// Reads an already bounded string without re-encoding escapes.
+    /// - Parameters:
+    ///   - name: Wire key of the decoded member.
+    ///   - nullable: Whether explicit null can be projected; omitted members remain absent.
+    /// - Returns: The original decoded string, absence, or permitted null.
+    /// - Throws: Safe invalid-response for a nonstring or forbidden null.
+    func textField(_ name: String, nullable: Bool = false) throws -> Field<String> {
+        try nested(name, nullable: nullable) { value in
+            guard case .string(let text) = value else { throw DiscordError.transport(.invalidResponse) }
+            return text
+        }
+    }
+
+    /// Requires a string without re-encoding or re-counting an already bounded wire value.
+    /// - Parameter name: Required wire key of the decoded member.
+    /// - Returns: Its original decoded text, including any literal slashes.
+    /// - Throws: A sanitized invalid-response error for omission, null or a nonstring.
+    func requiredText(_ name: String) throws -> String {
+        guard case .value(let text) = try textField(name) else { throw DiscordError.transport(.invalidResponse) }
+        return text
+    }
+
     /// Projects optional nested values without a lossy JSON Codable bridge.
     /// - Parameters:
     ///   - name: Wire key to inspect.

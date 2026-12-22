@@ -12,7 +12,7 @@ copyright:end -->
 | Task and run | `LOCAL-3`, `20261218T053011Z`. The original local identity is "DiscordKit 2.0.1". |
 | Repository and base | `Aurum-Studios/DiscordKit`, local `main` at `411afc1fd9f2707b73f073df2b61726bb9cfbc54` |
 | Workspace | `LOCAL3`; `plan/LOCAL3`, then `impl/LOCAL3`, at matching relative paths under the DiscordKit worktree root |
-| Active workflow | Pre-merge validation of `integrate/2.1.0`; `main` and release unchanged |
+| Active workflow | December 22 follow-up on `integrate/2.1.0`; [resumption scope](../../../Plans/LOCAL-3.md#december-22-resumption--210) |
 | Plan | [Canonical plan](../../../Plans/LOCAL-3.md) at `6e59f361b780c6dbea1fba8db674c31b332b3150`; typed amendment at `2377dd20bcf2cb3383e692feee19cfd201fd843e` |
 | Tested product | `0bf5b6851615c980b293cd39c805838f17d3b70f`, tree `e90a9266b7b0ca795e494891fc4796c486678bad` |
 | Trigger | TeamCity Upstream Review Evidence build 7861 (number 13) on `411afc1f` |
@@ -87,3 +87,23 @@ existing implementation worktree are unchanged. The [independent review](../../.
 and [validation ledger](EVIDENCE.md#pre-merge-210-validation) record the earlier
 findings, their correction, and the updated release line. Exact-SHA TeamCity
 qualification does not grant permission to merge, tag or publish.
+
+## December 22 resumption
+
+Louis owns the same run in the existing checkout. The independent review of
+the previous `264fcfe6` candidate accepted it for pre-merge testing, but
+[certification 8091](https://ci.aurum-studios.com/build/8091) was canceled.
+The [main-only storage repair](https://github.com/Aurum-Studios/DiscordKit/commit/2b4e42ea298b0e5d847067af81d28a6e54e01e74)
+was imported by TeamCity, and [upstream collection 8752](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_UpstreamReview/8752)
+published all seven artifacts. `7f1f6bf9` brings that repair into the
+candidate without changing Swift sources. The separate `impl/LOCAL3` checkout
+still contains inherited changes and stays untouched until its owner reconciles
+them. The shipped version is `v2.0.0+8`; the target remains `2.1.0`.
+
+The [same-day update](EVIDENCE.md#same-day-upstream-correction) supersedes
+the original two-field proposal. It exposes the Conjure ID, preserves
+compatibility with legacy responses and covers the new CDN formats.
+The pinned compiler confirmed that the revised Swift API is additive.
+Louis owns verification and independent review of the exact commit before
+branch certification. Recheck both Discord heads and all hosted evidence
+before integration. Release promotion remains with the operator.

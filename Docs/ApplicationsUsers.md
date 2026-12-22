@@ -60,6 +60,33 @@ remain available and use the same tagged cache policy as their resource namespac
 Existing scalar regression cases remain tested after moving both partial generated
 models to handwritten bounded codecs. See [generation](Generation.md).
 
+## Embedded application projects
+
+Discord's [December 22 OpenAPI update](Parity/changes/2026-12-22-upstream-review.md)
+adds `conjure_project_id` to embedded application objects. Use
+`conjureProjectID` on `Application`, `MessageApplication` (through
+`message.applicationDetails`), or `GuildIntegrationApplication`.
+Its type is `Field<ApplicationProjectID>`: an omitted value is `.absent`,
+and a present value comes from a decimal string, never a floating-point number.
+The [shared snowflake parser](../Sources/DiscordCore/Snowflake.swift) accepts
+leading zeroes on input. Formatting a typed ID removes them; `rawFields`
+retains the original string. Discord's schema specifies canonical decimals.
+
+The message view is partial. It accepts a null application `type` and does not
+require full installation or team data. A sparse object can omit `type`,
+even though the complete OpenAPI response requires the nullable key.
+The existing `application` property retains its original type. Unlike the
+typed project ID, `MessageApplication.id` is a string when present.
+DiscordKit does not validate it as a snowflake.
+Neither view performs a lookup or grants permission to access a project.
+The project ID is response metadata, not an application edit parameter.
+
+Discord [removed `vibegrations_project_id`](https://github.com/discord/discord-api-spec/commit/860a27080be053cf05dc1a7f810eec5e0631ef43)
+from all application schemas later the same day. On full `Application`
+values, `vibegrationsProjectID` keeps its 2.0.0 behavior for old responses
+and returns `.absent` when missing. Partial applications retain the key in
+`rawFields` only. Its value does not affect their decoding.
+
 ## User authorization and linked roles
 
 User-owned avatar decoration, collectibles/nameplate and primary-guild structures,

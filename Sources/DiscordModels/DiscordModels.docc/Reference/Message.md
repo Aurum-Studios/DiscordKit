@@ -13,6 +13,7 @@
 - ``DiscordModels/Message/activity``
 - ``DiscordModels/Message/actor``
 - ``DiscordModels/Message/application``
+- ``DiscordModels/Message/applicationDetails``
 - ``DiscordModels/Message/applicationID``
 - ``DiscordModels/Message/attachments``
 - ``DiscordModels/Message/author``

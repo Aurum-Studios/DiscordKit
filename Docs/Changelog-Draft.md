@@ -9,11 +9,22 @@ copyright:end -->
 
 ## Unreleased
 
+- DiscordKit 2.1.0 exposes the Conjure project ID on embedded message and
+  guild integration applications. The full application retains its legacy
+  Vibegrations accessor. Message decoding now accepts null application types.
+  Application names and descriptions respect the input byte limit
+  without re-escaping decoded text. See [embedded applications](Migration.md#210-embedded-applications).
+- Document PNG, JPEG, WebP and AVIF for [avatar decoration downloads](HTTP.md#requests-and-responses).
 - Add typed Collapsibles, Overflow Menus, Menu Action Items, modal Color
   Pickers and Thumbnail sizes. Existing exhaustive switches remain valid;
-  the new APIs are additive and the release version is not assigned. Archived
+  the new APIs are additive against `v2.0.0+8`. Archived
   thread membership and Activity proxy-ticket guidance follow the upstream
   review. [Upstream components](Migration.md#upstream-components)
+
+## Historical draft through [v2.0.0+8](https://github.com/Aurum-Studios/DiscordKit/releases/tag/v2.0.0%2B8)
+
+The status notes below describe the checks at the time of each draft.
+See [release validation](Release/README.md) for the shipped baseline.
 
 - Expose bounded bot, client, shard and HTTP progress snapshots with the first
   missing interaction stage, independent initial/continuation rate authority

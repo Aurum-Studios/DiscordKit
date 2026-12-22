@@ -39,6 +39,11 @@ operation counts.
   The [December 6 weekly maintenance review](changes/2026-12-06-upstream-review.md)
   records the written and dual OpenAPI changes, scoped discovery additions,
   offline compatibility fixtures and open follow-ups.
+  The [December 17](changes/2026-12-17-upstream-review.md) and
+  [December 18](changes/2026-12-18-upstream-review.md) reviews cover the new
+  components, Activities and thread guidance. The
+  [December 22 review](changes/2026-12-22-upstream-review.md) covers the
+  embedded Conjure ID, a same-day field removal and avatar decoration formats.
   The [Text Display follow-up](changes/2026-12-06-text-display-budget.md) records
   the shared request limit and its offline verification.
   The [Desktop RPC AUTHORIZE follow-up](changes/2026-12-06-desktop-rpc-authorize.md)

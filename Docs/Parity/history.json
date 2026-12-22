@@ -2235,6 +2235,42 @@
       ],
       "details": "changes/2026-12-17-upstream-review.md",
       "remainingGates": "coverage.md"
+    },
+    {
+      "id": "2026-12-22-upstream-review",
+      "recordedOn": "2026-12-22",
+      "upstreamVersions": {
+        "rest": "10"
+      },
+      "upstreamAnnouncementDate": "unknown",
+      "upstreamEffectiveDate": "unknown",
+      "verifiedOn": "2026-12-22",
+      "localSupportDate": "2026-12-22",
+      "localRelease": "unknown",
+      "localCommit": "unknown",
+      "changeType": "upstream_maintenance_review",
+      "previousBehavior": "Message and guild integration applications retained project IDs only as raw data. A null application type could reject an entire message or search page. The earlier component record predates the typed LOCAL-3 follow-up.",
+      "currentBehavior": "The 2.1.0 candidate exposes the optional Conjure project ID on message and integration applications. OpenAPI 322081 retired vibegrations_project_id: partial views preserve it as raw data and the shipped full application accessor remains available. The message projection preserves an absent, null or integer application type without changing unrelated resources. The typed component follow-up preserves existing enum cases.",
+      "affectedSymbols": [
+        "MessageApplication",
+        "Message.applicationDetails",
+        "GatewayMessageUpdate.applicationDetails",
+        "MessageAttachment.applicationDetails",
+        "GuildIntegrationApplication.conjureProjectID",
+        "Application.vibegrationsProjectID"
+      ],
+      "affectedPayloads": "Embedded application objects in messages, search results, attachments, Gateway message events and Discord guild integrations.",
+      "breakingChanges": [],
+      "migration": "Existing application property types are unchanged. Use applicationDetails for the typed Conjure ID on messages. A supplied Conjure ID now undergoes the same checks as on full applications. The December 17 raw-only component recommendation is superseded by the additive typed APIs in 2.1.0.",
+      "sources": [
+        "https://github.com/discord/discord-api-docs/compare/f97af6638fef6c6a9bf372c22ac8a1bde754b37b...fe380a03edb90d4ebb3eef592b194566ef17247d",
+        "https://github.com/discord/discord-api-spec/compare/1d9e9cc2ed937baa4d584a1d0fdc885979ea78cf...afdaeda7b93938bbdc00e76d51436a5747732b80",
+        "https://github.com/discord/discord-api-docs/commit/5d4d5365b96f83c5b823072cf134e69d06429170",
+        "https://github.com/discord/discord-api-spec/commit/860a27080be053cf05dc1a7f810eec5e0631ef43",
+        "https://docs.discord.com/developers/change-log"
+      ],
+      "details": "changes/2026-12-22-upstream-review.md",
+      "remainingGates": "coverage.md"
     }
   ]
 }

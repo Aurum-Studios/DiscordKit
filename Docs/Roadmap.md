@@ -7,12 +7,19 @@ copyright:end -->
 
 # Roadmap
 
+- The [December 17 follow-up](Plans/LOCAL-3.md) adds typed Collapsibles,
+  Overflow Menus, Menu Action Items, Color Pickers and Thumbnail sizes without
+  widening existing exhaustive enums. The [December 22 update](Parity/changes/2026-12-22-upstream-review.md)
+  adds a Conjure project reference on embedded applications. These changes target
+  **2.1.0**, with [release validation](Release/README.md) against shipped
+  `v2.0.0+8`. Upstream collection is separate from candidate certification.
+
 - The [2.0.0 plan](Plans/LOCAL-2.md) retains the approved
   `ba8fbca7a5ce75215bca20a478b6f4aba99275de` base. Independent review
   accepted the sealed Phase 6 `930e30a29bfe7042c9adcc85d307740eb41236a3`
   predecessor, and Phase 7 T26–T27b has local qualification. Phase 8 T28
   progress snapshots and joined shutdown and T29's finite runner are
-  implemented. The current clean product source is
+  implemented. The local Phase 8 product was
   `f00e67126fe79b3b2c5f63435ad5119b76e22777` after corrections from
   two independent review attempts. Neither attempt accepted this candidate;
   the user waived further independent review for 2.0.0. That waiver is not
@@ -31,17 +38,12 @@ copyright:end -->
   receipts for the Docs-only candidate. The earlier `71d7ec20` qualification and seal
   remain historical evidence for that revision.
 
-  The Aurum GitHub connection verified `v1.1.69` as the latest published
-  stable release on 2026-12-16, subject to a promotion-time recheck. Hosted
-  Swift 6.4.2 qualification, nonpersonal certification, the named human
-  TeamCity approval and release remain open. MiniCarson's uninterrupted
+  The subsequent [main certification](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_Certification/8002)
+  passed on `fc3e9f58`. DiscordKit [shipped as `v2.0.0+8`](https://github.com/Aurum-Studios/DiscordKit/releases/tag/v2.0.0%2B8)
+  on December 18, 2026. MiniCarson's uninterrupted
   seven-day Linux run, consumer qualification and rollout are separate
-  adoption gates. [Current run evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
+  adoption gates. [Phase 8 run evidence](Tasks/LOCAL-2/20261214T004410Z/EVIDENCE.md)
 
-- The [December 17 follow-up](Plans/LOCAL-3.md) adds typed Collapsibles,
-  Overflow Menus, Menu Action Items, Color Pickers and Thumbnail sizes without
-  widening existing exhaustive enums. The additive implementation is local;
-  review, release selection and comparison to the shipped 2.0.0 remain separate.
 - See the [available products](../README.md#available-products) for the library's current scope.
 - Use the [service setup plan](TeamCitySetup.md) to activate and verify TeamCity,
   YouTrack and GitHub delivery against the actual projects and agents.

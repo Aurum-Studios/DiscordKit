@@ -7,6 +7,31 @@ https://aurum-studios.com
 
 # Compatibility and migration
 
+## 2.1.0 embedded applications
+
+The [December 22 review](Parity/changes/2026-12-22-upstream-review.md)
+adds typed `conjure_project_id` access to
+application objects embedded in messages and guild integrations. No request
+or endpoint changes. Keep using `message.application` if you only need its
+existing partial view. Use `message.applicationDetails` for the Conjure ID;
+`GatewayMessageUpdate` and `MessageAttachment` expose the same view. On a
+guild integration, read `GuildIntegrationApplication.conjureProjectID`.
+
+Discord removed `vibegrations_project_id` from the stable and preview schemas.
+The shipped `Application.vibegrationsProjectID` remains available for older
+payloads and returns `.absent` when omitted. On the partial views, use
+`rawFields` if you need to inspect a historical value. No new accessor
+or type check is applied to that retired key there.
+
+An embedded application can have a null `type`. Its `.null` is distinct from
+a partial response omitting `type` and from omitting the entire application.
+The Conjure ID is optional. A present value must be a valid Discord
+snowflake string; null, numeric JSON and overflowing values now fail the
+known-field checks instead of passing through as unmodeled data. Exact raw
+fields remain available on valid responses. Application names and descriptions
+are read directly from the bounded response, so escaping the same text again
+cannot reject an otherwise valid input. See the [application guide](ApplicationsUsers.md#embedded-application-projects).
+
 ## December 17 upstream follow-up
 
 The [LOCAL-3 follow-up](Plans/LOCAL-3.md) adds typed access and authoring after
@@ -14,8 +39,8 @@ the [December 17 upstream review](Parity/changes/2026-12-17-upstream-review.md).
 It keeps the original `ComponentType` and `ModalInput` cases and does not
 require callers to migrate existing exhaustive switches or codecs. The new API
 is additive, which requires at least a minor increment under the current
-[release policy](Release/README.md#required-checks). The version remains open
-until the shipped 2.0.0 baseline can be compared.
+[release policy](Release/README.md#required-checks). The selected version is
+2.1.0 against the shipped `v2.0.0+8` baseline.
 
 ### Upstream components
 
@@ -47,6 +72,10 @@ Activity platform with no extra scopes; the call and its response are
 unchanged.
 
 ## 2.0.0 work in progress
+
+This section preserves the migration record and qualification status from
+development. DiscordKit 2.0.0 subsequently [shipped as `v2.0.0+8`](Release/README.md).
+The previous stable release for **2.1.0** is that tag, not `v1.1.69`.
 
 The local source comparison uses the checked-out `v1.1.69` tag at
 `8bfc38b5d6956340442cb7e92e66678f25176846` as the previous stable

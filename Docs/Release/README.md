@@ -9,13 +9,14 @@ https://aurum-studios.com
 
 DiscordKit 2.0.0 shipped as [`v2.0.0+8`](https://github.com/Aurum-Studios/DiscordKit/releases/tag/v2.0.0%2B8)
 at `fc3e9f58aa05ce74f8250e54e420390b8cc73bc7` after [TeamCity certification 8002](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_Certification/8002).
-The [next candidate](../Plans/LOCAL-3.md#release-preparation-decision--2026-12-18)
-targets **2.1.0** and incorporates the [December 18 upstream review](../Parity/changes/2026-12-18-upstream-review.md).
-The [release line](release-line.json) pins the shipped `v2.0.0+8` baseline and
-the reviewed 2.1.0 comparison on TeamCity's swift.org Swift 6.4.2 toolchain.
-Across 33 library modules it shows 97 added public symbols, 137 added
-relationships, and no removals or changes. This supports a minor release;
-exact candidate certification and publication remain separate. The
+The [next candidate](../Plans/LOCAL-3.md#december-22-resumption--210)
+targets **2.1.0** and incorporates the [December 22 upstream review](../Parity/changes/2026-12-22-upstream-review.md).
+The [release line](release-line.json) pins the shipped `v2.0.0+8` baseline
+and TeamCity's swift.org Swift 6.4.2 toolchain. The [same-day correction](../Parity/changes/2026-12-22-upstream-review.md#later-correction--322081)
+removed a proposed pair of accessors before publication. The [pinned comparison](../Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#same-day-upstream-correction)
+includes the corrected application views and component additions. The macOS
+snapshot adds 113 public symbols and 159 relationships without changing or
+removing any shipped declaration. This requires a minor release. The
 [1.1.69 graph](api-baseline-1.1.69.json) and
 [consumer receipt](consumer-1.1.69.json) remain historical inputs for 2.0.0.
 
@@ -79,11 +80,19 @@ update dated protocol-transition fixtures, and check [migration notes](../Migrat
 The [maintenance record](maintenance.json) expires seven days after review. Scheduled
 collection gathers upstream differences for review; unchanged hashes alone do not prove
 semantic coverage of unrelated documentation.
-The [December 18 review](../Parity/changes/2026-12-18-upstream-review.md) links
-the current 32-source snapshot from TeamCity build 8050 (#15). One written
-reference changed: the Thumbnail placement and Overflow Menu layout wording
-already matches the 2.1.0 behavior. Both OpenAPI files and the dated transition
-fixture are unchanged. The [December 17](../Parity/changes/2026-12-17-upstream-review.md),
+The [December 22 review](../Parity/changes/2026-12-22-upstream-review.md) links
+the [32-source snapshot](sources/2026-12-22-upstream-review.json) for
+[TeamCity #18](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_UpstreamReview/8752).
+The [direct follow-up](sources/2026-12-22-upstream-follow-up.json) records
+the two later revisions separately. The maintenance check verifies both
+snapshot hashes: the four changed sources point to the follow-up, while
+the other 28 remain bound to the hosted review. Both OpenAPI variants include
+`conjure_project_id` on message and guild integration applications but no
+longer declare `vibegrations_project_id`. Written changes cover native SDK
+fixes, avatar decoration formats, examples and component anchors. The dated
+transition fixture is unchanged.
+The [December 18](../Parity/changes/2026-12-18-upstream-review.md),
+[December 17](../Parity/changes/2026-12-17-upstream-review.md),
 [December 16](../Parity/changes/2026-12-16-upstream-review.md) and
 [December 6](../Parity/changes/2026-12-06-upstream-review.md) reviews retain evidence
 for their own pinned sources and offline checks.

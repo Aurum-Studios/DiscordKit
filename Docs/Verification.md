@@ -7,6 +7,21 @@ copyright:end -->
 
 # Verification record
 
+## December 22 application follow-up
+
+The [2.1.0 working candidate](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#december-22-application-follow-up)
+includes the [December 22 Discord review](Parity/changes/2026-12-22-upstream-review.md).
+Before the test-only follow-up, Xcode Swift 6.4.2 reported 3,179 root tests:
+3,177 passed and two opt-in interoperability tests skipped. After adding
+the [review cases](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#independent-review-follow-up),
+all 167 tests in the focused selection passed. That was not another full run.
+Those results predate a [same-day correction](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#same-day-upstream-correction)
+to Discord's application schemas. The corrected partial views expose only
+the Conjure ID. The pinned swift.org comparison to `v2.0.0+8` was additive.
+The [corrected local run](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#corrected-local-test-run)
+passed 3,180 of 3,182 discovered root tests with the two opt-in MLS tests
+excluded. Exact-revision TeamCity certification is a separate gate.
+
 ## December 17 component follow-up
 
 The [LOCAL-3 evidence](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#typed-support-checkpoint--2026-12-18)

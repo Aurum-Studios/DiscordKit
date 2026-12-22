@@ -8,7 +8,8 @@ copyright:end -->
 # LOCAL-3 · Acceptance and evidence ledger
 
 [State](STATE.md) · [Implementation plan](../../../Plans/LOCAL-3.md) ·
-[Upstream change record](../../../Parity/changes/2026-12-17-upstream-review.md)
+[Original upstream record](../../../Parity/changes/2026-12-17-upstream-review.md) ·
+[December 22 follow-up](#december-22-application-follow-up)
 
 ## Original raw-validation checkpoint
 
@@ -202,3 +203,175 @@ then checks the exact anchored cadence. The new test passed on the unchanged
 supervisor and rejected a scratch mutation that scheduled the next heartbeat
 relative to the end of each diagnostic snapshot. The production supervisor
 is unchanged.
+
+## December 22 application follow-up
+
+The [updated plan](../../../Plans/LOCAL-3.md#december-22-resumption--210)
+continues on the `7f1f6bf9d904dfb0399eb502e82242cc60bbb152` settings merge.
+The first working checks below cover the two-field proposal from TeamCity #18.
+They predate [the later upstream correction](#same-day-upstream-correction)
+and do not qualify the revised source.
+The local results below are for **working files on top of that commit**, not
+the commit itself. The original test run's input is frozen in the local
+handoff. The SHA-256 of its path-to-SHA-256 map for the eleven added or
+modified Swift source and test files (sorted keys, compact JSON) is
+`5c7d42ef805e84a35abd803660dc39b33d5d34d8fc3f22129fca0789711bac4d`.
+
+### Upstream and behavior
+
+- [Upstream Review Evidence #18](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_UpstreamReview/8752)
+  succeeded on `main`. All seven artifacts matched by name and size in
+  TeamCity and R2. The [semantic review](../../../Parity/changes/2026-12-22-upstream-review.md)
+  verified 32 previous and 32 current source blobs. Both official heads
+  matched the collector on recheck. The maintenance check passed on December
+  22 with one unchanged transition and a December 29 review deadline.
+- Before the fix, messages and searches rejected embedded applications with
+  `type: null` regardless of project ID presence. The original code also
+  ignored malformed project IDs as unmodeled fields. Focused tests reproduced
+  both outcomes before implementation. Four additional display-text cases
+  failed at the inclusive input byte limit until projection stopped escaping
+  decoded text a second time. All 131 focused Swift tests in ten suites passed
+  after correction; these are a subset of the full run, not additional tests.
+- An external Swift consumer exercised all four combinations of the optional
+  IDs with both `4` and `null` across messages, search, guild integration,
+  Gateway create/update and attachments. All 48 projections retained the
+  correct type and exact project IDs. The original `application` types and
+  exhaustive `ComponentType` and `ModalInput` switches compiled unchanged.
+
+### Local verification and limitations
+
+Xcode 27.2 (`27B52`), Apple Swift 6.4.2 (`swiftlang-6.4.2.1.9`), SDK `MacOSX27.2.sdk`,
+arm64 macOS 14 deployment target. The native build and tests used locked
+dependencies, no experimental prebuilts and serial test execution.
+
+| Check | Observed result |
+| --- | --- |
+| Root `swift build` and `swift test` | Build succeeded. Swift Testing reported 3,179 tests in 364 suites; 3,177 passed, two opt-in MLS interoperability tests skipped, zero failures. |
+| Tools Swift package | 106 tests passed. The first log filter failed on split UTF-8 after the test runner reported success. A separate skip-build rerun with a byte-safe filter exited successfully. |
+| Python and browser tests | `Tools/ci` reported 781 tests with eight skips and no failures; all 261 Python tooling and 42 browser bridge tests passed. Maven 3.9.11 and Java 21.0.11 were available for DSL checks. |
+| Inventory and generation | Current-date inventory and parity validation passed. All five generated artifacts matched byte for byte. The release dependency graph check passed for 33 products and 14 consumers. |
+| Documentation | No missing comments in 12,255 audited callable declarations. All 32 example listings matched. All 33 root catalogs passed curation, strict conversion and merge. The merged navigator contained the new type, properties and guide links. The exact new example compiled and ran. |
+| Compatibility | All nine existing consumer fixtures produced the expected Xcode results, including the three deliberate pre-2.0 diagnostics. Across 33 runtime modules, the development comparison to `v2.0.0+8` added 115 symbols and 161 relationships and changed or removed none. Only `DiscordModels` differed from the prior 2.1.0 source snapshot. |
+
+After the full run, updates to the written evidence and the `Application`
+comments distinguished stable and private response fields. A comparison of
+the Swift inputs excluding documentation comments found no other changes.
+The follow-up selection passed 166 tests in 13 suites, including the full
+guild model and snowflake checks. The consumer probe and guide example ran
+again, the source API snapshot was byte-identical, and the updated Models
+catalog passed strict DocC conversion and a rendered-link check.
+
+The offline guide preview rendered but reported two source links to the
+new review file, which does not exist at the base commit. Verify again at
+the sealed revision. No guides were published. The Xcode comparison did not
+authorize a change to the component-only release decision. The separate
+pinned check below supersedes that decision.
+
+### Independent review follow-up
+
+After [review of the first working snapshot](../../../Reviews/LOCAL-3.md#december-22-working-source-review),
+the test-only follow-up added a direct rejection of `application: null` on
+`Message`, a padded-ID preservation check and malformed-ID cases through
+attachments and Gateway updates. The test file's SHA-256 is
+`392753b09ea282181392fc86e9df1485514d6b352301ec7cbf4b5d87cf99ecc9`.
+No runtime behavior changed. The updated targeted selection passed **167
+tests in 13 suites** on Xcode Swift 6.4.2; the documentation audit found no
+missing comments in 12,256 declarations. These reruns do not increase the
+earlier full-suite total or certify the successor commit.
+
+### First pinned comparison (superseded)
+
+The signed swift.org `swift-6.4.2-RELEASE` compiler built the reviewed
+source and tests on macOS arm64 with the `MacOSX27.2.sdk` SDK. The test
+input is the replayed working tree `3da74600a63332e0263d7f74c83b961c5ac44648`
+over `7f1f6bf9`, before this release-line and documentation update. SwiftPM
+used the committed dependency pins and the native build system. All 33
+runtime modules targeted macOS 13; the 34 test modules and the external
+fixture compilation targeted macOS 14. No system toolchain was replaced.
+
+The first comparison retained the previous release `v2.0.0+8`, its exact
+commit, tree, lockfile, source snapshot, graph and consumer digests, and
+the same compiler policy. The old comparison reproduced from the retained
+inputs. In this first proposal, the additions were confined to
+`DiscordModels` and `DiscordCommandDSL`:
+
+| Compared with | Added symbols | Added relationships | Changed or removed declarations |
+| --- | ---: | ---: | ---: |
+| Shipped 2.0.0 | 115 | 161 | 0 |
+| Previous 2.1.0 candidate | 18 | 24 | 0 |
+
+No modules or relationships were removed. This proposal added only Models
+members, a partial application type, and its conformances over the previous
+candidate. Its superseded comparison SHA-256 was
+`205314897ea2809e0c7b615f9abe66012b064c80383ff66269e0bac5e7b13127`.
+The pinned compiler's normalized snapshot and comparison matched the
+development results byte for byte. The [migration guide](../../../Migration.md#210-embedded-applications)
+describes the handling of invalid project IDs without a source-breaking
+property change. All nine existing external fixtures behaved as expected;
+the additional 48-case consumer, both exhaustive switches and the guide
+example passed on the pinned build. The structured local run reconciled
+3,178 passed tests with two opt-in exclusions among 3,180 discovered. This
+was not a hosted run or the final release comparison.
+
+### Same-day upstream correction
+
+The [later review](../../../Parity/changes/2026-12-22-upstream-review.md#later-correction--322081)
+checked both direct parents and all 32 pairs of source objects. Only two
+documentation files and the two OpenAPI files changed. This is separate
+from the hosted #18 evidence. The revised tests first reproduced rejection
+of a null or opaque retired key on partial applications. The existing
+full-application accessor control passed on that same pre-fix build.
+The correction removes both unshipped accessors, not the shipped API.
+
+On the revised source and test tree `4e208cdebc385612faca2ba99a1e34ec47f28f83`,
+all 169 selected tests in 13 suites passed with the same signed Swift 6.4.2
+toolchain. Both cases for the retired key and the old-accessor control passed.
+An external consumer checked 144 combinations: six response paths, three
+type values (known, future and null), Conjure present or absent, and four
+states of the retired key (omitted, decimal string, null and opaque object).
+The example, both exhaustive switches and all nine release fixture checks
+passed on this source. These checks precede the final record updates.
+
+The 37 fresh symbol graph files cover 33 public modules. The only delta
+from the unshipped proposal is the removal of the two proposed properties
+and their membership relationships. The shipped `Application` property
+is unchanged. Versus `v2.0.0+8`, the revised snapshot adds 113 symbols and
+159 relationships with no changed or removed declarations, modules or
+relationships. Compared with the component-only candidate, the additions
+are 16 symbols and 22 relationships, all in `DiscordModels`. The [release
+line](../../../Release/release-line.json) now binds the canonical comparison
+`e990f0cedbfc13f03251f6e8cca962b5a2dc5ba466fb513399eacd9be3754781`.
+The required increment remains minor. The shipped pins and compiler policy
+are unchanged. These results do not establish hosted certification.
+
+### Corrected local test run
+
+On that same corrected Swift input, SwiftPM discovered **3,182 tests** in
+34 modules. The signed Swift 6.4.2 run passed all **3,180 eligible tests**
+across 10,494 cases. The two opt-in MLS interop tests were the only declared
+exclusions. Reconciling the event stream with discovery using
+`Tools/ci/test_results.py` found no omissions or unexpected failures. The
+targeted 169 tests above are a subset, not additional coverage. The event
+stream SHA-256 is
+`a35f2cda8cd3c1f5d8328808486b3e47f50bf75fecc4953e54f47155fdcf05c9`.
+The Git-common handoff preserves the inventory, logs, events and reconciled
+result under `dec22-pinned/late-root`. This is local macOS evidence, not
+a Linux run, a live Discord test or a release approval.
+
+All 33 root DocC catalogs converted with warnings as errors and merged.
+The rendered navigator check covered 15 nodes and all six application links
+from the resource guide. It found the full application's legacy accessor and
+no retired accessor on either new partial view. Local DocC curation found
+no drift. The documentation audit found comments on all
+12,258 explicit callables. The 32 example listings and the dependency graph
+for 33 products and 14 consumers passed their checks. The independent
+DiscordKitTools package passed 106 tests (645 cases) with no exclusions.
+Inventory and parity checks passed, and all five generated files were unchanged.
+
+The maintenance gate uses the existing source rows to check both snapshots.
+After a direct comparison identified four stale bindings, the two written
+references and both OpenAPI URLs were bound to the later review. The other
+28 rows still bind #18. Substituting one incorrect digest at a time in
+memory caused all 32 checks to fail on the expected evidence file. The
+unmodified record passed with the original December 29 deadline. These
+are checks of the reviewed changes, not a claim of complete Discord parity.

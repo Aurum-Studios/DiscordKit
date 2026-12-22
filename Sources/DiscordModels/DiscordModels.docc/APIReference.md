@@ -477,6 +477,7 @@ Browse the public types and operations provided by DiscordModels.
 - ``DiscordModels/MessageActivity``
 - ``DiscordModels/MessageActivityType``
 - ``DiscordModels/MessageAllowedMentions``
+- ``DiscordModels/MessageApplication``
 - ``DiscordModels/MessageAttachment``
 - ``DiscordModels/MessageAttachmentFlags``
 - ``DiscordModels/MessageAttachmentRequest``

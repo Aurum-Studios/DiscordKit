@@ -16,6 +16,10 @@ Items and Color Pickers without changing exhaustive ``ComponentType`` switches.
 and validates outgoing messages separately. An ``InteractionModal`` can build
 a labeled Color Picker; submitted RGB values preserve absent and null states.
 
+``MessageApplication`` and ``GuildIntegrationApplication`` expose an optional
+Conjure project ID while keeping the original application object. See
+<doc:ReadingResources> for a sparse Gateway example.
+
 ## Topics
 
 ### Working with resources

@@ -3,9 +3,9 @@
     "stableBase": "2.1.0"
   },
   "migration": {
-    "notes": "Add typed Discord component and modal support without removing or changing shipped declarations. Existing ComponentType and ModalInput enum cases and consumer conformances are preserved; see the LOCAL-3 plan and migration guide.",
+    "notes": "Add typed components, modal fields and the embedded application Conjure ID. Preserve existing application property types, ComponentType and ModalInput cases, and consumer conformances. Accept a null application type. Retain Application.vibegrationsProjectID for older responses without adding it to the partial views. See the LOCAL-3 plan and migration guide.",
     "requiredIncrement": "minor",
-    "reviewedComparisonSHA256": "16ebf1c091ddcb51467f2d86018979a38780a2ac898789accd9e0911f70768c0"
+    "reviewedComparisonSHA256": "e990f0cedbfc13f03251f6e8cca962b5a2dc5ba466fb513399eacd9be3754781"
   },
   "previous": {
     "consumerSHA256": "1e31146431e681577b228bdf5d925f3d605cfe0a7fd489c2e63f0f99b9ed6b13",

@@ -2597,6 +2597,8 @@ public struct GatewayMessageUpdate: MessageResponseValue, MessageTreeProjectable
     public let activity: Field<MessageActivity>
     /// Optional nonnull `application` wire value; unknown siblings remain in rawFields.
     public let application: Field<MessageRelatedResource>
+    /// The same application's typed fields, absent when the sparse update omits `application`.
+    public let applicationDetails: Field<MessageApplication>
     /// Optional nonnull `application_id` wire value; unknown siblings remain in rawFields.
     public let applicationID: Field<ApplicationID>
     /// Optional nonnull `flags` wire value; unknown siblings remain in rawFields.
@@ -2681,7 +2683,7 @@ public struct GatewayMessageUpdate: MessageResponseValue, MessageTreeProjectable
         webhookID = try object.field("webhook_id", WebhookID.self)
         type = try object.field("type", RawValue<MessageType>.self)
         activity = try object.messageField("activity", MessageActivity.self)
-        application = try object.messageField("application", MessageRelatedResource.self)
+        (application, applicationDetails) = try object.messageApplication()
         applicationID = try object.field("application_id", ApplicationID.self)
         flags = try object.field("flags", UInt64.self)
         messageReference = try object.messageField("message_reference", MessageReference.self)

@@ -110,6 +110,13 @@ Channel and expression resource APIs now expose their own complete written contr
 message-specific small projections retain their documented scope. Raw nested fields
 do not count as full typed parity for a related family.
 
+Use `Message.applicationDetails` for the embedded application's optional
+Conjure project ID, including on a search hit or referenced message. This view is
+also available on `GatewayMessageUpdate` and `MessageAttachment`. It keeps
+an omitted application separate from a null application `type`. Only the
+attachment permits a null application object. See
+[embedded application projects](ApplicationsUsers.md#embedded-application-projects).
+
 `Message.actor` exposes the Discord user who triggered a message when Discord
 includes that user. For a bot-join `USER_JOIN` message, the actor is the user
 who added the bot, and `Message.author` identifies the bot. An omitted actor

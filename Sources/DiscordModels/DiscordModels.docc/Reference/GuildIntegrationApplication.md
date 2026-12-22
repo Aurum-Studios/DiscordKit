@@ -12,6 +12,7 @@
 
 - ``DiscordModels/GuildIntegrationApplication/applicationDescription``
 - ``DiscordModels/GuildIntegrationApplication/bot``
+- ``DiscordModels/GuildIntegrationApplication/conjureProjectID``
 - ``DiscordModels/GuildIntegrationApplication/coverImage``
 - ``DiscordModels/GuildIntegrationApplication/flags``
 - ``DiscordModels/GuildIntegrationApplication/flagsNew``

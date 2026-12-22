@@ -392,6 +392,24 @@ import Testing
         #expect(throws: DiscordError.validation(.invalidValue)) { try AssetClient(transport: transport, maximumBytes: 0) }
     }
 
+    /// The CDN decoration format stays caller-selected and independent of authenticated REST headers.
+    /// - Parameter format: An avatar decoration extension listed by the Discord CDN reference.
+    /// - Throws: On unexpected URL validation, scripted transport or asset retrieval failure.
+    @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
+    @Test(arguments: ["png", "jpeg", "webp", "avif"])
+    func avatarDecorationFormats(format: String) async throws {
+        let url = try #require(URL(string: "https://cdn.discordapp.com/avatar-decoration-presets/example.\(format)?size=128"))
+        let bytes = Data([0x00, 0xFF])
+        let transport = try ScriptedHTTPTransport(steps: [{ request in
+            #expect(request.url == url)
+            #expect(request.headers.isEmpty)
+            return HTTPResponse(status: 200, body: try RequestBody(bytes: bytes, contentType: "image/\(format)").makeStream())
+        }])
+        let client = try AssetClient(transport: transport, maximumBytes: bytes.count)
+        #expect(try await client.get(url, context: TransportContext(clock: ManualClock())) == bytes)
+        #expect(await transport.executionCount == 1)
+    }
+
     /// Asset size failures close their response, and pre-cancellation/inclusive deadlines perform no send.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)
     @Test func assetLimitsAndCancellation() async throws {

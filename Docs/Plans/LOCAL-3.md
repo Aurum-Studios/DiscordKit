@@ -69,6 +69,48 @@ decision. The independent [upstream collection](../CI.md#maintenance-and-timing)
 exact candidate certification, and separately approved publication are distinct
 gates. Do not advance the maintenance record based on a failed or missing hosted run.
 
+## December 22 resumption · 2.1.0
+
+Resume the same tracker-free run on `integrate/2.1.0`. The previous candidate
+was `264fcfe6`; its certification was canceled. The only intervening change on
+`main` was the TeamCity artifact storage rotation. Keep that change in the
+candidate, but retain **`v2.0.0+8`** as the shipped Swift API baseline.
+
+1. Reconcile [upstream evidence #18](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_UpstreamReview/8752)
+   with the [December 18 snapshot](../Release/sources/2026-12-18-upstream-review.json).
+   Check every maintained blob, both OpenAPI variants, all other changed
+   paths and the dated transition. Separate SDK announcements and example
+   corrections from changes to the library's wire contracts.
+2. Support the two optional project IDs on embedded message and integration
+   applications. Keep the shipped `application` property types intact. Scope
+   nullable application `type` to application objects, including message
+   search, Gateway and attachment paths. Do not change unrelated resources or
+   accept malformed IDs. Preserve the original bounded JSON and redaction.
+3. Test the nullable-type failure before the correction, then cover omission,
+   explicit null, future integer types, mixed project ID presence, exact
+   unsigned bounds and invalid inputs. Include the full messages that carry
+   these objects. Keep ordinary tests offline.
+4. Update reference pages, migration, change records and the maintenance
+   inputs. Verify the candidate's complete Swift API comparison and consumers
+   on the pinned release compiler. Require independent review, then one
+   regular TeamCity certification on the reviewed branch revision. Recheck
+   both official heads before integration. Main certification and operator
+   promotion are distinct later gates.
+
+### Same-day API correction
+
+After evidence #18 and before certification, Discord revised both OpenAPI
+files again in [322081](https://github.com/discord/discord-api-spec/commit/860a27080be053cf05dc1a7f810eec5e0631ef43).
+This supersedes the two-field assumption in steps 2–3. Only `conjure_project_id`
+remains in the current schemas. Do not ship new `vibegrationsProjectID`
+accessors on the partial applications. Preserve an old value there as raw
+data, and preserve the already shipped `Application.vibegrationsProjectID`
+and its decoding rules for source and payload compatibility. Exercise
+absence, both historical and current responses, invalid Conjure IDs and
+opaque values on the retired key. Rebuild the comparison and repeat the
+affected checks and review. Keep hosted collection and later direct-source
+observations distinct.
+
 ## Problem and intended behavior
 
 This and the sections below record the original raw-only checkpoint plan.

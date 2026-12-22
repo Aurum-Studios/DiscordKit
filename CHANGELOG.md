@@ -9,6 +9,20 @@ https://aurum-studios.com
 
 ## Unreleased
 
+### Discord application updates — 2026-12-22
+
+- Read `conjure_project_id` on embedded message and guild integration
+  applications without changing the existing `application` fields. This
+  includes search hits, Gateway message updates and message attachments.
+- Retain `Application.vibegrationsProjectID` for older responses. Discord
+  removed the field from its schemas. Partial applications keep it as raw data.
+- Accept a null application `type` in messages and attachments without
+  relaxing other related resources. A supplied Conjure ID must be a snowflake
+  string. See [migration notes](Docs/Migration.md#210-embedded-applications).
+- Read application names and descriptions at the original JSON byte limit,
+  even when re-encoding their slashes would have exceeded it.
+- Document JPEG, WebP and AVIF alongside PNG for avatar decoration downloads.
+
 ### Discord API documentation update — 2026-12-17
 
 - Add typed Collapsibles, Overflow Menus and Menu Action Items for Components V2
@@ -28,6 +42,8 @@ https://aurum-studios.com
   no extra scopes, and describe Activity proxy authentication.
 - Record the 32-source review snapshot, change record, migration notes and
   regression coverage. See [Migration](Docs/Migration.md#december-17-upstream-follow-up).
+
+## Shipped through [v2.0.0+8](https://github.com/Aurum-Studios/DiscordKit/releases/tag/v2.0.0%2B8)
 
 ### Gateway interactions
 

@@ -24,13 +24,13 @@ public enum ApplicationEventWebhookStatus: Int, Sendable {
     case disabledByDiscord = 3
 }
 
-/// Application category currently exposed by the official API v10 OpenAPI preview.
+/// Application category shared by ``Application`` and the partial ``MessageApplication`` view.
 public enum ApplicationType: Int, Sendable {
     /// An application associated with guild role subscriptions.
     case guildRoleSubscriptions = 4
 }
 
-/// Preview application interaction-content scanning policy; no local content scanning occurs.
+/// Discord's interaction-content scanning policy for an application; no local content scanning occurs.
 public enum ApplicationExplicitContentFilter: Int, Sendable {
     /// Inherit the guild's content filter setting.
     case inherit = 0
@@ -75,9 +75,9 @@ public typealias ApplicationTeamID = Snowflake<ApplicationTeamTag>
 public enum ApplicationSKUTag: Sendable {}
 /// Exact unsigned SKU reference, without a commerce ownership claim.
 public typealias ApplicationSKUID = Snowflake<ApplicationSKUTag>
-/// Marker for project references exposed by the official OpenAPI preview.
+/// Marker for project references in the stable and preview OpenAPI application schemas.
 public enum ApplicationProjectTag: Sendable {}
-/// Exact unsigned preview project identifier.
+/// Exact unsigned application project identifier, distinct from an application ID.
 public typealias ApplicationProjectID = Snowflake<ApplicationProjectTag>
 /// Marker for activity-launch snowflakes, distinct from opaque activity instance identifiers.
 public enum ApplicationActivityLaunchTag: Sendable {}
@@ -112,7 +112,8 @@ public enum ApplicationActivityLocationKind: String, Sendable {
     case party
 }
 
-/// A complete API v10 written Application projection with explicitly identified OpenAPI preview extensions, verified 2026-10-16.
+/// A complete API v10 written Application projection with additional OpenAPI response fields.
+/// The written contract was reviewed on 2026-10-16 and the project fields rechecked on 2026-12-22.
 /// User and guild references are documented partial projections; installation/team/activity children are owned typed values.
 /// Raw team and flagsNew retain their original public shapes. Strings/URLs are response data, never permission or destination validation.
 public struct Application: MessageResponseValue, MessageTreeProjectable, Equatable {
@@ -184,17 +185,19 @@ public struct Application: MessageResponseValue, MessageTreeProjectable, Equatab
     public let integrationTypesConfig: Field<[String: ApplicationIntegrationTypeConfiguration]>
     /// Wire `custom_install_url`. Optional nonnull wire value; omission remains distinct from an empty value.
     public let customInstallURL: Field<String>
-    /// Preview-only `type`; unknown integral categories, omission and explicit null remain distinct.
+    /// OpenAPI `type`; unknown integral categories, omission and explicit null remain distinct.
     public let type: Field<RawValue<ApplicationType>>
-    /// Preview-only `max_participants`; optional nullable exact activity participant maximum.
+    /// Optional nullable `max_participants`; the activity's participant limit when supplied.
     public let maxParticipants: Field<Int>
-    /// Preview-only `explicit_content_filter`; optional interaction-scanning policy retaining future integral values.
+    /// Private application `explicit_content_filter`; absent on public responses. Unknown integer values survive.
     public let explicitContentFilter: Field<RawValue<ApplicationExplicitContentFilter>>
-    /// Preview-only `conjure_project_id`; optional exact project reference, without a project execution API.
+    /// Optional nonnull `conjure_project_id`; a project reference, not a project execution API.
     public let conjureProjectID: Field<ApplicationProjectID>
-    /// Preview-only `vibegrations_project_id`; optional exact project reference, without a project execution API.
+    /// Legacy `vibegrations_project_id` retained for existing clients and historical responses.
+    /// Discord removed this key from the OpenAPI schemas on December 22, 2026. Omission yields
+    /// `.absent`; the full application still requires a snowflake string if the key is present.
     public let vibegrationsProjectID: Field<ApplicationProjectID>
-    /// Preview-only `eligible_oauth2_scopes`; optional current eligibility strings, never an OAuth2 scope grant.
+    /// Private application `eligible_oauth2_scopes`; current eligibility, never an OAuth2 scope grant.
     public let eligibleOAuth2Scopes: Field<[String]>
     /// Complete original object, including unknown fields and exact numeric lexemes; diagnostics redact it.
     public let rawFields: [String: JSONValue]
@@ -218,9 +221,9 @@ public struct Application: MessageResponseValue, MessageTreeProjectable, Equatab
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
         id = try object.required("id", ApplicationID.self)
-        name = try object.required("name", String.self)
+        name = try object.requiredText("name")
         icon = try object.required("icon", Nullable<String>.self)
-        applicationDescription = try object.required("description", String.self)
+        applicationDescription = try object.requiredText("description")
         botPublic = try object.required("bot_public", Bool.self)
         botRequireCodeGrant = try object.required("bot_require_code_grant", Bool.self)
         verifyKey = try object.required("verify_key", String.self)

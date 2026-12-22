@@ -234,10 +234,8 @@ public struct CollapsibleItem: Sendable, Equatable, CustomStringConvertible, Cus
     /// - Throws: Safe errors for a missing label or components list, explicit null, or malformed children.
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
-        guard case .value(let text) = try object.componentText("label")
-        else { throw DiscordError.transport(.invalidResponse) }
-        label = text
-        itemDescription = try object.componentText("description")
+        label = try object.requiredText("label")
+        itemDescription = try object.textField("description")
         expanded = try object.field("expanded", Bool.self)
         guard case .value(let children) = try object.array("components", transform: {
             try MessageComponent(verifiedValue: $0, limits: limits)
@@ -279,7 +277,7 @@ public struct OverflowMenuGroup: Sendable, Equatable, CustomStringConvertible, C
     /// - Throws: Safe errors for a missing components list, explicit null, or malformed items.
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
-        label = try object.componentText("label")
+        label = try object.textField("label")
         guard case .value(let items) = try object.array("components", transform: {
             try MessageComponent(verifiedValue: $0, limits: limits)
         }) else { throw DiscordError.transport(.invalidResponse) }
@@ -579,14 +577,14 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
         accessory = try projected.nested("accessory") { try MessageComponent(verifiedValue: $0, limits: limits) }
         component = try projected.nested("component") { try MessageComponent(verifiedValue: $0, limits: limits) }
         style = menuItem ? (try? object.field("style", Int.self)) ?? .absent : try projected.field("style", Int.self)
-        label = menuItem ? (try? object.componentText("label")) ?? .absent : try projected.componentText("label")
+        label = menuItem ? (try? object.textField("label")) ?? .absent : try projected.textField("label")
         if menuItem {
             emoji = (try? object.nested("emoji") { try PartialEmoji(value: $0, limits: limits) }) ?? .absent
         } else {
             emoji = try projected.nested("emoji") { try PartialEmoji(value: $0, limits: limits) }
         }
         skuID = try projected.field("sku_id", String.self)
-        url = menuItem ? (try? object.componentText("url")) ?? .absent : try projected.componentText("url")
+        url = menuItem ? (try? object.textField("url")) ?? .absent : try projected.textField("url")
         disabled = menuItem ? (try? object.field("disabled", Bool.self)) ?? .absent : try projected.field("disabled", Bool.self)
         options = try projected.array("options") { try ComponentOption(value: $0, limits: limits) }
         placeholder = try projected.field("placeholder", String.self)
@@ -620,10 +618,10 @@ public final class MessageComponent: Sendable, Equatable, CustomStringConvertibl
             guard case .object = value else { throw DiscordError.transport(.invalidResponse) }
             return value
         }
-        content = try projected.componentText("content")
+        content = try projected.textField("content")
         media = try projected.nested("media") { try UnfurledMediaItem(value: $0, limits: limits) }
-        componentDescription = menuItem ? (try? object.componentText("description")) ?? .absent
-            : try projected.componentText("description", nullable: knownType == .thumbnail)
+        componentDescription = menuItem ? (try? object.textField("description")) ?? .absent
+            : try projected.textField("description", nullable: knownType == .thumbnail)
         spoiler = try projected.field("spoiler", Bool.self)
         items = try projected.array("items") { try MediaGalleryItem(value: $0, limits: limits) }
         collapsibleItems = kind == .collapsible
@@ -688,20 +686,7 @@ extension PayloadObject {
     /// - Throws: Invalid-response for a present null or nonstring. The containing JSON was already
     ///   bounded; re-encoding a string here could expand escapes past its original input budget.
     func customIDField() throws -> Field<String> {
-        try componentText("custom_id")
-    }
-
-    /// Reads an already bounded component string without re-encoding escapes.
-    /// - Parameters:
-    ///   - name: Wire key of the decoded member.
-    ///   - nullable: Whether explicit null can be projected; omitted members remain absent.
-    /// - Returns: The original decoded string, absence, or permitted null. Request length rules still apply separately.
-    /// - Throws: Safe invalid-response for a nonstring or forbidden null.
-    fileprivate func componentText(_ name: String, nullable: Bool = false) throws -> Field<String> {
-        try nested(name, nullable: nullable) { value in
-            guard case .string(let text) = value else { throw DiscordError.transport(.invalidResponse) }
-            return text
-        }
+        try textField("custom_id")
     }
 }
 

@@ -25,6 +25,26 @@ import Testing
         #expect(integration.retrySafety == .unsafe)
     }
 
+    /// Guild integration REST and both Gateway events use the same application project contract.
+    /// - Throws: On unexpected descriptor, JSON or dispatch errors.
+    @Test func integrationApplicationProjects() throws {
+        let data = Data(#"{"guild_id":"7","id":"8","type":"discord","name":"sample","enabled":true,"account":{"id":"9","name":"sample"},"scopes":[],"application":{"id":"3","name":"app","icon":null,"description":"","type":null,"conjure_project_id":"9007199254740993","vibegrations_project_id":null}}"#.utf8)
+        let endpoint = try GuildEndpoints.integrations(guildID: .init(rawValue: 7))
+        let array = try JSONValue.array([JSONValue.parse(data)]).serialized()
+        let item = try #require(endpoint.decode(array).first)
+        guard case .value(let app) = item.application,
+              case .integrationCreate(let create) = try GatewayDispatch(name: "INTEGRATION_CREATE", data: data),
+              case .integrationUpdate(let update) = try GatewayDispatch(name: "INTEGRATION_UPDATE", data: data) else {
+            Issue.record("Expected Discord integration applications")
+            return
+        }
+        #expect(app.type == .null)
+        #expect(app.conjureProjectID == .value(.init(rawValue: 9_007_199_254_740_993)))
+        #expect(app.rawFields["vibegrations_project_id"] == .null)
+        #expect(create.integration.application == item.application)
+        #expect(update.integration.application == item.application)
+    }
+
     /// Every documented operation has an exact v10 route, conservative replay policy and original decoder.
     /// - Throws: Unexpected fixture, request, descriptor or decoder errors fail this test.
     @Test func completeCatalog() throws {

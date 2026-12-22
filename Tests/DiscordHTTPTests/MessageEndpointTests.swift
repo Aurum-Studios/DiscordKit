@@ -271,6 +271,40 @@ import Testing
         #expect(MessageReactionType.allCases.map(\.rawValue) == [0, 1])
     }
 
+    /// REST GET, search and Gateway create/update must expose identical typed application details.
+    /// - Throws: On unexpected descriptor, dispatch, fixture or response decoding errors.
+    @Test func embeddedApplicationEndpoints() throws {
+        guard case .object(var fields) = try JSONValue.parse(Self.messageData()) else {
+            Issue.record("Expected message object")
+            return
+        }
+        let app = try JSONValue.parse(#"{"id":"3","type":null,"conjure_project_id":"18446744073709551615"}"#)
+        fields["application"] = app
+        let bytes = try JSONValue.object(fields).serialized()
+        let get = try MessageEndpoints.get(channelID: channel, messageID: message)
+        let rest = try get.decode(bytes)
+        let search = try MessageEndpoints.search(guildID: .init(rawValue: 1), query: MessageSearchQuery(content: "hello"))
+        let page = try JSONValue.object(["total_results": try .parse("1"), "doing_deep_historical_index": .bool(false),
+                                         "messages": .array([.array([.object(fields)])])]).serialized()
+        let sparse = try JSONValue.object(["id": .string(message.description), "channel_id": .string(channel.description),
+                                           "application": app]).serialized()
+        guard case .results(let results) = try search.decode(page),
+              case .messageCreate(let create) = try GatewayDispatch(name: "MESSAGE_CREATE", data: bytes),
+              case .messageUpdate(let update) = try GatewayDispatch(name: "MESSAGE_UPDATE", data: sparse),
+              case .value(let details) = rest.applicationDetails else {
+            Issue.record("Expected embedded application in REST, search and Gateway payloads")
+            return
+        }
+        let hit = try #require(results.messages.first?.first)
+        #expect(details.jsonValue() == app)
+        #expect(details.type == .null)
+        #expect(details.conjureProjectID == .value(.init(rawValue: UInt64.max)))
+        #expect(hit.applicationDetails == rest.applicationDetails)
+        #expect(create.message.applicationDetails == rest.applicationDetails)
+        #expect(update.applicationDetails == rest.applicationDetails)
+        #expect(update.application == rest.application)
+    }
+
     /// Feeds identical bot-join message bytes to the typed REST GET and Gateway create dispatch.
     /// - Parameter includesActor: Whether Discord supplied the full actor user in the fixture.
     @available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *)

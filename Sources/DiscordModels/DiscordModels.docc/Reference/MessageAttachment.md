@@ -11,6 +11,7 @@
 ### Instance properties
 
 - ``DiscordModels/MessageAttachment/application``
+- ``DiscordModels/MessageAttachment/applicationDetails``
 - ``DiscordModels/MessageAttachment/attachmentDescription``
 - ``DiscordModels/MessageAttachment/clipCreatedAt``
 - ``DiscordModels/MessageAttachment/clipParticipants``

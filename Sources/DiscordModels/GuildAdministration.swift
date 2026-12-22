@@ -251,7 +251,9 @@ public struct GuildIntegrationApplication: MessageResponseValue, MessageTreeProj
     public let flags: Field<UInt64>
     /// OpenAPI complete arbitrary-width flag text; optional for written-table compatibility.
     public let flagsNew: Field<String>
-    /// Complete original object, including unknown keys and exact numeric lexemes; diagnostics redact payloads.
+    /// Optional nonnull `conjure_project_id` snowflake on the integration's application, not the integration ID.
+    public let conjureProjectID: Field<ApplicationProjectID>
+    /// Original object, including the retired `vibegrations_project_id` if supplied. Diagnostics redact payloads.
     public let rawFields: [String: JSONValue]
 
     /// Parses one complete API v10 object synchronously with exact unknown-field retention.
@@ -281,15 +283,16 @@ public struct GuildIntegrationApplication: MessageResponseValue, MessageTreeProj
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
         id = try object.required("id", ApplicationID.self)
-        name = try object.required("name", String.self)
+        name = try object.requiredText("name")
         icon = try object.required("icon", Nullable<String>.self)
-        applicationDescription = try object.required("description", String.self)
+        applicationDescription = try object.requiredText("description")
         bot = try object.messageField("bot", ChannelRecipient.self)
         type = try object.field("type", RawValue<GuildIntegrationApplicationType>.self, nullable: true)
         coverImage = try object.field("cover_image", String.self)
         primarySKUID = try object.field("primary_sku_id", SKUID.self)
         flags = try object.field("flags", UInt64.self)
         flagsNew = try object.field("flags_new", String.self)
+        conjureProjectID = try object.field("conjure_project_id", ApplicationProjectID.self)
         rawFields = object.resource.fields
     }
 }

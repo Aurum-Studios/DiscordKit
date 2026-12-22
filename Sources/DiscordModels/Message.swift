@@ -426,6 +426,8 @@ public struct Message: MessageResponseValue, MessageTreeProjectable, Equatable {
     public let activity: Field<MessageActivity>
     /// Optional nonnull `application` wire field; original values and unknown sibling fields remain in rawFields.
     public let application: Field<MessageRelatedResource>
+    /// Typed view of the same embedded application, including its nullable type and optional Conjure project ID.
+    public let applicationDetails: Field<MessageApplication>
     /// Optional nonnull `application_id` wire field; original values and unknown sibling fields remain in rawFields.
     public let applicationID: Field<ApplicationID>
     /// Optional nonnull `flags` wire field; original values and unknown sibling fields remain in rawFields.
@@ -509,7 +511,7 @@ public struct Message: MessageResponseValue, MessageTreeProjectable, Equatable {
         webhookID = try object.field("webhook_id", WebhookID.self)
         type = try object.required("type", RawValue<MessageType>.self)
         activity = try object.messageField("activity", MessageActivity.self)
-        application = try object.messageField("application", MessageRelatedResource.self)
+        (application, applicationDetails) = try object.messageApplication()
         applicationID = try object.field("application_id", ApplicationID.self)
         flags = try object.field("flags", UInt64.self)
         messageReference = try object.messageField("message_reference", MessageReference.self)

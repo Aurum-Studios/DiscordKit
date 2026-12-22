@@ -101,6 +101,11 @@ survive. Related User/Application/Emoji/Sticker projections retain explicit part
 classification; decoding does not silently fetch full resources. No Guild Gateway
 dispatch completeness or complete resource-family parity is claimed.
 
+The `application` on a `GuildIntegration` can include an optional
+[Conjure project ID](ApplicationsUsers.md#embedded-application-projects).
+Read `conjureProjectID` on `GuildIntegrationApplication`. It is independent
+of the integration's own ID and the nullable application `type`.
+
 The official preview supplements the written table with optional home-header,
 legacy age-restriction and progress-bar timestamps, integration application
 metadata, widget activity and vanity error details. External integration IDs may
