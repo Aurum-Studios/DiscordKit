@@ -111,6 +111,14 @@ opaque values on the retired key. Rebuild the comparison and repeat the
 affected checks and review. Keep hosted collection and later direct-source
 observations distinct.
 
+### Invite application follow-up
+
+Apply the same input-byte rule to the `InviteApplicationResponse` projections
+used by channel invites and Gateway `INVITE_CREATE`. Test direct and nested
+decoding at the exact document size and one byte below, as well as omitted,
+null and malformed text. Preserve the existing partial types and raw project
+fields. This correction changes no request, release policy or CI setting.
+
 ## Problem and intended behavior
 
 This and the sections below record the original raw-only checkpoint plan.

@@ -84,3 +84,20 @@ Both working snapshots preceded Discord's [later schema correction](../Parity/ch
 They do not accept the revised Conjure-only partial projections, their tests
 or the refreshed release comparison. The follow-up requires independent
 review against the final commit.
+
+## December 22 sealed source review
+
+The independent reviewer accepted `1607fb3b28848cec9ee8160f3d00633c43faf1f1`
+(tree `ef9ac95b6c683c560fd0b49a2ecd565fc9504dbd`) for pre-merge testing.
+The review covered the 40 paths since `7f1f6bf9d904dfb0399eb502e82242cc60bbb152`,
+including both source snapshots, the release comparison, tests and guides.
+It confirmed the stable and preview schema correction and unchanged TeamCity
+settings relative to `main`. The review did not qualify a hosted build.
+
+The reviewer noted that earlier invite projections still re-encoded text.
+An external Swift client reproduced this in standalone and nested invite
+applications. The [follow-up](../Plans/LOCAL-3.md#invite-application-follow-up)
+uses the same bounded text projection as the other applications. It keeps
+the strict Conjure contract where modeled, the existing partial invite types
+and the [REST default argument](../Migration.md#210-embedded-applications).
+This verdict covers the predecessor only; the successor needs a fresh review.

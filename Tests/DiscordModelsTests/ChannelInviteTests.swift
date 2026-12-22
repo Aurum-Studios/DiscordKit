@@ -109,6 +109,61 @@ import Testing
         #expect(throws: DiscordError.transport(.invalidResponse)) { try inviteWithApplication(.null) }
     }
 
+    /// REST and Gateway invite targets read optional text from the original, already bounded object.
+    /// - Parameter field: The partial application text member supplied without the other one.
+    /// - Throws: If a valid name or description is rejected at the exact input byte count.
+    @Test(arguments: ["name", "description"])
+    func inviteApplicationTextAtByteLimit(field: String) throws {
+        let text = String(repeating: "/", count: 64)
+        let data = Data(#"{"id":"7","\#(field)":"\#(text)"}"#.utf8)
+        let limit = JSONLimits(maximumBytes: data.count)
+        let channel = try ChannelInviteApplication(data: data, limits: limit)
+        let gateway = try GatewayInviteApplication(data: data, limits: limit)
+        #expect(channel.name == (field == "name" ? .value(text) : .absent))
+        #expect(channel.applicationDescription == (field == "description" ? .value(text) : .absent))
+        #expect(gateway.name == channel.name)
+        #expect(gateway.applicationDescription == channel.applicationDescription)
+        #expect(try channel.jsonValue() == JSONValue.parse(data))
+        #expect(gateway.jsonValue() == channel.jsonValue())
+        let short = JSONLimits(maximumBytes: data.count - 1)
+        #expect(throws: JSONValueError.maximumBytesExceeded) { try ChannelInviteApplication(data: data, limits: short) }
+        #expect(throws: JSONValueError.maximumBytesExceeded) { try GatewayInviteApplication(data: data, limits: short) }
+        for invalid in ["null", "7"] {
+            let malformed = Data(#"{"id":"7","\#(field)":\#(invalid)}"#.utf8)
+            #expect(throws: DiscordError.transport(.invalidResponse)) { try ChannelInviteApplication(data: malformed) }
+            #expect(throws: DiscordError.transport(.invalidResponse)) { try GatewayInviteApplication(data: malformed) }
+        }
+    }
+
+    /// A complete target with the current project ID survives both containing documents without a second byte charge.
+    /// - Throws: If the target, its exact raw data or the original outer limits are not preserved.
+    @Test func nestedInviteApplicationAtByteLimit() throws {
+        let text = String(repeating: "/", count: 360)
+        let target = #"""
+        {"id":"7","name":"app","description":"\#(text)","icon":null,"type":null,"flags":0,"flags_new":"0",
+        "verify_key":"test","conjure_project_id":"9007199254740993"}
+        """#
+        let invite = Data(#"{"type":0,"code":"c","channel":null,"expires_at":null,"target_application":\#(target)}"#.utf8)
+        let event = Data(#"""
+        {"channel_id":"1","code":"c","created_at":"2026-12-22T01:02:03Z","max_age":0,"max_uses":0,
+        "temporary":false,"uses":0,"expires_at":null,"target_application":\#(target)}
+        """#.utf8)
+        let channel = try ChannelInvite(data: invite, limits: .init(maximumBytes: invite.count))
+        let gateway = try GatewayInviteCreate(data: event, limits: .init(maximumBytes: event.count))
+        let restTarget = try #require(channel.targetApplication.channelInviteValue)
+        let gatewayTarget = try #require(gateway.targetApplication.channelInviteValue)
+        #expect(restTarget.applicationDescription == .value(text))
+        #expect(gatewayTarget.applicationDescription == restTarget.applicationDescription)
+        #expect(try restTarget.jsonValue() == JSONValue.parse(target))
+        #expect(gatewayTarget.jsonValue() == restTarget.jsonValue())
+        #expect(throws: JSONValueError.maximumBytesExceeded) {
+            try ChannelInvite(data: invite, limits: .init(maximumBytes: invite.count - 1))
+        }
+        #expect(throws: JSONValueError.maximumBytesExceeded) {
+            try GatewayInviteCreate(data: event, limits: .init(maximumBytes: event.count - 1))
+        }
+    }
+
     /// Known partial Application fields retain their wire contracts while unmodeled data remains unconstrained and exact.
     /// - Parameter replacement: Missing ID, forbidden null, malformed snowflake, wrong field type or inexact integer token.
     /// - Throws: Unexpected invite/fixture validation, bounded JSON or required-value assertion errors fail the test; expected rejections are asserted locally.

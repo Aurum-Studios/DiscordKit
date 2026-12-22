@@ -20,7 +20,10 @@ to Discord's application schemas. The corrected partial views expose only
 the Conjure ID. The pinned swift.org comparison to `v2.0.0+8` was additive.
 The [corrected local run](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#corrected-local-test-run)
 passed 3,180 of 3,182 discovered root tests with the two opt-in MLS tests
-excluded. Exact-revision TeamCity certification is a separate gate.
+excluded. That run predates the [invite application correction](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#invite-application-boundary-correction).
+With that correction, the pinned macOS suite passed 3,182 of 3,184 tests
+with the same two exclusions. The public API snapshot was unchanged.
+Exact-revision TeamCity certification is a separate gate.
 
 ## December 17 component follow-up
 

@@ -1308,9 +1308,9 @@ public struct GatewayInviteApplication: MessageResponseValue, MessageTreeProject
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
         id = try object.required("id", ApplicationID.self)
-        name = try object.field("name", String.self)
+        name = try object.textField("name")
         icon = try object.field("icon", String.self, nullable: true)
-        applicationDescription = try object.field("description", String.self)
+        applicationDescription = try object.textField("description")
         coverImage = try object.field("cover_image", String.self)
         flags = try object.field("flags", UInt64.self)
         rawFields = object.resource.fields

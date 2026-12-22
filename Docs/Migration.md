@@ -28,9 +28,17 @@ a partial response omitting `type` and from omitting the entire application.
 The Conjure ID is optional. A present value must be a valid Discord
 snowflake string; null, numeric JSON and overflowing values now fail the
 known-field checks instead of passing through as unmodeled data. Exact raw
-fields remain available on valid responses. Application names and descriptions
-are read directly from the bounded response, so escaping the same text again
-cannot reject an otherwise valid input. See the [application guide](ApplicationsUsers.md#embedded-application-projects).
+fields remain available on valid responses.
+
+The original byte limit applies to the received JSON, not a re-escaped copy
+of its text. This covers `MessageApplication.name` and the names and
+descriptions on full applications, guild integration applications and
+[REST and Gateway invite targets](Channels.md). Invite project keys remain
+raw fields. See the [application guide](ApplicationsUsers.md#embedded-application-projects).
+
+The public `RESTClient` initializer keeps its 2.0.0 `userAgent` default.
+The release policy includes default arguments in the source signature.
+Pass `userAgent` explicitly if you need a different version in that header.
 
 ## December 17 upstream follow-up
 

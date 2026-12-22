@@ -12,8 +12,9 @@ copyright:end -->
 - DiscordKit 2.1.0 exposes the Conjure project ID on embedded message and
   guild integration applications. The full application retains its legacy
   Vibegrations accessor. Message decoding now accepts null application types.
-  Application names and descriptions respect the input byte limit
-  without re-escaping decoded text. See [embedded applications](Migration.md#210-embedded-applications).
+  Message application names and the names and descriptions on full applications,
+  guild integrations and invite targets respect the original input byte limit.
+  See [embedded applications](Migration.md#210-embedded-applications).
 - Document PNG, JPEG, WebP and AVIF for [avatar decoration downloads](HTTP.md#requests-and-responses).
 - Add typed Collapsibles, Overflow Menus, Menu Action Items, modal Color
   Pickers and Thumbnail sizes. Existing exhaustive switches remain valid;

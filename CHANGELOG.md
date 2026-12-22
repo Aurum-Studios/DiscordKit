@@ -19,8 +19,9 @@ https://aurum-studios.com
 - Accept a null application `type` in messages and attachments without
   relaxing other related resources. A supplied Conjure ID must be a snowflake
   string. See [migration notes](Docs/Migration.md#210-embedded-applications).
-- Read application names and descriptions at the original JSON byte limit,
-  even when re-encoding their slashes would have exceeded it.
+- Read application names on messages and names and descriptions on full
+  applications, guild integrations and invite targets at the original JSON
+  byte limit, even when escaping their slashes again would have exceeded it.
 - Document JPEG, WebP and AVIF alongside PNG for avatar decoration downloads.
 
 ### Discord API documentation update — 2026-12-17

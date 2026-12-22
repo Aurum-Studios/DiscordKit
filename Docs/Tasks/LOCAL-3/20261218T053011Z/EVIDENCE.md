@@ -375,3 +375,43 @@ references and both OpenAPI URLs were bound to the later review. The other
 memory caused all 32 checks to fail on the expected evidence file. The
 unmodified record passed with the original December 29 deadline. These
 are checks of the reviewed changes, not a claim of complete Discord parity.
+
+## Invite application boundary correction
+
+The [independently reviewed predecessor](../../../Reviews/LOCAL-3.md#december-22-sealed-source-review)
+was `1607fb3b28848cec9ee8160f3d00633c43faf1f1`. Its sealed snapshot matched
+the tested one. A clean local rebuild of `v2.0.0+8` reproduced the pinned
+shipped graph and all nine consumer fixture outcomes. The local release
+verifier rejected the stale decision and accepted the current minor line.
+Offline verification of 42 guide pages at the commit found no link warnings.
+
+[Certification 8768](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_Certification/8768)
+failed for a separate reason. In [Linux release job 8770](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_ReleaseCompilation_virtual_LinuxBuildRelease_V__1/8770),
+all three Swift builds completed but four Ubuntu package versions and their
+library digests changed between the initial and final runtime checks. The
+producer correctly withheld the archive. No CI acceptance rule changed.
+
+The invite check used the same compiler against the reviewed code. Six
+external cases failed at the exact byte limit: direct `name` and `description`
+on the channel and Gateway invite application views, plus a full target
+description in each parent. All six decoded at the default bound, and all
+six rejected a budget one byte too small. The message and integration
+controls passed at the exact limit. The new Swift tests reproduced three
+`invalidResponse` failures before the correction.
+
+On tree `e7c8dfed92c278d6643894dea81f5b3b7b4ee2eb` (only the two changed
+decoders and the [test file](../../../../Tests/DiscordModelsTests/ChannelInviteTests.swift)
+over `1607fb3b`), all six cases and both controls passed. The focused Swift
+selection passed 111 tests in nine suites. The fix reads the exact parsed
+text without duplicating the byte charge. It does not promote invite project
+keys to typed fields or relax null, type, size or raw-data checks.
+
+The complete pinned root run on that input discovered 3,184 tests across
+34 modules. All 3,182 eligible tests passed (10,497 cases); only the two
+declared opt-in MLS tests were excluded. The Swift Testing event stream
+SHA-256 is `823be361bd75067339e17ef3c498ba7bf6bf69c98b82fc81b0093eb39ff185db`.
+The two added methods account for three cases. The 111-test selection and
+its logging recheck are not additional coverage. All 37 fresh graph files
+normalized to a 33-module API snapshot byte-identical to the predecessor.
+The pinned minor comparison and release line therefore remain unchanged.
+This is local evidence only. No hosted result transfers to a new commit.

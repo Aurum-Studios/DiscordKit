@@ -67,6 +67,7 @@ public struct ChannelInviteApplication: MessageResponseValue, MessageTreeProject
     }
 
     /// Projects an already bounded immutable subtree while retaining every unmodeled Application field.
+    /// Name and description use the parsed text so a second round of escaping cannot exceed the input limit.
     /// - Parameters:
     ///   - value: Original object subtree whose complete outer document passed parser limits.
     ///   - limits: The same limits established by the containing document.
@@ -75,8 +76,8 @@ public struct ChannelInviteApplication: MessageResponseValue, MessageTreeProject
     init(value: JSONValue, limits: JSONLimits) throws {
         let object = try PayloadObject(value, limits: limits)
         id = try object.required("id", ApplicationID.self)
-        name = try object.field("name", String.self)
-        applicationDescription = try object.field("description", String.self)
+        name = try object.textField("name")
+        applicationDescription = try object.textField("description")
         icon = try object.field("icon", String.self, nullable: true)
         type = try object.field("type", Int.self, nullable: true)
         rawFields = object.resource.fields

@@ -10,12 +10,13 @@ copyright:end -->
 | Record | Value |
 | --- | --- |
 | Task and run | `LOCAL-3`, `20261218T053011Z`. The original local identity is "DiscordKit 2.0.1". |
-| Repository and base | `Aurum-Studios/DiscordKit`, local `main` at `411afc1fd9f2707b73f073df2b61726bb9cfbc54` |
-| Workspace | `LOCAL3`; `plan/LOCAL3`, then `impl/LOCAL3`, at matching relative paths under the DiscordKit worktree root |
+| Repository and original base | `Aurum-Studios/DiscordKit`, local `main` at `411afc1fd9f2707b73f073df2b61726bb9cfbc54` |
+| Original workspace | `LOCAL3`; `plan/LOCAL3`, then `impl/LOCAL3`, at matching relative paths under the DiscordKit worktree root |
 | Active workflow | December 22 follow-up on `integrate/2.1.0`; [resumption scope](../../../Plans/LOCAL-3.md#december-22-resumption--210) |
 | Plan | [Canonical plan](../../../Plans/LOCAL-3.md) at `6e59f361b780c6dbea1fba8db674c31b332b3150`; typed amendment at `2377dd20bcf2cb3383e692feee19cfd201fd843e` |
-| Tested product | `0bf5b6851615c980b293cd39c805838f17d3b70f`, tree `e90a9266b7b0ca795e494891fc4796c486678bad` |
-| Trigger | TeamCity Upstream Review Evidence build 7861 (number 13) on `411afc1f` |
+| Original typed checkpoint | `0bf5b6851615c980b293cd39c805838f17d3b70f`, tree `e90a9266b7b0ca795e494891fc4796c486678bad` |
+| Original trigger | TeamCity Upstream Review Evidence build 7861 (number 13) on `411afc1f` |
+| Latest reviewed predecessor | `1607fb3b28848cec9ee8160f3d00633c43faf1f1` on `integrate/2.1.0`; [invite follow-up](#invite-application-correction) |
 
 ## Tracker synchronization
 
@@ -104,6 +105,16 @@ The [same-day update](EVIDENCE.md#same-day-upstream-correction) supersedes
 the original two-field proposal. It exposes the Conjure ID, preserves
 compatibility with legacy responses and covers the new CDN formats.
 The pinned compiler confirmed that the revised Swift API is additive.
-Louis owns verification and independent review of the exact commit before
-branch certification. Recheck both Discord heads and all hosted evidence
-before integration. Release promotion remains with the operator.
+The [reviewed commit](../../../Reviews/LOCAL-3.md#december-22-sealed-source-review)
+was accepted for pre-merge testing. Its [hosted certification](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_Certification/8768)
+failed when Ubuntu libraries changed during Linux release compilation.
+
+## Invite application correction
+
+Louis owns the [follow-up](../../../Plans/LOCAL-3.md#invite-application-follow-up)
+on the same branch. [Local tests](EVIDENCE.md#invite-application-boundary-correction)
+passed on the corrected Swift inputs. The byte-limit issue is independent of
+the Linux environment change. Verify the successor and get a separate independent
+review of its exact source and guides before branch certification. Recheck
+both Discord heads, hosted results and the target before integration. Release
+promotion remains with the operator.

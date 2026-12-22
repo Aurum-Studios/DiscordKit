@@ -130,10 +130,16 @@ array and CSV cannot coexist. This local byte cap is not a claimed upstream row
 limit. The invite response projects every invite/metadata field; nested Guild,
 Application, Event and Role families and user/member-family extensions remain
 explicit partial projections with exact raw fields until their own batches. The
-invite application projection accepts absent/null/future raw types. Approximate
-invite counts and roles also retain explicit null, following the official schema
-where it differs from the written table; status/schema discrepancies and adopted
-policies are recorded in [ambiguities](Parity/ambiguities.json).
+invite application projection accepts absent/null/future raw types. Both
+`ChannelInviteApplication` and `GatewayInviteApplication` read `name` and
+`description` from the bounded invite without re-escaping the strings.
+Omitted text stays absent; a present field must be a nonnull string.
+Invite targets retain project IDs in `rawFields` rather than exposing the
+typed [message and integration views](ApplicationsUsers.md#embedded-application-projects).
+
+Approximate invite counts and roles also retain explicit null, following the
+official schema where it differs from the written table. See the recorded
+[discrepancies and adopted policies](Parity/ambiguities.json).
 
 Response-model descriptions, debug output and reflection conceal channel names,
 invite codes and raw payloads. Recipient token request diagnostics also redact the
