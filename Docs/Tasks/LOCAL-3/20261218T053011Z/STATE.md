@@ -16,7 +16,7 @@ copyright:end -->
 | Plan | [Canonical plan](../../../Plans/LOCAL-3.md) at `6e59f361b780c6dbea1fba8db674c31b332b3150`; typed amendment at `2377dd20bcf2cb3383e692feee19cfd201fd843e` |
 | Original typed checkpoint | `0bf5b6851615c980b293cd39c805838f17d3b70f`, tree `e90a9266b7b0ca795e494891fc4796c486678bad` |
 | Original trigger | TeamCity Upstream Review Evidence build 7861 (number 13) on `411afc1f` |
-| Latest reviewed predecessor | `1607fb3b28848cec9ee8160f3d00633c43faf1f1` on `integrate/2.1.0`; [invite follow-up](#invite-application-correction) |
+| Latest reviewed predecessor | `3f0a29a3ad3b8899babe57da95d2dda2f3921efe` on `integrate/2.1.0`; [repository check repair](#repository-check-repair) |
 
 ## Tracker synchronization
 
@@ -118,3 +118,14 @@ the Linux environment change. Verify the successor and get a separate independen
 review of its exact source and guides before branch certification. Recheck
 both Discord heads, hosted results and the target before integration. Release
 promotion remains with the operator.
+
+## Repository check repair
+
+The [invite review](../../../Reviews/LOCAL-3.md#invite-projection-review--december-22)
+accepted the corrected source and guides. [Certification 8793](https://ci.aurum-studios.com/build/8793)
+passed both platform jobs and all nine builds, but the Linux repository
+check lacked a cached TeamCity Maven parent. The test and export jobs were
+canceled. Louis owns the [setup repair](EVIDENCE.md#repository-check-repair)
+and its verification on the same branch. Obtain independent review, a new
+exact-head certification and current Discord head checks before integrating.
+Default-branch qualification and the operator's promotion remain separate.

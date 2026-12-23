@@ -101,3 +101,12 @@ uses the same bounded text projection as the other applications. It keeps
 the strict Conjure contract where modeled, the existing partial invite types
 and the [REST default argument](../Migration.md#210-embedded-applications).
 This verdict covers the predecessor only; the successor needs a fresh review.
+
+## Invite projection review · December 22
+
+The independent reviewer accepted `3f0a29a3ad3b8899babe57da95d2dda2f3921efe`
+against `1607fb3b28848cec9ee8160f3d00633c43faf1f1` for pre-merge testing.
+The review covered the 12 changed paths, including the four text projections,
+regressions, guides and [local evidence](../Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#invite-application-boundary-correction).
+There were no required changes. The review did not run CI or cover the
+subsequent [Maven setup repair](../Plans/LOCAL-3.md#repository-check-on-a-fresh-agent).

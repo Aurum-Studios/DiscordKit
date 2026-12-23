@@ -91,6 +91,22 @@ The release line is pinned to the swift.org Swift 6.4.2 toolchain that TeamCity
 provisions. Xcode's Swift 6.4.2 reports a different compiler identity and
 cannot satisfy this gate.
 
+**Repository Checks** (`CheckSource`) prepares the Kotlin DSL dependencies
+on the agent running the checks. After verifying the checkout, the
+[pipeline driver](../Tools/ci/teamcity_pipeline.py) runs the `workflow`
+preflight before the repository script. Maven may fetch missing dependencies
+from the [configured repositories](../.teamcity/pom.xml). This setup has its
+own 300-second preflight budget inside the existing job timeout. It does not
+import settings into TeamCity. The separate [release-wiring fixture](../Tools/ci/test_teamcity_release_wiring.py)
+still runs offline, with synthetic release parameters, on every CI Python run.
+
+If setup fails, inspect `CheckSource/workflow/commands.json` and its command
+log under the job's published files. Setup diagnostics cannot satisfy the
+required `preflight/` output from the checks. A failure withholds the job
+receipt. Check Java, Maven and repository availability on the selected
+[Linux or WSL agent](TeamCitySetup.md#qualify-the-three-build-agents) before
+retrying. A warm cache on another agent is not sufficient.
+
 Between test groups, the native driver clears the selected SwiftPM output
 before restoring its verified archive. Each phase keeps separate diagnostics.
 On macOS, a denied signal during an optional diagnostic probe is recorded in
@@ -278,18 +294,22 @@ python3 Tools/ci/timing_jobs.py controlled --stage evaluate \
 ## Local validation and historical evidence
 
 Run the source and helper checks from the root without hosted credentials.
+Use Java 21 and Maven 3.9. On a fresh machine, prepare the Kotlin DSL with
+the first command before running the offline Python tests. Use a fresh
+output directory for each preflight invocation.
 
 ```sh
+python3 Tools/ci/preflight.py workflow --output .build/preflight/workflow
 python3 Tools/ci/preflight.py source --output .build/preflight/source
 python3 -m unittest discover -s Tools/ci
 node --test Browser/DiscordActivityBridge/*.test.mjs
 ```
 
-Generate classic configuration XML and pipeline definitions against the
-TeamCity 2026.2 DSL used by the server. Use Java 21 and Maven 3.9.
+The workflow preflight generates classic configuration XML and pipeline
+definitions against the server's TeamCity 2026.2 DSL. Its Maven command is:
 
 ```sh
-mvn -f .teamcity/pom.xml teamcity-configs:generate
+mvn -B -ntp -nsu -f .teamcity/pom.xml teamcity-configs:generate
 ```
 
 Historical Actions fixtures live in [the legacy CI fixture directory](../Tools/ci/legacy-actions).

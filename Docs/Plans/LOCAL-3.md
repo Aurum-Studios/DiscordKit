@@ -119,6 +119,17 @@ decoding at the exact document size and one byte below, as well as omitted,
 null and malformed text. Preserve the existing partial types and raw project
 fields. This correction changes no request, release policy or CI setting.
 
+### Repository check on a fresh agent
+
+After [certification 8793](https://ci.aurum-studios.com/build/8793), reproduce
+the missing Maven parent with an empty repository. Have `CheckSource` run
+the existing workflow preflight before its offline release-wiring tests on
+both native Linux and WSL. Keep dependency setup supervised, outside ordinary
+tests and within the job deadline. Verify failure prevents the checks and
+success receipt, a retry cannot reuse stale evidence, and other jobs do not
+need Maven. Keep the agent pool, versioned settings and release rules intact.
+Require fresh independent review and exact-head qualification.
+
 ## Problem and intended behavior
 
 This and the sections below record the original raw-only checkpoint plan.

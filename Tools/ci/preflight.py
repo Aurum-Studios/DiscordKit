@@ -67,7 +67,9 @@ def plan_commands(operation, repository, *, group=None, policy=None):
     if operation == "workflow":
         if not all((repository / ".teamcity" / name).is_file() for name in ("pom.xml", "settings.kts")):
             raise ValueError("TeamCity settings or Maven descriptor is missing")
-        return [command("teamcity-dsl", "mvn", "-B", "-f", ".teamcity/pom.xml", "teamcity-configs:generate")]
+        # Resolve missing dependencies without routinely refreshing cached DSL snapshots.
+        return [command("teamcity-dsl", "mvn", "-B", "-ntp", "-nsu", "-f", ".teamcity/pom.xml",
+                        "teamcity-configs:generate")]
     if group == "browser":
         tests = sorted(str(path.relative_to(repository)) for path in
                        (repository / "Browser/DiscordActivityBridge").glob("*.test.mjs") if path.is_file())

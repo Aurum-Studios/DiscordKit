@@ -25,6 +25,12 @@ With that correction, the pinned macOS suite passed 3,182 of 3,184 tests
 with the same two exclusions. The public API snapshot was unchanged.
 Exact-revision TeamCity certification is a separate gate.
 
+The [repository check repair](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#repository-check-repair)
+addresses a missing offline Maven input in [certification 8793](https://ci.aurum-studios.com/build/8793).
+Local checks reproduced the failure and verified the restored dependency.
+The CI Python suite reported 783 tests with eight skips and no failures.
+The repair still requires a new hosted run.
+
 ## December 17 component follow-up
 
 The [LOCAL-3 evidence](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#typed-support-checkpoint--2026-12-18)

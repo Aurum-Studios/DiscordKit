@@ -10,6 +10,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -45,11 +46,71 @@ class TeamCityPipelineTests(unittest.TestCase):
         """Run Git only in the test's disposable checkout."""
         return subprocess.check_output(["git", *arguments], cwd=self.repository, text=True)
 
-    def run_job(self, command, *patterns, build="81", timeout=5):
+    def run_job(self, command, *patterns, build="81", timeout=5, job="Documentation"):
         """Invoke a bounded job with the exact or explicitly overridden build identity."""
         environment = {"CI": "true", "DISCORDKIT_VCS_REVISION": self.revision, "DISCORDKIT_CI_BUILD_ID": build}
         with patch.dict(os.environ, environment):
-            pipeline.run_job(self.repository, "Documentation", timeout, patterns, command)
+            pipeline.run_job(self.repository, job, timeout, patterns, command)
+
+    def dsl_environment(self):
+        """Install real preflight and an offline Maven stand-in in the disposable checkout."""
+        tools = self.repository / "Tools/ci"
+        tools.mkdir(parents=True)
+        for name in ("preflight.py", "scheduling-policy.v1.json"):
+            shutil.copy2(pipeline.ROOT / "Tools/ci" / name, tools / name)
+        settings = self.repository / ".teamcity"
+        settings.mkdir()
+        for name in ("pom.xml", "settings.kts"):
+            (settings / name).touch()
+        maven = self.repository / "mvn"
+        maven.write_text("#!/bin/sh\nset -eu\n"
+                         "test -f .teamcity/pom.xml\n"
+                         "printf '%s\\n' \"$@\" > invocation\n"
+                         "exit \"$SETUP_EXIT\"\n")
+        maven.chmod(0o755)
+        self.git("add", "Tools/ci", ".teamcity", "mvn")
+        self.git("-c", "user.name=CI", "-c", "user.email=ci@example.invalid", "commit", "-qm", "wiring")
+        self.revision = self.git("rev-parse", "HEAD").strip()
+        return {"PATH": str(self.repository) + os.pathsep + os.environ["PATH"],
+                "PYTHONPATH": str(pipeline.ROOT / "Tools/ci"), "SETUP_EXIT": "0"}
+
+    def test_setup_alone_cannot_satisfy_repository_artifacts(self):
+        """Successful setup must not hide missing output from the repository checks."""
+        with patch.dict(os.environ, self.dsl_environment()):
+            with self.assertRaisesRegex(ValueError, "Missing pipeline artifacts: preflight"):
+                self.run_job("true", "preflight", job="CheckSource", timeout=15)
+        staged = self.output / "pipeline/CheckSource"
+        self.assertTrue((staged / "workflow/commands.json").is_file())
+        self.assertFalse((staged / "receipts/CheckSource.json").exists())
+
+    def test_repository_checks_prepare_dsl_before_offline_tests_and_fail_closed(self):
+        """Run setup only for CheckSource and withhold stale results when the next setup fails."""
+        staged = self.output / "pipeline/CheckSource"
+        receipt = staged / "receipts/CheckSource.json"
+        report = staged / "workflow/commands.json"
+        checks = f"""
+            test -f invocation
+            mkdir -p {pipeline.STATE}/out/preflight
+            touch {pipeline.STATE}/out/preflight/checked
+        """
+        with patch.dict(os.environ, self.dsl_environment()):
+            self.run_job(checks, "preflight", job="CheckSource", timeout=15)
+            args = (self.repository / "invocation").read_text().splitlines()
+            self.assertNotIn("-o", args)
+            self.assertEqual(args[-3:], ["-f", ".teamcity/pom.xml", "teamcity-configs:generate"])
+            self.assertTrue((staged / "preflight/checked").is_file())
+            self.assertEqual(json.loads(report.read_text())["status"], "passed")
+            self.assertEqual(json.loads(receipt.read_text())["buildId"], "81")
+            os.environ["SETUP_EXIT"] = "17"
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.run_job(checks, "preflight", job="CheckSource", build="82", timeout=15)
+            self.assertFalse((staged / "preflight/checked").exists())
+            self.assertFalse(receipt.exists())
+            failed = json.loads(report.read_text())
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["commands"][0]["execution"]["exitCode"], 17)
+            self.run_job("test ! -e invocation")
+            self.assertTrue(self.receipt.exists())
 
     def test_stages_regular_parts_and_exact_receipt(self):
         """Keep current inputs and relative paths while uploading individual output files."""

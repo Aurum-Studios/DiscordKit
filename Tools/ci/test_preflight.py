@@ -78,7 +78,7 @@ class PreflightPlanTests(unittest.TestCase):
                          ("node", "--test", "Browser/DiscordActivityBridge/a test.test.mjs",
                           "Browser/DiscordActivityBridge/bridge.test.mjs"))
         self.assertEqual(self.plan("workflow")[0].arguments,
-                         ("mvn", "-B", "-f", ".teamcity/pom.xml", "teamcity-configs:generate"))
+                         ("mvn", "-B", "-ntp", "-nsu", "-f", ".teamcity/pom.xml", "teamcity-configs:generate"))
 
     def test_missing_python_browser_and_workflow_suites_fail_before_empty_discovery(self):
         for operation, group, pattern in (("group", "tooling-python", "Tools/DiscordKitTools/scripts/test_*.py"),

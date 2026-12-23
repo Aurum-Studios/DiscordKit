@@ -70,6 +70,12 @@ def run_job(repository, job, timeout, patterns, command):
     output = repository / STATE / "out"
     destination = output / "pipeline" / job
     destination.mkdir(parents=True)
+    if job == "CheckSource":
+        # The release-wiring fixture runs Maven offline. Resolve its DSL dependencies
+        # on the agent actually running the checks, inside the same job deadline.
+        # Keep setup diagnostics separate: they cannot satisfy the required preflight/ output.
+        workflow = destination.relative_to(repository) / "workflow"
+        command = f"python3 Tools/ci/preflight.py workflow --output {workflow}\n{command}"
     passed = False
     try:
         with tempfile.TemporaryDirectory(prefix="discordkit-pipeline-") as directory:

@@ -415,3 +415,33 @@ its logging recheck are not additional coverage. All 37 fresh graph files
 normalized to a 33-module API snapshot byte-identical to the predecessor.
 The pinned minor comparison and release line therefore remain unchanged.
 This is local evidence only. No hosted result transfers to a new commit.
+
+## Repository check repair
+
+[Certification 8793](https://ci.aurum-studios.com/build/8793) on the
+[reviewed invite correction](../../../Reviews/LOCAL-3.md#invite-projection-review--december-22)
+had 12 successful prerequisite jobs: both platform checks, all nine builds
+and the offline guide check. [Repository Checks 8802](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_RepositoryVerification_virtual_CheckSource_V__1/8802)
+reported a setup error in `GeneratedTeamCityReleaseWiringTests`. Its Linux
+Maven repository could not supply `configs-dsl-kotlin-parent:1.0-SNAPSHOT`
+offline. No native test or export job completed. This was not a recurrence
+of the earlier Linux release compilation failure.
+
+On macOS with Java 21.0.11 and Maven 3.9.11, the unchanged wiring suite
+reproduced the setup error with an empty Maven repository and passed with
+a warm one. Generating the TeamCity 2026.2 DSL from the same POM populated
+the empty repository and all four wiring tests passed offline. With only
+the parent removed from that disposable cache, the failure recurred. The
+revised `workflow` preflight restored a byte-identical parent and the same
+four tests passed again. The real release-wiring test remains unchanged.
+
+The pipeline regression failed before setup was added. A second negative
+control showed that placing setup diagnostics under `preflight/` could
+mask missing repository output. With separate output paths, the 21 focused
+tests passed, including setup failure on retry, missing check artifacts,
+receipt handling and non-repository jobs. On the same CI code, the full
+six Python suites reported 1,183 tests: 1,175 passed and eight skipped.
+All 42 browser checks passed on Node.js 24.22.1. Source inventory,
+documentation examples and the 32-source maintenance check passed locally.
+The focused tests are not additional full-suite coverage. No Swift source,
+versioned settings, release line or agent assignment changed in this repair.

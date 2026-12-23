@@ -205,6 +205,14 @@ Jobs check the installed tools at runtime and report their versions. Provide
 Git and Python 3.12 or newer on each agent. The browser bridge and CI helper
 checks also require Node.js 24 and npm on the Linux agent.
 
+Provide Java 21 and Maven 3.9 for **Repository Checks** on both native Linux
+and inside the Windows agent's WSL distribution. The job's account needs a
+writable Maven repository and access to the repositories in
+[pom.xml](../.teamcity/pom.xml) for missing artifacts. The [workflow
+preflight](CI.md#local-validation-and-historical-evidence) resolves these
+before the offline fixture. Check this under the actual build account:
+do not assume another agent's Maven cache is available.
+
 Qualify Ubuntu 24.04 x64 and macOS 26 or 27 ARM64 with Swift 6.4.2. Native Linux
 steps run directly on the existing containerized TeamCity agent. Its image
 contains the [official Swift toolchain](https://hub.docker.com/_/swift) pinned
