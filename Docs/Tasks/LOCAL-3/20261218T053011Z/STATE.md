@@ -12,11 +12,11 @@ copyright:end -->
 | Task and run | `LOCAL-3`, `20261218T053011Z`. The original local identity is "DiscordKit 2.0.1". |
 | Repository and original base | `Aurum-Studios/DiscordKit`, local `main` at `411afc1fd9f2707b73f073df2b61726bb9cfbc54` |
 | Original workspace | `LOCAL3`; `plan/LOCAL3`, then `impl/LOCAL3`, at matching relative paths under the DiscordKit worktree root |
-| Active workflow | December 22 follow-up on `integrate/2.1.0`; [resumption scope](../../../Plans/LOCAL-3.md#december-22-resumption--210) |
+| Active workflow | 2.1.0 qualification on `integrate/2.1.0`; [audit deadline correction](../../../Plans/LOCAL-3.md#restored-tooling-audit-deadlines) |
 | Plan | [Canonical plan](../../../Plans/LOCAL-3.md) at `6e59f361b780c6dbea1fba8db674c31b332b3150`; typed amendment at `2377dd20bcf2cb3383e692feee19cfd201fd843e` |
 | Original typed checkpoint | `0bf5b6851615c980b293cd39c805838f17d3b70f`, tree `e90a9266b7b0ca795e494891fc4796c486678bad` |
 | Original trigger | TeamCity Upstream Review Evidence build 7861 (number 13) on `411afc1f` |
-| Latest reviewed predecessor | `3f0a29a3ad3b8899babe57da95d2dda2f3921efe` on `integrate/2.1.0`; [repository check repair](#repository-check-repair) |
+| Latest reviewed predecessor | `93518054255d076f5e6538732289d52715db85f1` on `integrate/2.1.0`; [qualification follow-up](#restored-audit-deadline) |
 
 ## Tracker synchronization
 
@@ -137,3 +137,14 @@ another branch build, Louis reproduced a separate [WSL staging defect](EVIDENCE.
 on that commit. Verify the combined CI corrections on a single reviewed
 successor. Require the actual hosted certification and both proof bundles,
 not just a success status. This does not change the release owner or version.
+
+## Restored audit deadline
+
+Both [CI changes](../../../Reviews/LOCAL-3.md#repository-checks-and-transfer-reviews--december-22)
+were reviewed. The [branch run](https://ci.aurum-studios.com/build/8830)
+passed repository verification and both core test jobs, but the Linux
+package job stopped during documentation auditing. The WSL aggregate
+did not run. Louis owns the [deadline correction and tests](EVIDENCE.md#restored-audit-deadline).
+Require fresh review and certification of the exact successor, recheck
+both Discord sources before integration, and leave release promotion to
+the operator after a separate successful default-branch build.

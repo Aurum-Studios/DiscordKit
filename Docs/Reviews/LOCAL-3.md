@@ -110,3 +110,18 @@ The review covered the 12 changed paths, including the four text projections,
 regressions, guides and [local evidence](../Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#invite-application-boundary-correction).
 There were no required changes. The review did not run CI or cover the
 subsequent [Maven setup repair](../Plans/LOCAL-3.md#repository-check-on-a-fresh-agent).
+
+## Repository checks and transfer reviews · December 22
+
+Independent read-only review accepted the 11-file Maven setup change
+`4b1f4de25d4416ef71d573fe194a07f549511293` over `3f0a29a3` for pre-merge
+testing, including the guides. Setup is bounded and its diagnostics cannot
+stand in for the required checks. The real release fixture stays offline.
+
+A separate independent review accepted the seven-file WSL transfer change
+`93518054255d076f5e6538732289d52715db85f1` over `4b1f4de2` for pre-merge
+testing, including the guides. Both proof directories must be staged before
+the receipt. This ordering describes Bash staging, not the Windows file copy
+order. The reviewers inspected the code and local receipts; neither ran
+hosted jobs. No required changes were reported. The [later timeout](../Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#restored-audit-deadline)
+needs a separate correction and review.

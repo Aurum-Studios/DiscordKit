@@ -31,8 +31,17 @@ Local checks reproduced the failure and verified the restored dependency.
 The CI Python suite reported 783 tests with eight skips and no failures.
 After the [WSL transfer correction](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#wsl-certification-transfer),
 it reported 785 tests with the same eight skips and no failures. Local
-Bash checks verified the returned evidence, not a Windows host. Both
-repairs still require a new hosted run.
+Bash checks verified the returned evidence, not a Windows host.
+
+## December 23 qualification follow-up
+
+[Branch certification 8830](https://ci.aurum-studios.com/build/8830)
+passed Maven setup on WSL, guide validation and the two core test jobs.
+It failed before export because Linux applied the timing smoke timeout
+to the full documentation audit. The [local comparison](Tasks/LOCAL-3/20261218T053011Z/EVIDENCE.md#restored-audit-deadline)
+reproduced the timeout with a larger input and verified the corrected
+deadline with the same audit executable. No release qualification follows
+from that local result.
 
 ## December 17 component follow-up
 

@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -237,6 +238,52 @@ class NativeGroupOrchestrationTests(unittest.TestCase):
             if row["suite"] not in jobs.CONSUMER_TESTS:
                 self.assertIsNone(row["result"])
                 self.assertEqual(row["executedLeaves"], [])
+
+    def configure_audit(self):
+        """Select the restored audit commands, not the separately executed tooling tests."""
+        self.component, self.suite, self.suites = "tooling", "audit", ["audit"]
+        self.configure({jobs.PACKAGES["tooling"]: {"ToolTests": ["ToolTests.Suite/check()"]}})
+        self.metadata["compatibility"]["identity"]["repository"] = str(self.repository)
+        parity = self.repository / "Docs/Parity"
+        parity.mkdir(parents=True)
+        (parity / "reviewed-v1.json").write_text(json.dumps({"verifiedOn": "2001-02-03"}))
+
+    def test_full_audit_has_one_deadline_for_the_scan_and_remaining_checks(self):
+        """A long scan can leave room for other checks without resetting the group clock."""
+        self.configure_audit()
+        cutoffs = []
+
+        def audit(command, repository, log, *, deadline=None):
+            """Advance only the planner clock across two finite, separately admissible checks."""
+            cutoffs.append(deadline)
+            elapsed = {"documentation": 180, "graph": 140}.get(command.name, 1)
+            self.assertLess(elapsed, command.timeout)
+            clock.monotonic.return_value += elapsed
+            self.assertLess(clock.monotonic(), deadline)
+            log.write_text("offline audit fixture\n")
+
+        with patch.object(jobs, "time", wraps=time) as clock, patch.object(self, "execute", audit):
+            clock.monotonic.return_value = 1000
+            report = self.run_group()
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(self.coverage()["status"], "passed")
+        self.assertEqual(report["aggregateSeconds"], 600)
+        self.assertEqual(cutoffs, [1600] * len(jobs.linux_ci.commands("audit", self.repository, 2)))
+        self.assertLessEqual(report["aggregateSeconds"] + report["workflowReserveSeconds"], jobs.AUDIT_JOB_SECONDS)
+
+    def test_audit_cannot_spend_the_transport_or_cleanup_reserve(self):
+        """Refuse an undersized envelope before the first audit command can run."""
+        self.configure_audit()
+        policy = jobs.execution_policy()
+        reserves = policy["reservesSeconds"]
+        required = (2 * policy["deadlinesSeconds"]["localHelperCheck"] + 2 * reserves["setup"]
+                    + reserves["diagnostics"] + reserves["cleanup"] + 3 * policy["deadlinesSeconds"]["transportTotal"])
+        with patch.object(jobs, "AUDIT_JOB_SECONDS", required - 1), \
+                patch.object(self, "execute", side_effect=AssertionError("audit started without reserves")) as child, \
+                self.assertRaisesRegex(ValueError, "transport/restore reserves"):
+            self.run_group()
+        child.assert_not_called()
+        self.assertEqual(self.coverage()["status"], "failed")
 
     def test_declared_opt_in_oracle_exclusion_is_bound_before_execution_and_final_barrier(self):
         """Seal both opt-in skips while still executing the ordinary MLS test."""

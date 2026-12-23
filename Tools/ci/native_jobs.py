@@ -747,13 +747,16 @@ def test_commands(component, suite, jobs, metadata):
     """Plan only existing compiled test executables and offline consumer/benchmark runs."""
     if component == "tooling" and suite == "audit":
         commands = linux_ci.commands("audit", Path(metadata["compatibility"]["identity"]["repository"]), jobs)
-        return [linux_ci.Command(command.name, (*command.arguments[:2], "--skip-build",
-                    *(("--build-system", "native") if "--build-system" not in command.arguments else ()), *command.arguments[2:]),
-                    execution_policy()["deadlinesSeconds"]["timingSmoke"], operation="timingSmoke")
-                if command.arguments[:2] == ("swift", "run") else
-                linux_ci.Command(command.name, command.arguments,
-                    execution_policy()["deadlinesSeconds"]["localHelperCheck"], operation="localHelperCheck")
-                for command in commands]
+        # SwiftPM launches the restored auditor, not a timing smoke or a cold build.
+        timeout = execution_policy()["deadlinesSeconds"]["localHelperCheck"]
+        audits = []
+        for command in commands:
+            args = command.arguments
+            if args[:2] == ("swift", "run"):
+                native = () if "--build-system" in args else ("--build-system", "native")
+                args = (*args[:2], "--skip-build", *native, *args[2:])
+            audits.append(linux_ci.Command(command.name, args, timeout, operation="localHelperCheck"))
+        return audits
     if component == "release":
         raise ValueError("release is a compilation gate, not a test suite")
     package = f"Examples/{suite}" if component == "consumers" else PACKAGES[component]
@@ -959,10 +962,13 @@ def run_tests(repository, component, suite, native_platform, jobs, output, archi
             coverage["expectedLeaves"].sort()
             if len(coverage["expectedLeaves"]) != len(set(coverage["expectedLeaves"])):
                 raise ValueError("duplicate selected test leaf across group suites")
-            budget = sum(command.timeout for *_, commands, row in planned for command in commands)
-            budget += len(packages) * policy["deadlinesSeconds"]["discovery"] + 120
             if suite == "audit":
-                budget = policy["deadlinesSeconds"]["localHelperCheck"]
+                # Allow one helper interval for the full syntax scan and one for the
+                # remaining checks and final identity. All share one absolute deadline.
+                budget = 2 * policy["deadlinesSeconds"]["localHelperCheck"]
+            else:
+                budget = sum(command.timeout for *_, commands, row in planned for command in commands)
+                budget += len(packages) * policy["deadlinesSeconds"]["discovery"] + 120
             report["aggregateSeconds"] = budget
             enclosing = AUDIT_JOB_SECONDS if suite == "audit" else TEST_JOB_SECONDS
             validate_enclosing_budget(budget, enclosing, policy=policy)

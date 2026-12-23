@@ -465,3 +465,37 @@ tests also cover unrelated output, a failed job and each missing directory.
 All 40 focused checks passed. The full CI Python suite reported 785 tests:
 777 passed and eight skipped. These checks ran on macOS, not Windows or
 WSL. They do not establish a hosted result or promotion.
+
+## Restored audit deadline
+
+[Certification 8830](https://ci.aurum-studios.com/build/8830) on
+`93518054255d076f5e6538732289d52715db85f1` passed both platform checks,
+all nine builds, both repository checks and both core test jobs. The
+[repository job](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_RepositoryVerification_virtual_CheckSource_V__1/8839)
+ran on WSL, including real Maven setup. The macOS API decision reproduced
+the pinned minor comparison. The aggregate did not run, so this result
+does not test return of the certification bundles from WSL.
+
+[Linux package tests 8825](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_LinuxTestTooling/8825)
+passed the 216 load tests, both timing smokes and 106 tooling tests. The
+first restored audit command, `documentation`, timed out at 120.015 seconds.
+Its receipt records `timingSmoke`, `deadlineSource: operation` and
+`timeoutCategory: execution`. The group had a separate 300-second deadline.
+The macOS package job was interrupted by cancellation. Neither the exports
+nor certification completed.
+
+The old planner treated all four Swift audit commands as timing smokes.
+A one-worker macOS restore of the original revision reproduced that
+classification but finished the ordinary scan in 42.461 seconds. A larger
+local control used the same restored executable and four copies of the
+1,045 Swift files. The old limit stopped the scan at 120.011 seconds. With
+the helper limit it finished in 166.351 seconds, auditing 49,040 callable
+declarations with no missing comments. This is a deadline experiment, not
+a prediction of Linux performance or an increase in project coverage.
+
+The new planner tests failed on the original implementation and passed
+after the correction. They check the command inventory, unchanged smoke
+limits, one absolute audit deadline and rejection of insufficient reserves.
+The 600-second group and 2,520 seconds of reserves fit the existing
+3,600-second audit envelope. The local CI Python suite reported 788 tests:
+780 passed and eight skipped. Hosted validation of the successor is separate.

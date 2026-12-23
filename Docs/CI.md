@@ -88,7 +88,9 @@ When certification runs on WSL, the [bridge](../Tools/ci/teamcity_wsl.sh)
 stages `api-compatibility/` and `previous-release/` before `certification.json`
 for return to Windows. Check for all three on the selected build. Both
 [release jobs](ReleaseTooling.md#manual-github-releases) need the bundles;
-the JSON receipt alone cannot be promoted.
+the JSON receipt alone cannot be promoted. If an older build lacks a
+bundle, select a new successful certification from a corrected checkout.
+Changing the release job cannot restore an earlier build's missing files.
 
 Transported archives omit object files, except that the macOS root archive keeps
 the `DiscordBits`, `DiscordCore` and `DiscordModels` debug objects. TestCore
@@ -112,6 +114,17 @@ required `preflight/` output from the checks. A failure withholds the job
 receipt. Check Java, Maven and repository availability on the selected
 [Linux or WSL agent](TeamCitySetup.md#qualify-the-three-build-agents) before
 retrying. A warm cache on another agent is not sufficient.
+
+**Package Tests** runs the restored `DiscordKitTools` audits with
+`--skip-build`. Documentation, inventory, generation, parity and the
+Python checks use the [helper limit](../Tools/ci/scheduling-policy.v1.json)
+of 300 seconds per command. One 600-second deadline covers the full
+source scan, remaining audit commands and final identity checks. The
+[native driver](../Tools/ci/native_jobs.py) reserves setup, transfer,
+diagnostics and cleanup time separately. Actual timing smokes still have
+120 seconds. On a timeout, check `deadlineSource` and `timeoutCategory`
+in the command receipt under `evidence/check/audit/tooling/` to distinguish
+the command limit from the shared deadline.
 
 Between test groups, the native driver clears the selected SwiftPM output
 before restoring its verified archive. Each phase keeps separate diagnostics.
@@ -317,6 +330,11 @@ definitions against the server's TeamCity 2026.2 DSL. Its Maven command is:
 ```sh
 mvn -B -ntp -nsu -f .teamcity/pom.xml teamcity-configs:generate
 ```
+
+`-nsu` suppresses routine updates of cached snapshots. After a TeamCity
+upgrade, explicitly refresh the DSL with
+`mvn -U -f .teamcity/pom.xml teamcity-configs:generate` and recheck the
+generated configuration before relying on the offline fixture.
 
 Historical Actions fixtures live in [the legacy CI fixture directory](../Tools/ci/legacy-actions).
 The [former CI guide](https://github.com/Aurum-Studios/DiscordKit/blob/8bfc38b5d6956340442cb7e92e66678f25176846/Docs/CI.md)

@@ -225,6 +225,28 @@ class NativePlanTests(unittest.TestCase):
         self.assertTrue(all(command.timeout <= 300 for command in audit))
         self.assertEqual(sum(command.arguments[:2] == ("swift", "run") for command in audit), 4)
 
+    def test_restored_audits_use_helper_limits_without_recompiling_or_shortening_smokes(self):
+        """All checks survive restoration; only audit execution uses the helper deadline."""
+        repository = Path(jobs.__file__).resolve().parents[2]
+        metadata = {"compatibility": {"identity": {"repository": str(repository)}}}
+        policy = jobs.execution_policy()
+        policy["deadlinesSeconds"].update(localHelperCheck=271, timingSmoke=41)
+        with patch.object(jobs, "execution_policy", return_value=policy):
+            restored = jobs.test_commands("tooling", "audit", 1, metadata)
+            smokes = jobs.timing_smoke_commands("load", 1)
+        original = jobs.linux_ci.commands("audit", repository, 1)
+        self.assertEqual([c.name for c in restored], [c.name for c in original])
+        for source, command in zip(original, restored, strict=True):
+            with self.subTest(check=source.name):
+                self.assertEqual((command.operation, command.timeout), ("localHelperCheck", 271))
+                args = list(command.arguments)
+                if args[:2] == ["swift", "run"]:
+                    self.assertLess(args.index("--skip-build"), args.index("DiscordKitTools"))
+                    args.remove("--skip-build")
+                self.assertEqual(tuple(args), source.arguments)
+        self.assertTrue(smokes)
+        self.assertEqual({(c.operation, c.timeout) for c in smokes}, {("timingSmoke", 41)})
+
     def test_component_compute_budget_leaves_room_for_bounded_transfer_recovery(self):
         """The unchanged compute budget leaves two transfer aggregates inside the enclosing build job."""
         policy = jobs.execution_policy()

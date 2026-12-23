@@ -139,6 +139,16 @@ A failed job or missing proof directory must not return a success receipt.
 Keep the publication checks, agent selection and approved release line
 unchanged. Distinguish a local staging test from a hosted WSL run.
 
+### Restored tooling audit deadlines
+
+Reproduce the operation classification from [Linux package job 8825](https://ci.aurum-studios.com/buildConfiguration/DiscordKit_LinuxTestTooling/8825).
+Use the existing helper deadline for each restored audit, not the timing
+smoke deadline. Budget for the full source scan and the remaining checks
+under one elapsed limit. Preserve every command, pinned build input,
+identity check, reserve, smoke limit and enclosing job timeout. Test the
+planner, shared deadline and refusal when reserves no longer fit. Run the
+actual restored audits, then verify a newly reviewed candidate in TeamCity.
+
 ## Problem and intended behavior
 
 This and the sections below record the original raw-only checkpoint plan.
