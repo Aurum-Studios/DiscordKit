@@ -130,6 +130,15 @@ success receipt, a retry cannot reuse stale evidence, and other jobs do not
 need Maven. Keep the agent pool, versioned settings and release rules intact.
 Require fresh independent review and exact-head qualification.
 
+### Certification transfer on WSL
+
+Exercise the Windows agent's Bash staging step with the actual certification
+gate and offline promotion verifier. A successful transfer must return
+`certification.json`, `api-compatibility/` and `previous-release/` intact.
+A failed job or missing proof directory must not return a success receipt.
+Keep the publication checks, agent selection and approved release line
+unchanged. Distinguish a local staging test from a hosted WSL run.
+
 ## Problem and intended behavior
 
 This and the sections below record the original raw-only checkpoint plan.

@@ -117,8 +117,19 @@ staged="$stage/results"
 stage_artifact() {
     copy_tree "$out/$1" "$staged/$1"
 }
+# Return only this job's outputs to Windows; a missing required copy fails the bridge.
 stage_outputs() {
     local path
+    if [[ "$build" == Certification ]]; then
+        (( status == 0 )) || return 0
+        # Both promotion jobs require the verified schema-2 bundles. Copy the receipt last.
+        for path in api-compatibility previous-release; do
+            [[ -d "$out/$path" ]] || fail "Missing certification bundle: $path."
+            stage_artifact "$path"
+        done
+        stage_artifact certification.json
+        return
+    fi
     if [[ -d "$out/pipeline" ]]; then
         stage_artifact pipeline
         return
@@ -129,9 +140,6 @@ stage_outputs() {
             ;;
         ValidateYouTrackDocumentation)
             if (( status == 0 )); then stage_artifact knowledge-base/validation.json; fi
-            ;;
-        Certification)
-            if (( status == 0 )); then stage_artifact certification.json; fi
             ;;
         Linux*)
             shopt -s nullglob
@@ -145,7 +153,7 @@ stage_outputs() {
             fi
             ;;
     esac
-    if [[ "$build" != Certification ]] && (( status == 0 )); then
+    if (( status == 0 )); then
         stage_artifact "receipts/$build.json"
     fi
 }

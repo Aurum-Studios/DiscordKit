@@ -129,3 +129,11 @@ canceled. Louis owns the [setup repair](EVIDENCE.md#repository-check-repair)
 and its verification on the same branch. Obtain independent review, a new
 exact-head certification and current Discord head checks before integrating.
 Default-branch qualification and the operator's promotion remain separate.
+
+## Certification transfer
+
+The setup repair is `4b1f4de25d4416ef71d573fe194a07f549511293`. Before
+another branch build, Louis reproduced a separate [WSL staging defect](EVIDENCE.md#wsl-certification-transfer)
+on that commit. Verify the combined CI corrections on a single reviewed
+successor. Require the actual hosted certification and both proof bundles,
+not just a success status. This does not change the release owner or version.

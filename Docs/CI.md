@@ -84,6 +84,12 @@ seven-file `api-compatibility/` decision. Certification verifies and republishes
 both bundles, requires schema-2 `apiCompatibility` evidence, and withholds a
 receipt for missing, stale, foreign, cancelled or corrupt inputs. Earlier
 schema-1 certification receipts remain historical and cannot promote.
+When certification runs on WSL, the [bridge](../Tools/ci/teamcity_wsl.sh)
+stages `api-compatibility/` and `previous-release/` before `certification.json`
+for return to Windows. Check for all three on the selected build. Both
+[release jobs](ReleaseTooling.md#manual-github-releases) need the bundles;
+the JSON receipt alone cannot be promoted.
+
 Transported archives omit object files, except that the macOS root archive keeps
 the `DiscordBits`, `DiscordCore` and `DiscordModels` debug objects. TestCore
 links the candidate's migrated external client against those frozen objects.

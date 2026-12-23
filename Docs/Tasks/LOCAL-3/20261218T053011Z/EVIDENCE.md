@@ -445,3 +445,23 @@ All 42 browser checks passed on Node.js 24.22.1. Source inventory,
 documentation examples and the 32-source maintenance check passed locally.
 The focused tests are not additional full-suite coverage. No Swift source,
 versioned settings, release line or agent assignment changed in this repair.
+
+## WSL certification transfer
+
+The review of the [release path](../../../CI.md#certification-chain) found
+that both native Linux and Windows WSL can run certification. Both release
+jobs select the receipt and two proof directories from the same chain.
+On `4b1f4de2`, an isolated Bash run of the WSL staging logic returned just
+`certification.json` from a complete 12-file gate fixture. The offline
+promotion verifier rejected the transfer. This was not the cause of 8793:
+that chain stopped before it could run certification.
+
+With the bridge correction, the same probe transferred all 12 files
+byte-for-byte and the promotion verifier accepted the test fixture. A
+second copy test used the 11 retained macOS compiler proof files for
+`3f0a29a3` and a marker instead of a hosted certificate. All 29,562,714
+proof bytes matched and the local proof verifier passed. The regression
+tests also cover unrelated output, a failed job and each missing directory.
+All 40 focused checks passed. The full CI Python suite reported 785 tests:
+777 passed and eight skipped. These checks ran on macOS, not Windows or
+WSL. They do not establish a hosted result or promotion.
